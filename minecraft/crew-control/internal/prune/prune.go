@@ -75,6 +75,11 @@ func Run(ctx context.Context, l Limits, del func(ctx context.Context, limit int)
 	ctx, cancel := context.WithTimeout(ctx, l.Budget)
 	defer cancel()
 	total, chunk := 0, l.Chunk
+	// A client-side timeout does not stop the server's statement at once: it
+	// can finish its deletes after the retry started, leaving the retry with
+	// nothing to do. An empty result right after a timeout therefore proves
+	// nothing, and one more call must confirm it.
+	afterTimeout := false
 	for {
 		if err := ctx.Err(); err != nil {
 			return total, err
@@ -86,11 +91,18 @@ func Run(ctx context.Context, l Limits, del func(ctx context.Context, limit int)
 		total += n
 		switch {
 		case err == nil:
-			if n < chunk {
+			if n < chunk && !(n == 0 && afterTimeout) {
 				return total, nil
+			}
+			afterTimeout = false
+			// Grow back after a transient stall, so one slow call does not
+			// shrink the rest of the pass.
+			if n == chunk {
+				chunk = min(chunk*2, l.Chunk)
 			}
 		case ctx.Err() == nil && timedOut && errors.Is(err, context.DeadlineExceeded) && chunk > l.MinChunk:
 			chunk = max(chunk/2, l.MinChunk)
+			afterTimeout = true
 		default:
 			return total, err
 		}
