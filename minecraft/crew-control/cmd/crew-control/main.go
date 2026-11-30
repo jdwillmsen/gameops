@@ -41,6 +41,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/ledger"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/metrics"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/proxy"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/prune"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/replay"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/roster"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/telemetry"
@@ -55,8 +56,11 @@ const (
 	shutdownTimeout = 10 * time.Second
 	pollEvery       = time.Second
 
-	pruneAfter     = 30 * 24 * time.Hour
-	pruneEvery     = 24 * time.Hour
+	pruneAfter = 30 * 24 * time.Hour
+	pruneEvery = 24 * time.Hour
+	// pruneRetry is the wait after a pass that failed, so one bad night does
+	// not leave a day of rows past retention.
+	pruneRetry     = time.Hour
 	connectTimeout = 5 * time.Second
 	maxRetryWait   = 30 * time.Second
 
@@ -139,6 +143,7 @@ func main() {
 	}
 	fleet := metrics.New(ids, metrics.ForRoster(units))
 	fleet.WatchEventStore(eventFallback)
+	fleet.WatchPrune()
 	alertCfg, err := alerts.ParseConfig(os.Getenv("CREW_ALERTS"))
 	if err != nil {
 		log.Error("config_invalid", logging.Fields{"error": err.Error()})
@@ -259,10 +264,10 @@ func main() {
 
 	storeDone := make(chan struct{})
 	go func() {
-		openStore(ctx, store, &world, &sched, eventLog, poller, places, dsn, os.Getenv("WORK_STORE") == "memory", log, func(pool *pgxpool.Pool) {
+		openStore(ctx, store, &world, &sched, eventLog, poller, places, dsn, os.Getenv("WORK_STORE") == "memory", log, fleet.PruneFinished, func(pool *pgxpool.Pool) {
 			go alerts.Persist(ctx, alertEngine, alerts.NewPostgres(pool), log)
 			positions.SetPrimary(replay.NewPostgres(pool))
-			go prunePositions(ctx, positions, log)
+			go prunePositions(ctx, positions, log, fleet.PruneFinished)
 		})
 		close(storeDone)
 	}()
@@ -404,7 +409,7 @@ func postgresDSN() (string, error) {
 // The memory store needs an explicit opt-in: a production deployment that
 // lost its PG_HOST would otherwise run on a queue that vanishes on restart,
 // and nothing would say so. Unconfigured behaves like a database that is down.
-func openStore(ctx context.Context, store *work.Lazy, world *atomic.Pointer[ledger.Ledger], sched *atomic.Pointer[jobs.Scheduler], eventLog *events.Lazy, poller *telemetry.Poller, places []ledger.Place, dsn string, memory bool, log *logging.Logger, onPool ...func(*pgxpool.Pool)) {
+func openStore(ctx context.Context, store *work.Lazy, world *atomic.Pointer[ledger.Ledger], sched *atomic.Pointer[jobs.Scheduler], eventLog *events.Lazy, poller *telemetry.Poller, places []ledger.Place, dsn string, memory bool, log *logging.Logger, observe prune.Observer, onPool ...func(*pgxpool.Pool)) {
 	var (
 		backend work.Store
 		led     ledger.Ledger
@@ -484,30 +489,40 @@ func openStore(ctx context.Context, store *work.Lazy, world *atomic.Pointer[ledg
 	defer func() { <-schedDone }()
 
 	for {
+		failed := false
 		n, err := backend.Prune(ctx, time.Now().Add(-pruneAfter))
 		if err != nil {
 			if ctx.Err() != nil {
 				return
 			}
+			failed = true
 			log.Warn("work_prune_failed", logging.Fields{"error": err.Error()})
 		} else {
 			log.Info("work_pruned", logging.Fields{"rows": n})
 		}
+		observe.Report(metrics.PruneWork, n, err)
 		// History keeps at least a month; the same loop and cadence as the
 		// queue, so one pass a day prunes the whole append-only side of the
 		// database.
-		if rep, err := eventLog.Prune(ctx, time.Now().Add(-events.MinRetention), 0, false); err != nil {
+		rep, err := eventLog.Prune(ctx, time.Now().Add(-events.MinRetention), 0, false)
+		if err != nil {
 			if ctx.Err() != nil {
 				return
 			}
-			log.Warn("event_prune_failed", logging.Fields{"error": err.Error()})
+			failed = true
+			log.Warn("event_prune_failed", logging.Fields{"error": err.Error(), "rows": rep.Pruned})
 		} else if rep.Pruned > 0 {
 			log.Info("event_pruned", logging.Fields{"rows": rep.Pruned})
+		}
+		observe.Report(metrics.PruneEvent, rep.Pruned, err)
+		wait := pruneEvery
+		if failed {
+			wait = pruneRetry
 		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(pruneEvery):
+		case <-time.After(wait):
 		}
 	}
 }
@@ -681,20 +696,24 @@ func (f gateFunc) Operator(r *http.Request) (auth.Operator, bool) { return f(r) 
 
 // prunePositions holds replay history to the event history's retention, on the
 // same daily cadence as the other prunes.
-func prunePositions(ctx context.Context, s replay.Store, log *logging.Logger) {
+func prunePositions(ctx context.Context, s replay.Store, log *logging.Logger, observe prune.Observer) {
 	for {
-		if n, err := s.Prune(ctx, time.Now().Add(-events.MinRetention)); err != nil {
+		wait := pruneEvery
+		n, err := s.Prune(ctx, time.Now().Add(-events.MinRetention))
+		if err != nil {
 			if ctx.Err() != nil {
 				return
 			}
-			log.Warn("position_prune_failed", logging.Fields{"error": err.Error()})
+			wait = pruneRetry
+			log.Warn("position_prune_failed", logging.Fields{"error": err.Error(), "rows": n})
 		} else if n > 0 {
 			log.Info("position_pruned", logging.Fields{"rows": n})
 		}
+		observe.Report(metrics.PrunePosition, n, err)
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(pruneEvery):
+		case <-time.After(wait):
 		}
 	}
 }

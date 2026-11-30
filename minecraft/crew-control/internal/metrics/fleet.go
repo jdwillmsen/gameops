@@ -105,6 +105,7 @@ type Fleet struct {
 	corrected  *prometheus.CounterVec
 	gathered   *prometheus.CounterVec
 	skipped    *prometheus.CounterVec
+	prune      *pruneSeries
 
 	mu   sync.Mutex
 	last time.Time

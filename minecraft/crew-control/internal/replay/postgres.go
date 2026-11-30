@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/prune"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/work"
 )
 
@@ -21,7 +22,11 @@ var queryTimeout = 5 * time.Second
 
 // pruneChunk bounds one delete so a first pass after a long outage does not
 // hold locks or write WAL for the whole backlog.
-const pruneChunk = 5000
+const pruneChunk = prune.DefaultChunk
+
+// pruneLimits sizes a delete pass: longer than queryTimeout, which is too
+// tight for a delete that maintains the indexes, with a smaller retry chunk.
+var pruneLimits = prune.Limits{Chunk: pruneChunk}
 
 // Postgres keeps positions in the shared database, borrowing the work
 // store's pool.
@@ -103,20 +108,15 @@ func (p *Postgres) Query(ctx context.Context, q Query) (Page, error) {
 }
 
 func (p *Postgres) Prune(ctx context.Context, before time.Time) (int, error) {
-	total := 0
-	for {
-		n, err := p.pruneOnce(ctx, before)
-		total += n
-		if err != nil || n < pruneChunk {
-			return total, err
-		}
-	}
+	n, err := prune.Run(ctx, pruneLimits, func(ctx context.Context, limit int) (int, error) {
+		return p.pruneOnce(ctx, before, limit)
+	})
+	return n, wrap(err)
 }
 
-func (p *Postgres) pruneOnce(ctx context.Context, before time.Time) (int, error) {
-	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
-	defer cancel()
+func (p *Postgres) pruneOnce(ctx context.Context, before time.Time, limit int) (int, error) {
 	tag, err := p.pool.Exec(ctx, `DELETE FROM `+table+` WHERE id IN (
-		SELECT id FROM `+table+` WHERE at < $1 ORDER BY id LIMIT $2)`, before, pruneChunk)
-	return int(tag.RowsAffected()), wrap(err)
+		SELECT id FROM `+table+` WHERE at < $1 ORDER BY id LIMIT $2)`, before, limit)
+	// Unwrapped: prune.Run tells a timeout from other failures by the error.
+	return int(tag.RowsAffected()), err
 }

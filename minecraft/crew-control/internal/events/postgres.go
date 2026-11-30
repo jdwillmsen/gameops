@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/prune"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/work"
 )
 
@@ -303,38 +304,35 @@ func bound(asc bool) string {
 // pruneChunk bounds one delete statement: a month of history is deleted a
 // slice at a time so no statement holds row locks or writes WAL for the whole
 // backlog, which matters most on the first pass after a long outage.
-const pruneChunk = 5000
+const pruneChunk = prune.DefaultChunk
+
+// pruneLimits sizes a delete pass. The delete is far slower per row than the
+// queryTimeout the other statements share (nine indexes to maintain), so it
+// has its own timeout and retries a smaller chunk when one still times out.
+var pruneLimits = prune.Limits{Chunk: pruneChunk}
 
 // Prune deletes events older than before in chunks, or in a dry run counts
 // them and lists the oldest sample of them without touching anything. A real
 // pass reports only the count: listing every deleted row would hold them all
-// in memory for a report nobody reads.
+// in memory for a report nobody reads. A pass that fails part way still
+// reports the rows it removed.
 func (p *Postgres) Prune(ctx context.Context, before time.Time, sample int, dryRun bool) (PruneReport, error) {
 	if dryRun {
 		return p.dryRun(ctx, before, sample)
 	}
-	var rep PruneReport
-	for {
-		n, err := p.pruneOnce(ctx, before)
-		rep.Pruned += n
-		rep.Total = rep.Pruned
-		if err != nil {
-			return rep, err
-		}
-		if n < pruneChunk {
-			return rep, nil
-		}
-	}
+	n, err := prune.Run(ctx, pruneLimits, func(ctx context.Context, limit int) (int, error) {
+		return p.pruneOnce(ctx, before, limit)
+	})
+	return PruneReport{Pruned: n, Total: n}, wrap(err)
 }
 
-func (p *Postgres) pruneOnce(ctx context.Context, before time.Time) (int, error) {
-	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
-	defer cancel()
+func (p *Postgres) pruneOnce(ctx context.Context, before time.Time, limit int) (int, error) {
 	// Ordered by id so the chunk is the oldest rows and the primary key
 	// answers it without a sort.
 	tag, err := p.pool.Exec(ctx, `DELETE FROM `+eventTable+` WHERE id IN (
-		SELECT id FROM `+eventTable+` WHERE at < $1 ORDER BY id LIMIT $2)`, before, pruneChunk)
-	return int(tag.RowsAffected()), wrap(err)
+		SELECT id FROM `+eventTable+` WHERE at < $1 ORDER BY id LIMIT $2)`, before, limit)
+	// Unwrapped: prune.Run tells a timeout from other failures by the error.
+	return int(tag.RowsAffected()), err
 }
 
 func (p *Postgres) dryRun(ctx context.Context, before time.Time, sample int) (PruneReport, error) {
