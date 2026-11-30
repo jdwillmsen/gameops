@@ -95,3 +95,48 @@ func TestObserverIsNilSafe(t *testing.T) {
 		t.Fatal("observer not called")
 	}
 }
+
+// The timed-out statement can finish on the server while the retry waits, so
+// the retry finds nothing; that must not read as a finished table.
+func TestRunConfirmsAnEmptyRetryAfterATimeout(t *testing.T) {
+	rows := 900
+	calls := 0
+	n, err := Run(context.Background(), fast, func(ctx context.Context, limit int) (int, error) {
+		calls++
+		switch calls {
+		case 1:
+			rows -= 500 // the orphaned delete lands after the client gave up
+			<-ctx.Done()
+			return 0, ctx.Err()
+		case 2:
+			return 0, nil // the retry's rows were already gone
+		}
+		got := min(limit, rows)
+		rows -= got
+		return got, nil
+	})
+	if err != nil || rows != 0 || calls < 3 || n != 400 {
+		t.Fatalf("n=%d rows=%d calls=%d err=%v", n, rows, calls, err)
+	}
+}
+
+func TestRunGrowsTheChunkBackAfterAStall(t *testing.T) {
+	f := &fakeTable{rows: 10000, slowAbove: 1 << 30}
+	stalled := false
+	var limits []int
+	n, err := Run(context.Background(), fast, func(ctx context.Context, limit int) (int, error) {
+		limits = append(limits, limit)
+		if !stalled {
+			stalled = true
+			<-ctx.Done()
+			return 0, ctx.Err()
+		}
+		return f.del(ctx, limit)
+	})
+	if err != nil || n != 10000 {
+		t.Fatalf("n=%d err=%v", n, err)
+	}
+	if limits[0] != 1000 || limits[1] != 500 || limits[2] != 1000 {
+		t.Fatalf("limits %v, want 1000, 500, 1000", limits)
+	}
+}
