@@ -16,6 +16,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 
 const (
@@ -175,6 +177,7 @@ func testSnapshotter(console commandSender, worlds string) *snapshotter {
 	s.readyTimeout = 500 * time.Millisecond
 	s.queryEvery = time.Millisecond
 	s.resumeEvery = time.Millisecond
+	s.resumeMaxEvery = 2 * time.Millisecond
 	return s
 }
 
@@ -545,17 +548,92 @@ func TestSnapshot_ResumeLostToADroppedConsoleIsOwedAndPaidOnReconnect(t *testing
 	}
 }
 
-// A resume the server answers with "nothing is held" settles the debt too:
-// that is what a server that restarted in the meantime says.
-func TestSnapshot_NothingHeldSettlesAnOwedResume(t *testing.T) {
+// scriptedResumeConsole answers each resume from a list, the last repeating,
+// so a test can say "refused three times, then confirmed".
+type scriptedResumeConsole struct {
+	fakeSaveConsole
+	resumes []string
+}
+
+func (f *scriptedResumeConsole) SendCommand(ctx context.Context, cmd string) (string, error) {
+	if cmd != "save resume" {
+		return f.fakeSaveConsole.SendCommand(ctx, cmd)
+	}
+	_, _ = f.fakeSaveConsole.SendCommand(ctx, cmd) // record it
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := f.resumes[0]
+	if len(f.resumes) > 1 {
+		f.resumes = f.resumes[1:]
+	}
+	return out, nil
+}
+
+// 2026-11-22: the hold got "A previous save has not been completed." for its
+// queries and for its resume. The bridge read that as "nothing is held",
+// cleared its debt, raised nothing, and saving stayed off for over an hour
+// until the volume filled with unsaved-change files. An unfinished-save answer
+// is not a resume: the debt stays, new snapshots stay refused, and the age of
+// the pause is exposed.
+func TestSnapshot_UnfinishedSaveAnswerIsNotAConfirmedResume(t *testing.T) {
+	worlds, _ := snapshotFixture(t)
+	console := &scriptedResumeConsole{
+		fakeSaveConsole: fakeSaveConsole{hold: outNotReady, queries: []string{outNotReady}},
+		resumes:         []string{outNotReady},
+	}
+	s := testSnapshotter(console, worlds)
+	mux := snapshotMux(s)
+
+	if rec := postSnapshot(t, mux, `{}`); rec.Code != http.StatusGatewayTimeout {
+		t.Fatalf("status = %d, want 504 (the save never finished)", rec.Code)
+	}
+	if !s.resumeOwed() {
+		t.Fatal("an unfinished-save answer cleared the debt; the pause may still be in force")
+	}
+	if got := console.count("save resume"); got < 2 {
+		t.Errorf("resume was sent %d times, want it retried", got)
+	}
+
+	holds := console.count("save hold")
+	if rec := postSnapshot(t, mux, `{}`); rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("snapshot while the resume is unconfirmed = %d, want 503", rec.Code)
+	}
+	if console.count("save hold") != holds {
+		t.Error("a second hold was sent on top of a pause that may still be in force")
+	}
+
+	s.owedSince.Store(time.Now().Add(-90 * time.Minute).UnixNano())
+	s.publishHoldAge()
+	if got := testutil.ToFloat64(metricSnapshotHoldActiveSeconds); got < 90*60 {
+		t.Errorf("hold_active_seconds = %v, want at least 5400", got)
+	}
+
+	// The server finishes its save and takes the resume.
+	console.mu.Lock()
+	console.resumes = []string{outResumed}
+	console.mu.Unlock()
+	s.settle()
+	if s.resumeOwed() {
+		t.Fatal("the server confirmed the resume and the debt is still owed")
+	}
+	if got := testutil.ToFloat64(metricSnapshotHoldActiveSeconds); got != 0 {
+		t.Errorf("hold_active_seconds = %v after the resume, want 0", got)
+	}
+}
+
+// A refusal followed by the real confirmation inside one call settles it.
+func TestSnapshot_ResumeRetriedPastUnfinishedSaveAnswers(t *testing.T) {
 	worlds, queryOut := snapshotFixture(t)
-	console := &fakeSaveConsole{hold: outSaving, queries: []string{queryOut}, resume: outNotReady}
+	console := &scriptedResumeConsole{
+		fakeSaveConsole: fakeSaveConsole{hold: outSaving, queries: []string{queryOut}},
+		resumes:         []string{outNotReady, outNotReady, outResumed},
+	}
 	s := testSnapshotter(console, worlds)
 
 	if rec := postSnapshot(t, snapshotMux(s), `{}`); rec.Code != http.StatusOK {
 		t.Fatalf("status = %d", rec.Code)
 	}
-	if s.resumeOwed() || console.count("save resume") != 1 {
+	if s.resumeOwed() || console.count("save resume") != 3 {
 		t.Errorf("owed=%v after %v", s.resumeOwed(), console.commands())
 	}
 }

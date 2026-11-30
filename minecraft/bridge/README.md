@@ -256,12 +256,28 @@ The response is a tar stream:
 
 A world left paused keeps every change in memory. So from the moment a
 `save hold` may have reached the server, a resume is owed, and it stays owed
-until the server answers `Changes to the world are resumed.` or
-`A previous save has not been completed.` (what it says when nothing is
-paused, for instance after a restart). If the console connection drops first,
-the bridge retries every few seconds once it is back, and refuses new
-snapshots in the meantime. `mc_console_bridge_snapshot_resume_owed` is 1 for
-as long as that lasts; it should never stay 1 for more than a few seconds.
+until the server answers `Changes to the world are resumed.` Nothing else
+confirms it. `A previous save has not been completed.` is what a server with
+nothing paused says, but also what a server whose hold is still in force says
+while an earlier save is unfinished (2026-11-22: saving stayed off for over an
+hour behind that answer), so it counts as unconfirmed. The bridge retries the
+resume with a doubling wait, then once every 5 seconds from the settle loop, and
+refuses new snapshots in the meantime. If the console connection drops first
+it retries once the connection is back.
+
+| Metric | Meaning |
+|---|---|
+| `mc_console_bridge_snapshot_resume_owed` | 1 while a pause may still be in place; the hold-wedge watchdog reads it |
+| `mc_console_bridge_snapshot_hold_active_seconds` | Age of the oldest unconfirmed pause, 0 when none (refreshed every 5 s). A snapshot's own pause is capped by `SNAPSHOT_MAX_HOLD_MS`, so anything well past that is stuck. The chart's `JdwillmsenMinecraftSaveResumeOwed` alert reads `resume_owed`, which stays 1 through this answer, so it now fires for the 2026-11-22 sequence |
+| `mc_console_bridge_snapshot_resume_unconfirmed_total` | Resume attempts answered with anything but the resumed line |
+
+A pause that only ever gets the unfinished-save answer stays owed, including
+when the server restarted and there is in fact nothing held: the bridge cannot
+tell the two apart, and a manual `save resume` does not help, because a
+server holding nothing gives the bridge the same answer. A person confirms
+from the server log that saving is on (the resumed line, or a `save resume`
+that prints it), and only then restarts the bridge container to clear the
+debt. Restarting it while the pause is still in force throws the debt away.
 
 Only whole lines in the server's own log format count as its answers. The
 console also carries script output and player names, and a line that merely
