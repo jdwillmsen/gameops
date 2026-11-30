@@ -983,7 +983,7 @@ the units' own.
 | `crew_fleet_unit_dimension` | gauge | `world`, `unit` | The dimension at the last poll: `0` overworld, `1` nether, `2` end, `3` any other id. Absent while offline or before the unit knows where it is, so a gap is never the overworld |
 | `crew_fleet_position_samples_dropped_total` | counter | `world`, `dim`, `store` | Position samples the heat grid (`store="heat"`) or the replay recorder (`store="replay"`) skipped because the unit stood outside the overworld, by `dim` (`nether`, `end`, `other`) |
 | `crew_prune_rows_total` | counter | `table` | Rows the daily retention prune deleted, by `table` (`event`, `work`, `position`); a pass that failed part way still counts what it removed |
-| `crew_prune_failures_total` | counter | `table` | Prune passes that ended in an error. A failed pass retries after an hour; the `CrewControlPruneFailing` rule in the crew-lab chart fires when the retry fails too |
+| `crew_prune_failures_total` | counter | `table` | Prune passes that ended in an error. A failed pass retries after an hour; the `JdwillmsenCrewControlPruneFailing` rule in the crew-lab chart (jdw-deployments) fires when the retry fails too, once that chart change is deployed |
 | `crew_prune_last_run_ok` | gauge | `table` | 1 when the latest prune pass finished, 0 when it failed; absent until the first pass after a start |
 | `crew_prune_last_success_timestamp_seconds` | gauge | `table` | Unix time of the latest prune pass that finished |
 | `crew_fleet_gathered_items_total` | counter | `world`, `unit`, `class` | Items the unit's inventory gained while its task was a gathering one, by item class (below). Withdrawals and crafts are never counted; a unit's first sight, an offline gap or a death only set a baseline |
