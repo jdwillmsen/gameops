@@ -23,15 +23,18 @@ import (
 )
 
 // What the server answers the save commands with, as Bedrock Dedicated
-// Server 1.26.52 prints them. Checked against a live server: a resume takes
-// effect even milliseconds into a hold, while the save is still running, and
-// saveNothingHeld is what a resume (or a query) gets when nothing is paused.
-// So either saveResumed or saveNothingHeld after a resume means saving is on.
+// Server 1.26.52 prints them. A resume takes effect even milliseconds into a
+// hold, while the save is still running, and answers saveResumed.
+//
+// saveNotFinished proves nothing. A server with nothing paused says it, but so
+// does one whose hold is still in force while an earlier save is unfinished:
+// on 2026-11-22 a hold got that answer to both its queries and its resume, and
+// saving stayed off for over an hour. Only saveResumed confirms a resume.
 const (
 	saveReady       = "Data saved. Files are now ready to be copied."
 	saveHeld        = "The command is already running"
 	saveResumed     = "Changes to the world are resumed."
-	saveNothingHeld = "A previous save has not been completed."
+	saveNotFinished = "A previous save has not been completed."
 )
 
 // Entry names the stream adds around the world files. A world file can never
@@ -59,6 +62,14 @@ var (
 	metricSnapshotResumeOwed = promauto.NewGauge(prometheus.GaugeOpts{
 		Name: "mc_console_bridge_snapshot_resume_owed",
 		Help: "1 while a snapshot's pause may still be in place because its resume has not been confirmed.",
+	})
+	metricSnapshotHoldActiveSeconds = promauto.NewGauge(prometheus.GaugeOpts{
+		Name: "mc_console_bridge_snapshot_hold_active_seconds",
+		Help: "Seconds since the oldest pause that is still unconfirmed as resumed was started; 0 when none is owed. Refreshed every 5 seconds.",
+	})
+	metricSnapshotResumeUnconfirmed = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "mc_console_bridge_snapshot_resume_unconfirmed_total",
+		Help: "Resume attempts the server answered with something other than the resumed line, such as an unfinished-save refusal.",
 	})
 )
 
@@ -108,13 +119,19 @@ type snapshotter struct {
 	maxHold      time.Duration
 	readyTimeout time.Duration
 	queryEvery   time.Duration
-	resumeEvery  time.Duration
+	// resumeEvery is the first wait between resume attempts; it doubles up to
+	// resumeMaxEvery.
+	resumeEvery    time.Duration
+	resumeMaxEvery time.Duration
 	// commandBudget bounds one console command, on a clock of its own.
 	commandBudget time.Duration
 
-	busy   sync.Mutex
-	owed   atomic.Bool
-	closed atomic.Bool
+	busy sync.Mutex
+	owed atomic.Bool
+	// owedSince is when the current debt began, in unix nanoseconds; 0 when
+	// nothing is owed.
+	owedSince atomic.Int64
+	closed    atomic.Bool
 	// stop ends when the bridge is shutting down; it cuts short any snapshot
 	// in flight so its resume is sent while the console is still connected.
 	stop       context.Context
@@ -124,16 +141,17 @@ type snapshotter struct {
 func newSnapshotter(console commandSender, worldsDir string, maxHold time.Duration, logger *slog.Logger) *snapshotter {
 	stop, cancel := context.WithCancel(context.Background())
 	return &snapshotter{
-		console:       console,
-		worldsDir:     worldsDir,
-		logger:        logger,
-		maxHold:       maxHold,
-		readyTimeout:  30 * time.Second,
-		queryEvery:    500 * time.Millisecond,
-		resumeEvery:   2 * time.Second,
-		commandBudget: 10 * time.Second,
-		stop:          stop,
-		cancelStop:    cancel,
+		console:        console,
+		worldsDir:      worldsDir,
+		logger:         logger,
+		maxHold:        maxHold,
+		readyTimeout:   30 * time.Second,
+		queryEvery:     500 * time.Millisecond,
+		resumeEvery:    2 * time.Second,
+		resumeMaxEvery: 16 * time.Second,
+		commandBudget:  10 * time.Second,
+		stop:           stop,
+		cancelStop:     cancel,
 	}
 }
 
@@ -211,9 +229,23 @@ func (s *snapshotter) send(cmd string) (string, error) {
 func (s *snapshotter) setOwed(owed bool) {
 	s.owed.Store(owed)
 	if owed {
+		s.owedSince.CompareAndSwap(0, time.Now().UnixNano())
 		metricSnapshotResumeOwed.Set(1)
 	} else {
+		s.owedSince.Store(0)
 		metricSnapshotResumeOwed.Set(0)
+		metricSnapshotHoldActiveSeconds.Set(0)
+	}
+}
+
+// publishHoldAge refreshes the age gauge. It is polled rather than computed at
+// scrape time so the gauge stays a plain value that tests and the watchdog
+// read the same way.
+func (s *snapshotter) publishHoldAge() {
+	if since := s.owedSince.Load(); since != 0 {
+		metricSnapshotHoldActiveSeconds.Set(time.Since(time.Unix(0, since)).Seconds())
+	} else {
+		metricSnapshotHoldActiveSeconds.Set(0)
 	}
 }
 
@@ -309,13 +341,20 @@ func (s *snapshotter) waitReady(ctx context.Context) ([]snapshotFile, error) {
 	}
 }
 
-// resume turns saving back on and reports whether the server confirmed it.
-// An unconfirmed resume stays owed; settle keeps trying.
-func (s *snapshotter) resume() bool {
-	const attempts = 5
+// resume turns saving back on and reports whether the server confirmed it,
+// by printing the resumed line. Anything else, including the unfinished-save
+// refusal, leaves the debt in place and is retried with a growing wait; settle
+// keeps trying after that.
+func (s *snapshotter) resume() bool { return s.resumeTries(5) }
+
+// resumeTries is resume with a bound on the attempts. The settle loop makes
+// one per tick, so a debt that will not clear costs a command every few
+// seconds rather than a burst with sleeps that stall the loop.
+func (s *snapshotter) resumeTries(attempts int) bool {
+	wait := s.resumeEvery
 	for i := range attempts {
 		out, err := s.send("save resume")
-		if err == nil && (said(out, saveResumed) || said(out, saveNothingHeld)) {
+		if err == nil && said(out, saveResumed) {
 			s.setOwed(false)
 			return true
 		}
@@ -325,8 +364,22 @@ func (s *snapshotter) resume() bool {
 			s.logger.Warn("save resume could not be sent: console not connected; it stays owed")
 			return false
 		}
-		s.logger.Warn("save resume not confirmed, retrying", "attempt", i+1, "error", err)
-		time.Sleep(s.resumeEvery)
+		metricSnapshotResumeUnconfirmed.Inc()
+		if err == nil && said(out, saveNotFinished) {
+			s.logger.Warn("save resume answered with the unfinished-save refusal, which does not confirm a resume; retrying", "attempt", i+1)
+		} else {
+			s.logger.Warn("save resume not confirmed, retrying", "attempt", i+1, "error", err)
+		}
+		if i == attempts-1 {
+			break
+		}
+		// Not a plain sleep: on shutdown the remaining attempts go out at once
+		// while the console is still connected.
+		select {
+		case <-s.stop.Done():
+		case <-time.After(wait):
+		}
+		wait = min(wait*2, s.resumeMaxEvery)
 	}
 	s.logger.Error("save resume was never confirmed; world saving may still be paused")
 	return false
@@ -338,7 +391,7 @@ func (s *snapshotter) settle() {
 		return
 	}
 	defer s.busy.Unlock()
-	if s.owed.Load() && s.resume() {
+	if s.owed.Load() && s.resumeTries(1) {
 		s.logger.Info("owed save resume confirmed")
 	}
 }
@@ -352,6 +405,7 @@ func (s *snapshotter) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			s.publishHoldAge()
 			s.settle()
 		}
 	}
