@@ -32,6 +32,7 @@ func main() {
 
 	console := NewConsole(cfg.ConsoleAddr, cfg.ConsolePassword, cfg.ConsoleOrigin, cfg.CommandTimeout, logger)
 	snapshots := newSnapshotter(console, filepath.Join(cfg.DataDir, "worlds"), cfg.SnapshotMaxHold, logger)
+	console.OnLine = snapshots.noteLine
 	var wg sync.WaitGroup
 	wg.Add(2)
 	go func() {

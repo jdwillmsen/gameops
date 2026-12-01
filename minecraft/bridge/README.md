@@ -271,13 +271,14 @@ it retries once the connection is back.
 | `mc_console_bridge_snapshot_hold_active_seconds` | Age of the oldest unconfirmed pause, 0 when none (refreshed every 5 s). A snapshot's own pause is capped by `SNAPSHOT_MAX_HOLD_MS`, so anything well past that is stuck. The chart's `JdwillmsenMinecraftSaveResumeOwed` alert reads `resume_owed`, which stays 1 through this answer, so it now fires for the 2026-11-22 sequence |
 | `mc_console_bridge_snapshot_resume_unconfirmed_total` | Resume attempts answered with anything but the resumed line |
 
-A pause that only ever gets the unfinished-save answer stays owed, including
-when the server restarted and there is in fact nothing held: the bridge cannot
-tell the two apart, and a manual `save resume` does not help, because a
-server holding nothing gives the bridge the same answer. A person confirms
-from the server log that saving is on (the resumed line, or a `save resume`
-that prints it), and only then restarts the bridge container to clear the
-debt. Restarting it while the pause is still in force throws the debt away.
+A server holding nothing gives the same unfinished-save answer, so asking
+cannot tell a stale debt from a live pause. The bridge also reads every
+console line, replayed history included, and pays the debt without asking
+when the server logs, with a timestamp later than the pause began, either
+"Changes to the world are resumed." (a resume sent by anyone) or
+"Server started." (a new process, which holds nothing). So a debt left by a
+server-only restart clears by itself, and a person clears any other one by
+running `save resume` from the console once the server has finished saving.
 
 Only whole lines in the server's own log format count as its answers. The
 console also carries script output and player names, and a line that merely
