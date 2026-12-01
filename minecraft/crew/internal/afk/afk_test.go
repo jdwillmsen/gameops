@@ -253,16 +253,53 @@ func TestStowSlotUpdateAndOtherWindowsIgnored(t *testing.T) {
 	items.Content[4] = protocol.ItemInstance{}
 	f.r.Apply(items)
 	f.idle(t)
-	f.r.Apply(&packet.InventorySlot{WindowID: protocol.WindowIDInventory, Slot: 4, NewItem: item(9)})
 	f.r.Apply(&packet.InventorySlot{WindowID: protocol.WindowIDInventory, Slot: 2})
 	f.advance(stowEvery)
 	f.idle(t)
 	if len(f.a.selects) != 1 {
-		t.Fatalf("a slot update alone re-ran a finished stow: %v", f.a.selects)
+		t.Fatalf("freeing a slot outside the hand re-ran a finished stow: %v", f.a.selects)
 	}
 	// The server puts an item in the unit's hand: stow again, to the slot
 	// that is empty now.
 	f.r.Apply(&packet.MobEquipment{EntityRuntimeID: selfRuntime, NewItem: item(9), HotBarSlot: 4})
+	f.idle(t)
+	if len(f.a.selects) != 2 || f.a.selects[1] != 2 {
+		t.Fatalf("selects = %v, want a re-stow to slot 2", f.a.selects)
+	}
+}
+
+// A give or a pickup fills the selected slot with an InventorySlot and no
+// MobEquipment, as BDS 1.26.60 does; the unit must not keep holding it.
+func TestStowAgainWhenASlotUpdateFillsTheHand(t *testing.T) {
+	f := newFixture(Config{Stow: true})
+	f.r.Apply(content(item(1)))
+	f.idle(t)
+	if len(f.a.selects) != 1 || f.a.selects[0] != 1 {
+		t.Fatalf("selects = %v, want [1]", f.a.selects)
+	}
+	f.r.Apply(&packet.InventorySlot{WindowID: protocol.WindowIDInventory, Slot: 5, NewItem: item(7)})
+	f.advance(stowEvery)
+	f.idle(t)
+	if len(f.a.selects) != 1 {
+		t.Fatalf("an item outside the hand re-ran the stow: %v", f.a.selects)
+	}
+	f.r.Apply(&packet.InventorySlot{WindowID: protocol.WindowIDInventory, Slot: 1, NewItem: item(9)})
+	f.idle(t)
+	if len(f.a.selects) != 2 || f.a.selects[1] != 2 {
+		t.Fatalf("selects = %v, want a re-stow to slot 2", f.a.selects)
+	}
+	if !f.r.selectedEmpty() {
+		t.Fatal("the unit still holds the item")
+	}
+}
+
+// A refresh that shows the hand full asks for a stow too.
+func TestStowAgainWhenARefreshFillsTheHand(t *testing.T) {
+	f := newFixture(Config{Stow: true})
+	f.r.Apply(content(item(1)))
+	f.idle(t)
+	f.r.Apply(content(item(1), item(9)))
+	f.advance(stowEvery)
 	f.idle(t)
 	if len(f.a.selects) != 2 || f.a.selects[1] != 2 {
 		t.Fatalf("selects = %v, want a re-stow to slot 2", f.a.selects)
