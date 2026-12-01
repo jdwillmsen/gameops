@@ -135,10 +135,12 @@ type snapshotter struct {
 	// log line proving saving is on: a resume answered by anyone, or a fresh
 	// server process. One later than heldAt pays the debt without asking.
 	savingOnAt atomic.Int64
-	// heldAt is when the server had answered the latest hold, in unix
-	// nanoseconds. Not owedSince: that is taken before the hold is sent, and a
-	// resume the server printed while the hold queued behind another command
-	// came before the pause it would otherwise pay.
+	// heldAt is when the latest hold had certainly reached the server, in unix
+	// nanoseconds: once its first save query is answered, since the server
+	// runs commands in order. Not owedSince: that is taken before the hold is
+	// sent, and a resume the server printed while the hold queued behind
+	// another command, or while a slow server had not answered it yet, came
+	// before the pause it would otherwise pay.
 	heldAt atomic.Int64
 	closed atomic.Bool
 	// stop ends when the bridge is shutting down; it cuts short any snapshot
@@ -372,10 +374,13 @@ func (s *snapshotter) hold(ctx context.Context) (files []snapshotFile, release f
 // copy's ground from under it.
 func (s *snapshotter) waitReady(ctx context.Context) ([]snapshotFile, error) {
 	deadline := time.Now().Add(s.readyTimeout)
-	for {
+	for first := true; ; first = false {
 		out, err := s.send("save query")
 		if err != nil {
 			return nil, fmt.Errorf("save query: %w", err)
+		}
+		if first {
+			s.heldAt.Store(time.Now().UnixNano())
 		}
 		if said(out, saveHeld) {
 			return nil, errHoldActive
