@@ -114,6 +114,9 @@ type Console struct {
 
 	Events *EventLog
 	Script *ScriptLog
+	// OnLine, when set before Run, sees every server line that is not a map
+	// record, replayed history included.
+	OnLine func(line string)
 }
 
 func NewConsole(addr, password, origin string, commandTimeout time.Duration, logger *slog.Logger) *Console {
@@ -315,6 +318,7 @@ func (c *Console) ingestEvents(msg wsMessage) {
 			if isScriptRecord(line) {
 				continue
 			}
+			c.noteLine(line)
 			c.Events.IngestBackfill(line, now)
 		}
 	case "stdout", "stderr":
@@ -336,8 +340,15 @@ func (c *Console) ingestEvents(msg wsMessage) {
 			if c.Script.Ingest(line, now) {
 				continue
 			}
+			c.noteLine(line)
 			c.Events.Ingest(line, now)
 		}
+	}
+}
+
+func (c *Console) noteLine(line string) {
+	if c.OnLine != nil {
+		c.OnLine(line)
 	}
 }
 

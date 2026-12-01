@@ -131,7 +131,11 @@ type snapshotter struct {
 	// owedSince is when the current debt began, in unix nanoseconds; 0 when
 	// nothing is owed.
 	owedSince atomic.Int64
-	closed    atomic.Bool
+	// savingOnAt is the server's own time, in unix nanoseconds, of the latest
+	// log line proving saving is on: a resume answered by anyone, or a fresh
+	// server process. One later than owedSince pays the debt without asking.
+	savingOnAt atomic.Int64
+	closed     atomic.Bool
 	// stop ends when the bridge is shutting down; it cuts short any snapshot
 	// in flight so its resume is sent while the console is still connected.
 	stop       context.Context
@@ -251,6 +255,45 @@ func (s *snapshotter) publishHoldAge() {
 
 func (s *snapshotter) resumeOwed() bool { return s.owed.Load() }
 
+// savingOnLine matches the two server lines that prove saving is on, with the
+// server's time on them: "[2026-12-01 06:00:00:123 INFO] Server started.".
+var savingOnLine = regexp.MustCompile(`^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}):(\d{1,3}) [A-Z]+\] (?:Changes to the world are resumed\.|Server started\.)$`)
+
+// noteLine reads every console line, live or replayed, for proof that saving
+// is on. A debt can outlive what it was owed for: after a server-only restart,
+// or a person resuming from the console, the server answers every later
+// resume with the unfinished-save refusal, so asking cannot clear it. The
+// server's own timestamp, not arrival, orders the line against the debt, so a
+// line replayed from before the pause proves nothing.
+func (s *snapshotter) noteLine(line string) {
+	m := savingOnLine.FindStringSubmatch(strings.TrimSpace(strings.ReplaceAll(line, "\r", "")))
+	if m == nil {
+		return
+	}
+	at, err := time.ParseInLocation(serverTimeLayout, m[1], time.UTC)
+	if err != nil {
+		return
+	}
+	ms, err := strconv.Atoi(m[2])
+	if err != nil {
+		return
+	}
+	n := at.Add(time.Duration(ms) * time.Millisecond).UnixNano()
+	for {
+		cur := s.savingOnAt.Load()
+		if n <= cur || s.savingOnAt.CompareAndSwap(cur, n) {
+			return
+		}
+	}
+}
+
+// savingOnSinceOwed reports whether the server has shown saving on since the
+// debt began.
+func (s *snapshotter) savingOnSinceOwed() bool {
+	since := s.owedSince.Load()
+	return since != 0 && s.savingOnAt.Load() > since
+}
+
 // hold pauses saving and returns the consistent file set. The caller must
 // call the returned release exactly once; it resumes saving.
 func (s *snapshotter) hold(ctx context.Context) (files []snapshotFile, release func(), err error) {
@@ -351,6 +394,11 @@ func (s *snapshotter) resume() bool { return s.resumeTries(5) }
 // one per tick, so a debt that will not clear costs a command every few
 // seconds rather than a burst with sleeps that stall the loop.
 func (s *snapshotter) resumeTries(attempts int) bool {
+	if s.savingOnSinceOwed() {
+		s.logger.Info("the server showed saving on since the pause began; the owed resume is paid")
+		s.setOwed(false)
+		return true
+	}
 	wait := s.resumeEvery
 	for i := range attempts {
 		out, err := s.send("save resume")
