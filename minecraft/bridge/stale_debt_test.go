@@ -167,11 +167,14 @@ func TestSnapshot_FutureStampedLineProvesNothing(t *testing.T) {
 // saving on, so the release has nothing left to pay.
 func TestSnapshot_ResumeSeenDuringOurHoldPaysItsRelease(t *testing.T) {
 	worlds, queryOut := snapshotFixture(t)
-	fc := &fakeSaveConsole{hold: outSaving, queries: []string{queryOut}, resume: outNotReady}
+	fc := &fakeSaveConsole{hold: outSaving, queries: []string{outSaving, queryOut}, resume: outNotReady}
 	s := testSnapshotter(fc, worlds)
+	queries := 0
 	fc.onQuery = func() {
-		time.Sleep(2 * time.Millisecond)
-		s.noteLine(serverStamped(time.Now(), "Changes to the world are resumed."))
+		if queries++; queries == 2 {
+			time.Sleep(2 * time.Millisecond)
+			s.noteLine(serverStamped(time.Now(), "Changes to the world are resumed."))
+		}
 	}
 	if rec := postSnapshot(t, snapshotMux(s), `{}`); rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
@@ -190,5 +193,26 @@ func TestConsole_StartLineReachesTheSnapshotterAndPaysTheDebt(t *testing.T) {
 	s.settle()
 	if s.resumeOwed() {
 		t.Fatal("a live server start line did not pay the debt")
+	}
+}
+
+// A slow server answers nothing to the hold within the collect window, so the
+// send returning does not mean the hold is in force; the first answered query
+// does.
+func TestSnapshot_ResumeBeforeAnUnansweredHoldWasHandledDoesNotPayIt(t *testing.T) {
+	worlds, queryOut := snapshotFixture(t)
+	fc := &fakeSaveConsole{hold: "", queries: []string{queryOut}, resume: outResumed}
+	s := testSnapshotter(fc, worlds)
+	fc.onQuery = func() {
+		// Past the hold's send by more than the stamp's millisecond grain.
+		time.Sleep(3 * time.Millisecond)
+		s.noteLine(serverStamped(time.Now(), "Changes to the world are resumed."))
+		time.Sleep(2 * time.Millisecond)
+	}
+	if rec := postSnapshot(t, snapshotMux(s), `{}`); rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if fc.count("save resume") != 1 {
+		t.Fatalf("sent %v; a resume printed before the hold was handled paid it", fc.commands())
 	}
 }
