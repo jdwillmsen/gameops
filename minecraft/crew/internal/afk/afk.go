@@ -362,6 +362,9 @@ func (r *Reflex) stow(a skill.Actuator) {
 		return
 	}
 	r.selected = byte(slot)
+	// The lock was released for the send, so a fill of this slot in that
+	// window was checked against the old selection.
+	r.rearmIfHolding()
 	r.mu.Unlock()
 	r.log.Info("stow_sent", map[string]any{"slot": slot})
 }
