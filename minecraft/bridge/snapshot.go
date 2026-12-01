@@ -133,9 +133,14 @@ type snapshotter struct {
 	owedSince atomic.Int64
 	// savingOnAt is the server's own time, in unix nanoseconds, of the latest
 	// log line proving saving is on: a resume answered by anyone, or a fresh
-	// server process. One later than owedSince pays the debt without asking.
+	// server process. One later than heldAt pays the debt without asking.
 	savingOnAt atomic.Int64
-	closed     atomic.Bool
+	// heldAt is when the server had answered the latest hold, in unix
+	// nanoseconds. Not owedSince: that is taken before the hold is sent, and a
+	// resume the server printed while the hold queued behind another command
+	// came before the pause it would otherwise pay.
+	heldAt atomic.Int64
+	closed atomic.Bool
 	// stop ends when the bridge is shutting down; it cuts short any snapshot
 	// in flight so its resume is sent while the console is still connected.
 	stop       context.Context
@@ -279,6 +284,12 @@ func (s *snapshotter) noteLine(line string) {
 		return
 	}
 	n := at.Add(time.Duration(ms) * time.Millisecond).UnixNano()
+	// A stamp from the future would pay every later pause until this process
+	// restarts: a script printing a forged line, or a server clock that is not
+	// UTC. The allowance covers the line's own trip to the bridge.
+	if n > time.Now().Add(savingOnFutureSlack).UnixNano() {
+		return
+	}
 	for {
 		cur := s.savingOnAt.Load()
 		if n <= cur || s.savingOnAt.CompareAndSwap(cur, n) {
@@ -287,11 +298,13 @@ func (s *snapshotter) noteLine(line string) {
 	}
 }
 
-// savingOnSinceOwed reports whether the server has shown saving on since the
-// debt began.
+const savingOnFutureSlack = 2 * time.Second
+
+// savingOnSinceOwed reports whether the server has shown saving on since it
+// answered the hold the debt is for.
 func (s *snapshotter) savingOnSinceOwed() bool {
-	since := s.owedSince.Load()
-	return since != 0 && s.savingOnAt.Load() > since
+	held := s.heldAt.Load()
+	return s.owed.Load() && held != 0 && s.savingOnAt.Load() > held
 }
 
 // hold pauses saving and returns the consistent file set. The caller must
@@ -318,6 +331,7 @@ func (s *snapshotter) hold(ctx context.Context) (files []snapshotFile, release f
 	started := time.Now()
 	s.setOwed(true)
 	out, err := s.send("save hold")
+	s.heldAt.Store(time.Now().UnixNano())
 	switch {
 	case errors.Is(err, ErrNotConnected):
 		// Nothing was written to the console.
