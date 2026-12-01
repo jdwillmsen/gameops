@@ -274,7 +274,8 @@ it retries once the connection is back.
 A server holding nothing gives the same unfinished-save answer, so asking
 cannot tell a stale debt from a live pause. The bridge also reads every
 console line, replayed history included, and pays the debt without asking
-when the server logs, with a timestamp later than the pause began, either
+when the server logs, stamped after it answered the hold and not ahead of
+the bridge's clock, either
 "Changes to the world are resumed." (a resume sent by anyone) or
 "Server started." (a new process, which holds nothing). So a debt left by a
 server-only restart clears by itself, and a person clears any other one by

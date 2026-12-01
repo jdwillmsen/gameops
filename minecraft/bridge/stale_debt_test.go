@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"testing"
@@ -115,5 +116,79 @@ func TestConsole_OnLineSeesHistoryAndLiveLinesButNotMapRecords(t *testing.T) {
 	}
 	if fmt.Sprint(seen) != fmt.Sprint(want) {
 		t.Errorf("OnLine saw %q, want %q", seen, want)
+	}
+}
+
+// holdRacingConsole has the server print another job's resume while our hold
+// waits behind some other console command.
+type holdRacingConsole struct {
+	*fakeSaveConsole
+	s *snapshotter
+}
+
+func (r *holdRacingConsole) SendCommand(ctx context.Context, cmd string) (string, error) {
+	if cmd == "save hold" {
+		time.Sleep(5 * time.Millisecond)
+		r.s.noteLine(serverStamped(time.Now(), "Changes to the world are resumed."))
+	}
+	return r.fakeSaveConsole.SendCommand(ctx, cmd)
+}
+
+// The debt is recorded before the hold is sent; a resume printed in between
+// came before our pause and must not pay it.
+func TestSnapshot_ResumePrintedBeforeOurHoldTookEffectDoesNotPayIt(t *testing.T) {
+	worlds, queryOut := snapshotFixture(t)
+	fc := &fakeSaveConsole{hold: outSaving, queries: []string{queryOut}, resume: outResumed}
+	rc := &holdRacingConsole{fakeSaveConsole: fc}
+	s := testSnapshotter(rc, worlds)
+	rc.s = s
+	if rec := postSnapshot(t, snapshotMux(s), `{}`); rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if fc.count("save resume") != 1 {
+		t.Fatalf("sent %v; our hold was released without its own resume", fc.commands())
+	}
+}
+
+func TestSnapshot_FutureStampedLineProvesNothing(t *testing.T) {
+	worlds, queryOut := snapshotFixture(t)
+	fc := &fakeSaveConsole{hold: outSaving, queries: []string{queryOut}, resume: outResumed}
+	s := testSnapshotter(fc, worlds)
+	s.noteLine("[2099-01-01 00:00:00:000 INFO] Server started.")
+	if rec := postSnapshot(t, snapshotMux(s), `{}`); rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if fc.count("save resume") != 1 {
+		t.Fatalf("sent %v; a future-stamped line skipped a live hold's resume", fc.commands())
+	}
+}
+
+// Bedrock has one global hold: a resume from anyone during our snapshot turns
+// saving on, so the release has nothing left to pay.
+func TestSnapshot_ResumeSeenDuringOurHoldPaysItsRelease(t *testing.T) {
+	worlds, queryOut := snapshotFixture(t)
+	fc := &fakeSaveConsole{hold: outSaving, queries: []string{queryOut}, resume: outNotReady}
+	s := testSnapshotter(fc, worlds)
+	fc.onQuery = func() {
+		time.Sleep(2 * time.Millisecond)
+		s.noteLine(serverStamped(time.Now(), "Changes to the world are resumed."))
+	}
+	if rec := postSnapshot(t, snapshotMux(s), `{}`); rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if s.resumeOwed() {
+		t.Fatal("a resume seen after our hold was answered left the debt owed")
+	}
+}
+
+// The wiring main.go sets up: console lines reach the snapshotter.
+func TestConsole_StartLineReachesTheSnapshotterAndPaysTheDebt(t *testing.T) {
+	s, _ := owedForever(t)
+	c := NewConsole("", "", "", time.Second, testLogger())
+	c.OnLine = s.noteLine
+	c.ingestEvents(wsMessage{Type: "stdout", Data: serverStamped(time.Now(), "Server started.") + "\n"})
+	s.settle()
+	if s.resumeOwed() {
+		t.Fatal("a live server start line did not pay the debt")
 	}
 }
