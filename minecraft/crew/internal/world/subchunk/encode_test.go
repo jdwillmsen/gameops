@@ -30,6 +30,11 @@ func (hashRegistry) RuntimeIDToHash(r uint32) (uint32, bool)                { re
 func (hashRegistry) StateToRuntimeID(string, map[string]any) (uint32, bool) { return 0, false }
 func (hashRegistry) RuntimeIDToState(uint32) (string, map[string]any, bool) { return "", nil, false }
 
+// DefaultProperties reports no defaults because only the disk (NBT) palette
+// fills in missing state properties; these tests go through the network
+// encoding, which carries raw runtime IDs and never consults them.
+func (hashRegistry) DefaultProperties(string) (map[string]any, bool) { return nil, false }
+
 // airHash has the top bit set so that every palette entry in these tests
 // exercises the sign handling of the varint encoding.
 const airHash uint32 = 0xF0000001
