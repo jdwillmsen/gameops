@@ -143,7 +143,7 @@ done
 # command, so an untagged reply to someone else's command in the same window
 # still counts.
 errors=$(server_logs "$started" |
-  awk -v end="at $mx,318,$mz" '!done { print } index($0, end) { done = 1 }' |
+  awk -v end="at $mx,318,$mz." '!done { print } index($0, end) { done = 1 }' |
   grep -a 'ERROR\] [^[]' |
   grep -cv -e '] 0 blocks filled' -e 'outside of the world' -e 'already exists' -e 'No targets matched selector' -e 'Feature could not be placed' || true)
 echo "courses.sh: built $field ($lines commands, $errors errors)"
