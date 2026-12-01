@@ -221,6 +221,7 @@ func (r *Reflex) Apply(pk packet.Packet) {
 			r.occupied[i] = i < len(m.Content) && m.Content[i].Stack.ItemType.NetworkID != 0
 		}
 		r.known = true
+		r.rearmIfHolding()
 		// A whole-inventory refresh can free a slot as a single-slot update
 		// does, and a blocked stow must hear about either.
 		if r.blocked {
@@ -240,6 +241,9 @@ func (r *Reflex) Apply(pk packet.Packet) {
 		r.occupied[m.Slot] = m.NewItem.Stack.ItemType.NetworkID != 0
 		if r.blocked && !r.occupied[m.Slot] {
 			r.blocked, r.pending = false, true
+		}
+		if uint32(r.selected) == m.Slot {
+			r.rearmIfHolding()
 		}
 		r.mu.Unlock()
 	case *packet.MobEquipment:
@@ -304,6 +308,16 @@ func (r *Reflex) emit(kind string, f map[string]any) {
 	f["suppressed"] = r.held[kind]
 	r.held[kind] = 0
 	r.log.Info(kind, f)
+}
+
+// rearmIfHolding asks for a stow when the selected slot holds an item. BDS
+// fills a slot with a give or a pickup through InventorySlot alone, with no
+// MobEquipment, and a pickup lands in the first empty slot: the one the last
+// stow selected. mu must be held.
+func (r *Reflex) rearmIfHolding() {
+	if int(r.selected) < hotbarSize && r.occupied[r.selected] && !r.blocked {
+		r.pending = true
+	}
 }
 
 // selectedEmpty reports whether the unit is known to hold nothing, which is
