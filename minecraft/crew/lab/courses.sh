@@ -136,6 +136,15 @@ done
 # (a first build has no animals to kill), the probes' unloaded columns, and a
 # natural tree that grew too big for its spot (the game picks each tree's
 # size at random, so now and then one does not fit).
-errors=$(server_logs "$started" | grep ERROR | grep -cv -e '] 0 blocks filled' -e 'outside of the world' -e 'already exists' -e 'No targets matched selector' -e 'Feature could not be placed' || true)
+# Only replies to this build count: lines up to its end marker, and only
+# untagged ones. A console command's reply follows "ERROR]" directly, while
+# packs and subsystems tag theirs ([Scripting], [Log], ...), and a script error
+# in the unit kit says nothing about the field. The server never echoes a
+# command, so an untagged reply to someone else's command in the same window
+# still counts.
+errors=$(server_logs "$started" |
+  awk -v end="at $mx,318,$mz" '!done { print } index($0, end) { done = 1 }' |
+  grep -a 'ERROR\] [^[]' |
+  grep -cv -e '] 0 blocks filled' -e 'outside of the world' -e 'already exists' -e 'No targets matched selector' -e 'Feature could not be placed' || true)
 echo "courses.sh: built $field ($lines commands, $errors errors)"
 ((errors == 0))

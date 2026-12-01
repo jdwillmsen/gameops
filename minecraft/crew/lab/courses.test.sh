@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/bin"
+
+# The stub plays the server: a testforblock probe logs the loaded-column
+# reply, and writing the plan to the server's stdin logs $DURING (the build's
+# own replies and anything else the server says meanwhile), then the end
+# marker's reply, then $AFTER.
+cat >"$work/bin/kubectl" <<'EOF'
+#!/usr/bin/env bash
+ts='[2026-11-27 08:15:00:000'
+case " $* " in
+  *" send-command testforblock "*)
+    args="$*"
+    read -r x y z _ <<<"${args##*testforblock }"
+    printf '%s INFO] Successfully found the block at %s,%s,%s.\n' "$ts" "$x" "$y" "$z" >>"$SERVER_LOG"
+    ;;
+  *" send-command "*) ;;
+  *" cp "*) ;;
+  *" sh -c "*)
+    if [[ -n $DURING ]]; then printf '%s\n' "$DURING" >>"$SERVER_LOG"; fi
+    printf '%s INFO] Successfully found the block at 16,318,-800.\n' "$ts" >>"$SERVER_LOG"
+    if [[ -n $AFTER ]]; then printf '%s\n' "$AFTER" >>"$SERVER_LOG"; fi
+    ;;
+  *" logs "*) cat "$SERVER_LOG" ;;
+  *) exit 1 ;;
+esac
+EOF
+cat >"$work/bin/sleep" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+chmod +x "$work/bin/kubectl" "$work/bin/sleep"
+printf '# area 16 -800 31 -785\nfill 16 0 -800 31 0 -785 stone\n' >"$work/grounds.plan"
+
+# <during> and <after> are server log lines, newline-separated.
+run() {
+  : >"$work/server.log"
+  env PATH="$work/bin:$PATH" SERVER_LOG="$work/server.log" DURING="$1" AFTER="$2" \
+    bash "$here/courses.sh" --confirm-overwrite --plan "$work/grounds.plan" k8s:lab/server grounds
+}
+
+# A unit kit script error mid-build is the server's business, not the field's.
+run '[2026-11-27 08:15:01:000 ERROR] [Scripting] InvalidEntityError: Failed to get property of entity
+[2026-11-27 08:15:01:000 INFO] Successfully filled 256 blocks' '' >"$work/scripting.out"
+grep -Fx 'courses.sh: built grounds (2 commands, 0 errors)' "$work/scripting.out"
+
+# Errors after the end marker belong to whatever ran next.
+run '' '[2026-11-27 08:16:00:000 ERROR] Syntax error: Unexpected "items": at "xecute if >>items<< block 600"' >"$work/after.out"
+grep -Fx 'courses.sh: built grounds (2 commands, 0 errors)' "$work/after.out"
+
+# The known-harmless replies stay harmless.
+run '[2026-11-27 08:15:01:000 ERROR] 0 blocks filled
+[2026-11-27 08:15:01:000 ERROR] Feature could not be placed at this location.' '' >"$work/allowed.out"
+grep -Fx 'courses.sh: built grounds (2 commands, 0 errors)' "$work/allowed.out"
+
+# One of the plan's own commands failing fails the build.
+if run '[2026-11-27 08:15:01:000 ERROR] Cannot place blocks outside of the selected area' '' >"$work/own.out"; then
+  echo 'a failed plan command passed the build' >&2
+  exit 1
+fi
+grep -Fx 'courses.sh: built grounds (2 commands, 1 errors)' "$work/own.out"
+
+echo 'PASS: courses build error count'
