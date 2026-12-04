@@ -136,7 +136,7 @@ func TestUnitSpawnsOverNetherNet(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	auth := authn{identity: login.IdentityData{DisplayName: "crew-01"}}
-	conn, leave, err := dialServer(ctx, cfg, auth, skin.Skin{}, cfg.Address(), logging.New(""))
+	conn, leave, err := dialServer(ctx, cfg, auth, skin.Skin{}, cfg.Address(), nil, logging.New(""))
 	if err != nil {
 		t.Fatalf("dialServer: %v", err)
 	}
@@ -177,7 +177,7 @@ func TestUnitRedialsOverNetherNetAfterGivingUpOnASlowSpawn(t *testing.T) {
 			attemptCtx, stop = context.WithTimeout(ctx, 8*time.Second)
 			defer stop()
 		}
-		_, leave, err := dialServer(attemptCtx, cfg, auth, skin.Skin{}, cfg.Address(), logging.New(""))
+		_, leave, err := dialServer(attemptCtx, cfg, auth, skin.Skin{}, cfg.Address(), nil, logging.New(""))
 		if err == nil {
 			leave(leaveTimeout)
 		}
@@ -213,7 +213,7 @@ func TestUnitDialFailsCleanlyWhenNetherNetSignalingIsDown(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	auth := authn{identity: login.IdentityData{DisplayName: "crew-01"}}
-	if _, _, err := dialServer(ctx, cfg, auth, skin.Skin{}, cfg.Address(), logging.New("")); err == nil {
+	if _, _, err := dialServer(ctx, cfg, auth, skin.Skin{}, cfg.Address(), nil, logging.New("")); err == nil {
 		t.Fatal("dialServer succeeded against nothing")
 	}
 }

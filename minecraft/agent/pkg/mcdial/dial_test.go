@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -395,4 +396,13 @@ func TestNetherNetDialSurvivesSemicolonInServerName(t *testing.T) {
 		t.Fatalf("dial a server whose name contains ';': %v", err)
 	}
 	_ = conn.Close()
+}
+
+func TestNetherNetTransportLogsToTheDialersErrorLog(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	tr := &transport{connectBy: time.Now(), netherNet: true}
+	_, _, _ = dialOn(context.Background(), tr, minecraft.Dialer{ErrorLog: log}, "http://127.0.0.1:1", 0)
+	if got := tr.nether().Log; got != log {
+		t.Errorf("NetherNet log = %p, want the dialer's %p", got, log)
+	}
 }
