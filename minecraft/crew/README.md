@@ -1122,6 +1122,15 @@ field. `session_id` (random per connection) is on `task_finished`,
 controller without the route is not retried), so the history can link a later
 failed task to them. `/v1/state` carries `session_id` for the same reason.
 
+**Why a session dropped.** A read that fails writes `session_closed`: `cause`
+(why the connection closed), `disconnect_received` and `disconnect_reason`,
+`ms_since_last_packet`, `packets_read`, `sub_chunk_requests` and
+`last_library_error`. A bare `use of closed network connection` means the unit's
+own client closed it, and `last_library_error` says why. The network libraries'
+warnings and errors are logged as `library_log`, at most 20 a minute per
+session (`suppressed` counts the rest), truncated, with payloads and tokens
+redacted.
+
 | Code | Meaning | Example reason | Raised by |
 | --- | --- | --- | --- |
 | `missing_tool` | the tool or material a skill needs is not held | `no axe in inventory`, `not enough blocks to shelter (need 10)` | mining skills, shelter |
