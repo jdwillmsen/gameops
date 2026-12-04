@@ -36,7 +36,7 @@ var redactions = []struct {
 	{regexp.MustCompile(`\?[^\s":]+`), "?<redacted>"},
 	{regexp.MustCompile(`eyJ[\w\-.]+`), "<token>"},
 	{regexp.MustCompile(`[A-Za-z0-9+/_=\-]{40,}`), "<redacted>"},
-	{regexp.MustCompile(`[\[{(]\s*-?\d+(\.\d+)?([ ,]+-?\d+(\.\d+)?)+\s*[\]})]`), "<numbers>"},
+	{regexp.MustCompile(`[\[{(]\s*-?\d+(\.\d+)?([eE][+-]?\d+)?([ ,]+-?\d+(\.\d+)?([eE][+-]?\d+)?)+\s*[\]})]`), "<numbers>"},
 	{regexp.MustCompile(`invalid value .*? for `), "invalid value <redacted> for "},
 }
 

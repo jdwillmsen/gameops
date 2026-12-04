@@ -150,3 +150,9 @@ func TestStatsFieldsReportADisconnectAndItsReason(t *testing.T) {
 		t.Errorf("fields = %v", f)
 	}
 }
+
+func TestRedactHidesExponentVectors(t *testing.T) {
+	if got := Redact("bad pos [152.5 64 -4e-07]"); strings.Contains(got, "152.5") {
+		t.Fatalf("position survived: %q", got)
+	}
+}
