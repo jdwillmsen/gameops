@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"math/rand"
 	"net/http"
@@ -35,6 +36,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/config"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/control"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/life"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/sessiondiag"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/sessionid"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/skill"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/task"
@@ -277,7 +279,7 @@ func spawnedFields(xuid string, viewDistance uint8) logging.Fields {
 // dialServer connects the unit to the server at addr and returns once the
 // transport and login are up; the caller still waits for the spawn. The
 // transport follows addr: an http(s):// URL is NetherNet, anything else RakNet.
-func dialServer(ctx context.Context, cfg config.Config, auth authn, unitSkin skin.Skin, addr string, log *logging.Logger) (*minecraft.Conn, func(time.Duration), error) {
+func dialServer(ctx context.Context, cfg config.Config, auth authn, unitSkin skin.Skin, addr string, libraryLog *slog.Logger, log *logging.Logger) (*minecraft.Conn, func(time.Duration), error) {
 	// The server upgrades itself on restart; announcing the server's own
 	// protocol number keeps a release that changed no packets from kicking
 	// crew before login.
@@ -293,6 +295,9 @@ func dialServer(ctx context.Context, cfg config.Config, auth authn, unitSkin ski
 		TokenSource:  auth.tokens,
 		IdentityData: auth.identity,
 		Protocol:     proto,
+		// Unset, the library discards why it closed a connection and the read
+		// that follows only says the connection is closed.
+		ErrorLog: libraryLog,
 		// NetherNet has no port redirect. The library would still read the
 		// port from a RakNet-style pong it synthesises for the server, and a
 		// server name containing ";" shifts that field and turns the signaling
@@ -313,7 +318,8 @@ func session(ctx context.Context, cfg config.Config, auth authn, tracker *belief
 	unitSkin := unitSkinFor(cfg, log)
 	addr := cfg.Address()
 
-	conn, leave, err := dialServer(ctx, cfg, auth, unitSkin, addr, log)
+	lib := sessiondiag.NewLibraryLog(libraryLogSink(log), time.Now)
+	conn, leave, err := dialServer(ctx, cfg, auth, unitSkin, addr, lib.Logger(), log)
 	if err != nil {
 		return err
 	}
@@ -334,7 +340,8 @@ func session(ctx context.Context, cfg config.Config, auth authn, tracker *belief
 	tracker.ItemNames(gd.Items)
 	world.Reset()
 	defer world.Reset()
-	u := newUnit(gd.EntityRuntimeID, tracker, world, hub, runner, lf, conn)
+	stats := sessiondiag.NewStats(time.Now)
+	u := newUnit(gd.EntityRuntimeID, tracker, world, hub, runner, lf, stats.Count(conn))
 	u.correctionLog = logAdapter{log}
 	u.items = gd.Items
 	if idle != nil {
@@ -368,8 +375,10 @@ func session(ctx context.Context, cfg config.Config, auth authn, tracker *belief
 			if ctx.Err() != nil {
 				return nil
 			}
+			logSessionClosed(log, stats, lib, conn.Context(), err)
 			return fmt.Errorf("read: %w", err)
 		}
+		stats.PacketRead()
 		if err := u.apply(pk); err != nil {
 			return fmt.Errorf("start acting: %w", err)
 		}
@@ -400,6 +409,28 @@ func session(ctx context.Context, cfg config.Config, auth authn, tracker *belief
 			return fmt.Errorf("request chunk radius after respawn: %w", err)
 		}
 	}
+}
+
+// libraryLogSink writes what the network libraries complain about as its own
+// event.
+func libraryLogSink(log *logging.Logger) func(string, map[string]any) {
+	return func(level string, f map[string]any) {
+		f["session_id"] = sessionid.Current()
+		if level == "error" {
+			log.Error("library_log", f)
+			return
+		}
+		log.Warn("library_log", f)
+	}
+}
+
+func logSessionClosed(log *logging.Logger, stats *sessiondiag.Stats, lib *sessiondiag.LibraryLog, conn context.Context, readErr error) {
+	f := stats.Fields(conn, readErr)
+	f["session_id"] = sessionid.Current()
+	if last := lib.Last(); last != "" {
+		f["last_library_error"] = last
+	}
+	log.Warn("session_closed", f)
 }
 
 // skinClientData is the appearance half of the login. The arm size and
