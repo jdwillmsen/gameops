@@ -14,6 +14,7 @@ import (
 	"crypto/ecdsa"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"sync"
 	"time"
@@ -65,6 +66,8 @@ func dialOn(ctx context.Context, transport *transport, dialer minecraft.Dialer, 
 	ctx, cancel := context.WithDeadline(ctx, transport.connectBy.Add(spawn))
 	defer cancel()
 
+	transport.log = dialer.ErrorLog
+
 	// NetherNet has no port redirect. The library would still read the port
 	// from a RakNet-style pong it synthesises for the server, and a server
 	// name containing ";" shifts that field and turns the signaling port into
@@ -94,9 +97,17 @@ func dialOn(ctx context.Context, transport *transport, dialer minecraft.Dialer, 
 type transport struct {
 	connectBy time.Time
 	netherNet bool
+	// log is the caller's Dialer.ErrorLog. The NetherNet transport is built
+	// here rather than by the library, so nothing else hands it over; nil
+	// leaves it on its default.
+	log *slog.Logger
 
 	mu   sync.Mutex
 	conn net.Conn
+}
+
+func (t *transport) nether() minecraft.NetherNet {
+	return minecraft.NetherNet{Signaling: endpoint.NewClient(), Log: t.log}
 }
 
 // PingContext implements minecraft.Network.
@@ -104,7 +115,7 @@ func (t *transport) PingContext(ctx context.Context, address string) ([]byte, er
 	ctx, cancel := context.WithDeadline(ctx, t.connectBy)
 	defer cancel()
 	if t.netherNet {
-		return minecraft.NetherNet{Signaling: endpoint.NewClient()}.PingContext(ctx, address)
+		return t.nether().PingContext(ctx, address)
 	}
 	return raknet.Dialer{}.PingContext(ctx, address)
 }
@@ -120,7 +131,7 @@ func (t *transport) DialContext(ctx context.Context, address string) (net.Conn, 
 	if t.netherNet {
 		// The library only reaches here without a token, i.e. anonymously,
 		// which a dedicated server turns away at the transport.
-		conn, err = minecraft.NetherNet{Signaling: endpoint.NewClient()}.DialContext(ctx, address)
+		conn, err = t.nether().DialContext(ctx, address)
 	} else {
 		conn, err = raknet.Dialer{}.DialContext(ctx, address)
 	}
@@ -140,7 +151,7 @@ func (t *transport) DialContextIdentity(ctx context.Context, address, token stri
 	}
 	ctx, cancel := context.WithDeadline(ctx, t.connectBy)
 	defer cancel()
-	conn, err := minecraft.NetherNet{Signaling: endpoint.NewClient()}.DialContextIdentity(ctx, address, token, key)
+	conn, err := t.nether().DialContextIdentity(ctx, address, token, key)
 	if err != nil {
 		return nil, err
 	}
