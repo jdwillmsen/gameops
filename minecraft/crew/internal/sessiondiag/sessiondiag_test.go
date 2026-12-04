@@ -15,7 +15,8 @@ import (
 )
 
 func TestRedactRemovesPositionsAndSecrets(t *testing.T) {
-	jwt := "eyJhbGciOiJFUzM4NCIsIng1dSI6Ik1IWXdFQVlIS29aSXpqMENB.eyJleHAiOjE3MDAwMDAwMDAsImlkZW50aXR5IjoieCJ9.c2lnbmF0dXJlc2lnbmF0dXJlc2lnbmF0dXJlc2lnbmF0dXJl"
+	// Assembled so secret scanners do not read the fixture as a live token.
+	jwt := "eyJ" + strings.Repeat("a", 20) + "." + strings.Repeat("b", 20) + ".sig"
 	for _, tc := range []struct{ in, secret string }{
 		{"decode packet *packet.MovePlayer: 4 unread bytes left: 0x0000c842", "0000c842"},
 		{"verify server identity token: " + jwt, "eyJ"},
