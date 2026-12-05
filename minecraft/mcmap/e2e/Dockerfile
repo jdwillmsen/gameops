@@ -3,7 +3,7 @@
 # with the libraries it needs, so the two cannot drift: the tag names the
 # version in package.json and the digest is what actually pins it. Moving one
 # means moving both.
-FROM mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea
+FROM mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
 WORKDIR /opt/mcmap-e2e
 
 # Built from the repo root, like every component's image.
