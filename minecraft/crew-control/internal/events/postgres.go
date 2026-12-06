@@ -128,8 +128,8 @@ func (p *Postgres) Append(ctx context.Context, ev []Event) error {
 	if _, err := p.pool.CopyFrom(ctx, ident, cols, pgx.CopyFromRows(rows)); err != nil {
 		return wrap(err)
 	}
-	// The bound on c.at keeps the lookup inside the unit's index range for the
-	// window instead of walking its whole history. An unlinked failure only
+	// The bound on c.at keeps the lookup inside the window instead of walking
+	// the unit's whole history. An unlinked failure only
 	// loses its explanation, so the error is not returned.
 	_, _ = p.pool.Exec(ctx, linkCausesSQL, floor, causeKindList(), CauseWindow)
 	return nil
@@ -307,7 +307,7 @@ func bound(asc bool) string {
 const pruneChunk = prune.DefaultChunk
 
 // pruneLimits sizes a delete pass. The delete is far slower per row than the
-// queryTimeout the other statements share (nine indexes to maintain), so it
+// queryTimeout the other statements share (several indexes to maintain), so it
 // has its own timeout and retries a smaller chunk when one still times out.
 var pruneLimits = prune.Limits{Chunk: pruneChunk}
 

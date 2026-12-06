@@ -54,26 +54,26 @@ func TestMigrationsOnlyAdd(t *testing.T) {
 	}
 }
 
-// The one exception to only-add: V15 drops indexes that showed no scans, and
-// nothing else. A table, column or row is never removed this way.
-func TestDropMigrationOnlyDropsIndexes(t *testing.T) {
+// The one exception to only-add: V15 drops the seven indexes that showed no
+// scans, and nothing else. A table, column, row or kept index is never
+// removed this way.
+func TestDropMigrationOnlyDropsTheUnusedIndexes(t *testing.T) {
 	b, err := os.ReadFile("../../migrations/V15__minecraft_crew_drop_unused_indexes.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
-	drops := 0
+	var got []string
 	for _, l := range strings.Split(string(b), "\n") {
-		l = strings.TrimSpace(l)
-		switch {
-		case l == "" || strings.HasPrefix(l, "--"):
-		case strings.HasPrefix(l, "SET LOCAL lock_timeout = "):
-		case strings.HasPrefix(l, "DROP INDEX IF EXISTS minecraft.crew_") && strings.HasSuffix(l, "_idx;"):
-			drops++
-		default:
-			t.Errorf("V15 may only drop crew indexes: %q", l)
+		if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "--") {
+			got = append(got, l)
 		}
 	}
-	if drops != 7 {
-		t.Errorf("V15 drops %d indexes, want 7", drops)
+	want := []string{"SET LOCAL lock_timeout = '2s';"}
+	for _, idx := range []string{"crew_position_unit_at_idx", "crew_event_unit_at_idx", "crew_event_severity_at_idx",
+		"crew_event_reason_at_idx", "crew_event_outcome_at_idx", "crew_event_session_at_idx", "crew_event_cause_idx"} {
+		want = append(want, "DROP INDEX IF EXISTS minecraft."+idx+";")
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("V15 statements:\n%s\nwant exactly:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
