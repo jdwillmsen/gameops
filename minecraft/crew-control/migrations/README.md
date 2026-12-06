@@ -14,9 +14,11 @@ platform repo is where they ship.
 | `V12__minecraft_crew_event_analytics.sql`, `.configmap.yaml` | Adds the analytic columns and their partial indexes to `crew_event`. Additive and idempotent. Apply after V11; crew-control keeps working on V11 alone. |
 | `V13__minecraft_crew_alerts.sql`, `.configmap.yaml` | The `crew_alert` snapshot table. Independent of V11 and V12. |
 | `V14__minecraft_crew_position.sql`, `.configmap.yaml` | The `crew_position` table that replay reads. Independent of V11 to V13. Until it is applied, replay serves from a bounded in-memory store. |
+| `V15__minecraft_crew_drop_unused_indexes.sql`, `.configmap.yaml` | Drops the seven crew indexes that showed no scans over four weeks in prd. Idempotent. Apply after V12 and V14. |
 
 Migrations only add: a test fails on a `DROP`, `DELETE`, `UPDATE`, `RENAME` or
-`ALTER COLUMN`.
+`ALTER COLUMN`. The one exception is V15, which a test limits to dropping
+indexes.
 
 A platform PR that adds an entry must keep it byte-identical to the plain file
 apart from the four-space indent; a test here
