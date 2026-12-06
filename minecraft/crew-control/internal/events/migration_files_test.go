@@ -9,7 +9,7 @@ import (
 // Every migration after V11 ships the same way: the ConfigMap entry is the SQL
 // file indented under its key, nothing else.
 func TestLaterConfigMapEntriesAreTheirMigrationsIndented(t *testing.T) {
-	for _, name := range []string{"V12__minecraft_crew_event_analytics", "V13__minecraft_crew_alerts", "V14__minecraft_crew_position"} {
+	for _, name := range []string{"V12__minecraft_crew_event_analytics", "V13__minecraft_crew_alerts", "V14__minecraft_crew_position", "V15__minecraft_crew_drop_unused_indexes"} {
 		sql, err := os.ReadFile("../../migrations/" + name + ".sql")
 		if err != nil {
 			t.Fatal(err)
@@ -51,5 +51,29 @@ func TestMigrationsOnlyAdd(t *testing.T) {
 				t.Errorf("%s contains %q: migrations only add", name, strings.TrimSpace(bad))
 			}
 		}
+	}
+}
+
+// The one exception to only-add: V15 drops indexes that showed no scans, and
+// nothing else. A table, column or row is never removed this way.
+func TestDropMigrationOnlyDropsIndexes(t *testing.T) {
+	b, err := os.ReadFile("../../migrations/V15__minecraft_crew_drop_unused_indexes.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	drops := 0
+	for _, l := range strings.Split(string(b), "\n") {
+		l = strings.TrimSpace(l)
+		switch {
+		case l == "" || strings.HasPrefix(l, "--"):
+		case strings.HasPrefix(l, "SET LOCAL lock_timeout = "):
+		case strings.HasPrefix(l, "DROP INDEX IF EXISTS minecraft.crew_") && strings.HasSuffix(l, "_idx;"):
+			drops++
+		default:
+			t.Errorf("V15 may only drop crew indexes: %q", l)
+		}
+	}
+	if drops != 7 {
+		t.Errorf("V15 drops %d indexes, want 7", drops)
 	}
 }
