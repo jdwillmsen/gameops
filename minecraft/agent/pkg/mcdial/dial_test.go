@@ -21,6 +21,7 @@ import (
 	"github.com/df-mc/go-nethernet"
 	"github.com/sandertv/gophertunnel/minecraft"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/login"
+	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 )
 
 // slowWorld is a Bedrock server whose world takes spawnDelay to spawn a
@@ -404,5 +405,52 @@ func TestNetherNetTransportLogsToTheDialersErrorLog(t *testing.T) {
 	_, _, _ = dialOn(context.Background(), tr, minecraft.Dialer{ErrorLog: log}, "http://127.0.0.1:1", 0)
 	if got := tr.nether().Log; got != log {
 		t.Errorf("NetherNet log = %p, want the dialer's %p", got, log)
+	}
+}
+
+// A server that has just started sends batches far past the library's 16 MB
+// default, which the library answers by closing the connection.
+func TestDialReadsABatchPastTheLibraryDefaultLimit(t *testing.T) {
+	cfg := minecraft.ListenConfig{AuthenticationDisabled: true}
+	listener, err := cfg.Listen("raknet", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+
+	const size = 17 << 20
+	go func() {
+		c, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		conn := c.(*minecraft.Conn)
+		if conn.StartGameContext(conn.Context(), minecraft.GameData{}) != nil {
+			return
+		}
+		_ = conn.WritePacket(&packet.LevelChunk{RawPayload: make([]byte, size)})
+		_ = conn.Flush()
+	}()
+
+	conn, leave, err := DialWithLeave(context.Background(), dialerFor("Agent"), listener.Addr().String(), 5*time.Second, 20*time.Second)
+	if err != nil {
+		t.Fatalf("Dial: %v", err)
+	}
+	defer leave(time.Second)
+	if err := conn.DoSpawnContext(context.Background()); err != nil {
+		t.Fatalf("spawn: %v", err)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(20 * time.Second))
+	for {
+		pk, err := conn.ReadPacket()
+		if err != nil {
+			t.Fatalf("read: %v", err)
+		}
+		if chunk, ok := pk.(*packet.LevelChunk); ok {
+			if len(chunk.RawPayload) != size {
+				t.Fatalf("payload is %d bytes, want %d", len(chunk.RawPayload), size)
+			}
+			return
+		}
 	}
 }
