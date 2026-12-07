@@ -68,6 +68,13 @@ func dialOn(ctx context.Context, transport *transport, dialer minecraft.Dialer, 
 
 	transport.log = dialer.ErrorLog
 
+	// The library closes the connection on a batch over 16 MB, which a real
+	// server exceeds while it sends a joining player the world. The server
+	// being dialled is trusted, so a caller that sets no limit gets none.
+	if dialer.MaxDecompressedLen == 0 {
+		dialer.MaxDecompressedLen = -1
+	}
+
 	// NetherNet has no port redirect. The library would still read the port
 	// from a RakNet-style pong it synthesises for the server, and a server
 	// name containing ";" shifts that field and turns the signaling port into
