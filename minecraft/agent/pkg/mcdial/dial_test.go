@@ -437,7 +437,9 @@ func TestDialReadsABatchPastTheLibraryDefaultLimit(t *testing.T) {
 		t.Fatalf("Dial: %v", err)
 	}
 	defer leave(time.Second)
-	if err := conn.DoSpawnContext(context.Background()); err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := conn.DoSpawnContext(ctx); err != nil {
 		t.Fatalf("spawn: %v", err)
 	}
 	_ = conn.SetReadDeadline(time.Now().Add(20 * time.Second))
