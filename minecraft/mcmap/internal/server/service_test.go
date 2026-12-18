@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -653,13 +654,24 @@ func TestService_ASessionIsShortAndASecretChangeEndsIt(t *testing.T) {
 // A live stream opened by a service session ends with the session.
 func TestService_ALiveStreamEndsWithTheSession(t *testing.T) {
 	s, _, _ := withService(t)
-	s.Sessions.ServiceTTL = time.Second
+	// The session clock is fake, so the session cannot lapse under load
+	// before the stream is opened. Once the session is issued, the clock
+	// moves to just short of its expiry: the stream's remaining life is then
+	// a fixed couple of seconds, not a race against a slow machine.
+	var clock atomic.Pointer[time.Time]
+	start := time.Now()
+	clock.Store(&start)
+	s.Sessions.Now = func() time.Time { return *clock.Load() }
+	c := serviceSession(t, s)
+	near := start.Add(s.Sessions.ServiceTTL - 2*time.Second)
+	clock.Store(&near)
 	srv := serve(t, s)
-	st := open(t, srv, "/api/live?dimension=overworld", serviceSession(t, s))
+	st := open(t, srv, "/api/live?dimension=overworld", c)
 	st.next(t)
+	// Well short of the five minutes a stream outside a session would get.
 	select {
 	case <-st.ended:
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("the stream outlived the session it was opened with")
 	}
 }
