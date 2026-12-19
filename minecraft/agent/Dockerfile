@@ -1,4 +1,4 @@
-FROM golang:1.27-bookworm@sha256:972b4110ba0f47539a975c31e52c64765e1ff19f2d74469ae4a595c6676e80a5 AS build
+FROM golang:1.27-bookworm@sha256:c86144cee9ad7147914f483dad1b52a6442f6330eb5f092b9647d1719822990c AS build
 WORKDIR /src
 
 # Built from the repo root: the whole monorepo is one Go module, so the
