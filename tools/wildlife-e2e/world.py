@@ -196,6 +196,11 @@ class World:
         vals = [s[bot.name]["state"]["health"] for _t, s in self.watch.since(t0) if bot.name in s]
         return min(vals) if vals else None
 
+    def largest_blow(self, t0, bot):
+        """The most health the bot lost between two looks at it."""
+        vals = [s[bot.name]["state"]["health"] for _t, s in self.watch.since(t0) if bot.name in s]
+        return max((a - b for a, b in zip(vals, vals[1:])), default=0)
+
     def attacks_on_players(self, evs, only_types=None):
         """gameops animals that hit a player, from the pack's event lines; None when it logs none."""
         if evs is None:

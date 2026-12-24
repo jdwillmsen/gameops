@@ -105,7 +105,7 @@ fi
 ev harness preview_up version="$LAB_PREVIEW_VERSION" transport=raknet
 
 log "building and starting the unit with the camera on $UNIT"
-(cd "$repo/minecraft/crew" && go build -o "$stage/crew" ./cmd/crew)
+"$repo/tools/wildlife-e2e/build-crew.sh" "$stage/crew"
 mkdir -p "$HOME/.cache/wildlife-evidence/atlas"
 MC_HOST=127.0.0.1 MC_PORT=$LAB_PREVIEW_PORT MC_USERNAME=cam MC_OFFLINE=true IDLE_WANDER=false \
   STATUS_ADDR=127.0.0.1:$UNIT_PORT CAMERA_ENABLED=true CAMERA_MAX_VIEWERS=4 \

@@ -251,7 +251,8 @@ def safety_a_hits_b(w, sc):
     w.hit(w.A, "botB", 8)
     time.sleep(3)
     sc.check("the blows landed on B", w.min_health(t0, w.B) < 20, f"B's lowest health {w.min_health(t0, w.B)}")
-    sc.check("only A's fist hurt B (a lion bite would be 7)", w.min_health(t0, w.B) >= 8, f"B's lowest health {w.min_health(t0, w.B)}")
+    # The tamed lion gives its owner Strength, so the fists' total is not fixed; each one is small.
+    sc.check("only A's fist hurt B (a lion bite would be 7)", w.largest_blow(t0, w.B) < 5, f"B's largest single loss {w.largest_blow(t0, w.B)}")
     _safe(w, sc, t0, [w.A, w.B], w.src.events())
 
 
