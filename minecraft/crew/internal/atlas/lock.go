@@ -22,7 +22,8 @@ var (
 	lockStale = 5 * time.Minute
 )
 
-var errBuildHeld = errors.New("atlas: another unit is building")
+// ErrBuildHeld reaches Options.OnFallback when another unit is rebuilding.
+var ErrBuildHeld = errors.New("atlas: another unit is building")
 
 // lockBuild takes the cache's build lock, creating the cache directory first
 // so an unwritable one fails here and not after the download. The lock is a
@@ -40,7 +41,7 @@ func lockBuild(cacheDir string) (release func(), err error) {
 		}
 		fi, serr := os.Stat(lock)
 		if serr != nil || time.Since(fi.ModTime()) < lockStale {
-			return nil, errBuildHeld
+			return nil, ErrBuildHeld
 		}
 		// Two units can both find it stale and both build. That wastes a
 		// download but is harmless: the saved files are identical.
@@ -49,7 +50,7 @@ func lockBuild(cacheDir string) (release func(), err error) {
 		}
 		if err := os.Mkdir(lock, 0o755); err != nil {
 			if errors.Is(err, fs.ErrExist) {
-				return nil, errBuildHeld
+				return nil, ErrBuildHeld
 			}
 			return nil, err
 		}

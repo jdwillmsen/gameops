@@ -30,7 +30,7 @@ func TestEntityTableFromBeforeArmourLoadsButIsNotComplete(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var tbl EntityTable
+	var tbl storedEntities
 	if err := json.Unmarshal(raw, &tbl); err != nil {
 		t.Fatal(err)
 	}

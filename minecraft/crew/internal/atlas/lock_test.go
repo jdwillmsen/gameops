@@ -160,7 +160,7 @@ func TestEnsureServesTheCachedAtlasWhileAnotherUnitRebuilds(t *testing.T) {
 	if !bytes.Equal(got.PNG(), a.PNG()) {
 		t.Error("did not serve the cached atlas")
 	}
-	if !errors.Is(held, errBuildHeld) {
+	if !errors.Is(held, ErrBuildHeld) {
 		t.Errorf("OnFallback got %v", held)
 	}
 	if n := gh.requests.Load() - before; n != 0 {

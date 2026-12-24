@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"math/rand/v2"
 	"net/http"
 	"strings"
@@ -49,6 +50,13 @@ func newCamera(cfg config.Config, tracker *belief.Tracker, dec *camera.NetworkDe
 	atlases := &atlasLoader{dir: cfg.CameraAtlasDir, hub: hub, log: log}
 	atlases.build = ensureAtlas(atlas.Fetcher{OnDownload: logAtlasDownload(log)}, func(err error) {
 		atlases.fellBack.Store(true)
+		// Units sharing a cache all meet this while one of them rebuilds.
+		if errors.Is(err, atlas.ErrBuildHeld) {
+			log.Info("camera_atlas_rebuild_elsewhere", logging.Fields{
+				"hint": "serving the cached atlas until another unit finishes rebuilding it",
+			})
+			return
+		}
 		log.Warn("camera_atlas_rebuild_failed", logging.Fields{
 			"error": err.Error(),
 			"hint":  "serving the older cached atlas, which lacks the item sheet, the mob models or the armour",

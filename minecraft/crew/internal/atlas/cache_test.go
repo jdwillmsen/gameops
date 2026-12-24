@@ -3,13 +3,17 @@ package atlas
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"testing"
 )
+
+var sheetHash = regexp.MustCompile(`-[0-9a-f]{16}\.png$`)
 
 func fixtureGitHub(t *testing.T) *fakeGitHub {
 	t.Helper()
@@ -99,13 +103,13 @@ func TestEnsureKeepsOnlyTheBuiltAtlasInTheCache(t *testing.T) {
 			return err
 		}
 		rel, _ := filepath.Rel(cache, p)
-		got = append(got, filepath.ToSlash(rel))
+		got = append(got, sheetHash.ReplaceAllString(filepath.ToSlash(rel), "-*.png"))
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"index.json", "v1.26.50.4/atlas/atlas.png", "v1.26.50.4/atlas/entities.failed", "v1.26.50.4/atlas/items.json", "v1.26.50.4/atlas/items.png", "v1.26.50.4/atlas/table.json"}
+	want := []string{"index.json", "v1.26.50.4/atlas/atlas-*.png", "v1.26.50.4/atlas/entities.failed", "v1.26.50.4/atlas/items-*.png", "v1.26.50.4/atlas/items.json", "v1.26.50.4/atlas/table.json"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("cache holds %v, want %v", got, want)
 	}
@@ -168,5 +172,85 @@ func TestEnsureDoesNotRefetchForAFailedEntityBuildAndReportsFallbacks(t *testing
 	}
 	if _, _, err := Ensure(context.Background(), f, "1.26.52.3", cache, opts); err != nil || len(fell) != 1 {
 		t.Fatalf("err %v, fallbacks %v", err, fell)
+	}
+}
+
+// A unit can read the cache between a save writing the new picture and its
+// table; it must still get the picture the table it read describes.
+func TestAHalfSavedAtlasKeepsTableAndPictureTogether(t *testing.T) {
+	dir := t.TempDir()
+	save := func(png string) {
+		t.Helper()
+		a := &Atlas{png: []byte(png), itemPNG: []byte("items " + png), entPNG: []byte("ents " + png),
+			table:    Table{Version: tableVersion, TileSize: 4},
+			entities: EntityTable{Version: entityTableVersion}}
+		if err := a.Save(dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save("first")
+	docs := map[string][]byte{}
+	for _, f := range []string{atlasTableFile, itemsTableFile, entTableFile} {
+		data, err := os.ReadFile(filepath.Join(dir, f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		docs[f] = data
+	}
+	save("second")
+	for f, data := range docs {
+		if err := os.WriteFile(filepath.Join(dir, f), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := LoadAtlas(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got.png) != "first" || string(got.itemPNG) != "items first" || string(got.entPNG) != "ents first" {
+		t.Errorf("sheets %q %q %q", got.png, got.itemPNG, got.entPNG)
+	}
+}
+
+func TestSaveKeepsAtMostTheReplacedSheet(t *testing.T) {
+	dir := t.TempDir()
+	for _, png := range []string{"one", "two", "three"} {
+		a := &Atlas{png: []byte(png), itemPNG: []byte(png), entPNG: []byte(png)}
+		if err := a.Save(dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, kind := range []string{"atlas", "items", "entities"} {
+		got, err := filepath.Glob(filepath.Join(dir, kind+"*.png"))
+		if err != nil || len(got) != 2 {
+			t.Errorf("%s sheets %v (%v)", kind, got, err)
+		}
+	}
+}
+
+func TestLoadsAnEntryWrittenWithFixedSheetNames(t *testing.T) {
+	dir := t.TempDir()
+	a := &Atlas{png: []byte("old"), itemPNG: []byte("old items"), entPNG: []byte("old ents"),
+		table:    Table{Version: tableVersion, TileSize: 4},
+		entities: EntityTable{Version: entityTableVersion}}
+	for name, data := range map[string]any{atlasPNGFile: a.png, itemsPNGFile: a.itemPNG, entPNGFile: a.entPNG,
+		atlasTableFile: a.table, itemsTableFile: a.items, entTableFile: a.entities} {
+		raw, ok := data.([]byte)
+		if !ok {
+			var err error
+			if raw, err = json.Marshal(data); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := LoadAtlas(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got.png) != "old" || string(got.itemPNG) != "old items" || string(got.entPNG) != "old ents" {
+		t.Errorf("sheets %q %q %q", got.png, got.itemPNG, got.entPNG)
 	}
 }
