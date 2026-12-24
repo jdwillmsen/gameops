@@ -155,3 +155,17 @@ func TestAnUnreadInventoryDoesNotMakeTheNextReadAGain(t *testing.T) {
 		t.Fatalf("real growth counted %v, want 5", g)
 	}
 }
+
+func TestPickupsInThePollWhereGatheringEndsAreCounted(t *testing.T) {
+	log := func(n int) []telemetry.LiveItem { return []telemetry.LiveItem{{Name: "oak_log", Count: n}} }
+	for next, want := range map[string]int{"": 3, "goto": 3, "withdraw": 0, "haul": 0, "craft": 0} {
+		tr := NewTracker()
+		tr.Observe("u", true, "gather_and_deposit", log(1))
+		if got := tr.Observe("u", true, next, log(4)).Total(); got != want {
+			t.Errorf("then %q: gained %d, want %d", next, got, want)
+		}
+		if got := tr.Observe("u", true, next, log(9)).Total(); got != 0 {
+			t.Errorf("then %q: a later poll gained %d", next, got)
+		}
+	}
+}
