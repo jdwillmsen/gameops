@@ -3,7 +3,9 @@ package skill
 import (
 	"errors"
 	"fmt"
+	"math"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
@@ -38,7 +40,9 @@ type climber struct {
 	cell    protocol.BlockPos
 	item    string
 	settled int
-	log     Logger
+	// centring counts the ticks spent walking to the middle of the cell.
+	centring int
+	log      Logger
 }
 
 // step does one tick of the climb. done says a walking path now exists.
@@ -62,7 +66,16 @@ func (c *climber) step(a Actuator) (done bool, err error) {
 		if !ok {
 			return false, errClimbNoBlocks
 		}
-		c.item, c.cell = item, cellOf(p.Feet)
+		// Off the middle of its cell the unit reaches under the next column,
+		// whose ledge would stop the jump.
+		mid := centre(cellOf(p.Feet))
+		dx, dz := float64(mid.X()-p.Feet.X()), float64(mid.Z()-p.Feet.Z())
+		if math.Hypot(dx, dz) > shelterCentred && c.centring < shelterCentreTicks {
+			c.centring++
+			yaw, _ := lookAt(eyeOf(p.Feet), mgl32.Vec3{mid.X(), eyeOf(p.Feet).Y(), mid.Z()})
+			return false, c.tick(a, act.Input{Forward: 1, Sneak: true, Yaw: yaw, Pitch: p.Pitch})
+		}
+		c.item, c.cell, c.centring = item, cellOf(p.Feet), 0
 		c.rising, c.placed, c.waited, c.grace, c.settled = true, false, 0, 0, 0
 		idle.Jump = true
 		return false, c.tick(a, idle)
