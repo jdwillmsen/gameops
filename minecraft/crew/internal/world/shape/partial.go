@@ -33,6 +33,8 @@ func partial(name string) ([]Box, bool) {
 		return []Box{inset(0.025, 0.025, 0.975, 0.975, 0.875)}, true
 	case "turtle_egg":
 		return []Box{inset(0.1875, 0.1875, 0.8125, 0.8125, 0.45)}, true
+	case "unpowered_repeater", "powered_repeater", "unpowered_comparator", "powered_comparator":
+		return []Box{slab(0.125)}, true
 	case "waterlily":
 		return []Box{inset(0.0625, 0.0625, 0.9375, 0.9375, 0.09375)}, true
 	case "grindstone":

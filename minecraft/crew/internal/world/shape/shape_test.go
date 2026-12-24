@@ -176,6 +176,7 @@ func TestMeasuredPartialBlocksRestAUnitAtTheMeasuredHeight(t *testing.T) {
 		"composter": 0.125, "brewing_stand": 0.875, "flower_pot": 0.375, "bell": 0.8125,
 		"sculk_sensor": 0.5, "hopper": 0.6875, "cauldron": 0.3125, "turtle_egg": 0.45,
 		"waterlily": 0.09375, "grindstone": 1,
+		"unpowered_repeater": 0.125, "powered_repeater": 0.125, "unpowered_comparator": 0.125, "powered_comparator": 0.125,
 	} {
 		if got := centreTop(Boxes(name, nil)); got != want {
 			t.Errorf("%s: top = %v, want %v", name, got, want)
