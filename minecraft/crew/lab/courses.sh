@@ -7,8 +7,10 @@
 #   works    rails, boats, arena, gates, climbing, bridges north of the
 #            grounds (x 150..293, z -700..-557)
 #   signs    name-tag labels at spawn, the hub's gates and the fields
+#   gallery  every blueprint on a numbered pad north of the courses
+#            (x -294..-159, z -700..-565)
 #
-# usage: courses.sh [--confirm-overwrite] [--plan <file>] <lab> grounds|courses|trees|works|signs|blueprint <args...>
+# usage: courses.sh [--confirm-overwrite] [--plan <file>] <lab> grounds|courses|trees|works|signs|gallery|blueprint <args...>
 #   <lab> is the compose service of the local lab, or k8s:<namespace>/<pod>
 #   for the cluster lab's server pod.
 #
@@ -27,7 +29,7 @@ set -euo pipefail
 
 confirm=false
 prebuilt=
-usage="usage: courses.sh [--confirm-overwrite] [--plan <file>] <lab> grounds|courses|trees|works|signs|blueprint <args...>"
+usage="usage: courses.sh [--confirm-overwrite] [--plan <file>] <lab> grounds|courses|trees|works|signs|gallery|blueprint <args...>"
 while [[ ${1:-} == --* ]]; do
   case $1 in
     --confirm-overwrite) confirm=true ;;

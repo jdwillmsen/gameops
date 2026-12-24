@@ -1,16 +1,17 @@
 // Command labcourses prints the console commands that build a crew lab test
 // field: the work-yard grounds east of the spawn hub, the physics, shapes
 // and pad courses west of it, the tree field beyond the courses, the works
-// field north of the grounds, the hub's name-tag signs, or the Colosseum
-// arena. It also imports Bedrock structures into crew blueprints and prints
+// field north of the grounds, the hub's name-tag signs, the Colosseum arena,
+// or the gallery of every blueprint. It also imports Bedrock structures into crew blueprints and prints
 // the commands that stamp a named blueprint — embedded in the binary, so no
 // checkout is needed — at a spot and rotation. lab/courses.sh and
 // lab/arena.sh feed the output to a server; labcourses arena-layout prints
 // the pen, gate and start coordinates as JSON for the arena director.
 //
-// usage: labcourses grounds|courses|trees|works|signs|arena
+// usage: labcourses grounds|courses|trees|works|signs|arena|gallery
 //
 //	labcourses arena-layout
+//	labcourses gallery-checks
 //	labcourses blueprint-import [-o <dir>] <file.mcstructure> <name> <kind>
 //	labcourses blueprint <name> <x> <z> [0|90|180|270]
 //	labcourses -o <dir> <field>...
@@ -42,6 +43,7 @@ var courses = map[string]course{
 	"works":   {buildWorks, worksAreas},
 	"signs":   {buildSigns, signsAreas},
 	"arena":   {buildArena, arenaAreas},
+	"gallery": {buildGallery, galleryAreas},
 }
 
 func main() {
@@ -129,15 +131,24 @@ func main() {
 		fmt.Println(string(data))
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "gallery-checks" {
+		if len(os.Args) != 2 {
+			usage("usage: labcourses gallery-checks")
+		}
+		if err := printGalleryChecks(os.Stdout); err != nil {
+			fail("labcourses: " + err.Error())
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "-o" {
 		os.Exit(writePlans(os.Args[2:]))
 	}
 	if len(os.Args) != 2 {
-		usage("usage: labcourses grounds|courses|trees|works|signs|arena|arena-layout|blueprint <name> <x> <z> [rot]|blueprint-import [-o <dir>] <file> <name> <kind>|-o <dir> <field>...")
+		usage("usage: labcourses grounds|courses|trees|works|signs|arena|gallery|arena-layout|blueprint <name> <x> <z> [rot]|blueprint-import [-o <dir>] <file> <name> <kind>|-o <dir> <field>...")
 	}
 	c, ok := courses[os.Args[1]]
 	if !ok {
-		usage(fmt.Sprintf("labcourses: unknown field %q (want grounds, courses, trees, works, signs or arena)", os.Args[1]))
+		usage(fmt.Sprintf("labcourses: unknown field %q (want grounds, courses, trees, works, signs, arena or gallery)", os.Args[1]))
 	}
 	if err := render(os.Stdout, c); err != nil {
 		fmt.Fprintln(os.Stderr, "labcourses:", err)

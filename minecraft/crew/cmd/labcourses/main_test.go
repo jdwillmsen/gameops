@@ -145,6 +145,7 @@ func TestFieldsDoNotOverlap(t *testing.T) {
 		"trees":   treesGrid.bounds(),
 		"works":   worksGrid.bounds(),
 		"arena":   arenaBounds,
+		"gallery": galleryBounds,
 	}
 	square := box{-500, -900, 499, 99}
 	for a, r := range boxes {

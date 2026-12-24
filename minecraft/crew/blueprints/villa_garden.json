@@ -1,0 +1,131 @@
+{
+  "name": "villa_garden",
+  "kind": "house",
+  "size": {
+    "x": 15,
+    "y": 6,
+    "z": 11
+  },
+  "palette": [
+    {
+      "name": "air"
+    },
+    {
+      "name": "smooth_stone"
+    },
+    {
+      "name": "stone_bricks"
+    },
+    {
+      "name": "oak_fence"
+    },
+    {
+      "name": "torch",
+      "states": {
+        "torch_facing_direction": "top"
+      }
+    },
+    {
+      "name": "grass_block"
+    },
+    {
+      "name": "wooden_door",
+      "states": {
+        "direction": 1,
+        "open_bit": false,
+        "upper_block_bit": false
+      }
+    },
+    {
+      "name": "bookshelf"
+    },
+    {
+      "name": "chest"
+    },
+    {
+      "name": "glass"
+    },
+    {
+      "name": "lantern"
+    },
+    {
+      "name": "poppy"
+    },
+    {
+      "name": "dandelion"
+    },
+    {
+      "name": "wooden_door",
+      "states": {
+        "direction": 1,
+        "open_bit": false,
+        "upper_block_bit": true
+      }
+    },
+    {
+      "name": "spruce_planks"
+    }
+  ],
+  "layers": [
+    "111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+    "222222222333333240000042000003200000002055503200000002055503200000002000003200000006000003200000002000003200000002055503200000002055503277000082000003222222222333333",
+    "22992992200000A2000000020000009000000090BCB0090000000900000020000000200000020000000D0000002000000020000009000000090000009000000090BCB0020000000200000022992992200000A",
+    "222222222000000200000002000000200000002000000200000002000000200000002000000200000002000000200000002000000200000002000000200000002000000200000002000000222222222000000",
+    "EEEEEEEEE000000EEEEEEEEE000000EEEEEEEEE000000EEEEEEEEE000000EEEEEEEEE000000EEEEEEEEE000000EEEEEEEEE000000EEEEEEEEE000000EEEEEEEEE000000EEEEEEEEE000000EEEEEEEEE000000",
+    "0000000000000000EEEEEEE00000000EEEEEEE00000000EEEEEEE00000000EEEEEEE00000000EEEEEEE00000000EEEEEEE00000000EEEEEEE00000000EEEEEEE00000000EEEEEEE0000000000000000000000"
+  ],
+  "materials": [
+    {
+      "item": "bookshelf",
+      "count": 2
+    },
+    {
+      "item": "chest",
+      "count": 1
+    },
+    {
+      "item": "dandelion",
+      "count": 2
+    },
+    {
+      "item": "glass",
+      "count": 16
+    },
+    {
+      "item": "grass_block",
+      "count": 12
+    },
+    {
+      "item": "lantern",
+      "count": 2
+    },
+    {
+      "item": "oak_fence",
+      "count": 21
+    },
+    {
+      "item": "poppy",
+      "count": 4
+    },
+    {
+      "item": "smooth_stone",
+      "count": 165
+    },
+    {
+      "item": "spruce_planks",
+      "count": 162
+    },
+    {
+      "item": "stone_bricks",
+      "count": 90
+    },
+    {
+      "item": "torch",
+      "count": 2
+    },
+    {
+      "item": "wooden_door",
+      "count": 1
+    }
+  ]
+}

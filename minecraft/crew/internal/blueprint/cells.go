@@ -7,6 +7,9 @@ type Cell struct {
 	Block Block
 }
 
+// BlockAt is the block the blueprint puts at p, which must be inside Size.
+func (b *Blueprint) BlockAt(p Position) Block { return b.blockAt(p.Y, p.X, p.Z) }
+
 // Footprint is the width (x) and depth (z) the blueprint covers once rotated.
 func (b *Blueprint) Footprint(rotation int) (w, d int) {
 	w, d = b.Size.X, b.Size.Z

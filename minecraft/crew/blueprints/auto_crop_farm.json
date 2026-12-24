@@ -1,0 +1,127 @@
+{
+  "name": "auto_crop_farm",
+  "kind": "redstone",
+  "size": {
+    "x": 3,
+    "y": 4,
+    "z": 9
+  },
+  "palette": [
+    {
+      "name": "air"
+    },
+    {
+      "name": "smooth_stone"
+    },
+    {
+      "name": "stone_bricks"
+    },
+    {
+      "name": "farmland",
+      "states": {
+        "moisturized_amount": 7
+      }
+    },
+    {
+      "name": "water"
+    },
+    {
+      "name": "lever",
+      "states": {
+        "lever_direction": "up_north_south",
+        "open_bit": false
+      }
+    },
+    {
+      "name": "glass"
+    },
+    {
+      "name": "dispenser",
+      "states": {
+        "facing_direction": 3,
+        "triggered_bit": false
+      }
+    },
+    {
+      "name": "wheat",
+      "states": {
+        "growth": 7
+      }
+    }
+  ],
+  "layers": [
+    "111111111111111111111111111",
+    "222222222232232232232232242",
+    "050676606686686686686686606",
+    "000000000000000000000000000"
+  ],
+  "materials": [
+    {
+      "item": "dispenser",
+      "count": 1
+    },
+    {
+      "item": "farmland",
+      "count": 5
+    },
+    {
+      "item": "glass",
+      "count": 16
+    },
+    {
+      "item": "lever",
+      "count": 1
+    },
+    {
+      "item": "smooth_stone",
+      "count": 27
+    },
+    {
+      "item": "stone_bricks",
+      "count": 21
+    },
+    {
+      "item": "water",
+      "count": 1
+    },
+    {
+      "item": "wheat",
+      "count": 5
+    }
+  ],
+  "stock": [
+    {
+      "at": {
+        "x": 1,
+        "y": 2,
+        "z": 1
+      },
+      "item": "water_bucket",
+      "count": 1
+    }
+  ],
+  "checks": [
+    {
+      "set": {
+        "x": 1,
+        "y": 2,
+        "z": 0
+      },
+      "block": {
+        "name": "lever",
+        "states": {
+          "lever_direction": "up_north_south",
+          "open_bit": true
+        }
+      },
+      "expect": {
+        "x": 1,
+        "y": 2,
+        "z": 2
+      },
+      "expected": {
+        "name": "water"
+      }
+    }
+  ]
+}

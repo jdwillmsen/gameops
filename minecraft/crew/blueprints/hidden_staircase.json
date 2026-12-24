@@ -1,0 +1,118 @@
+{
+  "name": "hidden_staircase",
+  "kind": "redstone",
+  "size": {
+    "x": 4,
+    "y": 5,
+    "z": 5
+  },
+  "palette": [
+    {
+      "name": "air"
+    },
+    {
+      "name": "smooth_stone"
+    },
+    {
+      "name": "quartz_block"
+    },
+    {
+      "name": "sticky_piston",
+      "states": {
+        "facing_direction": 3
+      }
+    },
+    {
+      "name": "stone_bricks"
+    },
+    {
+      "name": "redstone_wire"
+    },
+    {
+      "name": "lever",
+      "states": {
+        "lever_direction": "up_north_south",
+        "open_bit": false
+      }
+    }
+  ],
+  "layers": [
+    "11111111111111111111",
+    "00000200034454446000",
+    "00000020003405440000",
+    "00000002000300540000",
+    "00000000000000050000"
+  ],
+  "materials": [
+    {
+      "item": "lever",
+      "count": 1
+    },
+    {
+      "item": "quartz_block",
+      "count": 3
+    },
+    {
+      "item": "redstone_wire",
+      "count": 4
+    },
+    {
+      "item": "smooth_stone",
+      "count": 20
+    },
+    {
+      "item": "sticky_piston",
+      "count": 3
+    },
+    {
+      "item": "stone_bricks",
+      "count": 9
+    }
+  ],
+  "checks": [
+    {
+      "set": {
+        "x": 0,
+        "y": 1,
+        "z": 4
+      },
+      "block": {
+        "name": "lever",
+        "states": {
+          "lever_direction": "up_north_south",
+          "open_bit": true
+        }
+      },
+      "expect": {
+        "x": 1,
+        "y": 1,
+        "z": 0
+      },
+      "expected": {
+        "name": "quartz_block"
+      }
+    },
+    {
+      "set": {
+        "x": 0,
+        "y": 1,
+        "z": 4
+      },
+      "block": {
+        "name": "lever",
+        "states": {
+          "lever_direction": "up_north_south",
+          "open_bit": true
+        }
+      },
+      "expect": {
+        "x": 3,
+        "y": 3,
+        "z": 0
+      },
+      "expected": {
+        "name": "quartz_block"
+      }
+    }
+  ]
+}

@@ -1,0 +1,67 @@
+{
+  "name": "animal_pen",
+  "kind": "farm",
+  "size": {
+    "x": 9,
+    "y": 3,
+    "z": 9
+  },
+  "palette": [
+    {
+      "name": "air"
+    },
+    {
+      "name": "oak_fence"
+    },
+    {
+      "name": "fence_gate",
+      "states": {
+        "direction": 2,
+        "open_bit": false
+      }
+    },
+    {
+      "name": "chest"
+    },
+    {
+      "name": "hay_block"
+    },
+    {
+      "name": "cauldron"
+    },
+    {
+      "name": "lantern"
+    }
+  ],
+  "layers": [
+    "111121111134000001100000001100000001100000001100000001100000551100000551111111111",
+    "600000006000000000000000000000000000000000000000000000000000000000000000600000006",
+    "000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  ],
+  "materials": [
+    {
+      "item": "cauldron",
+      "count": 4
+    },
+    {
+      "item": "chest",
+      "count": 1
+    },
+    {
+      "item": "fence_gate",
+      "count": 1
+    },
+    {
+      "item": "hay_block",
+      "count": 1
+    },
+    {
+      "item": "lantern",
+      "count": 4
+    },
+    {
+      "item": "oak_fence",
+      "count": 31
+    }
+  ]
+}

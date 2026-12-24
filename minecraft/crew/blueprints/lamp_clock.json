@@ -1,0 +1,69 @@
+{
+  "name": "lamp_clock",
+  "kind": "redstone",
+  "size": {
+    "x": 3,
+    "y": 2,
+    "z": 1
+  },
+  "palette": [
+    {
+      "name": "air"
+    },
+    {
+      "name": "smooth_stone"
+    },
+    {
+      "name": "redstone_lamp"
+    },
+    {
+      "name": "observer",
+      "states": {
+        "minecraft:facing_direction": "east",
+        "powered_bit": false
+      }
+    }
+  ],
+  "layers": [
+    "111",
+    "230"
+  ],
+  "materials": [
+    {
+      "item": "observer",
+      "count": 1
+    },
+    {
+      "item": "redstone_lamp",
+      "count": 1
+    },
+    {
+      "item": "smooth_stone",
+      "count": 3
+    }
+  ],
+  "checks": [
+    {
+      "set": {
+        "x": 2,
+        "y": 1,
+        "z": 0
+      },
+      "block": {
+        "name": "observer",
+        "states": {
+          "minecraft:facing_direction": "west",
+          "powered_bit": false
+        }
+      },
+      "expect": {
+        "x": 0,
+        "y": 1,
+        "z": 0
+      },
+      "expected": {
+        "name": "lit_redstone_lamp"
+      }
+    }
+  ]
+}

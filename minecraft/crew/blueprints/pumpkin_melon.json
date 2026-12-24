@@ -1,0 +1,95 @@
+{
+  "name": "pumpkin_melon",
+  "kind": "farm",
+  "size": {
+    "x": 9,
+    "y": 2,
+    "z": 9
+  },
+  "palette": [
+    {
+      "name": "air"
+    },
+    {
+      "name": "oak_log"
+    },
+    {
+      "name": "dirt"
+    },
+    {
+      "name": "farmland",
+      "states": {
+        "moisturized_amount": 7
+      }
+    },
+    {
+      "name": "water"
+    },
+    {
+      "name": "torch",
+      "states": {
+        "torch_facing_direction": "top"
+      }
+    },
+    {
+      "name": "pumpkin"
+    },
+    {
+      "name": "pumpkin_stem",
+      "states": {
+        "growth": 7
+      }
+    },
+    {
+      "name": "melon_stem",
+      "states": {
+        "growth": 7
+      }
+    },
+    {
+      "name": "melon_block"
+    }
+  ],
+  "layers": [
+    "111111111123343321133343331123343321133343331123343321133343331123343321111111111",
+    "500000000067000890007000800067000890007000800067000890007000800067000890000000005"
+  ],
+  "materials": [
+    {
+      "item": "dirt",
+      "count": 8
+    },
+    {
+      "item": "farmland",
+      "count": 34
+    },
+    {
+      "item": "melon_block",
+      "count": 4
+    },
+    {
+      "item": "melon_stem",
+      "count": 7
+    },
+    {
+      "item": "oak_log",
+      "count": 32
+    },
+    {
+      "item": "pumpkin",
+      "count": 4
+    },
+    {
+      "item": "pumpkin_stem",
+      "count": 7
+    },
+    {
+      "item": "torch",
+      "count": 2
+    },
+    {
+      "item": "water",
+      "count": 7
+    }
+  ]
+}

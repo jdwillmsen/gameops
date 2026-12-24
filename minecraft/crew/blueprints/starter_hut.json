@@ -1,0 +1,54 @@
+{
+  "name": "starter_hut",
+  "kind": "house",
+  "size": {
+    "x": 5,
+    "y": 5,
+    "z": 5
+  },
+  "palette": [
+    {
+      "name": "air"
+    },
+    {
+      "name": "cobblestone"
+    },
+    {
+      "name": "oak_planks"
+    },
+    {
+      "name": "glass"
+    },
+    {
+      "name": "torch",
+      "states": {
+        "torch_facing_direction": "top"
+      }
+    }
+  ],
+  "layers": [
+    "1202120002200022000212221",
+    "1202120002300032000212321",
+    "1222120002200022000212221",
+    "1111111111111111111111111",
+    "0000000000004000000000000"
+  ],
+  "materials": [
+    {
+      "item": "cobblestone",
+      "count": 37
+    },
+    {
+      "item": "glass",
+      "count": 3
+    },
+    {
+      "item": "oak_planks",
+      "count": 31
+    },
+    {
+      "item": "torch",
+      "count": 1
+    }
+  ]
+}

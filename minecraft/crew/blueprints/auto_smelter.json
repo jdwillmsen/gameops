@@ -1,0 +1,130 @@
+{
+  "name": "auto_smelter",
+  "kind": "redstone",
+  "size": {
+    "x": 4,
+    "y": 5,
+    "z": 2
+  },
+  "palette": [
+    {
+      "name": "air"
+    },
+    {
+      "name": "smooth_stone"
+    },
+    {
+      "name": "chest",
+      "states": {
+        "minecraft:cardinal_direction": "south"
+      }
+    },
+    {
+      "name": "unpowered_comparator",
+      "states": {
+        "minecraft:cardinal_direction": "west",
+        "output_lit_bit": false,
+        "output_subtract_bit": false
+      }
+    },
+    {
+      "name": "redstone_lamp"
+    },
+    {
+      "name": "hopper",
+      "states": {
+        "facing_direction": 0,
+        "toggle_bit": false
+      }
+    },
+    {
+      "name": "furnace",
+      "states": {
+        "minecraft:cardinal_direction": "south"
+      }
+    },
+    {
+      "name": "hopper",
+      "states": {
+        "facing_direction": 4,
+        "toggle_bit": false
+      }
+    }
+  ],
+  "layers": [
+    "11111111",
+    "23400000",
+    "50000000",
+    "67000000",
+    "50000000"
+  ],
+  "materials": [
+    {
+      "item": "chest",
+      "count": 1
+    },
+    {
+      "item": "furnace",
+      "count": 1
+    },
+    {
+      "item": "hopper",
+      "count": 3
+    },
+    {
+      "item": "redstone_lamp",
+      "count": 1
+    },
+    {
+      "item": "smooth_stone",
+      "count": 8
+    },
+    {
+      "item": "unpowered_comparator",
+      "count": 1
+    }
+  ],
+  "checks": [
+    {
+      "set": {
+        "x": 0,
+        "y": 1,
+        "z": 0
+      },
+      "block": {
+        "name": "chest",
+        "states": {
+          "minecraft:cardinal_direction": "south"
+        }
+      },
+      "expect": {
+        "x": 2,
+        "y": 1,
+        "z": 0
+      },
+      "expected": {
+        "name": "lit_redstone_lamp"
+      },
+      "items": [
+        {
+          "at": {
+            "x": 0,
+            "y": 4,
+            "z": 0
+          },
+          "item": "raw_iron",
+          "count": 4
+        },
+        {
+          "at": {
+            "x": 1,
+            "y": 3,
+            "z": 0
+          },
+          "item": "coal",
+          "count": 4
+        }
+      ]
+    }
+  ]
+}

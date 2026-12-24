@@ -1,0 +1,64 @@
+{
+  "name": "carrot_field",
+  "kind": "farm",
+  "size": {
+    "x": 9,
+    "y": 2,
+    "z": 9
+  },
+  "palette": [
+    {
+      "name": "air"
+    },
+    {
+      "name": "oak_log"
+    },
+    {
+      "name": "farmland",
+      "states": {
+        "moisturized_amount": 7
+      }
+    },
+    {
+      "name": "water"
+    },
+    {
+      "name": "torch",
+      "states": {
+        "torch_facing_direction": "top"
+      }
+    },
+    {
+      "name": "carrots",
+      "states": {
+        "growth": 7
+      }
+    }
+  ],
+  "layers": [
+    "111111111122232221122232221122232221122232221122232221122232221122232221111111111",
+    "400000004055505550055505550055505550055505550055505550055505550055505550400000004"
+  ],
+  "materials": [
+    {
+      "item": "carrots",
+      "count": 42
+    },
+    {
+      "item": "farmland",
+      "count": 42
+    },
+    {
+      "item": "oak_log",
+      "count": 32
+    },
+    {
+      "item": "torch",
+      "count": 4
+    },
+    {
+      "item": "water",
+      "count": 7
+    }
+  ]
+}

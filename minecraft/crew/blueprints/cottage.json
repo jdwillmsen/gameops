@@ -1,0 +1,104 @@
+{
+  "name": "cottage",
+  "kind": "house",
+  "size": {
+    "x": 9,
+    "y": 7,
+    "z": 7
+  },
+  "palette": [
+    {
+      "name": "air"
+    },
+    {
+      "name": "stone_bricks"
+    },
+    {
+      "name": "oak_log"
+    },
+    {
+      "name": "spruce_planks"
+    },
+    {
+      "name": "wooden_door",
+      "states": {
+        "direction": 1,
+        "open_bit": false,
+        "upper_block_bit": false
+      }
+    },
+    {
+      "name": "torch",
+      "states": {
+        "torch_facing_direction": "top"
+      }
+    },
+    {
+      "name": "crafting_table"
+    },
+    {
+      "name": "chest"
+    },
+    {
+      "name": "furnace"
+    },
+    {
+      "name": "glass"
+    },
+    {
+      "name": "wooden_door",
+      "states": {
+        "direction": 1,
+        "open_bit": false,
+        "upper_block_bit": true
+      }
+    }
+  ],
+  "layers": [
+    "111111111111111111111111111111111111111111111111111111111111111",
+    "233343332350000053300000003300000003300000003367000083233333332",
+    "2393A3932300000003300000003900000009300000003300000003239333932",
+    "233333332300000003300000003300000003300000003300000003233333332",
+    "333333333333333333333333333333333333333333333333333333333333333",
+    "000000000033333330033333330033333330033333330033333330000000000",
+    "000000000000000000003333300003333300003333300000000000000000000"
+  ],
+  "materials": [
+    {
+      "item": "chest",
+      "count": 1
+    },
+    {
+      "item": "crafting_table",
+      "count": 1
+    },
+    {
+      "item": "furnace",
+      "count": 1
+    },
+    {
+      "item": "glass",
+      "count": 6
+    },
+    {
+      "item": "oak_log",
+      "count": 12
+    },
+    {
+      "item": "spruce_planks",
+      "count": 177
+    },
+    {
+      "item": "stone_bricks",
+      "count": 63
+    },
+    {
+      "item": "torch",
+      "count": 2
+    },
+    {
+      "item": "wooden_door",
+      "count": 1
+    }
+  ]
+}
