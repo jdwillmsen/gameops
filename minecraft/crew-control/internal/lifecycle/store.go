@@ -14,6 +14,10 @@ const Kind = "lifecycle"
 // restorePages bounds the read of one unit's or every retired unit's history.
 const restorePages = 100
 
+// recent is how much of a unit's history is read to tell whether it has been in
+// service.
+const recent = 50
+
 type payload struct {
 	From     State  `json:"from"`
 	To       State  `json:"to"`
@@ -23,15 +27,20 @@ type payload struct {
 	Parked   bool   `json:"parked,omitempty"`
 	Attempts int    `json:"attempts,omitempty"`
 	Facts    *Facts `json:"facts,omitempty"`
+	// EverReady and Degraded are carried on every change, since only the
+	// latest one is read to restore a unit.
+	EverReady bool   `json:"ever_ready,omitempty"`
+	Degraded  string `json:"degraded,omitempty"`
 }
 
 // Event is a change as history stores it. It has no position.
 func Event(c Change) events.Event {
 	sev := events.SevInfo
-	if c.To == Failed {
+	if c.To == Failed || c.Degraded != "" && c.To == Ready {
 		sev = events.SevWarn
 	}
-	body, _ := json.Marshal(payload{From: c.From, To: c.To, Name: c.Name, World: c.World, Hello: c.Hello, Parked: c.Parked, Attempts: c.Attempts, Facts: c.Facts})
+	body, _ := json.Marshal(payload{From: c.From, To: c.To, Name: c.Name, World: c.World, Hello: c.Hello, Parked: c.Parked, Attempts: c.Attempts, Facts: c.Facts,
+		EverReady: c.EverReady, Degraded: c.Degraded})
 	e := events.Event{Unit: c.Unit, At: c.At, Kind: Kind, Severity: sev, ReasonCode: c.Reason,
 		SessionID: c.SessionID, Payload: body}
 	if c.Facts != nil {
@@ -46,7 +55,8 @@ func changeOf(e events.Event) (Change, bool) {
 		return Change{}, false
 	}
 	return Change{Unit: e.Unit, Name: p.Name, World: p.World, From: p.From, To: p.To, Reason: e.ReasonCode,
-		SessionID: e.SessionID, At: e.At, Hello: p.Hello, Parked: p.Parked, Attempts: p.Attempts, Facts: p.Facts}, true
+		SessionID: e.SessionID, At: e.At, Hello: p.Hello, Parked: p.Parked, Attempts: p.Attempts, Facts: p.Facts,
+		EverReady: p.EverReady, Degraded: p.Degraded}, true
 }
 
 // Latest reads the latest change of each of units, and of every unit ever
@@ -64,11 +74,22 @@ func Latest(ctx context.Context, query func(context.Context, events.Query) (even
 		}
 	}
 	for _, id := range units {
-		page, err := query(ctx, events.Query{Unit: id, Kind: Kind, Limit: 1})
+		page, err := query(ctx, events.Query{Unit: id, Kind: Kind, Limit: recent})
 		if err != nil {
 			return nil, fmt.Errorf("lifecycle history of %s: %w", id, err)
 		}
+		before := len(out)
 		keep(page.Events)
+		// History written before changes carried it says so only by having
+		// been in service.
+		if len(out) > before {
+			for _, e := range page.Events {
+				if c, ok := changeOf(e); ok && (c.From.InService() || c.To.InService()) {
+					out[before].EverReady = true
+					break
+				}
+			}
+		}
 	}
 	q := events.Query{Kind: Kind, ReasonCode: ReasonRetired, Limit: 200}
 	for range restorePages {

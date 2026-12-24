@@ -176,6 +176,10 @@ func main() {
 		r, ok := life.Get(id)
 		return r.Reason, ok && r.Exhausted()
 	}
+	alertEngine.Degraded = func(id string) (string, bool) {
+		r, ok := life.Get(id)
+		return r.Degraded, ok && r.Degraded != ""
+	}
 	inventory := invhistory.NewTracker()
 	gathered := gather.NewTracker()
 	heatmap := heat.New()
@@ -256,8 +260,8 @@ func main() {
 			api.OnBlocks = func(string, uuid.UUID, work.Blocks) {}
 			api.OnTerminal = chainWake(api.OnTerminal, &sched)
 			api.OnUnitEvent = unitEventSink(recorder, time.Now)
-			api.OnPoll = func(unit, session, phase string) {
-				life.Beat(unit, events.CleanSession(session), lifecycle.Phase(phase), time.Now())
+			api.OnPoll = func(unit, session, phase, degraded string) {
+				life.Beat(unit, events.CleanSession(session), lifecycle.Phase(phase), lifecycle.Code(degraded), time.Now())
 			}
 			squadMount := squad.Routes(mux, squadStore, units, workToken)
 			squadMount.MountOperator(mux, squadGate{operators})

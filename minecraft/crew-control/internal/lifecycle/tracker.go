@@ -52,6 +52,10 @@ type Change struct {
 	Attempts int
 	// Facts is what the unit said of itself for this session, if anything.
 	Facts *Facts
+	// EverReady says the unit has been in service at some time.
+	EverReady bool
+	// Degraded is the kit failure a unit went back to work with, if any.
+	Degraded string
 }
 
 // Persisted reports whether the change is worth a history row. A unit moves
@@ -89,6 +93,10 @@ type Record struct {
 	// it, be told from another reconnect.
 	prevSession string
 	facts       *Facts
+	// EverReady says the unit has been in service, so that a failed kit visit
+	// need not keep it out again.
+	EverReady bool
+	Degraded  string
 }
 
 // Held reports a unit to be handed no tasks: one that failed, or one that says
@@ -143,7 +151,8 @@ func (t *Tracker) Restore(latest []Change, now time.Time) {
 			Unit:  Unit{ID: c.Unit, Name: c.Name, World: c.World},
 			State: c.To, Reason: c.Reason, SessionID: c.SessionID, Since: c.At,
 			Hello: c.Hello, Parked: c.Parked, attempts: c.Attempts, seenAt: now, beatAt: now, budgetFrom: now,
-			facts: c.Facts,
+			facts: c.Facts, Degraded: c.Degraded,
+			EverReady: c.EverReady || c.From.InService() || c.To.InService(),
 		}
 		if c.To == Failed {
 			r.failedFrom = c.From
@@ -172,7 +181,10 @@ func (t *Tracker) move(r *Record, to State, reason string, now time.Time) bool {
 	if !Allowed(r.State, to) {
 		return false
 	}
-	c := Change{Unit: r.ID, Name: r.Name, World: r.World, From: r.State, To: to, Reason: reason,
+	if to.InService() {
+		r.EverReady = true
+	}
+	c := Change{EverReady: r.EverReady, Degraded: r.Degraded, Unit: r.ID, Name: r.Name, World: r.World, From: r.State, To: to, Reason: reason,
 		SessionID: r.SessionID, At: now, Hello: r.Hello, Facts: r.facts}
 	if to == Failed {
 		r.failedFrom = r.State

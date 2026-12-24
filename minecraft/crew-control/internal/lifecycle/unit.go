@@ -50,7 +50,7 @@ func (t *Tracker) record(id string) (*Record, error) {
 
 // Hello registers a unit's session. From then on the unit is believed about
 // its own phase and is never inferred from the poll.
-func (t *Tracker) Hello(id, session string, phase Phase, facts Facts, now time.Time) (State, error) {
+func (t *Tracker) Hello(id, session string, phase Phase, degraded string, facts Facts, now time.Time) (State, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	r, err := t.record(id)
@@ -61,13 +61,13 @@ func (t *Tracker) Hello(id, session string, phase Phase, facts Facts, now time.T
 	r.heard(now)
 	t.newSession(r, session, now)
 	r.facts = &facts
-	t.apply(r, phase, now)
+	t.apply(r, phase, degraded, now)
 	return r.State, nil
 }
 
 // Phase takes a unit's report of where it has got to in the session its hello
 // named.
-func (t *Tracker) Phase(id, session string, phase Phase, now time.Time) (State, error) {
+func (t *Tracker) Phase(id, session string, phase Phase, degraded string, now time.Time) (State, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	r, err := t.record(id)
@@ -78,14 +78,14 @@ func (t *Tracker) Phase(id, session string, phase Phase, now time.Time) (State, 
 		return r.State, ErrNoHello
 	}
 	r.heard(now)
-	t.apply(r, phase, now)
+	t.apply(r, phase, degraded, now)
 	return r.State, nil
 }
 
 // Beat is the heartbeat a unit puts on its work poll. A poll carrying neither
 // session nor phase is from a build that does not report, so a unit rolled
 // back to one is inferred from the status poll again.
-func (t *Tracker) Beat(id, session string, phase Phase, now time.Time) {
+func (t *Tracker) Beat(id, session string, phase Phase, degraded string, now time.Time) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	r, err := t.record(id)
@@ -93,7 +93,7 @@ func (t *Tracker) Beat(id, session string, phase Phase, now time.Time) {
 		return
 	}
 	if session == "" && phase == "" {
-		r.Hello, r.phase, r.facts = false, "", nil
+		r.Hello, r.phase, r.facts, r.Degraded = false, "", nil, ""
 		return
 	}
 	if !r.Hello {
@@ -102,7 +102,7 @@ func (t *Tracker) Beat(id, session string, phase Phase, now time.Time) {
 	r.heard(now)
 	t.newSession(r, session, now)
 	if phase.Valid() {
-		t.apply(r, phase, now)
+		t.apply(r, phase, degraded, now)
 	}
 }
 
@@ -122,13 +122,18 @@ func (t *Tracker) newSession(r *Record, session string, now time.Time) {
 }
 
 // apply moves a unit towards the phase it reports, through every state on the
-// way, and writes nothing when it is already there.
-func (t *Tracker) apply(r *Record, phase Phase, now time.Time) {
+// way, and writes nothing when it is already there. degraded is what a unit
+// reporting ready says it is working without; only such a report changes it,
+// so it lasts through the reconnects in between.
+func (t *Tracker) apply(r *Record, phase Phase, degraded string, now time.Time) {
 	switch r.State {
 	case Retired, Draining, Offboarding:
 		return
 	}
 	r.phase = phase
+	if phase == PhaseReady {
+		r.Degraded = degraded
+	}
 	if r.State == Failed {
 		// A unit that was only lost is back by being heard, parked or not. One
 		// that failed to join or kit is believed once it says it has managed it.
@@ -165,7 +170,7 @@ func (t *Tracker) apply(r *Record, phase Phase, now time.Time) {
 		}
 	case PhaseReady:
 		if !r.State.InService() {
-			t.move(r, Ready, "", now)
+			t.move(r, Ready, r.Degraded, now)
 		}
 	}
 }
