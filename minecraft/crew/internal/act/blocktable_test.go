@@ -59,15 +59,14 @@ func TestStepOffAPathOntoStoneIsOneSixteenthWithNoJump(t *testing.T) {
 	}
 }
 
-// The server holds a unit 0.875 up on a chest inset a sixteenth from every
-// side. A chest modelled taller and less inset stops a walking unit short of
-// the real face, and a corrected unit on top of one is left unsupported, so
-// the prediction falls through the chest and the server pulls it back.
+// The server holds a unit 0.875 up on a chest inset a fortieth from every
+// side. A wider inset walks a prediction past the face the server stops at, and
+// a taller box leaves a corrected unit on top unsupported.
 func TestAChestStopsAUnitAtItsInsetFace(t *testing.T) {
 	w := shaped{{0, 0, 2}: {"chest", nil}}
 	a, _, _ := southward(t, w, 40, false)
-	// Walked into from the north the unit meets the face at z=2.0625.
-	near(t, "z", float64(a.Pose().Feet.Z()), 2.0625-halfWidth, 1e-3)
+	// Walked into from the north the unit meets the face at z=2.025.
+	near(t, "z", float64(a.Pose().Feet.Z()), 2.025-halfWidth, 1e-3)
 	if p := a.Pose(); p.Feet.Y() != 0 {
 		t.Errorf("pose %v, want held at the chest's face", p.Feet)
 	}
