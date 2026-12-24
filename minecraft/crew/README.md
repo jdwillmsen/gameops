@@ -497,6 +497,14 @@ carries it further, which is how it steps onto a slab, a stair or a carpet
 without a jump. The step tick reports the standing vertical delta: the server
 reads the delta as velocity and corrects one that carries the rise.
 
+A held jump waits one tick after a landing on a higher ledge, or after a hop
+something overhead cut short: the server ignores one sent at once. Soul sand
+slows a walk to 2.35 m/s, honey to 1.19 and its jump to 0.6 of the height, and
+a cobweb to 0.49 with no momentum; a cobweb has no collision for the body and
+stays a wall to the pathfinder, which also never
+takes one for a floor. A held jump on soul sand or honey is still
+corrected now and then.
+
 The pathfinder walks the same shapes. It slides the unit's footprint across
 each move in eighths of a block, so a half block or a stair is a walk, a block
 and a half is a wall and a full block takes a jump, and `NeedsJump` tells the
