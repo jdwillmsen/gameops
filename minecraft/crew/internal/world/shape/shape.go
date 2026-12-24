@@ -56,6 +56,20 @@ func Empty(name string) bool {
 // Climbable reports whether a unit inside the block climbs it.
 func Climbable(name string) bool { return name == "ladder" || name == "vine" }
 
+// LadderWall is the step from a ladder's cell to the block it hangs on, which a
+// unit climbing it presses into.
+func LadderWall(props map[string]any) (dx, dz int32) {
+	switch ladderSide(num(props, "facing_direction")) {
+	case north:
+		return 0, -1
+	case east:
+		return 1, 0
+	case west:
+		return -1, 0
+	}
+	return 0, 1
+}
+
 // Fallback, when set, answers for the blocks Boxes does not model itself. It
 // returns false for a block it does not know, which is then a cube. Set it
 // once at start-up, before the first Boxes call.
