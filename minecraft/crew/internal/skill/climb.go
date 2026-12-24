@@ -62,6 +62,9 @@ func (c *climber) step(a Actuator) (done bool, err error) {
 			}
 			return false, c.tick(a, idle)
 		}
+		// Every centring nudge leaves momentum to shed, so only an unbroken
+		// wait counts.
+		c.settled = 0
 		item, ok := bridgeBlock(c.self())
 		if !ok {
 			return false, errClimbNoBlocks
@@ -76,7 +79,7 @@ func (c *climber) step(a Actuator) (done bool, err error) {
 			return false, c.tick(a, act.Input{Forward: 1, Sneak: true, Yaw: yaw, Pitch: p.Pitch})
 		}
 		c.item, c.cell, c.centring = item, cellOf(p.Feet), 0
-		c.rising, c.placed, c.waited, c.grace, c.settled = true, false, 0, 0, 0
+		c.rising, c.placed, c.waited, c.grace = true, false, 0, 0
 		idle.Jump = true
 		return false, c.tick(a, idle)
 	}
