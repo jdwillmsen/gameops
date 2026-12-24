@@ -1,11 +1,19 @@
 """Run as: python3 -I tools/unit-force-stuck.test.py"""
 import importlib.util
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import textwrap
+import time
 import unittest
 from datetime import datetime, timezone
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 
-loader = SourceFileLoader("stuck", str(Path(__file__).with_name("unit-force-stuck")))
+TOOL = Path(__file__).with_name("unit-force-stuck")
+loader = SourceFileLoader("stuck", str(TOOL))
 stuck = importlib.util.module_from_spec(importlib.util.spec_from_loader("stuck", loader))
 loader.exec_module(stuck)
 
@@ -38,6 +46,128 @@ class Parsing(unittest.TestCase):
         self.assertEqual(stuck.gamerule_value("[INFO] dodaylightcycle = true", "dodaylightcycle"), "true")
         self.assertIsNone(stuck.gamerule_value("nothing", "dodaylightcycle"))
         self.assertEqual(stuck.daytime_value("[INFO] Daytime is 1000\n[INFO] Daytime is 2000"), 2000)
+
+# Answers the kubectl calls the tool makes; port-forward serves the unit and crew-control.
+FAKE_KUBECTL = """\
+#!/usr/bin/env python3
+import json, os, sys, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+log = os.environ["FAKE_LOG"]
+def note(line):
+    with open(log, "a") as f:
+        f.write(line + "\\n")
+args = sys.argv[3:]
+if args[:2] == ["get", "pods"]:
+    print("pod/x-crew-lab-prd-minecraft-bedrock-0")
+elif args[:2] == ["get", "pod"]:
+    print("bedrock", end="")
+elif args[:2] == ["get", "deploy"]:
+    env = [{"name": "MC_USERNAME", "value": "Unit"}]
+    print(json.dumps({"spec": {"template": {"spec": {"containers": [{"env": env}]}}}}))
+elif args[:2] == ["get", "secret"]:
+    print("dG9rZW4=", end="")
+elif args[0] == "exec":
+    time.sleep(float(os.environ.get("FAKE_SLOW", "0")))
+    note("console " + " ".join(args[args.index("send-command") + 1:]))
+elif args[0] == "logs":
+    print("dodaylightcycle = true\\nDaytime is 4242")
+elif args[0] == "port-forward":
+    class H(BaseHTTPRequestHandler):
+        def reply(self, body):
+            data = body if isinstance(body, bytes) else json.dumps(body).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+        def do_GET(self):
+            if self.path == "/v1/units/stream":
+                self.reply(b"event: events\\ndata: []\\n\\n")
+            elif self.path == "/v1/alerts":
+                self.reply({"alerts": []})
+            else:
+                current = {"id": "t1"} if os.path.exists(log + ".task") else None
+                self.reply({"state": {"env": {"day_phase": "night"}, "position": [10.5, 65.62, -3.5],
+                                      "position_known": True}, "tasks": {"current": current}})
+        def do_POST(self):
+            if self.path == "/v1/tasks":
+                open(log + ".task", "w").close()
+                note("submitted")
+                self.reply({"id": "t1"})
+            else:
+                note("cancelled")
+                self.reply({})
+        def log_message(self, *_):
+            pass
+    port = int(args[-1].split(":")[0])
+    ThreadingHTTPServer.allow_reuse_address = True
+    server = ThreadingHTTPServer(("127.0.0.1", port), H)
+    print("Forwarding from 127.0.0.1:%d" % port, flush=True)
+    server.serve_forever()
+"""
+
+
+class Signals(unittest.TestCase):
+    """Signals go to the tool's whole process group, as a terminal sends them."""
+
+    RESTORED = ["cancelled", "console fill 9 63 -5 11 66 -3 air replace warped_planks",
+                'console clear "Unit" warped_planks', "console time set 4242",
+                "console gamerule dodaylightcycle true"]
+
+    def interrupt(self, sig, again=False):
+        with tempfile.TemporaryDirectory() as tmp:
+            kubectl, log = Path(tmp) / "kubectl", Path(tmp) / "log"
+            kubectl.write_text(FAKE_KUBECTL)
+            kubectl.chmod(0o755)
+            log.touch()
+            env = {**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}", "FAKE_LOG": str(log),
+                   "FAKE_SLOW": "0.5" if again else "0"}
+            p = subprocess.Popen([sys.executable, str(TOOL), "crew-04"], env=env, start_new_session=True,
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            try:
+                deadline = time.time() + 30
+                while "submitted" not in log.read_text():
+                    self.assertIsNone(p.poll(), "the tool ended early")
+                    self.assertLess(time.time(), deadline)
+                    time.sleep(0.1)
+                time.sleep(0.5)
+                os.killpg(p.pid, sig)
+                if again:
+                    time.sleep(EXIT_AND_A_BIT)
+                    os.killpg(p.pid, sig)
+                out, _ = p.communicate(timeout=30)
+            finally:
+                if p.poll() is None:
+                    os.killpg(p.pid, signal.SIGKILL)
+            lines = log.read_text().splitlines()
+            self.assertEqual(p.returncode, 130, out)
+            self.assertNotIn("cleanup_error", out)
+            self.assertEqual(lines[-len(self.RESTORED):], self.RESTORED, out)
+            self.assertIn("send-command time set 4242", out)
+
+    def test_ctrl_c_cancels_and_restores(self):
+        self.interrupt(signal.SIGINT)
+
+    def test_a_dropped_session_restores(self):
+        self.interrupt(signal.SIGHUP)
+
+    def test_termination_restores(self):
+        self.interrupt(signal.SIGTERM)
+
+    def test_a_second_ctrl_c_does_not_cut_the_restore_short(self):
+        self.interrupt(signal.SIGINT, again=True)
+
+
+EXIT_AND_A_BIT = stuck.EXIT_S + 0.2
+
+
+class Blocks(unittest.TestCase):
+    def test_more_blocks_are_given_than_any_the_unit_holds(self):
+        held = [{"name": "minecraft:dirt", "count": 20}, {"name": "dirt", "count": 5}, {"name": "bread", "count": 60}]
+        self.assertEqual(stuck.blocks_to_give(held), 25 + stuck.SPARE_BLOCKS)
+
+    def test_a_unit_already_holding_the_block_is_refused(self):
+        with self.assertRaises(stuck.Failure):
+            stuck.blocks_to_give([{"name": "warped_planks", "count": 1}])
 
 
 if __name__ == "__main__":
