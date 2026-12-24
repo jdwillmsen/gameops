@@ -121,7 +121,6 @@ language: go
 tasks: {build: b, test: go test ./minecraft/tool/...}
 release:
   tag: tool
-  artifacts: [github-asset]
 `)
 	fixtureWith(t, root, "minecraft/bare", `name: bare
 kind: job
