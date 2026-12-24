@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"image"
 	"image/color"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -382,5 +384,54 @@ func TestDraw_TurnsAPanicIntoAnError(t *testing.T) {
 	_, err = r.draw(context.Background(), drawer, spec, map[image.Point]bool{{}: true}, t.TempDir())
 	if err == nil || !strings.Contains(err.Error(), "boom") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// A tile that cannot be opened just now may well be a good picture: that is
+// a failed render, not grounds to take the ground off the map.
+func TestRender_FailsRatherThanDropATileItCannotOpen(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root opens a file of any mode")
+	}
+	chunksMade := []made{flat(chunks.Overworld, 0, 0, 64, "stone"), flat(chunks.Overworld, 100, 100, 64, "stone")}
+	r, out := newRenderer(t), t.TempDir()
+	if err := r.Render(context.Background(), world(t, chunksMade...), "overworld", out, 0); err != nil {
+		t.Fatal(err)
+	}
+	old := r.TilePath(out, format, 0, 6, 6)
+	if err := os.Chmod(old, 0); err != nil {
+		t.Fatal(err)
+	}
+	damaged := world(t, chunksMade...)
+	damage(t, damaged, chunks.Pos{Dim: chunks.Overworld, X: 100, Z: 100})
+	if err := r.Render(context.Background(), damaged, "overworld", out, 0); !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("err = %v, want the refusal to open the tile", err)
+	}
+	if _, err := os.Stat(old); err != nil {
+		t.Errorf("the tile was pruned: %v", err)
+	}
+}
+
+func TestRender_DropsAKeptTileThatWasCutShort(t *testing.T) {
+	chunksMade := []made{flat(chunks.Overworld, 0, 0, 64, "stone"), flat(chunks.Overworld, 100, 100, 64, "stone")}
+	r, out := newRenderer(t), t.TempDir()
+	if err := r.Render(context.Background(), world(t, chunksMade...), "overworld", out, 0); err != nil {
+		t.Fatal(err)
+	}
+	old := r.TilePath(out, format, 0, 6, 6)
+	info, err := os.Stat(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(old, info.Size()/2); err != nil {
+		t.Fatal(err)
+	}
+	damaged := world(t, chunksMade...)
+	damage(t, damaged, chunks.Pos{Dim: chunks.Overworld, X: 100, Z: 100})
+	if err := r.Render(context.Background(), damaged, "overworld", out, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Errorf("half a picture is still there: %v", err)
 	}
 }

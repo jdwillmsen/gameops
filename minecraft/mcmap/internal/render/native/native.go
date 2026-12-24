@@ -209,9 +209,15 @@ func (r *Renderer) draw(ctx context.Context, drawer *layers.Renderer, spec layer
 					err = write(tilePath(out, 0, at), data)
 				case slices.ContainsFunc(timings.Damaged, func(p chunks.Pos) bool { return tileOf(p) == at }):
 					// One that does not decode is no picture to keep, and
-					// would stop every zoom built over it.
+					// would stop every zoom built over it. One that cannot
+					// be opened or read may be a good one, so that fails
+					// the render and leaves it where it is.
 					_, rerr := read(tilePath(out, 0, at))
 					keep = rerr == nil
+					var file *fs.PathError
+					if errors.As(rerr, &file) && !errors.Is(rerr, fs.ErrNotExist) {
+						err = rerr
+					}
 				}
 				mu.Lock()
 				for _, p := range timings.Damaged {
