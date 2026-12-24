@@ -73,6 +73,9 @@ type DuelRound struct {
 	Seconds    float64  `json:"seconds"`
 	RedSpawn   []string `json:"red_spawn"`
 	BlueSpawn  []string `json:"blue_spawn"`
+	// KitHoldLapsed marks a round in which the lab's unit-kit pack may have
+	// changed a duelist's kit, so the sides may not have matched.
+	KitHoldLapsed bool `json:"kit_hold_lapsed,omitempty"`
 }
 
 // Duel runs bot-vs-bot rounds on the Colosseum floor. Red and Blue are the two
@@ -133,6 +136,8 @@ type Duel struct {
 	Out   io.Writer
 	Now   func() time.Time
 	Sleep func(time.Duration)
+
+	hold *kitHold
 }
 
 func (d *Duel) now() time.Time {
@@ -156,6 +161,22 @@ func (d *Duel) sleep(dur time.Duration) {
 // wait sleeps unless ctx ends first. An injected Sleep cannot be cut short,
 // so ctx is checked once it returns.
 func (d *Duel) wait(ctx context.Context, dur time.Duration) error {
+	if d.hold == nil || len(d.hold.names) == 0 {
+		return d.pause(ctx, dur)
+	}
+	for {
+		d.hold.keep()
+		step := min(dur, kitHoldRenew)
+		if err := d.pause(ctx, step); err != nil {
+			return err
+		}
+		if dur -= step; dur <= 0 {
+			return nil
+		}
+	}
+}
+
+func (d *Duel) pause(ctx context.Context, dur time.Duration) error {
 	if d.Sleep != nil || dur <= 0 {
 		d.sleep(dur)
 		return ctx.Err()
@@ -298,6 +319,10 @@ func (d *Duel) Run(ctx context.Context) ([]DuelRound, error) {
 		return nil, err
 	}
 	start := d.now()
+	console := d.Console
+	d.hold = &kitHold{Console: console, logf: d.logf, now: d.now}
+	d.Console = d.hold
+	defer func() { d.Console = console }()
 	if err := CheckAlone(d.Console, d.CrewNames); err != nil {
 		return nil, err
 	}
@@ -370,7 +395,7 @@ func (d *Duel) round(ctx context.Context, h *Director, round int, runStart time.
 		// Under a kit below tier 5 the pack sees no netherite chestplate and
 		// would hand that warrior its own mid-round, so it is held off until
 		// the round ends, however it ends.
-		defer d.holdKitPack(everyone, 0)
+		defer d.hold.release()
 	}
 
 	for _, n := range everyone {
@@ -427,6 +452,7 @@ func (d *Duel) round(ctx context.Context, h *Director, round int, runStart time.
 		rd := DuelRound{
 			Round: round, Outcome: outcome, Winner: winner, Seconds: secs,
 			RedSpawn: red.names, BlueSpawn: blue.names,
+			KitHoldLapsed: d.hold.mayHaveLapsed(),
 		}
 		if winner == SideRed {
 			rd.WinnerTeam = d.teamOf(red.names)
@@ -448,7 +474,6 @@ func (d *Duel) round(ctx context.Context, h *Director, round int, runStart time.
 	}
 
 	checked := d.now()
-	held := d.now()
 	beatMisses := 0
 	for {
 		if err := d.wait(ctx, d.pollEvery()); err != nil {
@@ -470,12 +495,6 @@ func (d *Duel) round(ctx context.Context, h *Director, round int, runStart time.
 			if err := CheckAlone(d.Console, d.CrewNames); err != nil {
 				return finish(DuelAborted, "", err)
 			}
-		}
-		// The hold counts down on the server, so that a killed director cannot
-		// leave the pack off; a round outlasts it.
-		if len(d.Kits) > 0 && d.now().Sub(held) >= kitHoldRenew {
-			held = d.now()
-			d.holdKitPack(everyone, kitPackHold)
 		}
 		if err := d.observe(h, units, &red, &blue); err != nil {
 			return finish(DuelAborted, "", err)
@@ -570,7 +589,7 @@ func (d *Duel) setup(ctx context.Context, red, blue duelSide) error {
 		// A duel kit may be another role's than the warrior's own, and the
 		// lab's unit-kit pack removes such pieces until they are worn.
 		everyone := append(slices.Clone(red.names), blue.names...)
-		d.holdKitPack(everyone, kitPackHold)
+		d.hold.start(everyone)
 		for _, s := range []duelSide{red, blue} {
 			for _, n := range s.names {
 				if err := d.run(fmt.Sprintf("clear %q", n), "clear "+n); err != nil {
@@ -604,15 +623,6 @@ func (d *Duel) setup(ctx context.Context, red, blue duelSide) error {
 		}
 	}
 	return nil
-}
-
-// holdKitPack is best effort: a lab without the pack has no such objective.
-func (d *Duel) holdKitPack(names []string, steps int) {
-	for _, n := range names {
-		if _, err := d.Console.Exec(kitPackHoldCommand(n, steps)); err != nil {
-			d.logf("arena: could not set the kit pack hold for %s: %v", n, err)
-		}
-	}
 }
 
 // slotInTeam is a duelist's index in its own entrant's list.
