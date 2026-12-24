@@ -10,17 +10,15 @@ import (
 // way, well over any fall a plan makes.
 const leapMemory = 40
 
-type leaper interface{ Leap() *act.Leap }
-
-// leapOf is the jump under way, dropped once it is too old to mean anything.
+// leapOf is the unit's jump record, with anything too old to mean something to
+// this walk dropped from it.
 func leapOf(a Actuator) *act.Leap {
-	l, ok := a.(leaper)
-	if !ok {
-		return nil
-	}
-	j := l.Leap()
+	j := a.Leap()
 	if j.Under && a.Ticks()-j.Seen > leapMemory {
 		j.Under = false
+	}
+	if j.Fell && a.Ticks()-j.FellAt > leapMemory {
+		j.Fell = false
 	}
 	return j
 }
@@ -37,7 +35,7 @@ func towardLeap(p act.Pose, j *act.Leap) act.Input {
 func FlyOn(a Actuator) bool {
 	j := leapOf(a)
 	p := a.Pose()
-	if j == nil || !j.Under || p.OnGround || a.Ticks()-j.Took >= holdTicks {
+	if !j.Under || p.OnGround || a.Ticks()-j.Took >= holdTicks {
 		return false
 	}
 	j.Seen = a.Ticks()

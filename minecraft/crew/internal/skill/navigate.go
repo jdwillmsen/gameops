@@ -72,9 +72,6 @@ type navigator struct {
 	noGain    int
 	planCount int
 	held      int
-	// own holds the leap under way for an actuator that keeps none. It
-	// outlives the plan: replanning over a gap would plan from the bottom of it.
-	own act.Leap
 	// misses counts the leaps of this walk that came down short.
 	misses int
 }
@@ -98,32 +95,22 @@ func (n *navigator) step(a Actuator) (Status, error) {
 	if n.distance(p) <= n.within {
 		return Done, nil
 	}
+	// The leap outlives the plan: replanning over a gap would plan from the
+	// bottom of it.
 	j := leapOf(a)
-	if j == nil {
-		j = &n.own
-	}
 	if j.Under {
 		j.Seen = a.Ticks()
 	}
-	if p.OnGround && j.Under {
-		j.Under = false
-		if p.Feet.Y() < j.FromY-levelSlack {
-			// Each miss can hurt, so a walk gives up well before that adds up,
-			// and so does a unit that keeps being sent at the same gap by a
-			// new walk each time.
-			if j.Missed == nil {
-				j.Missed = map[protocol.BlockPos]int{}
-			}
-			j.Missed[j.To]++
-			n.misses++
-			if worst := max(n.misses, j.Missed[j.To]); worst >= maxLeapMisses {
-				delete(j.Missed, j.To)
-				return Failed, fmt.Errorf("missed a jump %d times", worst)
-			}
-			n.plan = nil
-		} else if cellOf(p.Feet) == j.To {
+	if j.Fell {
+		j.Fell = false
+		// Each miss can hurt, so a walk gives up well before that adds up, and
+		// so does a unit sent at the same gap by a new walk each time.
+		n.misses++
+		if worst := max(n.misses, j.Missed[j.To]); worst >= maxLeapMisses {
 			delete(j.Missed, j.To)
+			return Failed, fmt.Errorf("missed a jump %d times", worst)
 		}
+		n.plan = nil
 	}
 	if !p.OnGround && j.Under && (n.plan == nil || n.onWaypt >= n.patience()) && n.held < holdTicks {
 		n.held++

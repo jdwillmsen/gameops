@@ -21,6 +21,7 @@ import (
 // fakeAct counts the inputs a runner sends.
 type fakeAct struct {
 	skill.Actuator
+	leap  act.Leap
 	ticks uint64
 }
 
@@ -72,6 +73,8 @@ func (c *captureLog) Info(event string, f map[string]any) {
 	}
 	c.lines = append(c.lines, m)
 }
+
+func (f *fakeAct) Leap() *act.Leap { return &f.leap }
 
 type harness struct {
 	r     *Runner

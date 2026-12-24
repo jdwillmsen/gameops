@@ -363,6 +363,10 @@ func (a *Actuator) Tick(in Input) error {
 	}
 	metricTravel.Add(math.Hypot(float64(next.Feet.X()-a.pose.Feet.X()), float64(next.Feet.Z()-a.pose.Feet.Z())))
 	a.pose = next
+	if a.leap.Under && next.OnGround {
+		// a.tick has not moved on yet, so this is the count after this input.
+		a.leap.landed(next.Feet.Y(), a.tick-firstTick+1)
+	}
 	a.ackTeleport = false
 	a.riding = vehicle
 	if next.sprinting && a.moves != nil {
@@ -468,6 +472,7 @@ func (a *Actuator) Apply(pk packet.Packet) {
 		if p.Mode == packet.MoveModeTeleport {
 			a.ackTeleport = true
 		}
+		a.leap.drop()
 	case *packet.Respawn:
 		a.pose.sprinting, a.pose.sprintHalt = false, false
 		a.pose.gliding, a.pose.boost = false, 0
@@ -484,6 +489,7 @@ func (a *Actuator) Apply(pk packet.Packet) {
 			Pitch: a.pose.Pitch,
 			Yaw:   a.pose.Yaw,
 		}
+		a.leap.drop()
 	default:
 		a.applyContainerLocked(pk)
 	}
