@@ -396,8 +396,9 @@ func (b *Build) holdDoors() {
 func (b *Build) survival() bool { return b.spec.Materials != nil && !b.self().Creative }
 
 // holdable refuses, before anything is touched, a stamp with more kinds of
-// block than the hotbar can take: a survival unit cannot throw a stack away
-// to make room, so it would stop partway.
+// block than the inventory can take: a survival unit cannot throw a stack
+// away to make room, so it would stop partway. The hotbar is no limit, since
+// placing swaps a kind up from the backpack, through one empty slot there.
 func (b *Build) holdable() error {
 	if !b.survival() {
 		return nil
@@ -406,14 +407,21 @@ func (b *Build) holdable() error {
 	for _, i := range b.queue {
 		kinds[blueprint.Item(b.spec.Cells[i].Block)] = true
 	}
-	free := hotbarSlots
+	free, hand := inventorySlots, hotbarSlots
 	for _, it := range b.self().Inventory {
-		if it.Slot < hotbarSlots && !kinds[it.Name] {
+		if it.Slot < inventorySlots && !kinds[it.Name] {
 			free--
+			if it.Slot < hotbarSlots {
+				hand--
+			}
 		}
 	}
-	if len(kinds) > free {
-		return fmt.Errorf("the stamp needs %d kinds of block and the hotbar has room for %d", len(kinds), free)
+	need := len(kinds)
+	if need > hand {
+		need++
+	}
+	if need > free {
+		return fmt.Errorf("the stamp needs %d kinds of block and the inventory has room for %d", len(kinds), free)
 	}
 	return nil
 }
