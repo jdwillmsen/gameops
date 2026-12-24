@@ -114,6 +114,26 @@ func TestContainer_EveryoneElseIsRefusedAlikeAndNothingIsRead(t *testing.T) {
 	}
 }
 
+// The cookie goes with a request another site starts, so the request itself
+// is turned away, before the world is read.
+func TestContainer_ACrossSitePostIsRefused(t *testing.T) {
+	s, held, _ := withContainers(t)
+	admin := []*http.Cookie{session(s, steve)}
+	for name, header := range map[string][]string{
+		"another site":            {"Sec-Fetch-Site", "cross-site"},
+		"a sibling domain":        {"Sec-Fetch-Site", "same-site"},
+		"a browser with no fetch": {"Origin", "https://elsewhere.example"},
+	} {
+		rec := do(s.Handler(), "POST", "/api/admin/container", fullChest, admin, header...)
+		if rec.Code != http.StatusForbidden || strings.Contains(rec.Body.String(), "invented_gem") {
+			t.Errorf("%s = %d %s", name, rec.Code, rec.Body)
+		}
+	}
+	if held.reads != 0 {
+		t.Errorf("the world was read %d times for them", held.reads)
+	}
+}
+
 func TestContainer_ADemotionClosesItAtOnce(t *testing.T) {
 	s, _, _ := withContainers(t)
 	cookie := session(s, steve)
