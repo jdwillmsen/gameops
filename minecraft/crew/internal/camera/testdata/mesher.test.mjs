@@ -410,6 +410,12 @@ test('a curved rail takes the turned picture, and joins south and west when turn
   assert.deepEqual(r.at.slice(0, 2).map(v => v[0]), [0, 0]);
 });
 
+// Mirrored, every curve would join the wrong two sides while its corners stayed put.
+test('a curve keeps the picture the right way round: west to the left, north at the top', async () => {
+  const r = await plane('rail@6');
+  assert.deepEqual(r.uv, r.at.map(([x, , z]) => [x, z]));
+});
+
 for (const [dir, axis, end] of [[2, 0, 1], [3, 0, 0], [4, 2, 0], [5, 2, 1]]) {
   test(`rail_direction ${dir} climbs one block towards its high end`, async () => {
     for (const v of (await plane(`rail@${dir}`)).at) assert.equal(v[1], v[axis] === end ? 17 / 16 : 1 / 16, String(v));
