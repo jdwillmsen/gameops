@@ -17,9 +17,12 @@ const (
 	// backSearch bounds the cells looked through for a way back from a miss. A
 	// way not found within it counts as no way at all.
 	backSearch = 512
+	// wayFresh is what looking at a cell the first time costs, against one for
+	// a cell an earlier check of the same plan already read.
+	wayFresh = 4
 	// wayBudget is the same bound over every leap one plan weighs, so that
 	// ground full of them cannot hold the unit's tick up for long.
-	wayBudget = 4 * backSearch
+	wayBudget = 4 * backSearch * wayFresh
 	// climbRank is how many blocks of walking a block of height is worth when
 	// choosing where to look next for a way back.
 	climbRank = 4
@@ -208,14 +211,10 @@ func (v *view) recoverable(from protocol.BlockPos, l leap) bool {
 	found := false
 	check := 32
 	for i := 0; i < backSearch && v.searched < wayBudget && todo.Len() > 0 && !found; i++ {
-		v.searched++
 		c := heap.Pop(todo).(wayEntry).pos
-		if y, ok := v.footing(c); ok {
-			n := &node{pos: c, y: y, x: centre(c.X()), z: centre(c.Z())}
-			cell := &wayCell{leaps: v.candidates(n)}
-			for _, m := range walks(v, n) {
-				cell.walks = append(cell.walks, m.pos)
-				add(m.pos)
+		if cell := v.wayCell(c); cell != nil {
+			for _, next := range cell.walks {
+				add(next)
 			}
 			for _, next := range cell.leaps {
 				add(next.move.pos)
@@ -227,7 +226,7 @@ func (v *view) recoverable(from protocol.BlockPos, l leap) bool {
 		}
 		// Checked as the search widens, so a short way back costs little, and
 		// at doubling sizes, as each check walks all that has been found.
-		if i+1 == check || todo.Len() == 0 || i+1 == backSearch || v.searched == wayBudget {
+		if i+1 == check || todo.Len() == 0 || i+1 == backSearch || v.searched >= wayBudget {
 			found = leadBack(cells, l.misses, from, l.move.pos)
 			check *= 2
 		}
@@ -241,6 +240,30 @@ func (v *view) recoverable(from protocol.BlockPos, l leap) bool {
 	}
 	v.ways[key] = found
 	return found
+}
+
+// wayCell is what leads on from c, or nil where nothing can stand. It is read
+// once a plan, however many leaps are checked over the same ground, and
+// charged to the plan's budget.
+func (v *view) wayCell(c protocol.BlockPos) *wayCell {
+	cell, seen := v.cellsRead[c]
+	cost := 1
+	if !seen {
+		cost = wayFresh
+		if y, ok := v.footing(c); ok {
+			n := &node{pos: c, y: y, x: centre(c.X()), z: centre(c.Z())}
+			cell = &wayCell{leaps: v.candidates(n)}
+			for _, m := range walks(v, n) {
+				cell.walks = append(cell.walks, m.pos)
+			}
+		}
+		if v.cellsRead == nil {
+			v.cellsRead = map[protocol.BlockPos]*wayCell{}
+		}
+		v.cellsRead[c] = cell
+	}
+	v.searched = min(v.searched+cost, wayBudget)
+	return cell
 }
 
 // leadBack reports whether each of floors reaches from or to among cells. A
