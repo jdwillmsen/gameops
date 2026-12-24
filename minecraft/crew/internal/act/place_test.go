@@ -2,7 +2,9 @@ package act
 
 import (
 	"errors"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
@@ -358,5 +360,45 @@ func TestPlaceBlockNeverClicksAnInteractiveSupport(t *testing.T) {
 				t.Errorf("sent %d packets", len(s.got))
 			}
 		})
+	}
+}
+
+func TestMoveFromTheMainInventoryGoesThroughTheOpenScreen(t *testing.T) {
+	target := protocol.BlockPos{2, 1, 2}
+	a, s := newPlacer(stoneBelow(target), mgl32.Vec3{1.5, 1, 2.5}, 20, cobbleInstance(16, 9))
+	answered := make(chan struct{})
+	go func() {
+		defer close(answered)
+		for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+			s.mu.Lock()
+			sent := len(s.got)
+			s.mu.Unlock()
+			if sent > 0 {
+				a.Apply(&packet.ContainerOpen{WindowID: creativeWindow, ContainerType: 0xff, ContainerEntityUniqueID: -1})
+				return
+			}
+		}
+	}()
+	if err := a.PlaceBlock(target, "cobblestone"); !errors.Is(err, ErrItemMoving) {
+		t.Fatalf("err = %v, want ErrItemMoving", err)
+	}
+	<-answered
+
+	var order []string
+	for _, pk := range s.got {
+		switch pk.(type) {
+		case *packet.Interact:
+			order = append(order, "open")
+		case *packet.ItemStackRequest:
+			order = append(order, "move")
+		case *packet.ContainerClose:
+			order = append(order, "close")
+		}
+	}
+	if got := strings.Join(order, " "); got != "open move close" {
+		t.Errorf("sent %q, want the screen open around the move", got)
+	}
+	if a.cont.open {
+		t.Error("the inventory screen was left open")
 	}
 }

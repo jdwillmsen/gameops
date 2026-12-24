@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
@@ -98,6 +99,7 @@ func (a *Actuator) PlaceBlock(target protocol.BlockPos, item string) error {
 	if err := a.stockCreative(item); err != nil {
 		return err
 	}
+	defer a.screenForMove(item)()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	w, ok := a.solid.(BlockWorld)
@@ -155,6 +157,42 @@ func (a *Actuator) stockCreative(item string) error {
 	}
 	a.mu.Unlock()
 	return a.TakeCreative(item)
+}
+
+// screenForMove opens the inventory screen when holding item means moving a
+// stack up from the main inventory: the server refuses any stack request on
+// the unit's own slots while that screen is shut. The returned func closes
+// what was opened and is for the caller to run once the move has been sent.
+func (a *Actuator) screenForMove(item string) func() {
+	a.mu.Lock()
+	needed := a.moveNeededLocked(item)
+	a.mu.Unlock()
+	if !needed || !a.openInventory(time.Now().Add(inventoryOpenIn)) {
+		return func() {}
+	}
+	return func() { _ = a.CloseContainer() }
+}
+
+// moveNeededLocked says whether holdItem is about to send a move for item.
+func (a *Actuator) moveNeededLocked(item string) bool {
+	id, ok := a.itemIDs[item]
+	if !ok {
+		return false
+	}
+	if _, _, held := a.hotbarHolding(id); held {
+		return false
+	}
+	if a.move != 0 {
+		if _, done := a.responses[a.move]; done || a.tick-a.moveTick < moveWaitTicks {
+			return false
+		}
+	}
+	for _, s := range a.inv[hotbarSlots:inventorySlots] {
+		if s.Stack.NetworkID == id && s.Stack.Count > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // useOnBlock sends the click on a block face that places the held stack.

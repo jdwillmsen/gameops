@@ -17,6 +17,7 @@ func (a *Actuator) ClickBlock(against protocol.BlockPos, face int32, hit mgl32.V
 	if err := a.stockCreative(item); err != nil {
 		return err
 	}
+	defer a.screenForMove(item)()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	w, ok := a.solid.(BlockWorld)
@@ -49,6 +50,7 @@ func (a *Actuator) ClickAir(item string) error {
 	if err := a.stockCreative(item); err != nil {
 		return err
 	}
+	defer a.screenForMove(item)()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	slot, held, err := a.holdItem(item)
