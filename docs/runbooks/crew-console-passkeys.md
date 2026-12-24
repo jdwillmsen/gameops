@@ -6,7 +6,7 @@ or log, and agents do not create or read real ones.
 
 ## Add a device, or a new person
 
-Sign in with your passkey, open **Invite** in the console header, pick who the
+Sign in with your passkey, open **Passkeys** in the console header, pick who the
 invite is for and press **Create invite link**. Open the link on the new
 device, or send it to that person only.
 
@@ -29,48 +29,111 @@ With nobody signed in there is nobody to make an invite. The owner reads the
 operator's code from the invites Secret, in their own terminal:
 `~/crew-invite-link.sh [owner|josh]` on the devbox prints the link.
 
+## Remove a lost or stolen passkey
+
+Sign in and open **Passkeys** in the console header. The list shows each
+passkey's operator, when it was made and last used, and which passkey invited
+it. **Remove** takes that passkey and every one enrolled from it, directly or
+through others, shows the whole list first, and then asks for your own passkey.
+
+- Any operator may remove any passkey.
+- The sessions of removed passkeys end at once and their unused invites stop
+  working.
+- A removal that would leave no passkey is refused.
+- Removing the passkey you are signed in with, or one it was enrolled from,
+  signs you out. Get back in with another passkey or a new invite.
+- A passkey sign-in proves itself by using that passkey. An Xbox sign-in has no
+  passkey to use, so it can remove only within ten minutes of signing in.
+
+A lost device takes the passkeys enrolled from it with it, including other
+devices of yours that it invited. If it was the first one, everything may
+descend from it and the page will refuse: add a passkey from a new Secret code
+first (below), which nothing invited, then remove the old one.
+
+When removing an operator, take them out of `CREW_OPERATORS` and remove their
+entry in `CREW_XBOX_ACCOUNTS`, or crew-control will not start while Xbox sign-in
+is on. Then remove their passkeys.
+
+The log events are `passkeys_removed` (`key` is the passkey that asked,
+`removed` what went) and `passkey_removal_refused`.
+
 ## Lost passkey
 
 1. **You have another device with a passkey.** Sign out and in again on it,
-   make an invite for yourself and enrol the new device.
+   make an invite for yourself, enrol the new device, then remove the lost one
+   from a passkey that was not enrolled from it.
 2. **You do not, and you have not used your Secret code.** The owner prints it
    with `~/crew-invite-link.sh`.
-3. **Otherwise** the owner removes your old entries (next section), after which
-   another operator can invite you if you have no Xbox account listed, or the
-   owner puts a new code for you in the
-   invites Secret and prints it.
+3. **Otherwise** another operator removes your old passkey on the page and
+   invites you if you have no Xbox account listed, or the owner puts a new code
+   for you in the invites Secret and prints it.
 
-## Remove a lost or stolen passkey
+## A thief removed your passkey
 
-In the crew-control pod, `passkeys.json` in `DATA_DIR` (`/data`) holds one
-entry per passkey with `operator`, `created` and `lastUsed`. A removed entry's
-sessions end at the next request. Keep the file valid JSON: if it stops
-parsing, everyone is signed out and nobody can enrol until it is fixed. An
-operator holds at most five.
+Act at once: whoever holds the other passkey can do anything an operator can.
 
-**Removing one entry is not enough after a theft, or when removing an
-operator.** A passkey can invite more passkeys, and removing it does not
-remove those already enrolled. Whoever held it may have others that stay
-signed in.
+1. The owner puts a new code in the invites Secret and prints it with
+   `~/crew-invite-link.sh`. Enrol with it. A passkey made this way was invited
+   by nobody, so removing the thief's cannot take it along.
+2. Open **Passkeys** and remove the thief's. The log line `passkeys_removed`
+   names the passkey they used (`key`). Check the rest of the list too.
 
-Each entry has a `name`, and one enrolled from an invite made in the console
+If enrolling answers that the operator has the maximum number of passkeys, or
+the page will not remove, or the thief keeps removing yours, empty the file
+(next section) and enrol everyone again from new Secret codes.
+
+## By hand
+
+The files are in `DATA_DIR` (`/data`) of the crew-control pod. The image has no
+shell, so attach one to the running container; it runs as the pod's user:
+
+```sh
+kubectl -n <namespace> debug -it <crew-control pod> \
+  --image=busybox:1.37 --target=crew-control -- sh
+cd /proc/1/root/data
+cp passkeys.json passkeys.json.bak
+```
+
+A change to `passkeys.json` counts at the next request, with no restart.
+
+**Remove every passkey**, the quickest way to shut a thief out:
+
+```sh
+echo '[]' > passkeys.json
+```
+
+Everyone with a passkey is signed out, and invites made in the console stop
+working. Put a new code in the invites Secret for each operator and enrol
+again. Xbox sign-ins are not affected.
+
+**Remove only some.** `passkeys.json` holds one entry per passkey with `name`,
+`operator`, `created` and `lastUsed`, and one enrolled from a console invite
 has `invitedBy`, the name of the passkey that made it.
+`passkey-lineage.json` keeps `invitedBy` for every passkey ever enrolled,
+including passkeys since removed.
 
 1. Note the `name` of the lost entry.
 2. List every entry whose `invitedBy` is that name, whichever operator it is
-   for, then every entry invited by those, until none is left. Keep one only if
-   its holder recognises it.
-3. If a passkey was removed earlier, the entries it invited still name it, but
-   the file no longer says who invited it, so the links stop there. Follow
-   `invitedBy` in the `operator_enrolled` log events too, where `key` is the
-   new passkey's name, as far back as the logs go.
-4. Delete the whole set in one edit. One left behind, even for a moment, can
+   for, then every entry invited by those, until none is left. Follow names
+   through `passkey-lineage.json`, which still links them when one in the
+   middle is gone. Keep one only if its holder recognises it.
+3. A passkey removed by hand before `passkey-lineage.json` existed is linked
+   only in the `operator_enrolled` log events, where `key` is the new
+   passkey's name. Follow `invitedBy` there too, as far back as the logs go.
+4. Delete the whole set from `passkeys.json` in one edit, and leave
+   `passkey-lineage.json` as it is. One left behind, even for a moment, can
    invite another. Read the file again just before and just after the edit: if
    a new entry has an `invitedBy` in the set, remove it and follow its invites
    too.
 5. When removing an operator, take them out of `CREW_OPERATORS` and remove
    their entry in `CREW_XBOX_ACCOUNTS`, or crew-control will not start while
    Xbox sign-in is on. Then do steps 1 to 4 for each of their passkeys.
+
+Keep the files valid JSON. If `passkeys.json` stops parsing, everyone is signed
+out and nobody can enrol until it is fixed. If `passkey-lineage.json` does, the
+log says `passkey_lineage_unsaved` and the page refuses to remove anything:
+repair it, or move it aside, after which it is rebuilt from `passkeys.json` and
+forgets links through passkeys already removed. An operator holds at most five.
 
 The log events `invite_issued` and `operator_enrolled` carry the same names.
 An entry without `invitedBy` came from the invites Secret, or was made before
@@ -82,8 +145,9 @@ first. Removing the passkey that made it stops it.
 
 ## Before rolling crew-control back
 
-Versions before 1.55.0 do not know `name` or `invitedBy`, and drop both from
-`passkeys.json` at the next sign-in or enrolment. Copy the file first. After a
-later upgrade, `name` returns at the first sign-in or enrolment, but
-`invitedBy` does not. Read the links from the copy, and do not put it back over
-the file: that would restore removed passkeys.
+Copy `passkeys.json` and `passkey-lineage.json` first. Versions before 1.55.0
+do not know `name` or `invitedBy`, and drop both from `passkeys.json` at the
+next sign-in or enrolment. They leave `passkey-lineage.json` alone, so a later
+upgrade restores both for passkeys it had recorded. Passkeys enrolled while
+rolled back have no inviter on record. Do not put a copy back over
+`passkeys.json`: that would restore removed passkeys.

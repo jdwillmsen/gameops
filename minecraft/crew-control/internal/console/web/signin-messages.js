@@ -16,6 +16,10 @@ const BY_CODE = {
   passkey_required: ['Invites need a passkey sign-in.', 'Sign out, then sign in with your passkey.'],
   invite_forbidden: ['You cannot make an invite for that operator.', 'They can already sign in; ask the owner about recovery.'],
   signed_out: ['You are signed out.', 'Sign in and try again.'],
+  unknown_passkey: ['That passkey has already been removed.', 'Check the list.'],
+  list_changed: ['Nothing was removed: the list changed while you were looking.', 'Check what would go now, then remove it again.'],
+  last_passkey: ['Nothing was removed: that would leave no passkey that can sign in.', 'Add another passkey first.'],
+  history_unreadable: ['Nothing was removed: the record of who invited whom is damaged.', 'Follow the runbook.'],
   internal: ['The server hit an error.', 'Try again in a moment; if it keeps happening, tell the owner.'],
 };
 
@@ -36,6 +40,11 @@ const BY_DOM = {
     NotSupportedError: ['This browser or device cannot use passkeys.', 'Try another browser or device.'],
     AbortError: ['The passkey prompt was interrupted.', 'Try again.'],
   },
+  remove: {
+    NotAllowedError: ['Nothing was removed: the passkey prompt was cancelled or timed out.', 'Use the passkey you signed in with.'],
+    SecurityError: ['Nothing was removed: this browser would not use a passkey for this address.', 'Open the console at its usual address.'],
+    AbortError: ['Nothing was removed: the passkey prompt was interrupted.', 'Try again.'],
+  },
   register: {
     NotAllowedError: ['The passkey was not created.', 'The prompt was cancelled or timed out. Try again.'],
     InvalidStateError: ['This device already has a passkey for this console.', 'Sign in with it instead.'],
@@ -45,6 +54,15 @@ const BY_DOM = {
   },
 };
 
+// A removal shares these codes with sign-in but not what to do about them.
+const BY_REMOVE = {
+  reauth_required: ['Nothing was removed: you signed in too long ago.', 'Sign out, sign in again, and remove it within ten minutes.'],
+  passkey_refused: ['Nothing was removed: the server did not accept that passkey.', 'Use the passkey you signed in with.'],
+  ceremony_expired: ['Nothing was removed: that took too long.', 'Try again.'],
+  slow_down: ['Nothing was removed: too many attempts.', 'Wait a minute and try again.'],
+  internal: ['Nothing was removed: the server hit an error.', 'Try again in a moment.'],
+};
+
 const FALLBACK = ['Sign-in failed.', 'Try again; if it keeps happening, tell the owner.'];
 
 // err is whatever the page caught: a refusal carries `status` and `code`, a
@@ -52,7 +70,7 @@ const FALLBACK = ['Sign-in failed.', 'Try again; if it keeps happening, tell the
 export function explain(err, kind) {
   let pair;
   if (err && err.network) pair = ['The console could not be reached.', 'Check your connection and try again.'];
-  else if (err && err.refused) pair = BY_CODE[err.code] || BY_STATUS[err.status] || FALLBACK;
+  else if (err && err.refused) pair = (kind === 'remove' && BY_REMOVE[err.code]) || BY_CODE[err.code] || BY_STATUS[err.status] || FALLBACK;
   else if (err && err.name) pair = (BY_DOM[kind] || {})[err.name] || FALLBACK;
   else pair = FALLBACK;
   return { text: pair[0], next: pair[1] };

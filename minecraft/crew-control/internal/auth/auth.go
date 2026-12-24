@@ -60,6 +60,9 @@ type Auth struct {
 	issueLimit map[string]*bucket // by operator, filled at start and only read after
 	issueTotal *bucket
 
+	lmu          sync.Mutex
+	removeLimits map[string]*bucket // by the passkey or account asking
+
 	cmu sync.Mutex
 	cer map[string]*ceremony
 }
@@ -106,6 +109,13 @@ func New(cfg Config) (*Auth, error) {
 			cfg.Log.Info("passkeys_unreadable", logging.Fields{})
 		}
 	}
+	keys.onLineage = func(err error) {
+		if cfg.Log != nil {
+			cfg.Log.Warn("passkey_lineage_unsaved", logging.Fields{"error": err.Error()})
+		}
+	}
+	// Again, so a failure at start is written down.
+	keys.recall()
 	invites, err := loadInvites(cfg.InvitesDir, filepath.Join(dir, "invites-used.json"), now)
 	if err != nil {
 		return nil, err
@@ -121,7 +131,8 @@ func New(cfg Config) (*Auth, error) {
 	}
 	a := &Auth{enabled: true, origin: cfg.Origin, rpID: u.Host, ops: ops, key: key, keys: keys, invites: invites, wa: wa,
 		now: now, log: cfg.Log, reports: &reportLimit{now: now}, xbox: login, revoked: loadRevocations(filepath.Join(dir, "signed-out.json"), now, cfg.Log), cer: map[string]*ceremony{},
-		issueLimit: map[string]*bucket{}, issueTotal: &bucket{burst: issueTotalBurst, refill: issueTotalRefill}}
+		issueLimit: map[string]*bucket{}, issueTotal: &bucket{burst: issueTotalBurst, refill: issueTotalRefill},
+		removeLimits: map[string]*bucket{}}
 	for _, o := range ops {
 		a.issueLimit[o.ID] = &bucket{burst: issueBurst, refill: issueRefill}
 	}
@@ -270,6 +281,9 @@ func (a *Auth) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("POST /auth/logout", a.logout)
 	mux.HandleFunc("GET /auth/invites", a.inviteTargets)
 	mux.HandleFunc("POST /auth/invites", a.createInvite)
+	mux.HandleFunc("GET /auth/passkeys", a.listPasskeys)
+	mux.HandleFunc("POST /auth/passkeys/remove/options", a.removeOptions)
+	mux.HandleFunc("POST /auth/passkeys/remove", a.removeFinish)
 	mux.HandleFunc("POST /auth/report", a.report)
 	mux.HandleFunc("GET /auth/me", a.me)
 	mux.HandleFunc("GET /auth/methods", a.methods)

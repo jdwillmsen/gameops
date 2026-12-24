@@ -7,6 +7,7 @@
 <link rel="icon" href="data:,">
 <script src="/static/kit/theme-boot.js"></script>
 <link rel="stylesheet" href="/static/console.css">
+<link rel="stylesheet" href="/static/kit/kit.css">
 </head>
 <body class="signin">
 <main id="card">
@@ -35,6 +36,12 @@
       <p>Works once, for one hour, and signing out cancels it. Anyone holding it can use it, so send it only to the person it is for.</p>
     </div>
     <p id="invite-msg" role="status"></p>
+  </section>
+  <section id="passkeys" aria-labelledby="passkeys-title" hidden>
+    <h2 id="passkeys-title">Passkeys</h2>
+    <p>Removing one also removes every passkey enrolled from it.</p>
+    <ul id="passkey-list"></ul>
+    <p id="passkey-msg" role="status"></p>
   </section>
   <form id="login-xbox" action="/auth/xbox/start" method="get" hidden>
     <button type="submit">Sign in with Xbox</button>
