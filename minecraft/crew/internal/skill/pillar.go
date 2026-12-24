@@ -171,6 +171,12 @@ func (b *Build) planPerch(a Actuator, why error) bool {
 	if !ok {
 		return false
 	}
+	// Without it a cleanup can only climb with what the unit still carries.
+	if b.survival() {
+		if err := b.journal.SetSupply(b.self().Dimension, *b.spec.Materials); err != nil && b.log != nil {
+			b.log.Info("scaffold_supply_unrecorded", map[string]any{"reason": err.Error()})
+		}
+	}
 	p := &perch{base: c.base, height: c.height, stand: c.stand, block: block, cells: c.cells, before: b.Progress(), why: why}
 	for _, i := range pending {
 		if !slices.Contains(c.cells, i) {

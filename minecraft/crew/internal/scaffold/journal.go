@@ -40,6 +40,15 @@ type Block struct {
 type contents struct {
 	Blocks   []Block `json:"blocks"`
 	Failures int     `json:"failures,omitempty"`
+	// Supply is the chest the blocks were last fetched from.
+	Supply *Chest `json:"supply,omitempty"`
+}
+
+// Chest is a materials chest in one world and dimension.
+type Chest struct {
+	World     string   `json:"world"`
+	Dimension int32    `json:"dimension"`
+	Pos       [3]int32 `json:"pos"`
 }
 
 // Journal is the record, safe for concurrent use. It names no block until
@@ -100,6 +109,30 @@ func (j *Journal) Add(dimension int32, pos [3]int32, name string) error {
 	// New scaffolding gets its own tries, whatever an old block used up.
 	next.Failures = 0
 	return j.save(next)
+}
+
+// SetSupply records where a cleanup may fetch more of the blocks, to climb
+// back to ones the unit can no longer reach.
+func (j *Journal) SetSupply(dimension int32, pos [3]int32) error {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	c := Chest{World: j.world, Dimension: dimension, Pos: pos}
+	if j.c.Supply != nil && *j.c.Supply == c {
+		return nil
+	}
+	next := j.c
+	next.Supply = &c
+	return j.save(next)
+}
+
+// Supply is that chest, if one is recorded in this world and dimension.
+func (j *Journal) Supply(dimension int32) (pos [3]int32, ok bool) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if s := j.c.Supply; s != nil && s.World == j.world && s.Dimension == dimension {
+		return s.Pos, true
+	}
+	return pos, false
 }
 
 // Remove forgets a block that is down, or that something else has replaced.

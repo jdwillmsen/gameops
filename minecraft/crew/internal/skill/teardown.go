@@ -70,6 +70,8 @@ type reclimb struct {
 	base   protocol.BlockPos
 	height int
 	cl     *climber
+	// fetch gets what the climb needs and the unit does not carry.
+	fetch Skill
 }
 
 // NewRemoveScaffold is a cleanup asked for by name. It lets a record that was
@@ -90,8 +92,14 @@ func (t *Teardown) Ready(belief.Snapshot) error { return nil }
 // Progress is the blocks taken down.
 func (t *Teardown) Progress() int { return t.removed }
 
-// Stop aborts a break in progress.
+// Stop aborts a break in progress and shuts a supply chest left open.
 func (t *Teardown) Stop(a Actuator) {
+	if t.again != nil && t.again.fetch != nil {
+		if s, ok := t.again.fetch.(Stopper); ok {
+			s.Stop(a)
+		}
+		t.again.fetch = nil
+	}
 	if t.cb.open {
 		t.cb.open = false
 		p := a.Pose()
@@ -115,8 +123,9 @@ func (t *Teardown) Step(ctx context.Context, a Actuator) (Status, error) {
 	}
 	pose := a.Pose()
 	idle := act.Input{Yaw: pose.Yaw, Pitch: pose.Pitch}
-	// A climb is left to finish: it is off the ground half the time.
-	if t.again != nil && t.again.cl != nil {
+	// A climb is left to finish, being off the ground half the time, and so is
+	// a trip to the chest, which may lead well away from the block.
+	if t.again != nil && (t.again.cl != nil || t.again.fetch != nil) {
 		return t.climbAgain(a)
 	}
 	// Breaking the block underfoot leaves the unit falling; reach is judged
@@ -236,9 +245,13 @@ func (t *Teardown) giveUp() {
 }
 
 // helperFor picks a pillar beside a block too high to reach, within what the
-// unit carries of that block: nil if there is none.
+// unit can get of that block: nil if there is none.
 func (t *Teardown) helperFor(a Actuator, pos protocol.BlockPos, pose act.Pose) *reclimb {
-	carried := count(t.self(), t.cur.Name)
+	s := t.self()
+	limit := count(s, t.cur.Name)
+	if _, ok := t.supply(); s.Creative || ok {
+		limit = pillarMax
+	}
 	for dx := int32(-1); dx <= 1; dx++ {
 		for dz := int32(-1); dz <= 1; dz++ {
 			if dx == 0 && dz == 0 {
@@ -251,7 +264,7 @@ func (t *Teardown) helperFor(a Actuator, pos protocol.BlockPos, pose act.Pose) *
 				}
 				// Two below the block puts the eye about level with it.
 				h := int(pos.Y()-y) - 2
-				if h > carried || !clearAbove(t.world, base, h+1) {
+				if h > limit || !clearAbove(t.world, base, h+1) {
 					break
 				}
 				if _, err := path.FindFromPos(t.world, pose.Feet.X(), pose.Feet.Y(), pose.Feet.Z(), base, 0); err != nil {
@@ -273,12 +286,47 @@ func clearAbove(world path.Blocks, base protocol.BlockPos, h int) bool {
 	return true
 }
 
+// supply is the chest more blocks may be taken from.
+func (t *Teardown) supply() (protocol.BlockPos, bool) {
+	if _, ok := t.world.(ChestWorld); !ok {
+		return protocol.BlockPos{}, false
+	}
+	pos, ok := t.journal.Supply(t.self().Dimension)
+	return pos, ok
+}
+
+// fetchFor takes the blocks a helper pillar is short of from the supply chest.
+func (t *Teardown) fetchFor(a Actuator, idle act.Input) (Status, error) {
+	r, name := t.again, t.cur.Name
+	if r.fetch == nil {
+		chest, ok := t.supply()
+		if !ok {
+			t.giveUp()
+			return Running, a.Tick(idle)
+		}
+		r.fetch = NewWithdrawChest(t.world.(ChestWorld), t.self, chest,
+			map[string]int{name: r.height - count(t.self(), name)}, Anywhere(name))
+	}
+	st, _ := r.fetch.Step(context.Background(), a)
+	if st == Running {
+		return Running, nil
+	}
+	r.fetch = nil
+	if count(t.self(), name) < r.height {
+		t.giveUp()
+	}
+	return Running, a.Tick(idle)
+}
+
 // climbAgain walks to the helper pillar and builds it, recording each block so
 // that it comes down with the rest.
 func (t *Teardown) climbAgain(a Actuator) (Status, error) {
 	r, pose := t.again, a.Pose()
 	idle := act.Input{Yaw: pose.Yaw, Pitch: pose.Pitch}
 	if r.cl == nil {
+		if s := t.self(); !s.Creative && (r.fetch != nil || count(s, t.cur.Name) < r.height) {
+			return t.fetchFor(a, idle)
+		}
 		if cellOf(pose.Feet) != r.base {
 			if t.nav == nil {
 				t.nav = newNavigator(t.world, r.base, pillarArrive)
