@@ -384,3 +384,41 @@ func TestLoad_Renderer(t *testing.T) {
 		t.Error("an unknown renderer was accepted")
 	}
 }
+
+// A browser reads each of these as something other than the string given,
+// an IPv4 address or an encoded name, so no passkey bound to it could work.
+func TestLoad_PublicOriginRefusesAHostABrowserRewrites(t *testing.T) {
+	on := func(origin string) func(string) string {
+		return with("ADMIN_ENABLED", "true", "PASSKEYS_ENABLED", "true", "PUBLIC_ORIGIN", origin)
+	}
+	for name, origin := range map[string]string{
+		"two-part IPv4":            "https://127.1",
+		"whole-number IPv4":        "https://2130706433",
+		"hex IPv4":                 "https://0x7f000001",
+		"hex last part":            "https://10.0.0.0X1",
+		"a bare hex prefix":        "https://map.0x",
+		"a number as the last":     "https://map.example.42",
+		"a trailing dot":           "https://map.example.",
+		"a trailing-dot IPv4":      "https://192.0.2.10.",
+		"a non-ASCII name":         "https://mäp.example",
+		"an escaped non-ASCII":     "https://m%C3%A4p.example",
+		"full-width digits":        "https://１２７.１",
+		"a letter folding to a k":  "https://\u212Aay.example",
+		"an ideographic full stop": "https://map。example",
+	} {
+		if _, err := Load(on(origin)); err == nil {
+			t.Errorf("%s (%q): want an error", name, origin)
+		}
+	}
+}
+
+// A refused origin stops the map at start, so what is deployed, and names
+// that only look numeric, have to stay accepted.
+func TestLoad_PublicOriginKeepsTheNamesInUse(t *testing.T) {
+	for _, host := range []string{"fwb.prd.jdwlabs.com", "map.example", "xn--mp-via.example", "1.example", "0x1.example", "map.example42", "map.0xfg", "localhost"} {
+		c, err := Load(with("ADMIN_ENABLED", "true", "PASSKEYS_ENABLED", "true", "PUBLIC_ORIGIN", "https://"+host))
+		if err != nil || c.PasskeyRPID != host {
+			t.Errorf("%q: RP ID %q, %v", host, c.PasskeyRPID, err)
+		}
+	}
+}

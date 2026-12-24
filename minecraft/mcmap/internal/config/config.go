@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/auth"
 	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/render"
@@ -203,6 +204,19 @@ const (
 
 var guid = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
+// endsInNumber is the browsers' test for reading a host as IPv4, shorthand
+// forms included: its last label is decimal or 0x hex.
+var endsInNumber = regexp.MustCompile(`(^|\.)([0-9]+|0[xX][0-9a-fA-F]*)$`)
+
+// rewrittenByBrowsers says whether a browser would write host as some other
+// string, or could not be relied on to keep it: an IPv4 address, a name
+// with a trailing dot, or one it would encode. Judged before lower-casing,
+// which folds some non-ASCII letters into ASCII ones.
+func rewrittenByBrowsers(host string) bool {
+	nonASCII := strings.ContainsFunc(host, func(r rune) bool { return r > unicode.MaxASCII })
+	return nonASCII || strings.HasSuffix(host, ".") || endsInNumber.MatchString(host)
+}
+
 // minXboxSecret is well under a generated client secret's length, so it
 // refuses only a placeholder or a value cut short.
 const minXboxSecret = 16
@@ -333,8 +347,8 @@ func Load(getenv func(string) string) (Config, error) {
 	if (c.Passkeys || c.XboxLogin) && c.Login {
 		raw := getenv("PUBLIC_ORIGIN")
 		u, perr := url.Parse(raw)
-		if perr != nil || u.Scheme != "https" || u.Host == "" || strings.HasSuffix(u.Host, ":") || u.Port() != "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.User != nil || net.ParseIP(u.Hostname()) != nil {
-			fail("PUBLIC_ORIGIN must be the map's https origin by name, with no port, path or fragment, got %q", raw)
+		if perr != nil || u.Scheme != "https" || u.Host == "" || strings.HasSuffix(u.Host, ":") || u.Port() != "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.User != nil || net.ParseIP(u.Hostname()) != nil || rewrittenByBrowsers(u.Hostname()) {
+			fail("PUBLIC_ORIGIN must be the map's https origin by an ASCII name with no trailing dot, with no port, path or fragment, got %q", raw)
 		} else {
 			h := strings.ToLower(u.Hostname())
 			c.PublicOrigin, c.PasskeyRPID = "https://"+h, h
