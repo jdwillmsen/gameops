@@ -32,9 +32,6 @@ const (
 	// dragon sits on a pillar, several blocks above what a unit can stand on.
 	perchSearch = 6
 	perchDepth  = 8
-	// perchClimb is how far above the unit a cell may be, which rules out the
-	// pillar's own top.
-	perchClimb = 3
 )
 
 // perched says the boss has stood still long enough to be on its perch.
@@ -108,14 +105,13 @@ func (l *Life) perchApproach(ctx context.Context, a skill.Actuator, p act.Pose, 
 // reach of a swing.
 func (l *Life) strikeCell(p act.Pose, e belief.Entity) (protocol.BlockPos, bool) {
 	at := cellOf(e.Pos)
-	top := min(at.Y(), cellOf(p.Feet).Y()+perchClimb)
 	var best protocol.BlockPos
 	nearest := math.MaxFloat64
 	for dx := int32(-perchSearch); dx <= perchSearch; dx++ {
 		for dz := int32(-perchSearch); dz <= perchSearch; dz++ {
-			for y := top; y >= at.Y()-perchDepth; y-- {
+			for y := at.Y(); y >= at.Y()-perchDepth; y-- {
 				c := protocol.BlockPos{at.X() + dx, y, at.Z() + dz}
-				if !safeStand(l.world, c) {
+				if !safeStand(l.world, c) || !l.stepsOn(c) {
 					continue
 				}
 				stand := mgl32.Vec3{float32(c.X()) + 0.5, float32(y), float32(c.Z()) + 0.5}
@@ -127,4 +123,15 @@ func (l *Life) strikeCell(p act.Pose, e belief.Entity) (protocol.BlockPos, bool)
 		}
 	}
 	return best, nearest < math.MaxFloat64
+}
+
+// stepsOn says whether ground beside a cell is within a step of it, which the
+// top of the perch's pillar is not: no walk could end up there.
+func (l *Life) stepsOn(c protocol.BlockPos) bool {
+	for _, d := range [...][2]int32{{1, 0}, {-1, 0}, {0, 1}, {0, -1}} {
+		if _, ok := cellAt(l.world, c.X()+d[0], c.Z()+d[1], c.Y()); ok {
+			return true
+		}
+	}
+	return false
 }
