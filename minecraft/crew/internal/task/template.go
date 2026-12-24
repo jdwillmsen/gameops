@@ -17,6 +17,7 @@ import (
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/skill"
+	"github.com/jdwillmsen/gameops/minecraft/crew/taskcontract"
 )
 
 const (
@@ -156,6 +157,9 @@ type Template struct {
 	Target *EntityTarget `json:"target,omitempty"`
 	Times  int           `json:"times,omitempty"`
 	Every  int           `json:"every,omitempty"`
+	// Player is who come and follow walk to. It is never copied onto the
+	// task record.
+	Player *taskcontract.Player `json:"player_walk,omitempty"`
 }
 
 // EntityTarget names the entity an entity template acts on: a runtime id, or
@@ -298,6 +302,10 @@ func ParseTemplate(body []byte) (Template, error) {
 		return parseEnchanting(body)
 	case buildTemplate:
 		return parseBuild(body)
+	case comeTemplate, followTemplate:
+		return parsePlayer(body)
+	case returnHomeTemplate:
+		return parseReturnHome(body)
 	case repairTemplate:
 		return parseRepair(body)
 	case interactTemplate, attackTemplate:
@@ -845,6 +853,10 @@ func Expand(t Template, world skill.ChestWorld, self func() belief.Snapshot, opt
 	}
 	if sk, ok, err := expandProgression(t, world, self, opts); ok || err != nil {
 		return sk, err
+	}
+	switch t.Template {
+	case comeTemplate, followTemplate, returnHomeTemplate:
+		return expandWalk(t, world, self, opts)
 	}
 	if t.Template == craftTemplate {
 		return []skill.Skill{skill.NewCraft(world, self, t.Item, t.Qty)}, nil

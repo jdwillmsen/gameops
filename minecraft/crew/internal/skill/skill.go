@@ -106,6 +106,7 @@ type options struct {
 	groups []group
 	hotbar bool
 	guard  *Guard
+	home   *protocol.BlockPos
 	// anywhere names the items a hotbar-bound withdraw may put in any slot,
 	// because a unit does not need to hold them to use them.
 	anywhere map[string]bool
@@ -122,6 +123,21 @@ type group struct {
 
 // WithLogger sets where a skill reports what it observed.
 func WithLogger(l Logger) Option { return func(o *options) { o.log = l } }
+
+// WithHome sets where return_home walks to.
+func WithHome(pos protocol.BlockPos) Option { return func(o *options) { o.home = &pos } }
+
+// HomeOf is the home the options set.
+func HomeOf(opts ...Option) (protocol.BlockPos, bool) {
+	var o options
+	for _, f := range opts {
+		f(&o)
+	}
+	if o.home == nil {
+		return protocol.BlockPos{}, false
+	}
+	return *o.home, true
+}
 
 // OneOf makes a withdraw take up to n items in all from the listed names,
 // spending the budget on the first name the chest holds before the next. It is

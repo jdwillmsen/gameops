@@ -134,7 +134,11 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 	idle := newIdleReflex(cfg, tracker, lf, logAdapter{log})
 	guard := skill.Guard{Each: lf.EachEntity, Threat: life.Threat, Crew: arena.DefaultCrewNames}
 	runner := task.NewRunner(func(t task.Template) ([]skill.Skill, error) {
-		return task.Expand(t, world, tracker.Snapshot, skill.WithLogger(logAdapter{log}), skill.WithGuard(guard))
+		opts := []skill.Option{skill.WithLogger(logAdapter{log}), skill.WithGuard(guard)}
+		if h := cfg.Home; h != nil {
+			opts = append(opts, skill.WithHome(protocol.BlockPos{h[0], h[1], h[2]}))
+		}
+		return task.Expand(t, world, tracker.Snapshot, opts...)
 	}, nil, tracker.Snapshot, time.Duration(cfg.TaskTimeoutS)*time.Second, logAdapter{log})
 	runner.SetRole(string(cfg.Role))
 	task.EnableHarness(cfg.Harness)
