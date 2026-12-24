@@ -7,7 +7,10 @@ catches up with the server every few minutes.
 
 ## How it works
 
-Every `REFRESH_INTERVAL` the service runs one cycle:
+Every `REFRESH_INTERVAL` the service runs one cycle. With the live layer
+on, a cycle due within a minute of a player joining waits out that minute,
+so that saving is not paused while their chunks are still loading; however
+often players join, it waits no more than five minutes.
 
 1. **Mirror.** It asks the console bridge for a snapshot
    (`POST /snapshot`, see `minecraft/bridge/README.md`), sending the list of

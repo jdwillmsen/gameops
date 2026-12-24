@@ -736,3 +736,42 @@ func contains(list []string, want string) bool {
 	}
 	return false
 }
+
+func TestSettle_WaitsOutAJoinAndNoLongerThanItsLimit(t *testing.T) {
+	w := newWorker(&fakeSyncer{}, &fakeRenderer{}, "")
+	w.JoinSettle, w.maxSettle = 50*time.Millisecond, time.Second
+
+	joined := time.Now()
+	w.LastJoin = func() time.Time { return joined }
+	if !w.settle(context.Background()) || time.Since(joined) < w.JoinSettle {
+		t.Errorf("went ahead %v after a join", time.Since(joined))
+	}
+
+	// Somebody joining again and again holds it only as far as the limit.
+	w.JoinSettle, w.maxSettle = time.Hour, 50*time.Millisecond
+	w.LastJoin = time.Now
+	started := time.Now()
+	if !w.settle(context.Background()) || time.Since(started) > 10*time.Second {
+		t.Errorf("held for %v by repeated joins", time.Since(started))
+	}
+
+	w.maxSettle = time.Hour
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if w.settle(ctx) {
+		t.Error("a stopped service went on to refresh")
+	}
+}
+
+func TestRun_TakesNoSnapshotRightAfterAJoin(t *testing.T) {
+	s := &fakeSyncer{}
+	w := newWorker(s, &fakeRenderer{}, "")
+	w.JoinSettle = time.Hour
+	w.LastJoin = func() time.Time { return time.Now() }
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	w.Run(ctx, time.Minute)
+	if s.calls != 0 {
+		t.Errorf("%d snapshots taken while a player was loading in", s.calls)
+	}
+}

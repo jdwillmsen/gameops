@@ -225,3 +225,23 @@ func TestLastSeenIsSavedWhileAPlayerStaysOnline(t *testing.T) {
 		t.Fatalf("last seen %v after a reload, want %v", got, last)
 	}
 }
+
+func TestLastJoinIsOnlyAPlayerComingBack(t *testing.T) {
+	r := &Roster{}
+	at := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+	if !r.LastJoin().IsZero() {
+		t.Fatal("a join before anyone was seen")
+	}
+	r.Seen("1", "Alex", at)
+	for i := 1; i <= 120; i++ {
+		r.Seen("1", "Alex", at.Add(time.Duration(i)*time.Second))
+	}
+	if got := r.LastJoin(); !got.Equal(at) {
+		t.Errorf("staying on counted as a join at %v", got)
+	}
+	back := at.Add(time.Hour)
+	r.Seen("1", "Alex", back)
+	if got := r.LastJoin(); !got.Equal(back) {
+		t.Errorf("coming back = %v, want %v", got, back)
+	}
+}

@@ -38,6 +38,10 @@ const (
 	// it is worth a write: the pack samples every second, and a last-seen
 	// is never shown finer than a minute.
 	lastSeenStep = time.Minute
+	// joinGap is how long a player is missing from the feed before showing
+	// again is a join. The pack samples every second; a saving pause or a
+	// late poll is a few seconds.
+	joinGap = 30 * time.Second
 )
 
 // The live feed's id for a player: a signed 64-bit number written out.
@@ -70,6 +74,7 @@ type Roster struct {
 	mu      sync.Mutex
 	players map[string]*Entry
 	dirty   bool
+	joined  time.Time
 }
 
 func (r *Roster) log() *slog.Logger {
@@ -157,6 +162,9 @@ func (r *Roster) Seen(id, name string, at time.Time) {
 	defer r.mu.Unlock()
 	r.init()
 	e := r.players[id]
+	if (e == nil || at.Sub(e.Last) > joinGap) && at.After(r.joined) {
+		r.joined = at
+	}
 	if e == nil {
 		e = &Entry{ID: id, Name: name, First: at, Last: at}
 		r.players[id] = e
@@ -181,6 +189,14 @@ func (r *Roster) Seen(id, name string, at time.Time) {
 	if at.After(e.Last) {
 		e.Last = at
 	}
+}
+
+// LastJoin is when a player last appeared in the feed having been away from
+// it, or zero if none has since the start.
+func (r *Roster) LastJoin() time.Time {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.joined
 }
 
 // Link notes the XUID of the player who logged in to the map under this
