@@ -66,10 +66,7 @@ func TestTeardownReportsBlocksItCannotReachAndGivesUpInTime(t *testing.T) {
 	r := newRig(t, w, feetAt(2, 1, 6))
 	j := record(t, high)
 
-	for i := range scaffold.MaxFailures {
-		if !j.Due(0) {
-			t.Fatalf("cleanup %d was not due", i)
-		}
+	for range scaffold.MaxFailures {
 		st, err := r.run(NewTeardown(w, r.self, j), 4000)
 		if st != Failed || err == nil || !strings.Contains(err.Error(), "1 scaffold blocks could not be removed") {
 			t.Fatalf("status %v, err %v", st, err)
@@ -77,5 +74,40 @@ func TestTeardownReportsBlocksItCannotReachAndGivesUpInTime(t *testing.T) {
 	}
 	if j.Due(0) || len(j.Standing(0)) != 1 {
 		t.Errorf("due %v with %d recorded; want given up but remembered", j.Due(0), len(j.Standing(0)))
+	}
+}
+
+func TestTeardownWaitsForABlockNotYetShown(t *testing.T) {
+	w := flatWorld(14)
+	late := protocol.BlockPos{4, 1, 4}
+	r := newRig(t, w, feetAt(2, 1, 4))
+	j := record(t, late)
+	ticks := 0
+	r.onTick = func() {
+		if ticks++; ticks == 10 {
+			w[late] = "netherrack"
+		}
+	}
+	td := NewTeardown(w, r.self, j)
+	if st, err := r.run(td, 2000); st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if w[late] == "netherrack" || len(j.Standing(0)) != 0 {
+		t.Errorf("the late block is %q, %d still recorded", w[late], len(j.Standing(0)))
+	}
+}
+
+func TestTeardownWalksALongWayBackToItsBlocks(t *testing.T) {
+	w := flatWorld(90)
+	far := protocol.BlockPos{80, 1, 80}
+	w[far] = "netherrack"
+	r := newRig(t, w, feetAt(2, 1, 2))
+	j := record(t, far)
+	td := NewTeardown(w, r.self, j)
+	if st, err := r.run(td, 6000); st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if w[far] == "netherrack" {
+		t.Error("the far block is still standing")
 	}
 }

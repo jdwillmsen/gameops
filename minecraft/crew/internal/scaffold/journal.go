@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"time"
 )
 
 const (
@@ -20,6 +21,9 @@ const (
 	// MaxFailures is how many cleanups may fail in a row before the unit
 	// stops starting them on its own.
 	MaxFailures = 3
+	// retryAfter spaces the cleanups a unit starts by itself, so whatever
+	// stopped one has a chance to pass before the next.
+	retryAfter = 30 * time.Second
 )
 
 // ErrFull says no more blocks may be recorded until some are taken down.
@@ -45,13 +49,16 @@ type Journal struct {
 	path  string
 	world string
 	c     contents
+	// failedAt is when a cleanup last left blocks standing.
+	failedAt time.Time
+	now      func() time.Time
 }
 
 // Open reads the record at path, which need not exist yet. A record that
 // cannot be read is an error and is left as it is: treating it as empty would
 // forget blocks still standing.
 func Open(path string) (*Journal, error) {
-	j := &Journal{path: path}
+	j := &Journal{path: path, now: time.Now}
 	raw, err := os.ReadFile(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -127,7 +134,7 @@ func (j *Journal) Due(dimension int32) bool {
 	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	return j.c.Failures < MaxFailures
+	return j.c.Failures < MaxFailures && j.now().Sub(j.failedAt) >= retryAfter
 }
 
 // Failed counts a cleanup that left blocks standing.
@@ -136,6 +143,7 @@ func (j *Journal) Failed() error {
 	defer j.mu.Unlock()
 	next := j.c
 	next.Failures++
+	j.failedAt = j.now()
 	return j.save(next)
 }
 
@@ -143,6 +151,7 @@ func (j *Journal) Failed() error {
 func (j *Journal) Retry() error {
 	j.mu.Lock()
 	defer j.mu.Unlock()
+	j.failedAt = time.Time{}
 	next := j.c
 	next.Failures = 0
 	return j.save(next)

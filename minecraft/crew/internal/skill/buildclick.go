@@ -122,7 +122,7 @@ func (b *Build) clickCell(a Actuator, c BuildCell, r place.Recipe) outcome {
 	if !ck.clicked {
 		if centre(c.Pos).Sub(eyeOf(a.Pose().Feet)).Len() > placeReach {
 			if b.approached {
-				return b.giveUp(errors.New("the target is out of reach"))
+				return b.giveUp(a, fmt.Errorf("%w: the target is out of reach", errReach))
 			}
 			b.stage = bsApproach
 			return next
@@ -130,7 +130,7 @@ func (b *Build) clickCell(a Actuator, c BuildCell, r place.Recipe) outcome {
 		if !b.supported(r, at) {
 			// Later cells may be the support, so the cell waits its turn once.
 			if !b.tried[b.cur] {
-				return b.giveUp(act.ErrNoSupport)
+				return b.giveUp(a, act.ErrNoSupport)
 			}
 			bump(&b.rep.SkippedState, c.Block)
 			b.stage = bsPick

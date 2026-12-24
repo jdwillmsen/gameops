@@ -1,8 +1,11 @@
 package skill
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"math"
+	"slices"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 
@@ -20,6 +23,9 @@ const (
 	// lie; no pillar is built taller than can be taken down from there.
 	standBelow = 6
 	standAside = 4
+	// tripBeyond is how near, over the ground, a hop-wise walk brings the unit
+	// before an ordinary path takes over.
+	tripBeyond = 8
 )
 
 // Teardown takes down the blocks the journal records, highest first. A block
@@ -35,7 +41,11 @@ type Teardown struct {
 	busy    bool
 	cb      cellBreak
 	nav     *navigator
-	waited  int
+	// trip crosses ground too wide for one path search.
+	trip   Skill
+	waited int
+	// stuck counts the ticks in which no way to the block was found.
+	stuck int
 	// left holds the blocks this run could not get to.
 	left map[scaffold.Block]bool
 }
@@ -62,7 +72,7 @@ func (t *Teardown) Stop(a Actuator) {
 }
 
 // Resume looks at the world again rather than carrying on a break or a walk.
-func (t *Teardown) Resume() { t.busy, t.cb, t.nav = false, cellBreak{}, nil }
+func (t *Teardown) Resume() { t.busy, t.cb, t.nav, t.trip = false, cellBreak{}, nil, nil }
 
 func (t *Teardown) Step(ctx context.Context, a Actuator) (Status, error) {
 	if err := ctx.Err(); err != nil {
@@ -94,12 +104,19 @@ func (t *Teardown) Step(ctx context.Context, a Actuator) (Status, error) {
 			}
 			return Failed, fmt.Errorf("%d scaffold blocks could not be removed", len(standing))
 		}
-		t.busy, t.cb, t.nav, t.waited = true, cellBreak{}, nil, 0
+		t.busy, t.cb, t.nav, t.trip, t.waited, t.stuck = true, cellBreak{}, nil, nil, 0, 0
 	}
 
 	pos := protocol.BlockPos{t.cur.Pos[0], t.cur.Pos[1], t.cur.Pos[2]}
 	name, known := t.world.Block(pos)
 	if known && name != t.cur.Name {
+		// An empty cell may be one whose block was sent and is not shown yet,
+		// as after a death between the two, so it is watched before it is
+		// forgotten.
+		if !t.cb.started && path.Passable(name) && t.waited < confirmTicks {
+			t.waited++
+			return Running, a.Tick(idle)
+		}
 		if t.cb.started {
 			t.removed++
 		}
@@ -122,14 +139,28 @@ func (t *Teardown) Step(ctx context.Context, a Actuator) (Status, error) {
 		return Running, nil
 	}
 
+	// A unit that died may be back at the world spawn, a long way off.
+	if far := math.Hypot(float64(pos.X())+0.5-float64(pose.Feet.X()), float64(pos.Z())+0.5-float64(pose.Feet.Z())); far > tripBeyond {
+		if t.trip == nil {
+			t.nav, t.trip = nil, NewGoHome(t.world, t.self, protocol.BlockPos{pos.X(), cellOf(pose.Feet).Y(), pos.Z()}, tripBeyond)
+		}
+		switch st, _ := t.trip.Step(ctx, a); st {
+		case Running:
+			return Running, nil
+		case Done:
+			t.trip = nil
+		default:
+			t.trip = nil
+			t.giveUp()
+		}
+		return Running, a.Tick(idle)
+	}
+	t.trip = nil
+
 	if t.nav == nil {
 		stand, ok := standUnder(t.world, pos, pose)
 		if !ok {
-			// The chunk may still be on its way to a unit that just joined.
-			if t.waited++; known || t.waited > waitTicks {
-				t.giveUp()
-			}
-			return Running, a.Tick(idle)
+			return t.blocked(a, idle)
 		}
 		t.nav = newNavigator(t.world, stand, arriveSlack)
 	}
@@ -144,19 +175,32 @@ func (t *Teardown) Step(ctx context.Context, a Actuator) (Status, error) {
 		}
 		return Running, a.Tick(idle)
 	}
-	t.giveUp()
+	return t.blocked(a, idle)
+}
+
+// blocked waits before giving a block up: the ground between may still be on
+// its way to a unit that has just joined or respawned.
+func (t *Teardown) blocked(a Actuator, idle act.Input) (Status, error) {
+	t.nav = nil
+	if t.stuck++; t.stuck > waitTicks {
+		t.giveUp()
+	}
 	return Running, a.Tick(idle)
 }
 
 func (t *Teardown) giveUp() {
 	t.left[t.cur] = true
-	t.busy, t.cb, t.nav = false, cellBreak{}, nil
+	t.busy, t.cb, t.nav, t.trip = false, cellBreak{}, nil, nil
 }
 
-// standUnder is the nearest standable cell, beside a block or below it, from
-// which it is within reach.
+// standPaths bounds the path searches spent looking for a spot that can be
+// walked to.
+const standPaths = 8
+
+// standUnder is the nearest standable cell the unit can walk to, beside a
+// block or below it, from which the block is within reach.
 func standUnder(world path.Blocks, t protocol.BlockPos, pose act.Pose) (protocol.BlockPos, bool) {
-	best, bestD, found := protocol.BlockPos{}, float32(1e30), false
+	var found []protocol.BlockPos
 	for dx := int32(-standAside); dx <= standAside; dx++ {
 		for dz := int32(-standAside); dz <= standAside; dz++ {
 			// The block's own column is left out: standing there is standing
@@ -169,11 +213,18 @@ func standUnder(world path.Blocks, t protocol.BlockPos, pose act.Pose) (protocol
 				if centre(t).Sub(standEye(c)).Len() > scaffoldReach-arriveSlack || !path.Standable(world, c) {
 					continue
 				}
-				if d := centre(c).Sub(pose.Feet).LenSqr(); d < bestD {
-					best, bestD, found = c, d, true
-				}
+				found = append(found, c)
 			}
 		}
 	}
-	return best, found
+	slices.SortFunc(found, func(p, q protocol.BlockPos) int {
+		return cmp.Compare(centre(p).Sub(pose.Feet).LenSqr(), centre(q).Sub(pose.Feet).LenSqr())
+	})
+	// The nearest spot may be the far side of a wall from the unit.
+	for _, c := range found[:min(len(found), standPaths)] {
+		if _, err := path.FindFromPos(world, pose.Feet.X(), pose.Feet.Y(), pose.Feet.Z(), c, 0); err == nil {
+			return c, true
+		}
+	}
+	return protocol.BlockPos{}, false
 }

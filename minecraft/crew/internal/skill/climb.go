@@ -40,6 +40,12 @@ type climber struct {
 	cell    protocol.BlockPos
 	item    string
 	settled int
+	// block and height make this a scaffold pillar: a set number of one kind
+	// of block, whether or not a walking path turns up on the way.
+	block  string
+	height int
+	// record is called before each block is sent to the server.
+	record func(protocol.BlockPos, string) error
 	// centring counts the ticks spent walking to the middle of the cell.
 	centring int
 	log      Logger
@@ -50,10 +56,14 @@ func (c *climber) step(a Actuator) (done bool, err error) {
 	p := a.Pose()
 	idle := act.Input{Yaw: p.Yaw, Pitch: 90}
 	if !c.rising {
-		if _, e := path.FindFromPos(c.world, p.Feet.X(), p.Feet.Y(), p.Feet.Z(), c.goal, 0); e == nil {
+		if c.height > 0 {
+			if c.built >= c.height && p.OnGround {
+				return true, nil
+			}
+		} else if _, e := path.FindFromPos(c.world, p.Feet.X(), p.Feet.Y(), p.Feet.Z(), c.goal, 0); e == nil {
 			return true, nil
 		}
-		if c.built >= climbMax {
+		if c.height == 0 && c.built >= climbMax {
 			return false, fmt.Errorf("still no path after climbing %d blocks", c.built)
 		}
 		if !p.OnGround || p.Carry.Len() > settledSpeed {
@@ -65,7 +75,10 @@ func (c *climber) step(a Actuator) (done bool, err error) {
 		// Every centring nudge leaves momentum to shed, so only an unbroken
 		// wait counts.
 		c.settled = 0
-		item, ok := bridgeBlock(c.self())
+		item, ok := c.block, c.block != ""
+		if !ok {
+			item, ok = bridgeBlock(c.self())
+		}
 		if !ok {
 			return false, errClimbNoBlocks
 		}
@@ -107,6 +120,11 @@ func (c *climber) step(a Actuator) (done bool, err error) {
 		return false, errors.New("jump did not land")
 	}
 	if c.rising && !c.placed && !p.OnGround && p.Feet.Y() >= float32(c.cell.Y())+1+placeClearance {
+		if c.record != nil {
+			if err := c.record(c.cell, c.item); err != nil {
+				return false, err
+			}
+		}
 		switch err := a.PlaceBlock(c.cell, c.item); {
 		case err == nil:
 			c.placed = true

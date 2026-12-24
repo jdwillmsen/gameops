@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func open(t *testing.T, path, world string) *Journal {
@@ -62,6 +63,8 @@ func TestCleanupsStopBeingDueAfterRepeatedFailures(t *testing.T) {
 	if err := j.Add(0, [3]int32{}, "netherrack"); err != nil {
 		t.Fatal(err)
 	}
+	clock := time.Now()
+	j.now = func() time.Time { return clock }
 	for range MaxFailures {
 		if !j.Due(0) {
 			t.Fatal("not due before the failures ran out")
@@ -69,6 +72,10 @@ func TestCleanupsStopBeingDueAfterRepeatedFailures(t *testing.T) {
 		if err := j.Failed(); err != nil {
 			t.Fatal(err)
 		}
+		if j.Due(0) {
+			t.Fatal("due again at once")
+		}
+		clock = clock.Add(retryAfter)
 	}
 	if open(t, path, "lab").Due(0) {
 		t.Error("still due, and across a restart")
