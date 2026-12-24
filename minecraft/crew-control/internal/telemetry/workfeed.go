@@ -153,8 +153,8 @@ func (p *Poller) workFeed(unit string) *feedCache {
 // PublishAllWork republishes every unit, for a store that just became
 // readable after streams opened without history.
 func (p *Poller) PublishAllWork() {
-	for _, u := range p.units {
-		p.PublishWork(u.ID)
+	for _, id := range p.unitIDs() {
+		p.PublishWork(id)
 	}
 }
 

@@ -16,7 +16,7 @@ const (
 	maxNameLen = 16
 	// DefaultWorld is the world a unit belongs to when the roster names none:
 	// today's whole fleet is the one lab.
-	DefaultWorld = "lab"
+	DefaultWorld = "crew-lab"
 )
 
 var (
@@ -27,7 +27,7 @@ var (
 	playerPattern = regexp.MustCompile(`^-?[0-9]{1,20}$`)
 	// worldPattern keeps a world slug safe as a metric label value and a
 	// public sentence fragment: lowercase, short, no punctuation but a dash.
-	worldPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,15}$`)
+	worldPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,23}$`)
 )
 
 // Unit is one worker the console can show.
@@ -41,6 +41,22 @@ type Unit struct {
 	// are the whole vocabulary of the world label, so a unit cannot make up
 	// a new one.
 	World string
+	// Role, Squad and SquadRole are the declaration's, empty from a source
+	// that does not carry them.
+	Role, Squad, SquadRole string
+	// Retire marks a unit the declaration wants taken out of service.
+	Retire bool
+}
+
+// View is what the rest of the service reads a roster through, so a registry
+// that reloads can stand where a fixed list did.
+type View interface {
+	Units() []Unit
+	Has(id string) bool
+	Get(id string) (Unit, bool)
+	NameOf(id string) (string, bool)
+	Resolve(key string) (Unit, bool)
+	Worlds() []string
 }
 
 // Roster keeps units in the order they were configured.
@@ -135,38 +151,58 @@ func Parse(raw string) (Roster, error) {
 	if len(in) > maxUnits {
 		return Roster{}, fmt.Errorf("roster has %d units, at most %d", len(in), maxUnits)
 	}
-	r := Roster{byID: make(map[string]int, len(in))}
+	units := make([]Unit, 0, len(in))
 	for _, ru := range in {
-		if !idPattern.MatchString(ru.ID) {
-			return Roster{}, fmt.Errorf("unit id %q must match %s", ru.ID, idPattern)
-		}
-		if _, dup := r.byID[ru.ID]; dup {
-			return Roster{}, fmt.Errorf("duplicate unit id %q", ru.ID)
-		}
-		if n := utf8.RuneCountInString(ru.Name); n == 0 || n > maxNameLen {
-			return Roster{}, fmt.Errorf("unit %s name must be 1 to %d characters", ru.ID, maxNameLen)
-		}
-		// A name shaped like an id would name another unit's id to anyone
-		// reading a URL or a log; that unit stays addressable by its id only.
-		if idPattern.MatchString(ru.Name) {
-			return Roster{}, fmt.Errorf("unit %s name %q looks like a unit id", ru.ID, ru.Name)
-		}
-		u, err := parseURL(ru.URL)
+		u, err := NewUnit(ru.ID, ru.Name, ru.URL, ru.Player, ru.World)
 		if err != nil {
-			return Roster{}, fmt.Errorf("unit %s: %w", ru.ID, err)
+			return Roster{}, err
 		}
-		if ru.Player != "" && !playerPattern.MatchString(ru.Player) {
-			return Roster{}, fmt.Errorf("unit %s player %q must match %s", ru.ID, ru.Player, playerPattern)
+		units = append(units, u)
+	}
+	return New(units)
+}
+
+// NewUnit checks one declared unit. An empty world is the default world.
+func NewUnit(id, name, rawURL, player, world string) (Unit, error) {
+	if !idPattern.MatchString(id) {
+		return Unit{}, fmt.Errorf("unit id %q must match %s", id, idPattern)
+	}
+	if n := utf8.RuneCountInString(name); n == 0 || n > maxNameLen {
+		return Unit{}, fmt.Errorf("unit %s name must be 1 to %d characters", id, maxNameLen)
+	}
+	// A name shaped like an id would name another unit's id to anyone
+	// reading a URL or a log; that unit stays addressable by its id only.
+	if idPattern.MatchString(name) {
+		return Unit{}, fmt.Errorf("unit %s name %q looks like a unit id", id, name)
+	}
+	u, err := parseURL(rawURL)
+	if err != nil {
+		return Unit{}, fmt.Errorf("unit %s: %w", id, err)
+	}
+	if player != "" && !playerPattern.MatchString(player) {
+		return Unit{}, fmt.Errorf("unit %s player %q must match %s", id, player, playerPattern)
+	}
+	if world == "" {
+		world = DefaultWorld
+	}
+	if !worldPattern.MatchString(world) {
+		return Unit{}, fmt.Errorf("unit %s world %q must match %s", id, world, worldPattern)
+	}
+	return Unit{ID: id, Name: name, URL: u, Player: player, World: world}, nil
+}
+
+// New builds a roster from checked units, keeping their order.
+func New(units []Unit) (Roster, error) {
+	if len(units) > maxUnits {
+		return Roster{}, fmt.Errorf("roster has %d units, at most %d", len(units), maxUnits)
+	}
+	r := Roster{byID: make(map[string]int, len(units))}
+	for _, u := range units {
+		if _, dup := r.byID[u.ID]; dup {
+			return Roster{}, fmt.Errorf("duplicate unit id %q", u.ID)
 		}
-		world := ru.World
-		if world == "" {
-			world = DefaultWorld
-		}
-		if !worldPattern.MatchString(world) {
-			return Roster{}, fmt.Errorf("unit %s world %q must match %s", ru.ID, world, worldPattern)
-		}
-		r.byID[ru.ID] = len(r.units)
-		r.units = append(r.units, Unit{ID: ru.ID, Name: ru.Name, URL: u, Player: ru.Player, World: world})
+		r.byID[u.ID] = len(r.units)
+		r.units = append(r.units, u)
 	}
 	return r, nil
 }

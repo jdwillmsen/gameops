@@ -39,7 +39,7 @@ var seenItemName = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
 // shared secret and a request that came through the ingress is refused.
 type API struct {
 	store  Store
-	units  roster.Roster
+	units  roster.View
 	token  [sha256.Size]byte
 	notify func(unit string)
 	now    func() time.Time
@@ -69,7 +69,7 @@ type API struct {
 	waits map[string]chan struct{}
 }
 
-func Routes(mux *http.ServeMux, s Store, units roster.Roster, token string, notify func(unit string)) *API {
+func Routes(mux *http.ServeMux, s Store, units roster.View, token string, notify func(unit string)) *API {
 	if notify == nil {
 		notify = func(string) {}
 	}

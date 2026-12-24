@@ -27,7 +27,7 @@ var cameraFiles = []string{
 
 // Handler serves only the allow-listed GET routes under /units/{id}/, where
 // {id} is a unit's id or its in-game name.
-func Handler(r roster.Roster, log *logging.Logger) http.Handler {
+func Handler(r roster.View, log *logging.Logger) http.Handler {
 	rp := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			unit, ok := r.Resolve(pr.In.PathValue("id"))
@@ -97,7 +97,7 @@ func Handler(r roster.Roster, log *logging.Logger) http.Handler {
 	})
 }
 
-func guard(r roster.Roster, next http.Handler) http.HandlerFunc {
+func guard(r roster.View, next http.Handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		// Method is checked here rather than in the mux pattern, whose
 		// mismatch answer is 405 rather than the 404 of any other refusal.
