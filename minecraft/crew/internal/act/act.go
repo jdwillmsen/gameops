@@ -122,6 +122,9 @@ type Actuator struct {
 	// move holds the request ID carrying an item to the hotbar, whose answer
 	// the placement waits for; 0 means none is in flight.
 	move int32
+	// moveRefused says the last answered move was refused and is being asked
+	// once more.
+	moveRefused bool
 	// moveTick is the tick the move was sent on, so a move the server never
 	// answers can be told from one whose answer is merely late.
 	moveTick uint64
