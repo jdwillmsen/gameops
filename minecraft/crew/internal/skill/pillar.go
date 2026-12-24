@@ -103,6 +103,27 @@ func (b *Build) mayClimb() bool {
 	return hi-lo >= pillarMax
 }
 
+// adoptScaffolding drops the record of any block standing where the stamp asks
+// for that same block: it is part of the build now, and taking it down as
+// scaffolding would leave a hole in a stamp reported complete.
+func (b *Build) adoptScaffolding() error {
+	if !b.scaffoldStanding() {
+		return nil
+	}
+	wanted := map[protocol.BlockPos]string{}
+	for _, c := range b.spec.Cells {
+		wanted[c.Pos] = c.Block
+	}
+	for _, s := range b.journal.Standing(b.self().Dimension) {
+		if wanted[protocol.BlockPos{s.Pos[0], s.Pos[1], s.Pos[2]}] == s.Name {
+			if err := b.journal.Remove(s); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // leaveStanding accepts what is recorded now as stuck for this stamp.
 func (b *Build) leaveStanding() {
 	b.stuck = map[scaffold.Block]bool{}

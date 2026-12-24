@@ -46,6 +46,9 @@ type Teardown struct {
 	waited int
 	// stuck counts the ticks in which no way to the block was found.
 	stuck int
+	// begin runs once, on the first step, so that it takes its turn among the
+	// tasks and never happens for one that was refused.
+	begin func() error
 	// ignore holds blocks already known to be stuck, which are not this run's
 	// to report.
 	ignore map[scaffold.Block]bool
@@ -56,6 +59,17 @@ type Teardown struct {
 // NewTeardown removes what the journal records in the unit's dimension.
 func NewTeardown(world path.Blocks, self func() belief.Snapshot, journal *scaffold.Journal) *Teardown {
 	return &Teardown{world: world, self: self, journal: journal, left: map[scaffold.Block]bool{}}
+}
+
+// NewRemoveScaffold is a cleanup asked for by name. It lets a record that was
+// given up be tried again, or with forget drops it and leaves the world alone.
+func NewRemoveScaffold(world path.Blocks, self func() belief.Snapshot, journal *scaffold.Journal, forget bool) *Teardown {
+	t := NewTeardown(world, self, journal)
+	t.begin = journal.Retry
+	if forget {
+		t.begin = journal.Forget
+	}
+	return t
 }
 
 func (t *Teardown) Name() string { return "remove_scaffold" }
@@ -81,6 +95,12 @@ func (t *Teardown) Step(ctx context.Context, a Actuator) (Status, error) {
 	if err := ctx.Err(); err != nil {
 		t.Stop(a)
 		return Failed, err
+	}
+	if t.begin != nil {
+		if err := t.begin(); err != nil {
+			return Failed, err
+		}
+		t.begin = nil
 	}
 	pose := a.Pose()
 	idle := act.Input{Yaw: pose.Yaw, Pitch: pose.Pitch}

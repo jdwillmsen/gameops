@@ -112,3 +112,19 @@ func TestBuildCarriesOnAroundAScaffoldBlockThatCannotBeHad(t *testing.T) {
 		t.Errorf("report %+v", rep)
 	}
 }
+
+func TestBuildKeepsARecordedBlockTheStampAsksFor(t *testing.T) {
+	w := flatWorld(14)
+	wanted := protocol.BlockPos{8, 1, 8}
+	w[wanted] = "netherrack"
+	r := newRig(t, w, feetAt(5, 1, 8))
+	r.creative = true
+	j := record(t, wanted)
+	b := NewBuild(w, r.self, BuildSpec{Cells: []BuildCell{{Pos: wanted, Block: "netherrack"}}, Materials: &chestPos}, WithScaffold(j))
+	if st, err := r.run(b, 4000); st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if w[wanted] != "netherrack" || len(j.Standing(0)) != 0 {
+		t.Errorf("cell is %q with %d recorded", w[wanted], len(j.Standing(0)))
+	}
+}
