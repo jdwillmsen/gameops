@@ -21,6 +21,7 @@ const NOTES = {
   local: 'Saved in this browser.',
   saving: 'Saving\u2026',
   saved: 'Saved to your account and in this browser.',
+  browserOnly: 'Saved in this browser only. Saving to your account is not available yet.',
 };
 
 let state = { kind: 'local' };
@@ -38,7 +39,9 @@ async function request(method, settings) {
     : { cache: 'no-store' };
   try {
     const res = await fetch('/v1/appearance', init);
-    return { ok: res.ok, status: res.status, data: res.ok ? await res.json() : null };
+    let data = null, json = true;
+    try { data = await res.json(); } catch { json = false; }
+    return { ok: res.ok, status: res.status, json, data };
   } catch {
     return { ok: false, status: 0 };
   }
