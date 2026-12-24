@@ -118,6 +118,9 @@ type Input struct {
 	// Worlds maps each rostered unit to its world. A unit missing from it
 	// falls back to the world its latest event carries.
 	Worlds map[string]string
+	// Online is each rostered unit's connection state now. A unit missing
+	// from it is taken as connected.
+	Online map[string]bool
 }
 
 func byUnit(es []unitlog.Event) map[string][]unitlog.Event {

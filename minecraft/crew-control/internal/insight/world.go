@@ -30,10 +30,10 @@ func worldsOf(in Input) map[string]string {
 }
 
 // onlineHours is how long a unit was connected in [start, end]. Its state at
-// the start is read from the connection events; a unit with none is taken as
-// connected throughout, because a connected unit with nothing to do writes no
-// event at all. es must be that unit's events, oldest first.
-func onlineHours(es []unitlog.Event, start, end time.Time) float64 {
+// the start is read from the connection events; a unit with none has not
+// changed state since before them, so it was in its state now, live, all along.
+// es must be that unit's events, oldest first.
+func onlineHours(es []unitlog.Event, start, end time.Time, live bool) float64 {
 	var conn []unitlog.Event
 	for _, e := range es {
 		if (e.Kind == unitlog.KindOnline || e.Kind == unitlog.KindOffline) && !e.At.After(end) {
@@ -41,6 +41,9 @@ func onlineHours(es []unitlog.Event, start, end time.Time) float64 {
 		}
 	}
 	online, known := true, false
+	if len(conn) == 0 {
+		online = live
+	}
 	for _, e := range conn {
 		if e.At.After(start) {
 			if !known {
@@ -95,7 +98,8 @@ func WorldDivergence(cfg Config, in Input) []Finding {
 	hours := map[string]float64{}
 	for w, us := range members {
 		for _, u := range us {
-			hours[w] += onlineHours(units[u], start, in.Now)
+			live, ok := in.Online[u]
+			hours[w] += onlineHours(units[u], start, in.Now, live || !ok)
 		}
 	}
 
