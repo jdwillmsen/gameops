@@ -97,6 +97,8 @@ func (j *Journal) Add(dimension int32, pos [3]int32, name string) error {
 	}
 	next := j.c
 	next.Blocks = append(slices.Clone(j.c.Blocks), b)
+	// New scaffolding gets its own tries, whatever an old block used up.
+	next.Failures = 0
 	return j.save(next)
 }
 
@@ -137,12 +139,34 @@ func (j *Journal) Due(dimension int32) bool {
 	return j.c.Failures < MaxFailures && j.now().Sub(j.failedAt) >= retryAfter
 }
 
-// Failed counts a cleanup that left blocks standing.
+// GaveUp says blocks are standing that the unit has stopped trying to remove.
+func (j *Journal) GaveUp(dimension int32) bool {
+	if len(j.Standing(dimension)) == 0 {
+		return false
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.c.Failures >= MaxFailures
+}
+
+// Forget drops the whole record without touching the world, for blocks an
+// operator has dealt with or given up on.
+func (j *Journal) Forget() error {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.failedAt = time.Time{}
+	return j.save(contents{})
+}
+
+// Failed counts a cleanup that ended without finishing. The count holds in
+// memory even when it cannot be written, so a bad disk cannot keep a cleanup
+// coming back for ever.
 func (j *Journal) Failed() error {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	next := j.c
 	next.Failures++
+	j.c.Failures = next.Failures
 	j.failedAt = j.now()
 	return j.save(next)
 }

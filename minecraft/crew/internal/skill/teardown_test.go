@@ -71,8 +71,11 @@ func TestTeardownReportsBlocksItCannotReachAndGivesUpInTime(t *testing.T) {
 		if st != Failed || err == nil || !strings.Contains(err.Error(), "1 scaffold blocks could not be removed") {
 			t.Fatalf("status %v, err %v", st, err)
 		}
+		if err := j.Failed(); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if j.Due(0) || len(j.Standing(0)) != 1 {
+	if !j.GaveUp(0) || j.Due(0) {
 		t.Errorf("due %v with %d recorded; want given up but remembered", j.Due(0), len(j.Standing(0)))
 	}
 }

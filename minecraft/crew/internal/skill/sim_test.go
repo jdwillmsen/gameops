@@ -357,6 +357,12 @@ func (r *rig) stock(item string) {
 	}
 }
 
+func (r *rig) Hold(item string) error {
+	err := r.Actuator.Hold(item)
+	r.pump()
+	return err
+}
+
 func (r *rig) Equip(from belief.Item, slot int) (int32, error) {
 	id, err := r.Actuator.Equip(from, slot)
 	r.pump()

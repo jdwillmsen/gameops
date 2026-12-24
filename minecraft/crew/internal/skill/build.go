@@ -69,6 +69,8 @@ type BuildReport struct {
 	SkippedItem map[string]int `json:"skipped_item,omitempty"`
 	// Pillars counts the temporary pillars built to reach high cells.
 	Pillars int `json:"pillars,omitempty"`
+	// ScaffoldLeft counts scaffold blocks still standing when the stamp ended.
+	ScaffoldLeft int `json:"scaffold_left,omitempty"`
 }
 
 // BuildReporter is implemented by skills that report a stamp, so the runner
@@ -147,6 +149,8 @@ type Build struct {
 	// perch is the pillar being used, from choosing it until it is down.
 	perch    *perch
 	teardown *Teardown
+	// stuck holds earlier scaffolding the stamp is building around.
+	stuck map[scaffold.Block]bool
 }
 
 // NewBuild stamps spec's cells.
@@ -322,7 +326,11 @@ func (b *Build) start() outcome {
 	// Blocks left from before would be in the way of the stamp, or of the next
 	// pillar.
 	if b.scaffoldStanding() {
-		b.stage = bsTeardown
+		if b.journal.GaveUp(b.self().Dimension) {
+			b.leaveStanding()
+		} else {
+			b.stage = bsTeardown
+		}
 	}
 	return next
 }
@@ -431,8 +439,8 @@ func (b *Build) supply(a Actuator) outcome {
 		opts := []Option{WithLogger(b.log)}
 		// Scaffolding is fetched with the first load: a unit that has walled
 		// itself in by the time it needs a pillar cannot get back to the chest.
-		if name, ok := b.scaffoldBlock(a); ok && b.mayClimb() && count(s, name) < pillarMax {
-			want[name] = pillarMax - count(s, name)
+		if name, ok := b.scaffoldBlock(a); ok && b.mayClimb() && count(s, name) < scaffoldLoad {
+			want[name] = scaffoldLoad - count(s, name)
 			opts = append(opts, Anywhere(name))
 		}
 		b.fetch = NewWithdrawChest(world, b.self, *b.spec.Materials, want, opts...)
@@ -541,6 +549,9 @@ func stateInt(v any) (int64, bool) {
 }
 
 func (b *Build) finish() outcome {
+	if b.journal != nil && !b.spec.DryRun {
+		b.rep.ScaffoldLeft = len(b.journal.Standing(b.self().Dimension))
+	}
 	if b.log != nil {
 		b.log.Info("blueprint_stamped", map[string]any{
 			"total": b.rep.Total, "placed": b.rep.Placed, "already_correct": b.rep.AlreadyCorrect,
@@ -747,7 +758,10 @@ func (b *Build) placeCell(a Actuator) outcome {
 		}
 		if errors.Is(err, errReach) || errors.Is(err, act.ErrOutOfReach) {
 			b.place = nil
-			return b.giveUp(a, fmt.Errorf("%w: %w", errReach, err))
+			if !errors.Is(err, errReach) {
+				err = fmt.Errorf("%w: %w", errReach, err)
+			}
+			return b.giveUp(a, err)
 		}
 		return outcome{st: Failed, err: fmt.Errorf("placing %s: %w", c.Block, err)}
 	}

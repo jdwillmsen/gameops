@@ -40,6 +40,7 @@ type FightSource interface {
 type Option func(*options)
 
 type options struct {
+	scaffold  func() Scaffold
 	fight     FightSource
 	tactics   TacticsSource
 	sightings SightingSource
@@ -56,6 +57,16 @@ type NearbySource interface {
 // WithNearby reports how many hostile mobs and players are near the unit as
 // "threat" in /v1/state.
 func WithNearby(n NearbySource) Option { return func(o *options) { o.nearby = n } }
+
+// Scaffold is the temporary blocks a unit still has standing, and whether it
+// has stopped trying to remove them.
+type Scaffold struct {
+	Standing int  `json:"standing"`
+	GaveUp   bool `json:"gave_up,omitempty"`
+}
+
+// WithScaffold reports them as "scaffold" in /v1/state while any stand.
+func WithScaffold(f func() Scaffold) Option { return func(o *options) { o.scaffold = f } }
 
 // MovementSource is the read side of a unit's movement counts.
 type MovementSource interface {
@@ -148,6 +159,8 @@ type stateBody struct {
 	Tasks     tasksView       `json:"tasks"`
 	// Tactics is absent for a unit that has no tuning to report.
 	Tactics *Tactics `json:"tactics,omitempty"`
+	// Scaffold is absent while nothing temporary stands.
+	Scaffold *Scaffold `json:"scaffold,omitempty"`
 	// Seen is absent for a unit that keeps no sightings.
 	Seen *life.Sightings `json:"seen,omitempty"`
 	// Threat counts the hostiles and players close by; absent until the unit
@@ -234,6 +247,11 @@ func Handler(src Source, version string, unit Unit, tasks TaskSource, opts ...Op
 		if o.sightings != nil {
 			if s, ok := o.sightings.Sightings(); ok {
 				body.Seen = &s
+			}
+		}
+		if o.scaffold != nil {
+			if s := o.scaffold(); s.Standing > 0 {
+				body.Scaffold = &s
 			}
 		}
 		if o.entities != nil {

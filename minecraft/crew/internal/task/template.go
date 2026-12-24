@@ -145,6 +145,8 @@ type Template struct {
 	Ores    []string `json:"ores,omitempty"`
 	Torches bool     `json:"torches,omitempty"`
 
+	// Forget makes remove_scaffold drop its record and leave the world alone.
+	Forget       bool   `json:"forget,omitempty"`
 	Entrance     *Chest `json:"entrance,omitempty"`
 	Facing       string `json:"facing,omitempty"`
 	Depth        int    `json:"depth,omitempty"`
@@ -388,11 +390,12 @@ func parseEquip(body []byte) (Template, error) {
 func parseRemoveScaffold(body []byte) (Template, error) {
 	var raw struct {
 		Template string `json:"template"`
+		Forget   bool   `json:"forget"`
 	}
 	if err := decodeStrict(body, &raw); err != nil {
 		return Template{}, err
 	}
-	return Template{Template: raw.Template}, nil
+	return Template{Template: raw.Template, Forget: raw.Forget}, nil
 }
 
 func parseGather(body []byte) (Template, error) {
@@ -795,7 +798,11 @@ func Expand(t Template, world skill.ChestWorld, self func() belief.Snapshot, opt
 		if !ok {
 			return nil, errors.New("this unit keeps no scaffold record")
 		}
-		if err := journal.Retry(); err != nil {
+		reset := journal.Retry
+		if t.Forget {
+			reset = journal.Forget
+		}
+		if err := reset(); err != nil {
 			return nil, err
 		}
 		return []skill.Skill{skill.NewTeardown(world, self, journal)}, nil
