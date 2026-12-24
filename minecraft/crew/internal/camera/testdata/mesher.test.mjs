@@ -438,3 +438,48 @@ for (const [facing, axis, at] of [[2, 2, 15], [3, 2, 1], [4, 0, 15], [5, 0, 1]])
 test('a ladder with no state in its name is still drawn', async () => {
   for (const v of (await plane('ladder')).at) assert.equal(v[2], 15 / 16);
 });
+
+// The box around everything drawn for one block, relative to its cell.
+async function extent(name) {
+  const base = name.split('@')[0], table = base === 'iron_chain' ? 'chain' : base;
+  const w = worker([name], { [base]: { model: 'cube', nonCube: true } }, { blocks: { ['minecraft:' + table]: railBlock } });
+  w.set('0,0,0', (c, put) => put(5, 5, 5, 1));
+  const parts = (await w.meshes()).get('0,0,0');
+  return Array.from(parts[0].box, v => Math.round((v - 5) * 160) / 10);
+}
+
+test('a standing lantern sits on the floor and a hanging one reaches the ceiling', async () => {
+  assert.deepEqual(await extent('lantern@0'), [5, 0, 5, 11, 11, 11]);
+  assert.deepEqual(await extent('soul_lantern@1'), [5, 1, 5, 11, 16, 11]);
+});
+
+test('a chain runs along its axis, under the name the server or the pack gives it', async () => {
+  const thin = 6.9, far = 9.1;
+  assert.deepEqual(await extent('chain@y'), [thin, 0, thin, far, 16, far]);
+  assert.deepEqual(await extent('iron_chain@x'), [0, thin, thin, 16, far, far]);
+  assert.deepEqual(await extent('iron_chain@z'), [thin, thin, 0, far, far, 16]);
+});
+
+// The wide end is the base plate of an end rod and the head of a lightning rod.
+for (const [name, want] of [
+  ['end_rod@1', [6, 0, 6, 10, 16, 10]], ['end_rod@2', [6, 6, 0, 10, 10, 16]],
+  ['lightning_rod@1', [6, 0, 6, 10, 16, 10]], ['waxed_copper_lightning_rod@5', [0, 6, 6, 16, 10, 10]],
+]) {
+  test(`${name} fills the line it points along`, async () => assert.deepEqual(await extent(name), want));
+}
+
+test('an end rod and a lightning rod read facing_direction differently', async () => {
+  // Value 2 puts the end rod's base on the north side and the lightning rod's
+  // head there.
+  const wideAt = async name => {
+    const w = worker([name], { [name.split('@')[0]]: { model: 'cube', nonCube: true } }, { blocks: { ['minecraft:' + name.split('@')[0]]: railBlock } });
+    w.set('0,0,0', (c, put) => put(5, 5, 5, 1));
+    const [p] = (await w.meshes()).get('0,0,0');
+    const zs = [];
+    for (let i = 0; i < p.p.length; i += 3) if (Math.abs(p.p[i] - 5 - 6 / 16) < 1e-4) zs.push(p.p[i + 2] - 5);
+    return zs.reduce((a, b) => a + b, 0) / zs.length;
+  };
+  assert.ok(await wideAt('end_rod@2') < .5);
+  assert.ok(await wideAt('lightning_rod@2') < .5);
+  assert.ok(await wideAt('end_rod@3') > .5);
+});

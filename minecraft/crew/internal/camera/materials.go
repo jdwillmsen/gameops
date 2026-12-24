@@ -93,7 +93,7 @@ const variantBudget = maxMaterials * 3 / 4
 
 // splitVariant separates a block name from the shape suffix the decoder adds
 // ("oak_stairs@0,0,0,16,8,16;0,8,8,16,16,16", boxes in sixteenths of a block;
-// "ladder@2" and "golden_rail@1p", the block state itself).
+// "ladder@2", "chain@x" and "golden_rail@1p", the block state itself).
 func splitVariant(full string) (base, boxes string) {
 	base, boxes, _ = strings.Cut(full, "@")
 	return base, boxes
