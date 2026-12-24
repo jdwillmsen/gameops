@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/logging"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/auth"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/events"
@@ -780,4 +781,28 @@ func scrape(t *testing.T, f *metrics.Fleet) string {
 	rec := httptest.NewRecorder()
 	f.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 	return rec.Body.String()
+}
+
+func TestExportOfAJobFindsItsEvents(t *testing.T) {
+	ctx := context.Background()
+	queue := work.NewMemory()
+	job, step := uuid.New(), uuid.New()
+	item, err := queue.EnqueueStep(ctx, "crew-01", []byte(`{"template":"goto","params":{"x":1,"y":64,"z":1}}`), "scheduler", job, step)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := events.NewMemory()
+	lazy := &events.Lazy{}
+	lazy.Set(store)
+	w := events.NewWriter(lazy, logging.New("error"))
+	w.JobOf = jobOf(queue)
+	e, h := bornEvent(telemetry.Born{Event: telemetry.Event{Unit: "crew-01", At: time.Now(), Kind: "task_started", Level: "info", Task: item.ID.String()}})
+	w.Add(e, h)
+	done, cancel := context.WithCancel(ctx)
+	cancel()
+	w.Run(done)
+	page, err := store.Query(ctx, events.Query{JobID: &job})
+	if err != nil || len(page.Events) != 1 {
+		t.Fatalf("events for the job: %d, %v", len(page.Events), err)
+	}
 }
