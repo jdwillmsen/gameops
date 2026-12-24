@@ -131,3 +131,63 @@ type fakeTotals struct{}
 func (fakeTotals) Taken(context.Context, []string) (map[string]float64, error) { return nil, nil }
 
 func (fakeTotals) Totals(context.Context, []string) (map[string]UnitDamage, error) { return nil, nil }
+
+const gatewayQuery = "testfor @a[x=-3,y=64,z=-709,dx=6,dy=3,dz=0]"
+
+func TestInterruptWhileAreasLoadRemovesThem(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f, err := gateRun(t, func(cmd string) (string, error, bool) {
+		if strings.HasPrefix(cmd, "tickingarea add") {
+			cancel()
+		}
+		return "", nil, false
+	}, func(d *Director) {
+		d.Interrupt = ctx
+		d.Layout.Areas = append(d.Layout.Areas, Area{X0: 32, Z0: -800, X1: 63, Z1: -696})
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run = %v, want context.Canceled", err)
+	}
+	if f.Count("tickingarea remove crew-arena-run-0") != 1 {
+		t.Errorf("the area that loaded was left behind: %v", f.Cmds)
+	}
+}
+
+func TestGateWaitsForTheGatewayToEmpty(t *testing.T) {
+	asked := 0
+	f, err := gateRun(t, func(cmd string) (string, error, bool) {
+		if cmd != gatewayQuery {
+			return "", nil, false
+		}
+		asked++
+		return "Found Rusty", nil, asked < 3
+	}, nil)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if asked != 3 || f.Count(gateClose) != 1 || !before(f.Cmds, gatewayQuery, gateClose) {
+		t.Errorf("asked %d times, closed %d", asked, f.Count(gateClose))
+	}
+}
+
+func TestGateStaysOpenWhileOccupiedOrUnread(t *testing.T) {
+	for name, reply := range map[string]string{"occupied": "Found Rusty", "no reply": ""} {
+		out := &strings.Builder{}
+		f, err := gateRun(t, func(cmd string) (string, error, bool) {
+			return reply, nil, cmd == gatewayQuery
+		}, func(d *Director) { d.Out = out })
+		if err != nil {
+			t.Fatalf("%s: Run: %v", name, err)
+		}
+		if f.Count(gateClose) != 0 || f.Count(gatewayQuery) != gatewayWaits+1 {
+			t.Errorf("%s: closed %d, asked %d", name, f.Count(gateClose), f.Count(gatewayQuery))
+		}
+		if !strings.Contains(out.String(), "still open") {
+			t.Errorf("%s: nothing said the gate is open", name)
+		}
+		if f.Count("tickingarea remove crew-arena-run-0") != 1 {
+			t.Errorf("%s: cleanup did not finish", name)
+		}
+	}
+}

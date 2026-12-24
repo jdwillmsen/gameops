@@ -169,6 +169,12 @@ func rallyAbsoluteCommand(to TargetPosition) string {
 
 func formatCoord(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
 
+// gatewayCommand finds players whose hitbox touches the box.
+func gatewayCommand(b Box) string {
+	return fmt.Sprintf("testfor @a[x=%d,y=%d,z=%d,dx=%d,dy=%d,dz=%d]",
+		b.X0, b.Y0, b.Z0, b.X1-b.X0, b.Y1-b.Y0, b.Z1-b.Z0)
+}
+
 func penCloseCommand(p Pen) string { return p.Gate.Fill("iron_bars") }
 
 // tickingAreaName scopes the run's areas so a build's crew-arena-* areas are

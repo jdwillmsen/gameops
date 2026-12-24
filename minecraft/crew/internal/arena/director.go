@@ -741,7 +741,11 @@ func clampRadius(x, z, cx, cz, r float64) (float64, float64) {
 func (d *Director) addTickingAreas() error {
 	for i, a := range d.Layout.Areas {
 		if _, err := d.exec(tickingAddCommand(i, a)); err != nil {
-			for j := i - 1; j >= 0; j-- {
+			// The rollback is cleanup: an interrupt must not stop it, or the
+			// areas stay and count against the server's ten. Area i goes too,
+			// since an add that errored may still have run.
+			d.cleaning = true
+			for j := i; j >= 0; j-- {
 				_, _ = d.exec(tickingRemoveCommand(j))
 			}
 			return err
@@ -791,6 +795,10 @@ func (d *Director) closeStartGate() {
 		return
 	}
 	d.gateOpened = false
+	if !d.gatewayEmptied() {
+		d.logf("arena: the start gate is still open: someone is standing in it")
+		return
+	}
 	out, err := d.exec(d.Layout.StartGate.Gate.Fill("iron_bars") + " replace air")
 	if err != nil {
 		d.logf("arena: the start gate is still open: %v", err)
@@ -814,6 +822,26 @@ func filledNothing(out string) bool {
 		}
 	}
 	return len(counts) > 0 || strings.Contains(out, "No blocks were filled")
+}
+
+// gatewayWaits is how many seconds a player gets to step out of the gateway
+// before the gate is left open.
+const gatewayWaits = 10
+
+// gatewayEmptied waits until no player is in the gate box, so bars are never
+// filled in around a unit. A read that fails or answers neither way counts as
+// occupied: an open gate is only a repair, a unit inside bars is stuck.
+func (d *Director) gatewayEmptied() bool {
+	for i := 0; ; i++ {
+		out, err := d.exec(gatewayCommand(d.Layout.StartGate.Gate))
+		if err == nil && strings.Contains(out, "No targets matched") && !strings.Contains(out, "Found ") {
+			return true
+		}
+		if i >= gatewayWaits {
+			return false
+		}
+		d.sleep(time.Second)
+	}
 }
 
 // tagWarriors marks the squad as targets for the run. It stops at the first

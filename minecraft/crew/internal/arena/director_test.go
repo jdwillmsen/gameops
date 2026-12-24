@@ -160,6 +160,8 @@ func (s *sim) Exec(cmd string) (string, error) {
 			return "", nil
 		}
 		return targetJSON(p), nil
+	case strings.HasPrefix(cmd, "testfor @a[x="):
+		return found(0), nil
 	case strings.HasPrefix(cmd, "testfor @a[name="):
 		return "Found " + queryName(cmd), nil
 	case strings.HasPrefix(cmd, "testfor @e[name="):
