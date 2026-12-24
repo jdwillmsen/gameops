@@ -216,8 +216,13 @@ func hotbarFree(s belief.Snapshot) bool {
 
 // KitSettled reports whether the unit holds what it can get of its kit: it
 // lacks nothing, or what it lacks is not to be had. A failed visit is not
-// settled, since the next one may bring it. It is safe from any goroutine.
+// settled while the chest is in reach, since the next one may bring it. It is
+// safe from any goroutine.
 func (l *Life) KitSettled() bool { return l.kitSettled.Load() }
+
+// KitFailed reports whether the last kit visit ended in an error. It is safe
+// from any goroutine.
+func (l *Life) KitFailed() bool { return l.kitFailed.Load() }
 
 func (l *Life) kitSettledNow(s belief.Snapshot) bool {
 	if l.cfg.Kit == nil {
@@ -228,7 +233,7 @@ func (l *Life) kitSettledNow(s belief.Snapshot) bool {
 		return true
 	}
 	k := &l.kit
-	if k.visit != nil || k.failed {
+	if k.visit != nil || k.failed && l.kitInReach(s) {
 		return false
 	}
 	if k.short {
@@ -337,6 +342,7 @@ func (l *Life) endKit(err error) {
 	full, _ := k.visit.(interface{ Full() bool })
 	k.visit = nil
 	k.failed, k.short = err != nil, false
+	l.kitFailed.Store(err != nil)
 	if err != nil {
 		code := task.KitReasonCode(err)
 		metricKitFailures.WithLabelValues(code).Inc()

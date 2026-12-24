@@ -1,13 +1,12 @@
 package main
 
 import (
+	"context"
 	"runtime/debug"
 	"time"
 
 	"github.com/go-gl/mathgl/mgl32"
-	"github.com/sandertv/gophertunnel/minecraft/protocol"
-	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
-
+	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/mcproto"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/afk"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
@@ -24,6 +23,8 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/statusapi"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/task"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/world/blocks"
+	"github.com/sandertv/gophertunnel/minecraft/protocol"
+	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 )
 
 // eyeHeight is how far the server places a player's position above the feet.
@@ -327,6 +328,8 @@ func unitInfo(cfg config.Config) statusapi.Unit {
 	return statusapi.Unit{ID: cfg.UnitID, Name: cfg.Username, Role: string(cfg.Role)}
 }
 
+const advertiseTimeout = 2 * time.Second
+
 // identityOf is what the unit claims to be in its hello.
 func identityOf(cfg config.Config) control.Identity {
 	return control.Identity{Name: cfg.Username, Role: cfg.SkinRole, Squad: cfg.Squad, World: cfg.World}
@@ -341,6 +344,18 @@ func factsOf(cfg config.Config, serverVersion string, protocolID int32, uniqueID
 	}
 	return control.Facts{CrewVersion: version, Build: buildRevision(), KitRev: cfg.KitRev,
 		ServerVersion: serverVersion, Protocol: protocolID, UniqueID: uniqueID, Capabilities: caps}
+}
+
+// serverVersion is the version the server advertises, empty when it does not
+// answer. The game data's own field is not one: a server may send "*".
+func serverVersion(ctx context.Context, addr string) string {
+	ctx, cancel := context.WithTimeout(ctx, advertiseTimeout)
+	defer cancel()
+	ad, err := mcproto.Advertise(ctx, addr)
+	if err != nil {
+		return ""
+	}
+	return ad.Version
 }
 
 // buildRevision is the commit the binary was built from, empty when the build

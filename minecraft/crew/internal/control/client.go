@@ -167,7 +167,7 @@ type Client struct {
 
 	// life is nil for a client that registers nothing.
 	life    *Lifecycle
-	kitted  func() bool
+	kit     Kit
 	rehello atomic.Bool
 }
 
