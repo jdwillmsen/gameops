@@ -106,6 +106,32 @@ const SHAPED = {
   // Its textures are cut out, so the whole block reads as the open frame.
   scaffolding: inset(0, 0, 0, 16, 16, 16),
 };
+// Ladders and rails are one flat picture each, not a box. Corners run
+// bottom-left, bottom-right, top-right, top-left of the texture.
+const RAIL = /^(golden_|detector_|activator_)?rail$/;
+// By facing_direction, a sixteenth off the wall the ladder hangs on.
+const LADDER = {
+  2: [[0, 0, 15], [16, 0, 15], [16, 16, 15], [0, 16, 15]], 3: [[16, 0, 1], [0, 0, 1], [0, 16, 1], [16, 16, 1]],
+  4: [[15, 0, 16], [15, 0, 0], [15, 16, 0], [15, 16, 16]], 5: [[1, 0, 0], [1, 0, 16], [1, 16, 16], [1, 16, 0]],
+};
+// By rail_direction: quarter turns clockwise from the texture as drawn (straight
+// runs north-south, the curve joins south and east), and for a slope the axis
+// and end that are raised.
+const RAIL_TURNS = [0, 1, 1, 1, 0, 0, 0, 1, 2, 3];
+const RAIL_RISE = { 2: [0, 1], 3: [0, 0], 4: [2, 0], 5: [2, 1] };
+function flatPlane(base, state, blk) {
+  if (base === 'ladder') return { face: blk.side, q: (LADDER[parseInt(state, 10)] || LADDER[2]).map(v => v.map(n => n / 16)) };
+  const d = parseInt(state, 10) || 0, rise = RAIL_RISE[d];
+  const q = [[0, 1], [1, 1], [1, 0], [0, 0]].map(([x, z]) => {
+    for (let k = 0; k < RAIL_TURNS[d]; k++) [x, z] = [1 - z, x];
+    const p = [x, 1 / 16, z];
+    if (rise && p[rise[0]] === rise[1]) p[1] += 1;
+    return p;
+  });
+  // The pack files the curve, and a powered rail's lit picture, under up.
+  const up = base === 'rail' ? d >= 6 : String(state).endsWith('p');
+  return { face: up ? blk.up : blk.down, q };
+}
 const FIRE = /^(soul_)?fire$/;
 const WATER = /^(water|flowing_water)$/;
 const WATER_TOP = [[0, 0, 0, 1, 14 / 16, 1]];
@@ -184,7 +210,8 @@ function info(id) {
     // rule above hides; the flames are drawn as crossed planes instead.
     if (FIRE.test(base)) shape = 'cross';
   } else if (m && m.nonCube) shape = 'skip';
-  let boxes = null;
+  let boxes = null, plane = null;
+  if (blk && (base === 'ladder' || RAIL.test(base))) { shape = 'flat'; plane = flatPlane(base, boxText, blk); }
   if (custom && shape !== 'skip') { shape = 'boxes'; boxes = custom; }
   // Some of these the flat list marks as non-cube, which hid them while there
   // was no shape to draw them in.
@@ -194,7 +221,7 @@ function info(id) {
   const opaque = shape === 'cube' && !trans && !leaves;
   const water = !!m && WATER.test(base);
   r = {
-    m, blk, shape, boxes, trans, leaves, opaque, water, fire: !!blk && FIRE.test(base),
+    m, blk, shape, boxes, plane, trans, leaves, opaque, water, fire: !!blk && FIRE.test(base),
     tint: blk && atlas.tints[blk.tint] || null,
     tintKind: blk && blk.tint || '',
     // Water is clear but for its biome colour; the pack's texture alone is too
@@ -554,6 +581,12 @@ function mesh(key) {
       for (const q of [[[0,0,0],[1,0,1],[1,1,1],[0,1,0]], [[1,0,0],[0,0,1],[0,1,1],[1,1,0]]])
         for (const backface of [false, true])
           quad(g, q.map(v => [wx + v[0], wy + v[1], wz + v[2]]), col, 1, 1, uv, null, backface, lt);
+      continue;
+    }
+    if (inf.shape === 'flat') {
+      const { face, q } = inf.plane, uv = faceUVW(face, [[0, 0], [1, 0], [1, 1], [0, 1]]), lt = cellLight(x, y, z);
+      for (const backface of [false, true])
+        quad(g, q.map(v => [wx + v[0], wy + v[1], wz + v[2]]), WHITE, 1, 1, uv, null, backface, lt);
       continue;
     }
     let boxes = inf.shape === 'cube' ? FULL : inf.boxes || BOXES[inf.shape] || FULL;
