@@ -553,3 +553,39 @@ func TestNewCeremonies_RefusesAnOriginNoBrowserSends(t *testing.T) {
 		}
 	}
 }
+
+// Refused here, the browser is never asked to make a passkey that the map
+// would then turn away and leave behind on the device.
+func TestRegistration_ASixthIsRefusedAtTheStart(t *testing.T) {
+	c := &clock{time.Unix(1_790_000_000, 0)}
+	cer, keys := ceremonies(t, c)
+	for i := range MaxPerPlayer - 1 {
+		confirmOne(t, keys, "cred-"+string(rune('a'+i)))
+	}
+	if _, err := cer.BeginRegistration(steve.XUID, issued, "Phone"); err != nil {
+		t.Fatalf("a fifth: %v", err)
+	}
+	confirmOne(t, keys, "cred-e")
+	if opts, err := cer.BeginRegistration(steve.XUID, issued, "Phone"); !errors.Is(err, ErrTooMany) || opts != nil {
+		t.Errorf("a sixth: options %v, %v; want ErrTooMany", opts != nil, err)
+	}
+}
+
+// The count can fill between the start and the finish, so the finish keeps
+// its own check.
+func TestRegistration_ASixthThatRacedIsRefusedAtTheFinish(t *testing.T) {
+	c := &clock{time.Unix(1_790_000_000, 0)}
+	cer, keys := ceremonies(t, c)
+	for i := range MaxPerPlayer - 1 {
+		confirmOne(t, keys, "cred-"+string(rune('a'+i)))
+	}
+	opts, err := cer.BeginRegistration(steve.XUID, issued, "Phone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	confirmOne(t, keys, "cred-e")
+	k := newSoftKey(t)
+	if _, err := cer.FinishRegistration(steve, issued, k.create(ceremony{rpID: rpID, origin: origin, challenge: challengeOf(t, opts)})); !errors.Is(err, ErrTooMany) {
+		t.Errorf("finish: %v, want ErrTooMany", err)
+	}
+}

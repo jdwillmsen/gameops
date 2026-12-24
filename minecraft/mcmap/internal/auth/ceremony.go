@@ -119,6 +119,11 @@ func (c *Ceremonies) BeginRegistration(xuid string, issuedMilli int64, label str
 		return nil, ErrPendingExists
 	}
 	u := waUser{handle: c.keys.UserHandle(xuid), keys: c.keys.Existing(xuid)}
+	// Refused before the browser is asked: a passkey made and then turned
+	// away at the finish stays on the device, unusable.
+	if len(u.keys) >= MaxPerPlayer {
+		return nil, ErrTooMany
+	}
 	var exclude []protocol.CredentialDescriptor
 	for _, cred := range u.WebAuthnCredentials() {
 		exclude = append(exclude, cred.Descriptor())

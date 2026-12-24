@@ -145,6 +145,8 @@ func (s *Server) handleRegisterOptions(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "label", "message": err.Error()})
 	case errors.Is(err, auth.ErrPendingExists):
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "pending"})
+	case errors.Is(err, auth.ErrTooMany):
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "too_many"})
 	case err != nil:
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "busy"})
 	default:
