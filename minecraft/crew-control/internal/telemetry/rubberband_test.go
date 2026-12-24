@@ -169,3 +169,25 @@ func TestARubberbandingUnitRaisesTheEventThroughThePoller(t *testing.T) {
 		return false
 	})
 }
+
+func TestALongRubberbandingEpisodeIsAnnouncedAgain(t *testing.T) {
+	var tr track
+	now := time.Unix(1000, 0)
+	total, said := uint64(0), []time.Time{}
+	tr.observe(corr(total), now)
+	for range 600 {
+		now = now.Add(time.Second)
+		total++
+		if len(tr.observe(corr(total), now)) > 0 {
+			said = append(said, now)
+		}
+	}
+	if len(said) != 5 {
+		t.Fatalf("announced %d times in ten minutes, want 5", len(said))
+	}
+	for i := 1; i < len(said); i++ {
+		if gap := said[i].Sub(said[i-1]); gap != rubberbandRepeat {
+			t.Errorf("gap %d = %v", i, gap)
+		}
+	}
+}

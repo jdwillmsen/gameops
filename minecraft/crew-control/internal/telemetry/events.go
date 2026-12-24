@@ -121,6 +121,7 @@ type track struct {
 	corrections      *uint64
 	correctionWindow []correctionSample
 	rubberbanding    bool
+	rubberbandSaid   time.Time
 }
 
 type recentTask struct {

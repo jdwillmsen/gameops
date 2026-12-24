@@ -14,6 +14,10 @@ const (
 	// It sits well below rubberbandAt so a unit hovering near the line is one
 	// episode, not a stream of events.
 	rubberbandClear = 2
+	// rubberbandRepeat re-announces an episode that is still growing. It has
+	// to stay inside the explainer's look back for a correction, or failures
+	// late in a long episode lose their cause.
+	rubberbandRepeat = 2 * time.Minute
 )
 
 type correctionSample struct {
@@ -22,8 +26,9 @@ type correctionSample struct {
 }
 
 // observeCorrections folds one poll's running correction count into the
-// window and reports rubberbanding once as the window total reaches
-// rubberbandAt, re-arming when it falls to rubberbandClear. A nil count is a
+// window and reports rubberbanding as the window total reaches rubberbandAt,
+// again every rubberbandRepeat while the count keeps growing, re-arming when
+// it falls to rubberbandClear. A nil count is a
 // unit that predates the field: it neither raises nor clears. The first
 // reading, one after a gap and one after a restart (a count that went down)
 // only set the baseline, because growth across them is not known. The text is
@@ -52,16 +57,17 @@ func (t *track) observeCorrections(cur *uint64, now time.Time) []Event {
 	}
 	t.correctionWindow = keep
 	switch {
-	case !t.rubberbanding && total >= rubberbandAt:
-		t.rubberbanding = true
+	case t.rubberbanding && total <= rubberbandClear:
+		t.rubberbanding = false
+	case !t.rubberbanding && total >= rubberbandAt,
+		t.rubberbanding && *cur > *prev && now.Sub(t.rubberbandSaid) >= rubberbandRepeat:
+		t.rubberbanding, t.rubberbandSaid = true, now
 		return []Event{{
 			At: now, Kind: "rubberbanding", Level: "warn",
 			Text:       "the server keeps correcting its movement",
 			ReasonCode: ReasonMovementCorrected,
 			Attrs:      map[string]any{"corrections": total, "window_s": int(rubberbandWindow / time.Second)},
 		}}
-	case t.rubberbanding && total <= rubberbandClear:
-		t.rubberbanding = false
 	}
 	return nil
 }
