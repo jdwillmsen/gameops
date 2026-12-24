@@ -645,7 +645,7 @@ func (r *Runner) finish(e *entry, state, reason string) {
 			r.uncleaned()
 		}
 	}
-	metricTasksFinished.WithLabelValues(e.Template, metricOutcome(e.Template, state, e.Updated.Sub(e.Created))).Inc()
+	metricTasksFinished.WithLabelValues(e.Template, metricOutcome(e.Template, state, e.Progress)).Inc()
 	if e.ReasonCode != "" {
 		metricTaskFailures.WithLabelValues(e.Template, e.ReasonCode).Inc()
 	}
