@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -67,6 +68,10 @@ type BuildReport struct {
 	// SkippedItem counts, by block name, the cells whose block has no item
 	// of the same name to place.
 	SkippedItem map[string]int `json:"skipped_item,omitempty"`
+	// Unbreakable counts, by block name, what stands in the stamp's cells that
+	// a unit outside creative mode cannot break. A stamp that finds any does
+	// not start.
+	Unbreakable map[string]int `json:"unbreakable,omitempty"`
 	// Pillars counts the temporary pillars built to reach high cells.
 	Pillars int `json:"pillars,omitempty"`
 	// ScaffoldLeft counts scaffold blocks still standing when the stamp ended.
@@ -289,6 +294,10 @@ func (b *Build) planCells(a Actuator) outcome {
 	}
 	for i, c := range b.spec.Cells {
 		b.rep.Total++
+		if name, stuck := b.unbreakable(c); stuck {
+			bump(&b.rep.Unbreakable, name)
+			continue
+		}
 		switch {
 		case b.matches(c):
 			b.rep.AlreadyCorrect++
@@ -314,6 +323,9 @@ func (b *Build) planCells(a Actuator) outcome {
 	b.rep.ToPlace = len(b.queue)
 	if b.spec.DryRun {
 		return b.finish()
+	}
+	if len(b.rep.Unbreakable) > 0 {
+		return outcome{st: Failed, err: cannotBreak(b.rep.Unbreakable)}
 	}
 	b.rep.ToPlace = 0
 	b.stage = bsStart
@@ -554,6 +566,32 @@ func stateInt(v any) (int64, bool) {
 	return 0, false
 }
 
+// unbreakableBlocks cannot be broken by hand or tool outside creative mode.
+var unbreakableBlocks = map[string]bool{
+	"bedrock": true, "barrier": true, "border_block": true, "allow": true, "deny": true,
+	"structure_void": true, "structure_block": true, "jigsaw": true,
+	"command_block": true, "chain_command_block": true, "repeating_command_block": true,
+	"end_portal": true, "end_portal_frame": true, "end_gateway": true, "reinforced_deepslate": true,
+}
+
+// unbreakable names what stands in a cell and can never be cleared from it.
+func (b *Build) unbreakable(c BuildCell) (string, bool) {
+	name, known := b.world.Block(c.Pos)
+	if !known || b.self().Creative || b.matches(c) {
+		return "", false
+	}
+	// A light block's level is part of its name.
+	return name, unbreakableBlocks[name] || strings.HasPrefix(name, "light_block")
+}
+
+func cannotBreak(found map[string]int) error {
+	var parts []string
+	for _, name := range slices.Sorted(maps.Keys(found)) {
+		parts = append(parts, fmt.Sprintf("%s (%d)", name, found[name]))
+	}
+	return fmt.Errorf("the footprint holds blocks that cannot be broken: %s", strings.Join(parts, ", "))
+}
+
 func (b *Build) finish() outcome {
 	if b.journal != nil && !b.spec.DryRun {
 		b.rep.ScaffoldLeft = len(b.journal.Standing(b.self().Dimension))
@@ -632,6 +670,10 @@ func (b *Build) giveUp(a Actuator, err error) outcome {
 func (b *Build) read(a Actuator) outcome {
 	c := b.cell()
 	name, known := b.world.Block(c.Pos)
+	// A cell out of sight when the stamp was planned is judged here.
+	if stuck, is := b.unbreakable(c); is {
+		return outcome{st: Failed, err: cannotBreak(map[string]int{stuck: 1})}
+	}
 	switch {
 	case known && b.matches(c):
 		b.rep.AlreadyCorrect++

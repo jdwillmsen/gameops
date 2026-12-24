@@ -255,3 +255,22 @@ func TestAPerchedUnitDoesNotWalkToACell(t *testing.T) {
 		t.Errorf("held %v, nav %v", b.perch.held, b.nav)
 	}
 }
+
+// A block that cannot be broken in a cell is named before anything is placed.
+func TestBuildNamesAnUnbreakableBlockBeforeStarting(t *testing.T) {
+	for _, dry := range []bool{true, false} {
+		r, w, b := towerBuild(t, 0, 3)
+		w[protocol.BlockPos{8, 2, 8}] = "light_block_15"
+		b.spec.DryRun = dry
+		st, err := r.run(b, 2000)
+		if rep := b.Report(); rep.Unbreakable["light_block_15"] != 1 || rep.Placed != 0 {
+			t.Errorf("dry %v: report %+v", dry, rep)
+		}
+		if dry && st != Done {
+			t.Errorf("dry run: %v, %v", st, err)
+		}
+		if !dry && (st != Failed || !strings.Contains(err.Error(), "light_block_15 (1)")) {
+			t.Errorf("start: %v, %v", st, err)
+		}
+	}
+}
