@@ -18,9 +18,13 @@ type Report struct {
 	Scanned   int    `json:"cells_scanned"`
 	Unscanned int    `json:"cells_unscanned"`
 	Damaged   int    `json:"cells_damaged"`
-	Rects     int    `json:"rectangles"`
-	Commands  int    `json:"commands"`
-	Executed  int    `json:"commands_executed"`
+	// Expected cells differ only as the arena's mechanisms make them; see
+	// ExpectedReasons. They are never part of Damaged.
+	Expected   int            `json:"cells_expected_to_vary"`
+	ByExpected map[string]int `json:"by_expected_kind,omitempty"`
+	Rects      int            `json:"rectangles"`
+	Commands   int            `json:"commands"`
+	Executed   int            `json:"commands_executed"`
 	// RepairsRun counts only repair commands; Executed also counts setup and
 	// teardown, which change nothing in the arena.
 	RepairsRun int            `json:"repair_commands_executed"`
@@ -30,6 +34,13 @@ type Report struct {
 	// ScanAt is when the world copy the scan read was finished; zero when the
 	// scan came from a file.
 	ScanAt time.Time `json:"scan_at,omitempty"`
+	// Refused counts placements the server turned down, which includes ones
+	// that found the block already there, so only a rescan settles them.
+	Refused int `json:"placements_refused"`
+	// Passes and After are set when an applied repair was checked by scanning
+	// the world again.
+	Passes int     `json:"passes,omitempty"`
+	After  *Report `json:"after,omitempty"`
 }
 
 // How a run ended. Refused means nothing was sent; aborted means some commands
@@ -54,6 +65,7 @@ const topChanges = 10
 func NewReport(d *Damage, p Plan) Report {
 	r := Report{
 		Scanned: d.Scanned, Unscanned: d.Unscanned, Damaged: d.Cells,
+		Expected: d.Expected, ByExpected: d.ByExpected,
 		Rects: len(d.Rects), Commands: len(p.Commands()),
 		ByKind: d.ByKind, ByZone: d.ByZone,
 	}
@@ -94,6 +106,12 @@ func (r Report) Write(w io.Writer) {
 	}
 	fmt.Fprintf(w, "  scanned %d cells, %d not scanned, %d damaged in %d rectangles\n", r.Scanned, r.Unscanned, r.Damaged, r.Rects)
 	fmt.Fprintf(w, "  commands %d, executed %d\n", r.Commands, r.Executed)
+	if r.Refused > 0 {
+		fmt.Fprintf(w, "  %d placements refused by the server\n", r.Refused)
+	}
+	for _, k := range sortedKeys(r.ByExpected) {
+		fmt.Fprintf(w, "  expected to vary: %d %s (%s)\n", r.ByExpected[k], k, ExpectedReasons[k])
+	}
 	for _, k := range sortedKeys(r.ByKind) {
 		fmt.Fprintf(w, "  %-10s %d\n", k, r.ByKind[k])
 	}
@@ -102,6 +120,12 @@ func (r Report) Write(w io.Writer) {
 	}
 	for _, c := range r.Top {
 		fmt.Fprintf(w, "  %6d  %s\n", c.Cells, c.Change)
+	}
+	if r.After != nil {
+		fmt.Fprintf(w, "rescan after %d passes: %d damaged, %d expected to vary\n", r.Passes, r.After.Damaged, r.After.Expected)
+		for _, c := range r.After.Top {
+			fmt.Fprintf(w, "  %6d  %s\n", c.Cells, c.Change)
+		}
 	}
 }
 
@@ -121,6 +145,9 @@ func sortedKeys(m map[string]int) []string {
 func (r Report) Summary(max int) string {
 	head := fmt.Sprintf("%d of %d scanned cells damaged in %d rectangles, %d not scanned",
 		r.Damaged, r.Scanned, r.Rects, r.Unscanned)
+	if r.Expected > 0 {
+		head += fmt.Sprintf(", %d expected to vary", r.Expected)
+	}
 	kinds := ranked(r.ByKind)
 	zones := ranked(r.ByZone)
 	tops := make([]string, len(r.Top))

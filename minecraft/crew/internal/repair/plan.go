@@ -199,5 +199,7 @@ func Compute(plan []Op, live Reader, l arena.Layout) (*Damage, Plan, Report, err
 	if err != nil {
 		return nil, Plan{}, Report{}, err
 	}
+	drain, refill := d.drain()
+	p.Repairs = append(append(drain, p.Repairs...), refill...)
 	return d, p, NewReport(d, p), nil
 }

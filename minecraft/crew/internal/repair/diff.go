@@ -27,9 +27,16 @@ type Damage struct {
 	ByKind    map[string]int
 	ByZone    map[string]int
 	ByChange  map[string]int
-	Footprint Box
-	zoneOf    func(x, y, z int) string
-	palette   *Palette
+	// Expected counts cells that differ only as the arena's own mechanisms
+	// make them; they are not in Cells or Rects.
+	Expected   int
+	ByExpected map[string]int
+	Footprint  Box
+	zoneOf     func(x, y, z int) string
+	palette    *Palette
+	// wet are flooded cells planned as air, pools the cells planned as water.
+	wet   []cell
+	pools []cell
 }
 
 // Kinds of damage, from what the plan wants against what the scan found.
@@ -70,7 +77,7 @@ func Diff(plan []Op, live Reader, footprint Box, l arena.Layout) (*Damage, error
 	}
 	d := &Damage{
 		ByKind: map[string]int{}, ByZone: map[string]int{}, ByChange: map[string]int{},
-		Footprint: footprint, zoneOf: zoner(l), palette: pal,
+		ByExpected: map[string]int{}, Footprint: footprint, zoneOf: zoner(l), palette: pal,
 	}
 	for y0 := footprint.Y0; y0 <= footprint.Y1; y0 += slabHeight {
 		slab := footprint
@@ -114,6 +121,9 @@ func (d *Damage) compare(want, got *Grid) {
 				if w == Unknown {
 					continue
 				}
+				if d.palette.Name(w) == "water" {
+					d.pools = append(d.pools, cell{x, y, z})
+				}
 				if g == Unknown {
 					d.Unscanned++
 					continue
@@ -123,6 +133,17 @@ func (d *Damage) compare(want, got *Grid) {
 					continue
 				}
 				wn, gn := d.palette.Name(w), d.palette.Name(g)
+				if sameBlock(wn, gn) {
+					continue
+				}
+				if why := d.expectedKind(want, x, y, z, wn, gn); why != "" {
+					d.Expected++
+					d.ByExpected[why]++
+					continue
+				}
+				if IsAir(wn) && isWater(gn) {
+					d.wet = append(d.wet, cell{x, y, z})
+				}
 				d.Cells++
 				d.ByKind[kindOf(wn, gn)]++
 				d.ByZone[d.zoneOf(x, y, z)]++
