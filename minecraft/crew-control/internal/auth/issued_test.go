@@ -179,6 +179,8 @@ func TestSigningOutWithdrawsUnusedInvites(t *testing.T) {
 func TestPasskeysRecordWhichOneInvitedThem(t *testing.T) {
 	e := newEnv(t)
 	c, _ := enrolled(t, e, "owner", "owner-code-0001")
+	// The file is ordered by creation time, so equal times would order at random.
+	e.clk.advance(time.Second)
 	mustOK(t, e.client().enrol(newSoftKey(t), "owner", makeInvite(t, c, "owner")), "second device")
 	raw, err := os.ReadFile(filepath.Join(e.data, "passkeys.json"))
 	if err != nil {
