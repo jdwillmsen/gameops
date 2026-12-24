@@ -37,3 +37,38 @@ test('faces and heads follow block state', () => {
   assert.equal(m.headOf('piglin_head@1', 255), 'piglin_head');
   assert.equal(m.headOf('piston_head', 0), null);
 });
+
+test('a wall banner gives back its texture, and a reset redraws plain heads', () => {
+  let live = 0;
+  class Thing { constructor() { this.position = this.scale = { set() {} }; this.rotation = { copy() {} }; } add() {} remove() {} }
+  class Counted { constructor() { live++; } dispose() { live--; } }
+  const THREE = {
+    Group: Thing, Mesh: Thing, SRGBColorSpace: '', NearestFilter: 0, DoubleSide: 0,
+    CanvasTexture: Counted, PlaneGeometry: Counted, MeshLambertMaterial: Counted, MeshBasicMaterial: Counted,
+  };
+  globalThis.ImageData = class {};
+  globalThis.document = {
+    createElement: () => ({ getContext: () => ({ drawImage() {}, putImageData() {}, getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) }) }),
+  };
+  const told = [];
+  const sheet = {
+    key: 'a', size: { w: 64, h: 64 }, tex: {},
+    doc: {
+      banners: { base: [0, 0, 64, 64] },
+      models: { 'minecraft:zombie': { d: [{ bones: [{ n: 'head', pv: [0, 24, 0], c: [{ o: [-4, 24, -4], sz: [8, 8, 8] }] }] }] } },
+    },
+  };
+  const names = { 1: 'wall_banner@2', 2: 'zombie_head@1' };
+  const b = m.createBlockEntities({
+    THREE, scene: new Thing(), boneGeometry: () => null, packEuler: () => ({}),
+    sheet: () => sheet, blockName: (key, cell) => names[cell], art: (key, cells) => told.push(cells),
+  });
+  b.set('0,0,0', new Map([[1, { kind: 2, sig: 'b', base: 0, patterns: [] }], [2, { kind: 3, sig: 'h', type: 2, turn: 0 }]]));
+  b.frame({ x: 0, y: 0, z: 0 }, 0);
+  assert.equal(b.drawn.size, 2);
+  assert.deepEqual(told.at(-1), [2]);
+  b.clear();
+  // The head's material is the one object the module makes outside the banner.
+  assert.equal(live, 0);
+  assert.deepEqual(told.at(-1), []);
+});

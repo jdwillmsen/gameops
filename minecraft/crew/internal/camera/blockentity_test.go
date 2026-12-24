@@ -285,6 +285,11 @@ func TestBlockEntitiesAreCapped(t *testing.T) {
 	if h.blockEntityCount != maxBlockEntities {
 		t.Errorf("%d held in all", h.blockEntityCount)
 	}
+	// Sub-chunk 3 is nearer than the last one kept, so it pushes that one out.
+	actorData(h, 16, 0, 16, signData("near"))
+	if h.blockEntityCount != maxBlockEntities || len(h.blockEntities[[3]int32{1, 0, 1}]) != 1 {
+		t.Errorf("%d held, %d near the unit", h.blockEntityCount, len(h.blockEntities[[3]int32{1, 0, 1}]))
+	}
 	h.Reset()
 	if h.blockEntityCount != 0 || len(h.blockEntities) != 0 {
 		t.Errorf("%d held after a reset", h.blockEntityCount)

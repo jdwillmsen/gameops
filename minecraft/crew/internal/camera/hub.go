@@ -870,6 +870,8 @@ func (h *Hub) emit(cx, cy, cz int32, s Section) {
 		// Cleared sections must still reach the viewer, but need not be kept.
 		delete(h.subs, key)
 	default:
+		// A block entity can arrive ahead of a sub-chunk that turns out empty.
+		h.setSectionEntitiesLocked(key, nil)
 		return
 	}
 	h.pushMaterialsLocked()
