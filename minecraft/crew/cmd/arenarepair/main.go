@@ -298,26 +298,34 @@ func applyAndCheck(ctx context.Context, o options, console arena.Console, d deps
 	if err := repair.Apply(console, p, rep, ao); err != nil {
 		return err
 	}
+	// Past the first pass the arena has been changed, so a later failure is a
+	// partial repair and the report has to say so.
+	aborted := func(err error) error {
+		rep.Status, rep.Error = repair.StatusAborted, err.Error()
+		return err
+	}
 	for {
 		rep.Passes++
 		next, after, err := scanServer(ctx, o, console, d, plan, layout, stderr)
 		if err != nil {
-			return fmt.Errorf("repaired, but the rescan failed: %w", err)
+			return aborted(fmt.Errorf("repaired, but the rescan failed: %w", err))
 		}
 		rep.After = &after
-		if after.Damaged == 0 {
+		if after.Damaged == 0 && after.Unscanned == 0 {
 			return nil
 		}
-		if rep.Passes >= o.passes {
-			return fmt.Errorf("%d cells still damaged after %d passes", after.Damaged, rep.Passes)
+		if rep.Passes >= o.passes || after.Damaged == 0 {
+			return aborted(fmt.Errorf("%d cells still damaged after %d passes, %d not scanned", after.Damaged, rep.Passes, after.Unscanned))
 		}
 		again := after
-		if err := repair.Apply(console, next, &again, ao); err != nil {
-			return err
-		}
+		err = repair.Apply(console, next, &again, ao)
 		rep.Executed += again.Executed
 		rep.RepairsRun += again.RepairsRun
 		rep.Refused += again.Refused
+		if err != nil {
+			// The players and fight guards can turn a later pass down.
+			return aborted(err)
+		}
 	}
 }
 

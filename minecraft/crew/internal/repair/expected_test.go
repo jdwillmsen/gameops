@@ -38,6 +38,7 @@ func TestExpectedToVary(t *testing.T) {
 		{"furnace gone out", "setblock -305 50 -760 furnace", ExpectedFurnaceOut, 0},
 		{"smoker gone out", "setblock -304 50 -760 smoker", ExpectedFurnaceOut, 0},
 		{"blast furnace gone out", "setblock -303 50 -760 blast_furnace", ExpectedFurnaceOut, 0},
+		{"furnace gone out, scanned with its direction", `setblock -305 50 -760 furnace ["minecraft:cardinal_direction"="north"]`, ExpectedFurnaceOut, 0},
 		{"wrong furnace", "setblock -303 50 -760 furnace", "", 1},
 		{"furnace missing", "setblock -305 50 -760 air", "", 1},
 	} {
