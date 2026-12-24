@@ -94,3 +94,22 @@ export function trimPaletteName(armour, material) {
 
 // The table key of a trim's picture: leggings have their own.
 export const trimKey = (pattern, leggings) => leggings ? pattern + '_leggings' : pattern;
+
+// Which pictures make up one mob's texture, from the table's picks and what the
+// server said about the mob.
+const TAMED = 1, ANGRY = 2;
+
+// lookParts lists the sheet positions to paint, bottom first, or null when the
+// default texture is already right.
+export function lookParts(look, traits) {
+  const flags = { tamed: traits.bits & TAMED, angry: traits.bits & ANGRY };
+  let base = look.base;
+  const over = [];
+  for (const p of look.picks) {
+    if ((p.when && !flags[p.when]) || p.hide?.includes(traits.variant)) continue;
+    const at = p.at[traits[p.by]];
+    if (!at) continue;
+    if (p.over) over.push(at); else base = at;
+  }
+  return over.length || base[0] !== look.base[0] || base[1] !== look.base[1] ? [base, ...over] : null;
+}

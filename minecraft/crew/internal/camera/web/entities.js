@@ -2,7 +2,7 @@
 // has loaded, stand-in boxes before that and for types the table lacks.
 import * as THREE from 'three';
 import { compileAnimations, pose } from './molang.js';
-import { holdPose, iconName, recolorTrim, trimKey, trimPaletteName } from './equip.js';
+import { holdPose, iconName, lookParts, recolorTrim, trimKey, trimPaletteName } from './equip.js';
 
 const RAD = Math.PI / 180;
 const BLOCK = 1 / 16; // model units per block
@@ -201,6 +201,9 @@ export function createEntities(scene) {
 
   const meshes = new Map(); // entity id -> instance
   const looks = new Map(); // entity id -> {baby, sheared, color, item}
+  const traits = new Map(); // entity id -> {variant, mark, tier, bits}
+  const NO_TRAITS = { variant: 0, mark: 0, tier: 0, bits: 0 };
+  const composed = new Map(); // the parts painted together -> {tex, mat}
   const names = new Map();
   let table = null, sheet = null, modelTex = null;
   // The pack's own entities (JDW wildlife and the like) have their own sheet,
@@ -245,6 +248,30 @@ export function createEntities(scene) {
       mats.set(key, m);
     }
     return m;
+  }
+
+  // One texture and material per distinct look, painted from the sheet and laid
+  // over the default texture's place so the model's geometry serves every look.
+  function lookMaterial(model, id) {
+    const lk = model.lk, parts = lk && modelTex?.image && lookParts(lk, traits.get(id) ?? NO_TRAITS);
+    if (!parts) return null;
+    const [w, h] = lk.size;
+    const key = `${w}x${h}|${lk.base}|${parts.join(';')}`;
+    let look = composed.get(key);
+    if (!look) {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const ctx = c.getContext('2d');
+      for (const [x, y] of parts) ctx.drawImage(modelTex.image, x, y, w, h, 0, 0, w, h);
+      const tex = new THREE.CanvasTexture(c);
+      tex.magFilter = tex.minFilter = THREE.NearestFilter;
+      tex.generateMipmaps = false; tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace;
+      tex.repeat.set(sheet.w / w, sheet.h / h);
+      tex.offset.set(-lk.base[0] / w, -lk.base[1] / h);
+      look = { tex, mat: new THREE.MeshLambertMaterial({ map: tex, alphaTest: .5, side: THREE.DoubleSide }) };
+      composed.set(key, look);
+    }
+    return look.mat;
   }
 
   // The skin's texture lies where the model's first layer has its lowest
@@ -419,6 +446,8 @@ export function createEntities(scene) {
     if (skinMat) owned.push(skinMat);
     const wearing = worn.get(id), wmods = mods.get(id), hands = held.get(id);
     const off = sk ? skinOffset(model) : null;
+    // A baby has its own textures, which the picks do not cover.
+    const lookMat = src === vanillaSrc && !baby ? lookMaterial(model, id) : null;
     layers.forEach((layer, layerIndex) => {
       const tint = layer.tint ? DYE[look.color & 15] : 0xffffff;
       const byName = new Map();
@@ -435,7 +464,7 @@ export function createEntities(scene) {
         } else {
           let geo = src.geos.get(b);
           if (geo === undefined) { geo = boneGeometry(b, src.sheet); src.geos.set(b, geo); }
-          if (geo) bind.add(new THREE.Mesh(geo, material(tint, layer.glass, src)));
+          if (geo) bind.add(new THREE.Mesh(geo, lookMat && layerIndex === 0 && !layer.glass ? lookMat : material(tint, layer.glass, src)));
         }
         if (wearing && layerIndex === 0) {
           wearing.forEach((item, slot) => {
@@ -596,7 +625,7 @@ export function createEntities(scene) {
   function stamp(inst) {
     const l = lookOf(inst.id);
     const sk = skins.get(inst.id);
-    return [typeKey(inst.type), !!table, !!packSrc.models, !!items, l.baby, l.sheared, l.color, l.variant, l.item, sk?.key, sk?.slim, worn.get(inst.id)?.join(','), modsKey(inst.id), handsKey(inst.id)].join('|');
+    return [typeKey(inst.type), !!table, !!packSrc.models, !!items, l.baby, l.sheared, l.color, l.variant, l.item, sk?.key, sk?.slim, Object.values(traits.get(inst.id) ?? NO_TRAITS).join(','), worn.get(inst.id)?.join(','), modsKey(inst.id), handsKey(inst.id)].join('|');
   }
 
   function disposeBody(inst) {
@@ -772,15 +801,16 @@ export function createEntities(scene) {
             tex: modelTex, mats: [...materials.values()],
             geos: [...boneGeos.values(), ...[...skinGeos.values()].flat(), ...[...armourGeos.values()].flatMap(m => [...m.values()]),
             ...[...trimGeos.values()].flatMap(m => [...m.values()]), ...(shieldGeos ?? [])],
-            trims: [...trimLooks.values()],
+            trims: [...trimLooks.values()], composed: [...composed.values()],
           };
           modelsKey = loaded.key; modelTex = loaded.tex; table = loaded.doc; sheet = { w: loaded.doc.width, h: loaded.doc.height };
-          boneGeos.clear(); skinGeos.clear(); armourGeos.clear(); trimGeos.clear(); trimLooks.clear(); materials.clear(); shieldGeos = null;
+          boneGeos.clear(); skinGeos.clear(); armourGeos.clear(); trimGeos.clear(); trimLooks.clear(); composed.clear(); materials.clear(); shieldGeos = null;
           for (const inst of meshes.values()) build(inst);
           old.tex?.dispose();
           for (const g of old.geos) g?.dispose();
           for (const m of old.mats) m.dispose();
           for (const t of old.trims) if (t) { t.tex.dispose(); t.mat.dispose(); }
+          for (const t of old.composed) { t.tex.dispose(); t.mat.dispose(); }
           itemsFailed = false;
         } catch (e) {
           console.warn('entity models unavailable, drawing stand-ins', e);
@@ -844,6 +874,12 @@ export function createEntities(scene) {
       const inst = meshes.get(id);
       if (inst && inst.stamp !== stamp(inst)) build(inst);
       if (item && !items) this.loadItems();
+    },
+
+    setTraits(id, variant, mark, tier, bits) {
+      traits.set(id, { variant, mark, tier, bits });
+      const inst = meshes.get(id);
+      if (inst && inst.stamp !== stamp(inst)) build(inst);
     },
 
     // The entity swings at something; animations that read attack_time play.
@@ -911,7 +947,7 @@ export function createEntities(scene) {
     },
 
     remove(id) {
-      names.delete(id); looks.delete(id);
+      names.delete(id); looks.delete(id); traits.delete(id);
       // The unit's own body is removed and re-added as the mode changes, and
       // keeps what it wears.
       if (id !== -1) { worn.delete(id); mods.delete(id); held.delete(id); skins.get(id)?.tex.dispose(); skins.delete(id); }
@@ -925,7 +961,7 @@ export function createEntities(scene) {
 
     clear() {
       for (const id of [...meshes.keys()]) this.remove(id);
-      names.clear(); looks.clear(); worn.clear(); mods.clear(); held.clear();
+      names.clear(); looks.clear(); traits.clear(); worn.clear(); mods.clear(); held.clear();
       for (const sk of skins.values()) sk.tex.dispose();
       skins.clear();
     },

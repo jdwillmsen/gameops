@@ -26,7 +26,7 @@ const entityTableVersion = 3
 // entityExtras counts the additions to the sheet that an older reader can
 // ignore. Raising it rebuilds a cached sheet that lacks them without making an
 // older image, which may share the cache, reject or rebuild the new one.
-const entityExtras = 1
+const entityExtras = 2
 
 // Bounds on what the entity build reads and produces.
 const (
@@ -90,6 +90,8 @@ type EntityModel struct {
 	Variants [][]Layer `json:"v,omitempty"`
 	// Anim is the pack's animations, which the page evaluates per frame.
 	Anim *AnimSet `json:"an,omitempty"`
+	// Look is set for a mob whose texture its entity data chooses.
+	Look *Look `json:"lk,omitempty"`
 }
 
 // layerSets lists every set of layers the model can draw.
@@ -317,7 +319,7 @@ func entityTextureRefs(packDir string) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, id := range sortedKeys(defs) {
-		for _, p := range defs[id].chosenTextures() {
+		for _, p := range append(defs[id].chosenTextures(), defs[id].lookTextures()...) {
 			if !seen[p] {
 				seen[p] = true
 				out = append(out, p)
@@ -471,7 +473,19 @@ func compileBones(m geoModel, texW, texH int) []Bone {
 	}
 	dropBadParents(bones)
 	layBodies(bones)
+	layBrims(bones)
 	return bones
+}
+
+// layBrims lays a hat brim flat. The pack draws it as an upright plate, and
+// some models, the villager's among them, leave turning it to the game.
+func layBrims(bones []Bone) {
+	for i := range bones {
+		b := &bones[i]
+		if b.Name == "brim" && b.Rot == nil && b.Bind == nil && len(b.Cubes) == 1 && b.Cubes[0].Size[2] == 1 {
+			b.Bind = []float32{-90, 0, 0}
+		}
+	}
 }
 
 // dropBadParents detaches a bone whose parent is missing, is itself or leads
@@ -834,6 +848,7 @@ func (eb *entityBuilder) model(def entityDef) (EntityModel, bool) {
 		}
 	}
 	out.setHeight(def.adultSize)
+	out.Look = eb.look(def)
 	return out, true
 }
 
@@ -929,6 +944,9 @@ func (eb *entityBuilder) sheet(models map[string]EntityModel, withWorn bool) ([]
 				used[l.tex] = eb.imgs[l.tex]
 			}
 		}
+		if m.Look != nil {
+			m.Look.use(used, eb.imgs)
+		}
 	}
 	var armorPaths, trimPaths, bannerPaths map[string]string
 	if withWorn {
@@ -950,6 +968,10 @@ func (eb *entityBuilder) sheet(models map[string]EntityModel, withWorn bool) ([]
 			for li := range layers {
 				placeLayer(&layers[li], at[layers[li].tex])
 			}
+		}
+		if m.Look != nil {
+			// The default layer is the one the picks stand in for.
+			m.Look.place(at[m.Default[0].tex], at)
 		}
 	}
 	var enc bytes.Buffer
