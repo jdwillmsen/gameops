@@ -80,6 +80,7 @@ func TestNonStationary(t *testing.T) {
 		{"stopped", 10, 0, true},
 		{"started", 0, 10, true},
 		{"never ran", 0, 0, false},
+		{"too few to tell", 1, 0, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -129,5 +130,42 @@ func TestAPI(t *testing.T) {
 		if rec.Code != 400 {
 			t.Fatalf("window %s: %d", w, rec.Code)
 		}
+	}
+}
+
+func TestAUnitThatOnlyFailsIsWorking(t *testing.T) {
+	to := t0.Add(10 * time.Minute)
+	es := batch("a", "gather", unitlog.KindTaskDone, 10, t0, time.Minute, time.Minute, false)
+	es = append(es, batch("b", "gather", unitlog.KindTaskFailed, 10, t0, time.Minute, time.Minute, false)...)
+	r := Compute(t0, to, es)
+	if r.WorkingUnits != 2 || !near(r.Utilization, 1) {
+		t.Fatalf("working %d utilization %v", r.WorkingUnits, r.Utilization)
+	}
+}
+
+func TestAPIReadsStoredIdleRollUps(t *testing.T) {
+	m := events.NewMemory()
+	now := t0.Add(time.Hour)
+	c := events.NewCollapser()
+	for i := 0; i < 3; i++ {
+		at := now.Add(-10*time.Minute + time.Duration(i)*time.Second)
+		c.Push(events.Event{Unit: "h", At: at, Kind: "task_done", Severity: "ok"},
+			events.Hint{Task: "t", Template: "haul", Took: time.Second})
+	}
+	if err := m.Append(context.Background(), c.Flush()); err != nil {
+		t.Fatal(err)
+	}
+	a := NewAPI(m)
+	a.now = func() time.Time { return now }
+	mux := http.NewServeMux()
+	a.Mount(mux, nil)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/capacity?window=30m", nil))
+	var r Report
+	if err := json.Unmarshal(rec.Body.Bytes(), &r); err != nil || rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if len(r.Idle) != 1 || r.Idle[0] != (Idle{"haul", 3}) || len(r.Templates) != 0 {
+		t.Fatalf("report = %+v", r)
 	}
 }

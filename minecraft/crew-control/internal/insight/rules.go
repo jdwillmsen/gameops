@@ -52,9 +52,11 @@ type Config struct {
 	SigmaFloorFrac float64
 	SigmaFloorMin  time.Duration
 
-	// R4: this share of working units raising R2 within CommonWindow, with
-	// at least CommonErrors session errors in it.
+	// R4: this share of working units, and never fewer than CommonUnits,
+	// raising R2 within CommonWindow, with at least CommonErrors session
+	// errors from working units in it.
 	CommonShare  float64
+	CommonUnits  int
 	CommonWindow time.Duration
 	CommonErrors int
 
@@ -76,7 +78,7 @@ func DefaultConfig() Config {
 		R1Failures: 3, R1Quiet: 5 * time.Minute,
 		Lambda: 0.2, K: 3, BaselineMinutes: 20, RecentMinutes: 5, MinSamples: 10, SigmaFloor: 0.5,
 		R3K: 3.5, SigmaFloorFrac: 0.05, SigmaFloorMin: time.Second,
-		CommonShare: 0.5, CommonWindow: 2 * time.Minute, CommonErrors: 5,
+		CommonShare: 0.5, CommonUnits: 2, CommonWindow: 2 * time.Minute, CommonErrors: 5,
 		R6Window: time.Hour, R6Band: 0.5, R6MinUnitHours: 1, R6MinDone: 5, R6MinDelta: 1,
 	}
 }
@@ -101,6 +103,7 @@ func (f Finding) Key() string { return f.Rule + "/" + f.Unit + "/" + f.World }
 
 // OpenTask is a task that started and has not ended.
 type OpenTask struct {
+	Task     string
 	StartID  int64
 	Unit     string
 	Template string
@@ -330,11 +333,11 @@ func Evaluate(cfg Config, in Input, history map[string][]time.Duration) []Findin
 	}
 	var sessErrs []int64
 	for _, e := range in.Events {
-		if e.Kind == unitlog.KindSession && !e.At.After(in.Now) && in.Now.Sub(e.At) <= cfg.CommonWindow {
+		if e.Kind == unitlog.KindSession && working[e.Unit] && !e.At.After(in.Now) && in.Now.Sub(e.At) <= cfg.CommonWindow {
 			sessErrs = append(sessErrs, e.ID)
 		}
 	}
-	common := len(working) > 0 && float64(len(inWindow)) >= cfg.CommonShare*float64(len(working)) && len(sessErrs) >= cfg.CommonErrors
+	common := len(inWindow) >= cfg.CommonUnits && float64(len(inWindow)) >= cfg.CommonShare*float64(len(working)) && len(sessErrs) >= cfg.CommonErrors
 	if common {
 		slices.Sort(sessErrs)
 		out = append(out, Finding{Rule: RuleCommonMode, Severity: SevCrit, Evidence: sessErrs,

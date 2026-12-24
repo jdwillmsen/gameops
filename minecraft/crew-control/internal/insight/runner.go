@@ -29,14 +29,15 @@ type Runner struct {
 	Cfg     Config
 	Tracker *Tracker
 	Now     func() time.Time
-	// Changed is called after an evaluation that changed the insight list.
-	Changed func()
 	// Worlds, when set, maps each rostered unit to its world.
 	Worlds func() map[string]string
+	// open is the last tick's running tasks, kept because a task can outlast
+	// the lookback and R3 must not lose it when it is most overdue.
+	open []OpenTask
 }
 
 func NewRunner(s events.Store, t *Tracker) *Runner {
-	return &Runner{Store: s, Cfg: DefaultConfig(), Tracker: t, Now: time.Now, Changed: func() {}}
+	return &Runner{Store: s, Cfg: DefaultConfig(), Tracker: t, Now: time.Now}
 }
 
 // Run blocks until ctx ends.
@@ -62,34 +63,52 @@ func (r *Runner) Once(ctx context.Context) {
 		return
 	}
 	open, history := Derive(evs)
+	open = append(carried(r.open, evs, now.Add(-lookback)), open...)
+	r.open = open
 	in := Input{Now: now, Events: evs, Open: open}
 	if r.Worlds != nil {
 		in.Worlds = r.Worlds()
 	}
 	fs := Evaluate(r.Cfg, in, history)
-	if r.Tracker.Apply(now, fs) {
-		r.Changed()
-	}
+	r.Tracker.Apply(now, fs)
 }
 
 func (r *Runner) load(ctx context.Context, now time.Time) ([]unitlog.Event, error) {
 	// Newest first: when the page cap bites it is the oldest history that is
 	// left out, never the present the rules are judging.
-	q := events.Query{Since: now.Add(-lookback), Until: now, Limit: pageSize}
-	var out []unitlog.Event
-	for i := 0; i < maxPages; i++ {
-		page, err := r.Store.Query(ctx, q)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, unitlog.FromAll(page.Events)...)
-		if page.Next == nil {
-			break
-		}
-		q.Cursor = *page.Next
+	evs, _, err := events.Scan(ctx, r.Store, events.Query{Since: now.Add(-lookback), Until: now, Limit: pageSize}, maxPages)
+	if err != nil {
+		return nil, err
 	}
+	out := unitlog.FromAll(evs)
 	slices.Reverse(out)
 	return out, nil
+}
+
+// carried returns the tasks of prev whose start has left the window and which
+// nothing since has ended. A later start or a disconnect on the same unit ends
+// one too, so a lost end event cannot keep it open for good.
+func carried(prev []OpenTask, evs []unitlog.Event, windowStart time.Time) []OpenTask {
+	var out []OpenTask
+next:
+	for _, t := range prev {
+		if !t.Since.Before(windowStart) {
+			continue
+		}
+		for _, e := range evs {
+			if e.Task == t.Task {
+				switch e.Kind {
+				case unitlog.KindTaskDone, unitlog.KindTaskFailed, "task_cancelled", "task_ended":
+					continue next
+				}
+			}
+			if e.Unit == t.Unit && (e.Kind == unitlog.KindOffline || e.Kind == unitlog.KindTaskStarted && !e.Idle) {
+				continue next
+			}
+		}
+		out = append(out, t)
+	}
+	return out
 }
 
 // Derive finds the tasks still running and the finished durations per
@@ -117,7 +136,7 @@ func Derive(evs []unitlog.Event) ([]OpenTask, map[string][]time.Duration) {
 	var open []OpenTask
 	for _, id := range order {
 		if st, ok := started[id]; ok {
-			open = append(open, OpenTask{StartID: st.ID, Unit: st.Unit, Template: st.Template, Since: st.At})
+			open = append(open, OpenTask{Task: id, StartID: st.ID, Unit: st.Unit, Template: st.Template, Since: st.At})
 		}
 	}
 	return open, history

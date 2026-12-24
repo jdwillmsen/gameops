@@ -42,6 +42,8 @@ const (
 	// the rules that need exposure time read them.
 	KindOnline  = "online"
 	KindOffline = "offline"
+	// KindIdleRollup stands for a run of idle polls; Count says how many.
+	KindIdleRollup = events.KindIdleRollup
 )
 
 // Event carries no position by construction.
@@ -61,6 +63,8 @@ type Event struct {
 	Duration time.Duration
 	// Idle marks a roll-up of idle polling, which is not work.
 	Idle bool
+	// Count is how many idle polls a roll-up stands for.
+	Count int
 	// Anchor is a coarse, coordinate-free position fingerprint that is equal
 	// when a unit has not moved; empty when unknown.
 	Anchor string
@@ -126,6 +130,7 @@ type payload struct {
 	Template   string `json:"template"`
 	DurationMS int64  `json:"duration_ms"`
 	Idle       bool   `json:"idle"`
+	Count      int    `json:"count"`
 	Anchor     string `json:"anchor"`
 	// Task holds an id that is not a UUID, which the row's task_id cannot.
 	Task  string `json:"task"`
@@ -159,6 +164,7 @@ func From(e events.Event) Event {
 		Reason: safeReason(reason), Cause: cause, Template: safeTemplate(p.Template),
 		Duration: time.Duration(ms) * time.Millisecond,
 		Idle:     p.Idle || e.Outcome == events.OutcomeNoop, Anchor: p.Anchor,
+		Count: p.Count,
 		World: safeWorld(p.World), Dim: safeDim(p.Dim),
 	}
 }

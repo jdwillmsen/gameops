@@ -19,6 +19,10 @@ import (
 // more than this factor are not one steady process.
 const nonStationaryRatio = 2.0
 
+// minShiftSamples: with fewer arrivals than this over both halves, one task
+// more or less flips the ratio, so it says nothing about the rate.
+const minShiftSamples = 10
+
 // Template is one task type's load.
 type Template struct {
 	Template      string  `json:"template"`
@@ -63,8 +67,9 @@ type acc struct {
 	failedS              float64
 }
 
-// Compute reports the load over [from, to). Only task_done and task_failed
-// events count; a unit is working if it completed anything in the window.
+// Compute reports the load over [from, to). task_done and task_failed events
+// make up the load and idle roll-ups are only tallied; a unit is working if it
+// finished a task either way, since failed time is in L too.
 func Compute(from, to time.Time, es []unitlog.Event) Report {
 	r := Report{From: from, To: to, Templates: []Template{}, Idle: []Idle{}}
 	mid := from.Add(to.Sub(from) / 2)
@@ -73,6 +78,10 @@ func Compute(from, to time.Time, es []unitlog.Event) Report {
 	working := map[string]bool{}
 	for _, e := range es {
 		if e.At.Before(from) || !e.At.Before(to) {
+			continue
+		}
+		if e.Kind == unitlog.KindIdleRollup {
+			idle[e.Template] += e.Count
 			continue
 		}
 		if e.Kind != unitlog.KindTaskDone && e.Kind != unitlog.KindTaskFailed {
@@ -89,10 +98,10 @@ func Compute(from, to time.Time, es []unitlog.Event) Report {
 		}
 		if e.Kind == unitlog.KindTaskDone {
 			a.done++
-			working[e.Unit] = true
 		} else {
 			a.failed++
 		}
+		working[e.Unit] = true
 		if e.At.Before(mid) {
 			a.firstHalf++
 		} else {
@@ -143,7 +152,7 @@ func Compute(from, to time.Time, es []unitlog.Event) Report {
 // shifted compares counts over two equal halves, which compares rates.
 func shifted(a, b int) bool {
 	lo, hi := min(a, b), max(a, b)
-	if hi == 0 {
+	if a+b < minShiftSamples {
 		return false
 	}
 	if lo == 0 {
