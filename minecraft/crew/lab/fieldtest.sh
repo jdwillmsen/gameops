@@ -26,7 +26,9 @@
 # arrived. A unit standing outside the lab square cannot be walked anywhere, so
 # its case goes to another. The token is held in a shell variable, never printed or written to
 # disk. On a timeout, an error or INT/TERM, every task this run started that is
-# still going is cancelled and the port-forwards are killed.
+# still going is cancelled and the port-forwards are killed. A unit whose case
+# fails is teleported to the hub, so the next case does not start from where it
+# was left.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -569,6 +571,13 @@ near() {
   }'
 }
 
+# Puts a unit back on open ground in the hub. A case can leave it at the bottom
+# of a drop it cannot walk out of, which would fail every case after it.
+rescue() {
+  kubectl -n "$ns" exec -c "$ctr" "$pod" -- send-command "tp @a[name=$1] 0 65 $lane_z" >/dev/null 2>&1 || true
+  sleep 2
+}
+
 # Walks the unit to the road point beside dest in hops of at most 64 blocks,
 # each ending on a waypoint or a straight line to one. Sets approach_err.
 approach() {
@@ -608,7 +617,11 @@ run_case() {
   port=${port_of[$unit]}
   local pre=${case_pre[$name]} spec=${case_task[$name]} want=${case_expect[$name]}
   local id res state reason target pos dest
-  finish() { echo "$name $unit $1 $2 $((SECONDS - begin))" >"$tmp/res.$name"; : >"$tmp/task.$unit"; }
+  finish() {
+    echo "$name $unit $1 $2 $((SECONDS - begin))" >"$tmp/res.$name"
+    : >"$tmp/task.$unit"
+    [[ $1 == pass ]] || rescue "${name_of[$unit]}"
+  }
 
   if ! idle "$port" "$unit"; then
     echo BUSY >"$tmp/res.$name"
