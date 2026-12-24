@@ -1,0 +1,70 @@
+package lifecycle
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/events"
+)
+
+func get(t *testing.T, h http.Handler, path string) (int, string) {
+	t.Helper()
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+	return w.Code, w.Body.String()
+}
+
+func TestRoutes(t *testing.T) {
+	store := events.NewMemory()
+	s := newSim(t)
+	s.units = append(s.units, Unit{ID: "crew-02", Name: "Basalt", World: "hidden"})
+	tr := New(func(c Change) {
+		if err := store.Append(context.Background(), []events.Event{Event(c)}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	mux := http.NewServeMux()
+	(&API{Tracker: tr, History: store.Query, Visible: func(_ *http.Request, w string) bool { return w != "hidden" }}).Mount(mux)
+	for _, p := range []string{"/v1/units", "/v1/units/crew-01/lifecycle"} {
+		if code, _ := get(t, mux, p); code != http.StatusServiceUnavailable {
+			t.Errorf("%s before history = %d", p, code)
+		}
+	}
+	s.tr = tr
+	s.tr.Restore(nil, s.now.Add(-provisionBudget))
+	s.run(time.Minute, inWorld)
+
+	for path, want := range map[string]int{
+		"/v1/units":                                 http.StatusOK,
+		"/v1/units?state=nonsense":                  http.StatusBadRequest,
+		"/v1/units?include_retired=yes":             http.StatusBadRequest,
+		"/v1/units/crew-01/lifecycle?limit=0":       http.StatusBadRequest,
+		"/v1/units/crew-01/lifecycle?cursor=%21%21": http.StatusBadRequest,
+		"/v1/units/crew-02/lifecycle":               http.StatusNotFound,
+		"/v1/units/crew-09/lifecycle":               http.StatusNotFound,
+	} {
+		if code, body := get(t, mux, path); code != want {
+			t.Errorf("%s = %d %s", path, code, body)
+		}
+	}
+	_, body := get(t, mux, "/v1/units")
+	if !strings.Contains(body, `"state":"ready"`) || strings.Contains(body, "crew-02") {
+		t.Errorf("units = %s", body)
+	}
+	if _, body := get(t, mux, "/v1/units?state=failed"); strings.TrimSpace(body) != "[]" {
+		t.Errorf("failed units = %s", body)
+	}
+	_, first := get(t, mux, "/v1/units/crew-01/lifecycle?limit=1")
+	if !strings.Contains(first, `"to":"ready"`) || !strings.Contains(first, `"next":`) {
+		t.Errorf("first page = %s", first)
+	}
+	for _, key := range []string{`"x"`, `"y"`, `"z"`, "pos"} {
+		if strings.Contains(first+body, key) {
+			t.Errorf("a route carries %s", key)
+		}
+	}
+}

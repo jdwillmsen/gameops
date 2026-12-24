@@ -24,6 +24,7 @@ const (
 	RuleToolWorn = "tool_breaking"
 	RuleHarmful  = "harmful_effect"
 	RuleAttack   = "under_attack"
+	RuleFailed   = "unit_failed"
 )
 
 const (
@@ -64,6 +65,10 @@ type Engine struct {
 	// Declared reports whether a unit is still declared. Nil treats every
 	// unit as declared. It is set before the first Poll.
 	Declared func(unit string) bool
+
+	// Failed reports a unit that will not be retried, and why. Nil reports
+	// none. It is set before the first Poll.
+	Failed func(unit string) (string, bool)
 
 	cfg Config
 
@@ -133,6 +138,10 @@ func (e *Engine) Poll(now time.Time, statuses []telemetry.Status, states []telem
 	}
 	for _, s := range statuses {
 		e.names[s.ID] = s.Name
+		if e.Failed != nil {
+			reason, failed := e.Failed(s.ID)
+			set(RuleFailed, s, failed, SevCrit, "could not come into service: "+reason)
+		}
 		set(RuleDied, s, state[s.ID] == telemetry.StateDead, SevCrit, "died")
 
 		if state[s.ID] == telemetry.StateStuck {
@@ -341,7 +350,7 @@ func (e *Engine) Mute(id string, d time.Duration, now time.Time) bool {
 	return true
 }
 
-var knownRules = map[string]bool{RuleDied: true, RuleStuck: true, RuleFailures: true, RuleLowFood: true, RuleSilent: true, RuleToolWorn: true, RuleHarmful: true, RuleAttack: true}
+var knownRules = map[string]bool{RuleDied: true, RuleStuck: true, RuleFailures: true, RuleLowFood: true, RuleSilent: true, RuleToolWorn: true, RuleHarmful: true, RuleAttack: true, RuleFailed: true}
 
 // SnoozeRule mutes every alert of one rule until now+d, now and as they
 // fire; d <= 0 lifts it. It reports false for a rule that does not exist, so
