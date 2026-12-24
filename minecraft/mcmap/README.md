@@ -266,11 +266,12 @@ live.
 `RENDERER=native` draws the map with this service's own reader instead, in
 `internal/render/native`; `RENDERER=unmined`, the default, is the one above.
 It is not yet uNmINeD's equal: many block colours are estimates, the shading
-is simpler, and every render draws the whole map again. Its map is kept in
-`DATA_DIR/maps-native` and uNmINeD's stays where it is, so switching either
-way loses nothing. A first render with it starts from an empty map, and days
-kept by `history` say which renderer drew them. `backfill` draws with
-uNmINeD only and refuses to run with `RENDERER` set to anything else.
+is simpler. After the first render it redraws only the tiles whose chunks
+changed; each new build of the service draws them all once more. Its map is
+kept in `DATA_DIR/maps-native` and uNmINeD's stays where it is, so switching
+either way loses nothing. A first render with it starts from an empty map,
+and days kept by `history` say which renderer drew them. `backfill` draws
+with uNmINeD only and refuses to run with `RENDERER` set to anything else.
 
 A tile drawn before is left as it was only when nothing on it can be drawn
 now because its chunks will not read; one that is partly readable is drawn

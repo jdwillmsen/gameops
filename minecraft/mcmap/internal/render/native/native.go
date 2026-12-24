@@ -55,8 +55,9 @@ type Renderer struct {
 
 	// The links are swept on each open, so one render at a time. The same
 	// lock guards what was read last.
-	mu   sync.Mutex
-	last *worldScan
+	mu    sync.Mutex
+	last  *worldScan
+	build string
 }
 
 // Version names this renderer's drawing in the days history keeps, and
@@ -70,8 +71,8 @@ func (r *Renderer) Prepare(context.Context) error {
 	return os.MkdirAll(r.WorkDir, 0o755)
 }
 
-// Render draws one dimension of world into out. Every tile is drawn again
-// each time.
+// Render draws one dimension of world into out. A tile is drawn again only
+// if a chunk it shows has changed since it was.
 func (r *Renderer) Render(ctx context.Context, world, dimension, out string, topY int) error {
 	dim, ok := dimensions[dimension]
 	if !ok {
@@ -117,31 +118,80 @@ func (r *Renderer) Render(ctx context.Context, world, dimension, out string, top
 		Reader: layers.Reader{DB: db, Registry: layers.NewRegistry()},
 		Biomes: func() layers.Biomes { return seen.biomes },
 	}
-	sum, err := r.draw(ctx, drawer, spec, wanted, out)
+	before := r.lastDrawn(out)
+	// Until this render is whole, nothing on disk can be taken as drawn: a
+	// zoom left half done would otherwise never be finished.
+	if err := forget(out); err != nil {
+		return err
+	}
+	now := drawnState{Build: before.Build, Tiles: map[string]tileState{}}
+	stale := map[image.Point]bool{}
+	unchanged := map[image.Point]bool{}
+	for at := range wanted {
+		sig := seen.signature(spec, at)
+		was, ok := before.Tiles[key(at)]
+		if ok && was.Signature == sig && was.Drawn == exists(tilePath(out, 0, at)) {
+			now.Tiles[key(at)] = was
+			if was.Drawn {
+				unchanged[at] = true
+			}
+			continue
+		}
+		stale[at] = true
+		now.Tiles[key(at)] = tileState{Signature: sig}
+	}
+	sum, err := r.draw(ctx, drawer, spec, stale, out)
 	if err != nil {
 		return err
 	}
 	// Chunks with nothing drawn from any of them means a save this cannot
 	// read, and the last good map is better than a blank one.
-	if len(sum.drawn) == 0 {
+	if len(sum.drawn)+len(unchanged) == 0 {
 		return fmt.Errorf("%d chunks and no tile with anything on it; %d chunks could not be read", len(present), len(sum.damaged))
 	}
 	if len(sum.damaged) > 0 {
 		r.log().Warn("chunks with a part that could not be read",
 			"dimension", dimension, "chunks", len(sum.damaged), "tiles kept", len(sum.kept))
 	}
-	drawn := sum.drawn
-	maps.Copy(drawn, sum.kept)
-	if err := prune(out, 0, drawn); err != nil {
+	for at := range stale {
+		state := now.Tiles[key(at)]
+		state.Drawn = sum.drawn[at]
+		now.Tiles[key(at)] = state
+	}
+	// A tile with ground that would not read is looked at again next time,
+	// so that it is counted again and drawn once it can be.
+	for at := range sum.damagedTiles {
+		delete(now.Tiles, key(at))
+	}
+	all := maps.Clone(unchanged)
+	maps.Copy(all, sum.drawn)
+	maps.Copy(all, sum.kept)
+	// What has to be put together again one zoom out: what was drawn, and
+	// what was there and is not.
+	changed := maps.Clone(sum.drawn)
+	for at := range stale {
+		if !all[at] {
+			changed[at] = true
+		}
+	}
+	for k, was := range before.Tiles {
+		if at, ok := point(k); ok && was.Drawn && !all[at] {
+			changed[at] = true
+		}
+	}
+	if err := prune(out, 0, all); err != nil {
 		return err
 	}
 	for zoom := -1; zoom >= minZoom; zoom-- {
-		if drawn, err = shrink(ctx, out, zoom, drawn); err != nil {
+		if all, changed, err = shrink(ctx, out, zoom, all, changed); err != nil {
 			return err
 		}
-		if err := prune(out, zoom, drawn); err != nil {
+		if err := prune(out, zoom, all); err != nil {
 			return err
 		}
+	}
+	if err := remember(out, now); err != nil {
+		return err
 	}
 	raw, err := json.Marshal(result{Info: info, UnreadableChunks: len(sum.damaged), KeptTiles: len(sum.kept)})
 	if err != nil {
@@ -165,8 +215,8 @@ type result struct {
 type sweep struct {
 	// drawn has something on it; kept is from an earlier render, because
 	// what is there now could not be read.
-	drawn, kept map[image.Point]bool
-	damaged     map[chunks.Pos]bool
+	drawn, kept, damagedTiles map[image.Point]bool
+	damaged                   map[chunks.Pos]bool
 }
 
 // spec is what is looked at: the whole height of a dimension, or the
@@ -193,9 +243,12 @@ func (r *Renderer) draw(ctx context.Context, drawer *layers.Renderer, spec layer
 	defer cancel()
 	jobs := make(chan image.Point)
 	var (
-		wg     sync.WaitGroup
-		mu     sync.Mutex
-		sum    = sweep{drawn: map[image.Point]bool{}, kept: map[image.Point]bool{}, damaged: map[chunks.Pos]bool{}}
+		wg  sync.WaitGroup
+		mu  sync.Mutex
+		sum = sweep{
+			drawn: map[image.Point]bool{}, kept: map[image.Point]bool{}, damagedTiles: map[image.Point]bool{},
+			damaged: map[chunks.Pos]bool{},
+		}
 		failed error
 	)
 	for range max(r.Workers, 1) {
@@ -222,6 +275,7 @@ func (r *Renderer) draw(ctx context.Context, drawer *layers.Renderer, spec layer
 				mu.Lock()
 				for _, p := range timings.Damaged {
 					sum.damaged[p] = true
+					sum.damagedTiles[at] = true
 				}
 				switch {
 				case err != nil && failed == nil:
@@ -275,18 +329,31 @@ func tileOf(p chunks.Pos) image.Point {
 	return image.Pt(floorDiv(int(p.X), tileChunks), floorDiv(int(p.Z), tileChunks))
 }
 
-// shrink draws the tiles of zoom from the four each covers one zoom in.
-func shrink(ctx context.Context, out string, zoom int, children map[image.Point]bool) (map[image.Point]bool, error) {
-	parents := map[image.Point]bool{}
+// shrink puts together the tiles of zoom from the four each covers one zoom
+// in: those with a child that changed, and any that is not there. It returns
+// the tiles the zoom has and those of them that may now differ.
+func shrink(ctx context.Context, out string, zoom int, children, changed map[image.Point]bool) (map[image.Point]bool, map[image.Point]bool, error) {
+	parents, stale := map[image.Point]bool{}, map[image.Point]bool{}
 	for at := range children {
-		parents[image.Pt(floorDiv(at.X, 2), floorDiv(at.Y, 2))] = true
+		parents[parentOf(at)] = true
+	}
+	for at := range changed {
+		stale[parentOf(at)] = true
+	}
+	for at := range parents {
+		if !exists(tilePath(out, zoom, at)) {
+			stale[at] = true
+		}
 	}
 	const half = layers.TileSize / 2
 	full := image.NewNRGBA(image.Rect(0, 0, layers.TileSize*2, layers.TileSize*2))
 	small := image.NewNRGBA(image.Rect(0, 0, layers.TileSize, layers.TileSize))
-	for at := range parents {
+	for at := range stale {
+		if !parents[at] {
+			continue
+		}
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		clear(full.Pix)
 		for dy := range 2 {
@@ -297,7 +364,7 @@ func shrink(ctx context.Context, out string, zoom int, children map[image.Point]
 				}
 				img, err := read(tilePath(out, zoom+1, child))
 				if err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 				to := image.Rect(dx*half*2, dy*half*2, dx*half*2+layers.TileSize, dy*half*2+layers.TileSize)
 				draw.Draw(full, to, img, image.Point{}, draw.Src)
@@ -306,13 +373,17 @@ func shrink(ctx context.Context, out string, zoom int, children map[image.Point]
 		halve(full, small)
 		var data bytes.Buffer
 		if err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&data, small); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if err := write(tilePath(out, zoom, at), data.Bytes()); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	return parents, nil
+	return parents, stale, nil
+}
+
+func parentOf(at image.Point) image.Point {
+	return image.Pt(floorDiv(at.X, 2), floorDiv(at.Y, 2))
 }
 
 // halve averages each square of four pixels of from into one of to. Colour
@@ -382,6 +453,9 @@ func tilePath(out string, zoom int, at image.Point) string {
 
 // removeMap takes away a map of a dimension that no longer has any chunk.
 func removeMap(out string) error {
+	if err := forget(out); err != nil {
+		return err
+	}
 	if err := os.Remove(filepath.Join(out, propertiesFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
