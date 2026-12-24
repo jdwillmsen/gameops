@@ -67,6 +67,7 @@ func TestEveryCommandRefusesAnythingButTheCrewLab(t *testing.T) {
 		extra []string
 	}{
 		"run":    {run, []string{"--layout", layoutFile}},
+		"series": {series, []string{"--layout", layoutFile, "--status-url", "http://127.0.0.1:1/units/{name}/v1/state"}},
 		"reset":  {reset, nil},
 		"status": {status, nil},
 		"boss":   {boss, []string{"--layout", layoutFile, "--mob", "warden"}},

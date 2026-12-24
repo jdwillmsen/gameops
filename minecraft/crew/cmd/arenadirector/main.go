@@ -4,6 +4,7 @@
 //
 // usage: arenadirector run --lab <lab> --layout <file> [options]
 //
+//	arenadirector series --lab <lab> --layout <file> --status-url <url> [--runs 5] [options]
 //	arenadirector reset --lab <lab> [--crew-names names]
 //	arenadirector status --lab <lab> [--warriors names]
 //	arenadirector boss --lab <lab> --layout <file> --mob <id> [options]
@@ -19,7 +20,12 @@
 // run prints one JSON result line on stdout; progress goes to stderr.
 //
 // With --status-url, run takes each warrior's deaths from the unit's own record,
-// which includes the quick repeats the director's polling misses.
+// which includes the quick repeats the director's polling misses. series repeats
+// run for comparable numbers: every run starts with the squad in the same kits
+// (--warrior-kits, netherite (t5) by default, which the lab maintains), each piece checked on the server, and it
+// stops after two failed runs in a row. crew-control serves the state url:
+// port-forward svc/crew-control and pass
+// http://127.0.0.1:<port>/units/{name}/v1/state.
 //
 // boss fights one named mob against the squad --runs times, prints one JSON
 // record per run and appends each to the run log. It exits 2 when any player
@@ -73,6 +79,8 @@ func main() {
 	switch os.Args[1] {
 	case "run":
 		run(os.Args[2:])
+	case "series":
+		series(os.Args[2:])
 	case "reset":
 		reset(os.Args[2:])
 	case "status":
@@ -88,6 +96,7 @@ func main() {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, "usage: arenadirector run --lab <lab> --layout <file> [--tier N] [--waves <file>] [--warriors names] [--crew-names names] [--rally-after d] [--rally-every d] [--place-squad=false] [--scorecards <path> [--profile name] [--family f] [--run-id id] [--side s] [--seed n] [--status-url url]]\n"+
+		"       arenadirector series [--runs 5] --status-url url <run flags>\n"+
 		"       arenadirector reset --lab <lab> [--crew-names names]\n"+
 		"       arenadirector status --lab <lab> [--warriors names]\n"+
 		"       arenadirector boss --lab <lab> --layout <file> --mob <id> [--name W] [--effects \"cmd1,cmd2\"] [--runs N] [--timeout 5m] [--warriors names] [--log <path>] [--trace <path>] [--summary] [--scorecards <path> [--profile name] [--run-id id] [--side s] [--seed n] [--status-url url]]\n"+
@@ -107,8 +116,18 @@ func common(fs *flag.FlagSet) target {
 	}
 }
 
-func run(args []string) {
+func run(args []string) { gauntlet(args, false) }
+
+// series is the same run several times over, with the squad's kit restored
+// before each.
+func series(args []string) { gauntlet(args, true) }
+
+func gauntlet(args []string, series bool) {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
+	runs := 1
+	if series {
+		fs.IntVar(&runs, "runs", 5, "how many runs; the series stops after two failures in a row")
+	}
 	t := common(fs)
 	layoutPath := fs.String("layout", "", "layout JSON from labcourses arena-layout")
 	wavesPath := fs.String("waves", "", "wave book YAML (default embedded Gauntlet)")
@@ -125,12 +144,23 @@ func run(args []string) {
 	openStart := fs.Bool("open-start-gate", true, "clear the squad start gate before wave one")
 	placeSquad := fs.Bool("place-squad", true, "teleport the squad to its floor start point and back after a respawn")
 	kits := fs.Bool("kits", false, "spawn the mob types the lab's kit catalog covers from it, in their tier's enchanted gear")
-	warriorKits := fs.String("warrior-kits", "", "comma-separated catalog kits (vanguard/t5), one per --warriors name, handed out before wave one")
+	warriorKits := fs.String("warrior-kits", "", "comma-separated catalog kits (vanguard/t5), one per --warriors name, handed out before wave one; CLEARS those inventories, t5 or t6, squad warriors only")
 	family := fs.String("family", string(tactics.FamilyDefault), "opponent family recorded on the scorecard")
 	crew := fs.String("crew-names", strings.Join(arena.DefaultCrewNames, ","), "players allowed online during a run")
 	sf := addScoreFlags(fs)
 	if err := fs.Parse(args); err != nil {
 		os.Exit(2)
+	}
+	if series {
+		if *warriors == "" {
+			*warriors = "Rusty,Slate,Tinder"
+		}
+		if *warriorKits == "" {
+			*warriorKits = strings.Join(arena.DefaultSeriesKits, ",")
+		}
+		if *sf.damage == nil {
+			fail("arenadirector: series needs --status-url: deaths are counted from the units' own records")
+		}
 	}
 	if *rallyAfter < -1 {
 		fail("arenadirector: --rally-after must be -1 or non-negative")
@@ -184,18 +214,41 @@ func run(args []string) {
 		WarriorKits:   splitNames(*warriorKits),
 		Out:           os.Stderr,
 	}
-	rec := sf.recorder(tactics.ScenarioWave, tactics.Family(*family), fmt.Sprintf("gauntlet-t%d", *tier), d.Warriors, time.Now())
-	if rec != nil {
-		d.Observer = rec
+	record := func() (*arena.Director, *arena.Recorder) {
+		next := *d
+		rec := sf.recorder(tactics.ScenarioWave, tactics.Family(*family), fmt.Sprintf("gauntlet-t%d", *tier), next.Warriors, time.Now())
+		if rec != nil {
+			next.Observer = rec
+		}
+		return &next, rec
 	}
-	result, err := d.Run()
+	if !series {
+		d, rec := record()
+		result, err := d.Run()
+		if err != nil {
+			fail("arenadirector: " + err.Error())
+		}
+		if rec != nil {
+			writeScorecard(os.Stderr, *sf.path, runScorecard(rec, result))
+		}
+		writeJSON(result)
+		return
+	}
+	var rec *arena.Recorder
+	err = arena.RunSeries(runs, func() (*arena.Director, error) {
+		var next *arena.Director
+		requireAlone(console, *crew)
+		next, rec = record()
+		return next, nil
+	}, func(r arena.SeriesRun) {
+		if rec != nil && r.Outcome != arena.OutcomeError && r.Outcome != "" {
+			writeScorecard(os.Stderr, *sf.path, runScorecard(rec, r.Result))
+		}
+		writeJSON(r)
+	})
 	if err != nil {
 		fail("arenadirector: " + err.Error())
 	}
-	if rec != nil {
-		writeScorecard(os.Stderr, *sf.path, runScorecard(rec, result))
-	}
-	writeJSON(result)
 }
 
 func reset(args []string) {

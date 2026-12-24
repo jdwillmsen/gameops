@@ -160,6 +160,8 @@ func (s *sim) Exec(cmd string) (string, error) {
 			return "", nil
 		}
 		return targetJSON(p), nil
+	case strings.HasPrefix(cmd, "testfor @a[name="):
+		return "Found " + queryName(cmd), nil
 	case strings.HasPrefix(cmd, "testfor @e[name="):
 		name := warriorName(cmd)
 		s.warriorHit[name]++
@@ -1487,22 +1489,22 @@ func TestMissingKitFunctionAbortsAsAnError(t *testing.T) {
 func TestWarriorKitsHandedOutAfterPlacement(t *testing.T) {
 	clock := newFakeClock()
 	s := newSim()
-	s.warriorUp = map[string]bool{"Vanguard": true, "Ranger": true}
+	s.warriorUp = map[string]bool{"Rusty": true, "Tinder": true}
 	f := &FakeConsole{Respond: s.Exec}
 	d := newDirector(f, testBook(wave("One", "zombie", 1, 1, 1)), clock)
 	d.Layout.GroundY = 64
 	d.Layout.FloorRadius = 45
-	d.Warriors = []string{"Vanguard", "Ranger"}
-	d.WarriorKits = []string{"vanguard/t5", "ranger/t4"}
+	d.Warriors = []string{"Rusty", "Tinder"}
+	d.WarriorKits = []string{"vanguard/t5", "ranger/t5"}
 	d.PlaceSquad = true
 	if _, err := d.Run(); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	for i, want := range []string{
-		`execute as @a[name="Vanguard"] at @s run function kits/vanguard/t5`,
-		`execute as @a[name="Ranger"] at @s run function kits/ranger/t4`,
+		`execute as @a[name="Rusty"] at @s run function kits/vanguard/t5`,
+		`execute as @a[name="Tinder"] at @s run function kits/ranger/t5`,
 	} {
-		if !before(f.Cmds, []string{`tp "Vanguard"`, `tp "Ranger"`}[i], want) ||
+		if !before(f.Cmds, []string{`tp "Rusty"`, `tp "Tinder"`}[i], want) ||
 			!before(f.Cmds, want, "execute positioned 10 64 -760 run summon zombie ~ ~ ~") {
 			t.Errorf("%q did not run between placement and the first spawn:\n%s", want, strings.Join(f.Cmds, "\n"))
 		}
@@ -1531,7 +1533,7 @@ func TestWarriorKitsAreValidated(t *testing.T) {
 func TestWarriorKitForAnAbsentWarriorAbortsAsAnError(t *testing.T) {
 	clock := newFakeClock()
 	s := newSim()
-	s.warriorUp = map[string]bool{"Vanguard": true}
+	s.warriorUp = map[string]bool{"Rusty": true}
 	f := &FakeConsole{Respond: func(cmd string) (string, error) {
 		if strings.Contains(cmd, "run function kits/") {
 			return "No targets matched selector", nil
@@ -1539,7 +1541,7 @@ func TestWarriorKitForAnAbsentWarriorAbortsAsAnError(t *testing.T) {
 		return s.Exec(cmd)
 	}}
 	d := newDirector(f, testBook(wave("One", "zombie", 1, 1, 1)), clock)
-	d.Warriors = []string{"Vanguard"}
+	d.Warriors = []string{"Rusty"}
 	d.WarriorKits = []string{"vanguard/t5"}
 	if _, err := d.Run(); err == nil || !strings.Contains(err.Error(), "No targets") {
 		t.Fatalf("Run error = %v, want the absent warrior", err)
