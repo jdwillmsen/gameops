@@ -11,6 +11,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/scaffold"
 )
 
 const (
@@ -40,6 +41,8 @@ const (
 	// homeStep is the least a finished hop must better the unit's closest
 	// approach by to count as headway.
 	homeStep = 1
+	// homeMaxClimbs bounds the pillars one trip builds.
+	homeMaxClimbs = 2
 )
 
 var (
@@ -76,12 +79,28 @@ type GoHome struct {
 	// unreached are stand-ins for a floorless home cell that could not be
 	// walked to.
 	unreached map[protocol.BlockPos]bool
+	// blocked is the first goal of a run of failed hops, the longest and most
+	// homeward of them, so the one a trapped unit climbs toward.
+	blocked protocol.BlockPos
+	cl      *climber
+	climbs  int
+	// climbFail is the failure the trip ends with if the climb comes to nothing.
+	climbFail error
+	// journal records a climb's blocks, so they are taken down again. A trip
+	// without one never places any.
+	journal *scaffold.Journal
+	log     Logger
 }
 
 // NewGoHome is done when the unit stands within a distance of the home cell,
-// measured on the ground plane.
-func NewGoHome(world path.Blocks, self func() belief.Snapshot, home protocol.BlockPos, within float64) Skill {
-	return &GoHome{world: world, self: self, home: home, within: within}
+// measured on the ground plane. Given WithScaffold, a unit that no walk gets
+// any further, as at the bottom of a pit, pillars out first.
+func NewGoHome(world path.Blocks, self func() belief.Snapshot, home protocol.BlockPos, within float64, opts ...Option) Skill {
+	var o options
+	for _, f := range opts {
+		f(&o)
+	}
+	return &GoHome{world: world, self: self, home: home, within: within, journal: o.scaffold, log: o.log}
 }
 
 func (g *GoHome) Name() string { return "go_home" }
@@ -99,6 +118,8 @@ func (g *GoHome) Ready(s belief.Snapshot) error {
 // Resume plans afresh after a fight: the unit has moved since the plan.
 func (g *GoHome) Resume() {
 	g.measured, g.idleHops = false, 0
+	// The fight moved the unit off its column; what it built is recorded.
+	g.cl = nil
 	if g.nav != nil {
 		g.nav.resume()
 	}
@@ -138,6 +159,9 @@ func (g *GoHome) Step(ctx context.Context, a Actuator) (Status, error) {
 	p := a.Pose()
 	if AtHome(p.Feet, g.home, g.within) {
 		return Done, nil
+	}
+	if g.cl != nil {
+		return g.climb(a)
 	}
 	if g.nav == nil {
 		goal, final, ok := g.nextHop(p)
@@ -182,14 +206,43 @@ func (g *GoHome) Step(ctx context.Context, a Actuator) (Status, error) {
 		}
 		g.unreached[g.goal] = true
 	}
+	if g.hopFails == 0 {
+		g.blocked = g.goal
+	}
 	if g.hopFails++; g.hopFails >= homeMaxHopFails {
 		reason := errHomeStuck
 		if noFloor {
 			reason = errHomeNoFloor
 		}
-		return Failed, fmt.Errorf("%w: %v", reason, err)
+		reason = fmt.Errorf("%w: %v", reason, err)
+		if g.journal == nil || g.climbs >= homeMaxClimbs {
+			return Failed, reason
+		}
+		g.startClimb(reason)
 	}
 	return g.idle(a)
+}
+
+func (g *GoHome) startClimb(reason error) {
+	g.climbs++
+	g.climbFail = reason
+	dim := g.self().Dimension
+	g.cl = &climber{world: g.world, self: g.self, goal: g.blocked, log: g.log,
+		record: func(c protocol.BlockPos, name string) error { return g.journal.Add(dim, c, name) }}
+}
+
+// climb pillars the unit up until it can walk on, and plans the trip afresh
+// from there.
+func (g *GoHome) climb(a Actuator) (Status, error) {
+	done, err := g.cl.step(a)
+	switch {
+	case err != nil:
+		return Failed, fmt.Errorf("%w: climbing out: %w", g.climbFail, err)
+	case done:
+		g.cl, g.hopFails, g.stalled = nil, 0, 0
+		return g.idle(a)
+	}
+	return Running, nil
 }
 
 func (g *GoHome) idle(a Actuator) (Status, error) {
