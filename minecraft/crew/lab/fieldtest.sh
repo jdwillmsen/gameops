@@ -21,7 +21,8 @@
 # unit; a unit that turns out busy is dropped and its case goes to another.
 # Tasks this script did not start are never cancelled. A goto is also checked
 # on the server (querytarget), because "done" only says the unit believes it
-# arrived. The token is held in a shell variable, never printed or written to
+# arrived. A unit standing outside the lab square cannot be walked anywhere, so
+# its case goes to another. The token is held in a shell variable, never printed or written to
 # disk. On a timeout, an error or INT/TERM, every task this run started that is
 # still going is cancelled and the port-forwards are killed.
 set -euo pipefail
@@ -354,6 +355,12 @@ route() {
   fi
 }
 
+# A unit refuses a goto outside the lab square, so one standing outside it
+# cannot walk back by itself.
+inside_lab() {
+  (($1 >= -500 && $1 <= 499 && $2 >= -500 && $2 <= 499))
+}
+
 # Sourced by the unit test: stop before touching a cluster.
 if [[ ${FIELDTEST_LIB:-} == 1 ]]; then
   load_cases
@@ -515,8 +522,12 @@ await_task() {
 
 # Submits a task body and prints its id; records it for the cleanup trap.
 submit() {
-  local unit=$1 body=$2 id
-  id=$(api "${port_of[$unit]}" /v1/tasks -d "$body" | jq -er .id) || return 1
+  local unit=$1 body=$2 answer id
+  if ! answer=$(api "${port_of[$unit]}" /v1/tasks -d "$body"); then
+    echo "fieldtest.sh: $unit refused a task: $answer" >&2
+    return 1
+  fi
+  id=$(jq -er .id <<<"$answer") || return 1
   echo "$id" >"$tmp/task.$unit"
   echo "$id" >>"$tmp/mine.$unit"
   echo "$id"
@@ -560,6 +571,7 @@ approach() {
   read -r px _ pz <<<"$pos"
   px=$(printf '%.0f' "$px")
   pz=$(printf '%.0f' "$pz")
+  inside_lab "$px" "$pz" || return 2
   while read -r wx wz; do
     [[ -n $wx ]] || continue
     for ((n = 0; n < 20; n++)); do
@@ -596,9 +608,16 @@ run_case() {
     return 0
   fi
   dest=${pre:-$(goto_target "$spec")}
-  if [[ -n $dest ]] && ! approach "$unit" "$dest"; then
-    finish fail "approach_$approach_err"
-    return 0
+  if [[ -n $dest ]]; then
+    local rc=0
+    approach "$unit" "$dest" || rc=$?
+    if ((rc == 2)); then
+      echo OUTSIDE >"$tmp/res.$name"
+      return 0
+    elif ((rc != 0)); then
+      finish fail "approach_$approach_err"
+      return 0
+    fi
   fi
   if [[ -n $pre ]]; then
     id=$(submit "$unit" "$(task_body "goto $pre")") || { finish fail pre_submit_rejected; return 0; }
@@ -651,8 +670,10 @@ while :; do
     c=${job_case[$u]}
     unset "job_pid[$u]" "job_case[$u]"
     line=$(cat "$tmp/res.$c" 2>/dev/null || echo "$c $u fail case_crashed 0")
-    if [[ $line == BUSY ]]; then
-      echo "fieldtest.sh: $u took other work; retiring it" >&2
+    if [[ $line == BUSY || $line == OUTSIDE ]]; then
+      why="took other work"
+      [[ $line == OUTSIDE ]] && why="stands outside the lab square"
+      echo "fieldtest.sh: $u $why; retiring it" >&2
       pending=("$c" "${pending[@]}")
       units_used=$((units_used - 1))
       continue

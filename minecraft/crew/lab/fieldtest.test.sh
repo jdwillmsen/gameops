@@ -71,4 +71,43 @@ code=0; "$script" --reset moon --confirm-overwrite k8s:x >/dev/null 2>&1 || code
 code=0; "$script" k8s:x '*' 0 >/dev/null 2>&1 || code=$?
 ((code == 2)) || fail "zero timeout exits $code, want 2"
 [[ $("$script" --list 'pad-1*') == "pad-13" ]] || fail "--list glob"
+# A whole run against stand-ins for kubectl and curl: two idle units, one of them
+# standing outside the lab square. The case must go to the other one.
+stub=$(mktemp -d)
+trap 'rm -rf "$stub"' EXIT
+cat >"$stub/kubectl" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  *"get secret"*) printf dG9r ;;
+  *"get pods -o name"*) echo pod/x-crew-lab-prd-minecraft-bedrock-0 ;;
+  *"get pod "*) echo server ;;
+  *"get deploy"*)
+    printf '{"items":['
+    for u in 1 2; do
+      printf '{"metadata":{"name":"crew-0%s"},"spec":{"template":{"spec":{"containers":[{"env":[{"name":"MC_USERNAME","value":"U%s"}]}]}}}}' "$u" "$u"
+      [[ $u == 1 ]] && printf ,
+    done
+    echo ']}' ;;
+  *port-forward*) exec sleep 60 ;;
+  *send-command*) a="$*"; echo "${a##*name=}" >"$STUB/asked" ;;
+  *logs*)
+    z=0; [[ $(<"$STUB/asked") == U1* ]] && z=-750
+    printf 'Target data: [\n{"position":{"x":-277,"y":65.62,"z":%s}}\n]\n' "$([[ $z == 0 ]] && echo -437 || echo $z)" ;;
+esac
+STUB
+cat >"$stub/curl" <<'STUB'
+#!/usr/bin/env bash
+# The token arrives on stdin; left unread, the script's printf takes SIGPIPE.
+[[ $* == *@-* ]] && cat >/dev/null
+case "$*" in
+  *healthz*) printf 200 ;;
+  *" -d "*) echo '{"id":"t1"}' ;;
+  *) [[ -e $STUB/asked ]] && echo '[{"id":"t1","state":"done","updated":"2000-01-01T00:00:00Z"}]' || echo '[]' ;;
+esac
+STUB
+chmod +x "$stub/kubectl" "$stub/curl"
+out=$(STUB=$stub PATH="$stub:$PATH" "$script" k8s:x pad-13 5 2>&1) || true
+grep -q 'crew-01 stands outside the lab square' <<<"$out" || fail "a unit outside the lab was kept: $out"
+grep -q '^pad-13 crew-02 ' <<<"$out" || fail "the case did not move to the other unit: $out"
+
 echo ok
