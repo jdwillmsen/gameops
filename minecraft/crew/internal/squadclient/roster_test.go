@@ -1,6 +1,7 @@
 package squadclient
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -17,11 +18,30 @@ func member(unit string, role squadmsg.Role, x, z float32, alive, fresh bool) sq
 // one answer and wait until the cached state has taken it.
 func rosterClient(t *testing.T, unit string) (*Client, func(a *pollAnswer)) {
 	t.Helper()
+	c, feed, _ := stoppableRosterClient(t, unit)
+	return c, feed
+}
+
+// stoppableRosterClient also gives a stop that returns once the client has
+// quit polling. Every answered poll refreshes the roster, so a test that ages
+// it must stop the polls first.
+func stoppableRosterClient(t *testing.T, unit string) (*Client, func(a *pollAnswer), func()) {
+	t.Helper()
 	ri, srv := newRigServer(t)
 	c := newTestClient(t, srv.URL, unit, newRecLog())
-	runClient(t, c)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		c.Run(ctx)
+	}()
+	stop := func() {
+		cancel()
+		<-done
+	}
+	t.Cleanup(stop)
 	var cursor int64
-	return c, func(a *pollAnswer) {
+	feed := func(a *pollAnswer) {
 		t.Helper()
 		cursor++
 		a.Cursor = cursor
@@ -35,6 +55,7 @@ func rosterClient(t *testing.T, unit string) (*Client, func(a *pollAnswer)) {
 		// client, and the next poll is the quiet 204 that keeps the cache.
 		waitFor(t, func() bool { c, _ := ri.lastQuery(); return c == cursor }, "the next poll")
 	}
+	return c, feed, stop
 }
 
 func TestMemberIsTheRolesPositionWhileItIsUp(t *testing.T) {
@@ -147,7 +168,7 @@ func TestAMemberThatNeverReportedIsNotDown(t *testing.T) {
 }
 
 func TestTheRosterLapsWhenPollsStopAnswering(t *testing.T) {
-	c, feed := rosterClient(t, "crew-18")
+	c, feed, stop := stoppableRosterClient(t, "crew-18")
 	feed(&pollAnswer{
 		Members: []squadmsg.Member{member("crew-19", squadmsg.RoleVanguard, 1, 1, false, true), member("crew-20", squadmsg.RoleRanger, 2, 2, false, true)},
 		Start:   &squadmsg.Pos{X: 5, Y: 64, Z: 5},
@@ -155,6 +176,7 @@ func TestTheRosterLapsWhenPollsStopAnswering(t *testing.T) {
 	if c.Down() != 2 {
 		t.Fatalf("setup: Down() = %d, want 2", c.Down())
 	}
+	stop()
 	c.mu.Lock()
 	c.lastOK = time.Now().Add(-2 * rosterStale)
 	c.mu.Unlock()
