@@ -447,7 +447,8 @@ has 10% of its wear left, or is gone, it makes a new one from what it carries, e
 task's deposit chest for a ready tool or for sticks, planks, logs and cobblestone. It crafts at a
 crafting table within 6 blocks of the chest, and places one beside it if none stands there.
 
-- Without a pickaxe and nothing to make one from, the task stays running and reports
+- A tool that lands outside the hotbar, the only place it can be used from, is moved onto it.
+- With no pickaxe and no way to make or fetch one, the task stays running and reports
   `needs a tool` (`waiting` in the unit's state). That time does not count toward the task timeout,
   crew-control reads the unit as `stuck`, and the chest is looked in again once a minute. Cancel the
   task to free the unit.
