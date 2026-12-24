@@ -31,6 +31,9 @@ const (
 	// homeNear is how far from a home cell with no floor the unit may stand
 	// instead.
 	homeNear = 8
+	// homeStandDrop is how far below home a stand-in may be. Deeper is the
+	// floor or a ledge of the hole, which the unit may not climb out of.
+	homeStandDrop = 1
 	// homeGain is how much closer a hop off the straight line must bring the
 	// unit, so detours cannot walk it back and forth.
 	homeGain = 4
@@ -58,6 +61,9 @@ type GoHome struct {
 	stalled  int
 	hopFails int
 	goal     protocol.BlockPos
+	// noStandIn keeps to the cell itself, for a trip whose caller only needs to
+	// get near it and would start over from a stand-in that is not.
+	noStandIn bool
 	// unreached are stand-ins for a floorless home cell that could not be
 	// walked to.
 	unreached map[protocol.BlockPos]bool
@@ -174,14 +180,16 @@ func (g *GoHome) nextHop(p act.Pose) (goal protocol.BlockPos, final, ok bool) {
 	feet := cellOf(p.Feet)
 	dx, dz := float64(g.home.X()-feet.X()), float64(g.home.Z()-feet.Z())
 	d := math.Hypot(dx, dz)
-	if d <= homeHop {
+	// Reaching past a hop by the stand-in radius keeps the last hop toward a
+	// dug-out cell from landing in the hole.
+	if d <= homeHop+homeNear {
 		if g.noFloor() {
 			c, found := g.standIn(feet)
 			return c, found, found
 		}
 		// Ground in the home column that is a ledge far above or below the home
 		// cell is not home: reaching it would end the trip without arriving.
-		if c, found := g.homeGround(g.home.X(), g.home.Z()); found && g.hopFails == 0 {
+		if c, found := g.homeGround(g.home.X(), g.home.Z()); found && d <= homeHop && g.hopFails == 0 {
 			return c, true, true
 		}
 	}
@@ -219,27 +227,35 @@ func (g *GoHome) homeGround(x, z int32) (protocol.BlockPos, bool) {
 // noFloor says the home column has loaded and holds no ground at home's level,
 // as when it has been dug out.
 func (g *GoHome) noFloor() bool {
+	if g.noStandIn {
+		return false
+	}
 	if _, known := g.world.Block(protocol.BlockPos{g.home.X(), g.home.Y() - 1, g.home.Z()}); !known {
 		return false
 	}
-	_, found := g.homeGround(g.home.X(), g.home.Z())
-	return !found
+	c, found := g.homeGround(g.home.X(), g.home.Z())
+	// Ground further down the home column is the bottom or a ledge of a hole.
+	return !found || g.home.Y()-c.Y() > homeStandDrop
 }
 
-// standIn is the untried ground nearest a floorless home cell, and of equals
-// the one nearest the unit.
+// standIn is the untried ground within homeNear of a floorless home cell that
+// is closest to its height, then to the cell, then to the unit.
 func (g *GoHome) standIn(feet protocol.BlockPos) (best protocol.BlockPos, ok bool) {
-	bestHome, bestUnit := math.Inf(1), math.Inf(1)
+	bestRise, bestHome, bestUnit := int32(math.MaxInt32), math.Inf(1), math.Inf(1)
 	for dx := int32(-homeNear); dx <= homeNear; dx++ {
 		for dz := int32(-homeNear); dz <= homeNear; dz++ {
-			c, found := g.homeGround(g.home.X()+dx, g.home.Z()+dz)
-			if !found || g.unreached[c] {
+			home := math.Hypot(float64(dx), float64(dz))
+			if home > homeNear {
 				continue
 			}
-			home := math.Hypot(float64(dx), float64(dz))
+			c, found := g.homeGround(g.home.X()+dx, g.home.Z()+dz)
+			if !found || g.unreached[c] || g.home.Y()-c.Y() > homeStandDrop {
+				continue
+			}
+			rise := abs32(c.Y() - g.home.Y())
 			unit := math.Hypot(float64(c.X()-feet.X()), float64(c.Z()-feet.Z()))
-			if home < bestHome || home == bestHome && unit < bestUnit {
-				best, ok, bestHome, bestUnit = c, true, home, unit
+			if rise < bestRise || rise == bestRise && (home < bestHome || home == bestHome && unit < bestUnit) {
+				best, ok, bestRise, bestHome, bestUnit = c, true, rise, home, unit
 			}
 		}
 	}
