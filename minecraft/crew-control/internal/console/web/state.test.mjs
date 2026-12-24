@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parse, format, MODES, tileSrc, wallSrc, badge, readPoint, gotoBody, taskBody, startPoint, splitWork, describeItem, isTyping, canCancel, signinParams, stockBody, seenAgo, stepCount, placeBody, renameBody, jobTitle, knownState } from './state.js';
+import { parse, format, MODES, tileSrc, wallSrc, badge, readPoint, gotoBody, playerBody, RETURN_HOME, taskBody, startPoint, splitWork, describeItem, isTyping, canCancel, signinParams, stockBody, seenAgo, stepCount, placeBody, renameBody, jobTitle, knownState } from './state.js';
 
 const units = [{ id: 'crew-01' }, { id: 'crew-02' }, { id: 'crew-03' }];
 
@@ -94,6 +94,12 @@ test('gather body', () => {
   assert.deepEqual(taskBody(form), { body: { template: 'gather_and_deposit', item: 'oak_log', qty: 8, chest: { x: 1, y: 2, z: 3 } } });
 });
 
+test('a walk to a player names the task and the trimmed name', () => {
+  assert.deepEqual(playerBody('come', ' Alex Smith '), { body: { template: 'come', player: 'Alex Smith' } });
+  assert.deepEqual(playerBody('follow', 'é'.repeat(32)), { body: { template: 'follow', player: 'é'.repeat(32) } });
+  for (const bad of ['', '   ', undefined, 'a'.repeat(33), 'a\u0007b']) assert.ok(playerBody('come', bad).error, String(bad));
+});
+
 test('qty is 1 to 256', () => {
   const at = qty => taskBody({ template: 'gather', item: 'cobblestone', qty, chest: p(0, 0, 0) });
   assert.ok(at('1').body && at('256').body);
@@ -136,6 +142,9 @@ test('describeItem', () => {
   assert.equal(describeItem({ kind: 'task', body: { template: 'gather_and_deposit', item: 'oak_log', qty: 8 } }), 'gather oak_log x8');
   assert.equal(describeItem({ kind: 'task', body: { template: 'haul', items: { cobblestone: 64 } } }), 'haul cobblestone x64');
   assert.equal(describeItem({ kind: 'task', body: { template: 'goto', to: { x: 1, y: 2, z: 3 } } }), 'go to 1 2 3');
+  assert.equal(describeItem({ kind: 'task', body: playerBody('come', 'Alex').body }), 'come to Alex');
+  assert.equal(describeItem({ kind: 'task', body: playerBody('follow', 'Alex').body }), 'follow Alex');
+  assert.equal(describeItem({ kind: 'task', body: RETURN_HOME }), 'return home');
   assert.equal(describeItem({ kind: 'task', body: { template: 'repair_build', plan: 'colosseum', dry_run: true } }), 'repair colosseum (dry run)');
   assert.equal(describeItem({ kind: 'task', body: { template: 'build_blueprint', blueprint: 'small_house' } }), 'build small_house');
   assert.equal(describeItem({ kind: 'command', body: { name: 'stop' } }), 'stop');

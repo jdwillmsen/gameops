@@ -20,7 +20,7 @@ import { createKeys } from '/static/kit/keys.js';
 import { confirmDialog } from '/static/kit/confirm.js';
 import { appearanceOperator } from '/static/kit/theme.js';
 import { step } from '/static/fleet.js';
-import { MODES, parse, format, tileSrc, badge, nextMode, gotoBody, taskBody, startPoint, splitWork, describeItem, isTyping, canCancel, GATHER_ITEMS, FARM_CROPS, PARALLEL_DEMO, stockBody, seenAgo, stepCount, jobCancellable, jobTitle, placeBody, renameBody, knownState } from '/static/state.js';
+import { MODES, parse, format, tileSrc, badge, nextMode, gotoBody, playerBody, RETURN_HOME, taskBody, startPoint, splitWork, describeItem, isTyping, canCancel, GATHER_ITEMS, FARM_CROPS, PARALLEL_DEMO, stockBody, seenAgo, stepCount, jobCancellable, jobTitle, placeBody, renameBody, knownState } from '/static/state.js';
 
 const statuses = new Map();
 let order = [];
@@ -537,6 +537,21 @@ function buildPanel() {
     act(goForm.querySelector('[type=submit]'), () => send(unitPath('/goto'), b.body, () => 'Go to queued.'));
   });
 
+  const player = h('input', { type: 'text', autocomplete: 'off', spellcheck: false, 'aria-label': 'Player name' });
+  const come = h('button', { type: 'submit', textContent: 'Come', title: 'Walk to this player, who must be in the unit\'s view' });
+  const follow = h('button', { type: 'button', textContent: 'Follow', title: 'Keep beside this player for two minutes' });
+  const home = h('button', { type: 'button', id: 'return-home', textContent: 'Return home', title: 'Walk to the unit\'s own home' });
+  const toPlayer = (button, template, done) => {
+    const b = playerBody(template, player.value);
+    if (b.error) { say(b.error); return; }
+    act(button, () => send(unitPath('/tasks'), b.body, () => done));
+  };
+  const playerForm = h('form', { id: 'player-form', noValidate: true },
+    h('div', { className: 'point' }, h('span', { textContent: 'Player' }), player, come, follow));
+  playerForm.addEventListener('submit', ev => { ev.preventDefault(); toPlayer(come, 'come', 'Come queued.'); });
+  follow.addEventListener('click', () => toPlayer(follow, 'follow', 'Follow queued.'));
+  home.addEventListener('click', () => act(home, () => send(unitPath('/tasks'), RETURN_HOME, () => 'Return home queued.')));
+
   const kind = h('select', { id: 'template' },
     ...[['gather:cobblestone', 'Gather cobblestone'], ['gather:oak_log', 'Chop oak_log'], ['haul:cobblestone', 'Haul cobblestone'], ['haul:oak_log', 'Haul oak_log'], ['farm', 'Farm a plot']]
       .map(([value, textContent]) => h('option', { value, textContent })));
@@ -580,7 +595,7 @@ function buildPanel() {
   return {
     root: [
       title,
-      stop, goForm, queue, msg,
+      stop, goForm, playerForm, home, queue, msg,
       h('h3', { textContent: 'Queue' }), openList,
       h('h3', { textContent: 'History' }), historyList,
     ],

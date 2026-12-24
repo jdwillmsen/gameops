@@ -596,6 +596,14 @@ streams get `positions`, so the radar exists only for operators.
 
 ## Units and the queue
 
+A signed-in operator commands the focused unit from the side panel: **Stop**,
+**Go to**, **Come** and **Follow** with a player's name, **Return home**, and a
+queued task. Come and Follow send only the name, so the unit's own limits apply:
+the player must be within 32 blocks and in the unit's view, and a follow ends
+after 120 s. Home is the unit's `HOME_POS`; a unit without one fails the task and
+says so. All of them join the queue except Stop. Tasks are not reordered; cancel
+and queue again.
+
 Each unit with `CONTROL_URL` and `CONTROL_TOKEN` set long-polls
 `/v1/units/{id}/work` for one item at a time and posts its progress to
 `/events`. An item silent for more than 30 s is handed out again, and units
