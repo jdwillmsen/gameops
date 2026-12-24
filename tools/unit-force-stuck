@@ -3,7 +3,8 @@
 
 A shelter task during a frozen night is the hold: once the walls are up the unit
 neither moves nor makes progress until dawn, which never comes. The unit's build
-needs the shelter task.
+needs the shelter task. It builds with a block of the tool's own, which is taken
+away again afterwards.
 
 On the lab the unit and crew-control are reached through kubectl. With --local
 they are processes on this machine beside a throwaway server container, started
@@ -12,7 +13,9 @@ with TASKS_TOKEN set in the environment here too.
 import argparse
 import base64
 import json
+import math
 import os
+import shlex
 import re
 import signal
 import subprocess
@@ -24,13 +27,25 @@ from datetime import datetime, timezone
 
 # The most the shelter task accepts, so the wait outlasts any run of this tool.
 MAX_TICKS = 24000
-DIRT = 32
+# Nether wood: nothing around an overworld unit is made of it, so every block of
+# it beside the unit is one this tool handed out.
+BLOCK = "warped_planks"
+# Over what the unit already carries: it builds with whatever it has most of.
+SPARE_BLOCKS = 32
+# What the unit can carry of one item in one stack.
+STACK = 64
+BUILDING = ("dirt", "cobblestone", "cobbled_deepslate", "stone", "netherrack",
+            "andesite", "diorite", "granite", "tuff", "deepslate")
+EYE_HEIGHT = 1.62
+# How long a cancelled unit has to open its exit before the blocks are removed.
+EXIT_S = 3
 UNIT_PORT, CONTROL_PORT = 18236, 18237
 ALERT_LIMIT_S = 10
 # The poller calls a task stuck after this long without progress or movement.
 STUCK_AFTER_S = 90
 TIME_SYNC_S = 30
 ITEMS_SYNC_S = 5
+STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 
 class Failure(Exception):
@@ -86,8 +101,28 @@ def daytime_value(log: str):
     return int(found[-1]) if found else None
 
 
+def shelter_box(position):
+    """The corners of every cell a one-cell shelter around this unit can fill."""
+    x, z = math.floor(position[0]), math.floor(position[2])
+    y = math.floor(position[1] - EYE_HEIGHT + 0.01)
+    return (x - 1, y - 1, z - 1, x + 1, y + 2, z + 1)
+
+
+def blocks_to_give(inventory) -> int:
+    held = {}
+    for item in inventory or []:
+        name = item.get("name", "").removeprefix("minecraft:")
+        if name == BLOCK:
+            raise Failure(f"the unit already carries {BLOCK}; pick another unit")
+        if name in BUILDING or name.endswith("_planks"):
+            held[name] = held.get(name, 0) + item.get("count", 0)
+    return max(held.values(), default=0) + SPARE_BLOCKS
+
+
 def run(*cmd) -> str:
-    r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    # A session of its own, so a terminal's Ctrl-C or hangup cannot kill a
+    # command that is putting the world back.
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=60, start_new_session=True)
     if r.returncode != 0:
         raise Failure(f"{' '.join(cmd[:4])} failed: {r.stderr.strip()[:300]}")
     return r.stdout
@@ -97,6 +132,10 @@ class Server:
     """A Bedrock console that answers only into its log."""
 
     def send(self, *args):
+        raise NotImplementedError
+
+    def console(self, *args) -> str:
+        """The shell command that sends this by hand."""
         raise NotImplementedError
 
     def log(self) -> str:
@@ -136,6 +175,10 @@ class Lab(Server):
         self.unit_url = self.forward(f"deploy/{unit}", UNIT_PORT)
         self.control_url = self.forward("svc/crew-control", CONTROL_PORT)
 
+    def console(self, *args):
+        return shlex.join(["kubectl", "-n", self.ns, "exec", self.pod, "-c", self.container, "--",
+                           "send-command", *args])
+
     def send(self, *args):
         run("kubectl", "-n", self.ns, "exec", self.pod, "-c", self.container, "--", "send-command", *args)
 
@@ -144,7 +187,8 @@ class Lab(Server):
 
     def forward(self, target: str, local: int) -> str:
         p = subprocess.Popen(["kubectl", "-n", self.ns, "port-forward", "--address", "127.0.0.1", target,
-                              f"{local}:8080"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                              f"{local}:8080"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                             start_new_session=True)
         self.forwards.append(p)
         if "Forwarding from" not in p.stdout.readline():
             raise Failure(f"port-forward to {target} failed; is local port {local} free?")
@@ -163,6 +207,9 @@ class Local(Server):
         if not self.token:
             raise Failure("set TASKS_TOKEN to the local unit's task token")
 
+    def console(self, *args):
+        return f"(in {self.container}'s server console) {' '.join(args)}"
+
     def send(self, *args):
         # The image's send-command helper does not find the server in a plain container.
         pid = next((line.split()[0] for line in run("docker", "top", self.container, "-eo", "pid,args").splitlines()
@@ -170,7 +217,8 @@ class Local(Server):
         if not pid:
             raise Failure(f"no bedrock_server in {self.container}")
         subprocess.run(["sudo", "-n", "tee", f"/proc/{pid}/fd/0"], input=" ".join(args) + "\n", text=True,
-                       stdout=subprocess.DEVNULL, check=True, timeout=30)
+                       stdout=subprocess.DEVNULL, check=True, timeout=30,
+                       start_new_session=True)
 
     def log(self):
         r = subprocess.run(["docker", "logs", "--since", "15s", self.container], capture_output=True, text=True,
@@ -218,58 +266,102 @@ def wait_for_night(unit_url: str, unit: str):
         time.sleep(1)
 
 
+def ignore_signals():
+    for sig in STOP_SIGNALS:
+        signal.signal(sig, signal.SIG_IGN)
+
+
+def say(*lines, file=None):
+    # A closed terminal must not stop the restore that follows a print.
+    try:
+        print(*lines, sep="\n", file=file or sys.stdout, flush=True)
+    except OSError:
+        pass
+
+
 def hold(lab: Server, unit: str, timeout: int) -> int:
     name, token = lab.name, lab.token
     state = call(lab.unit_url, "/v1/state")
-    tasks = state["tasks"]
-    if tasks.get("current"):
+    if state["tasks"].get("current"):
         raise Failure(f"{unit} is busy with a task; pick an idle unit")
+    give = blocks_to_give(state.get("state", {}).get("inventory"))
+    if give > STACK:
+        raise Failure(f"{unit} carries too many building blocks to be given more than it holds; pick another unit")
     cycle = lab.ask(lambda log: gamerule_value(log, "dodaylightcycle"), "gamerule", "dodaylightcycle")
     daytime = lab.ask(daytime_value, "time", "query", "daytime")
+    say("if this tool is killed outright, put the world back by hand:",
+        "  " + lab.console("time", "set", str(daytime)),
+        "  " + lab.console("gamerule", "dodaylightcycle", cycle),
+        "  " + lab.console("clear", f'"{name}"', BLOCK))
     task_id = None
-    running = False
+    submitted = False
+    box = None
     try:
         # A unit learns the time from the server's periodic update, which a
         # stopped daylight cycle no longer sends, so the time is set first.
         lab.send("time", "set", "midnight")
         wait_for_night(lab.unit_url, unit)
         lab.send("gamerule", "dodaylightcycle", "false")
-        lab.send("give", f'"{name}"', "dirt", str(DIRT))
+        lab.send("give", f'"{name}"', BLOCK, str(give))
         # The task refuses to start until the unit has been told it holds the blocks.
         time.sleep(ITEMS_SYNC_S)
         started = datetime.now(timezone.utc)
+        submitted = True
         task_id = call(lab.unit_url, "/v1/tasks", token, {"template": "shelter", "max_ticks": MAX_TICKS})["id"]
-        running = True
-        print(f"unit: {unit}\ntask: {task_id}\nstarted: {started.isoformat()}", flush=True)
+        say(f"unit: {unit}", f"task: {task_id}", f"started: {started.isoformat()}")
         event = alert = None
         deadline = time.time() + timeout
         while time.time() < deadline and not (event and alert):
             time.sleep(3)
             event = event or stuck_event(event_backlog(lab.control_url), unit, started)
             alert = alert or stuck_alert(call(lab.control_url, "/v1/alerts"), unit, started)
-            current = call(lab.unit_url, "/v1/state")["tasks"].get("current")
+            now = call(lab.unit_url, "/v1/state")
+            current = now["tasks"].get("current")
             if not current or current["id"] != task_id:
-                running = False
+                submitted = False
                 raise Failure(f"the shelter task ended before the unit went stuck; see {unit}'s recent tasks")
+            box = unit_box(now) or box
         if not (event and alert):
             raise Failure(f"after {timeout}s: stuck event {'seen' if event else 'missing'}, "
                           f"alert {'firing' if alert else 'missing'}")
         delta = (parse_time(alert["since"]) - parse_time(event["at"])).total_seconds()
         ok = abs(delta) <= ALERT_LIMIT_S
-        print(f"stuck_event_at: {event['at']}\nstuck_event: {event['text']}\nalert_since: {alert['since']}\n"
-              f"alert_minus_event_s: {delta:.3f}\nresult: {'pass' if ok else 'fail'}")
+        say(f"stuck_event_at: {event['at']}", f"stuck_event: {event['text']}", f"alert_since: {alert['since']}",
+            f"alert_minus_event_s: {delta:.3f}", f"result: {'pass' if ok else 'fail'}")
         return 0 if ok else 1
     finally:
-        # Each step on its own: a failed cancel must not leave the world at night.
-        for step in (
-            lambda: running and call(lab.unit_url, f"/v1/tasks/{task_id}/cancel", token, {}),
-            lambda: lab.send("time", "set", str(daytime)),
-            lambda: lab.send("gamerule", "dodaylightcycle", cycle),
-        ):
-            try:
-                step()
-            except (Failure, OSError, subprocess.SubprocessError) as e:
-                print(f"cleanup_error: {e}", file=sys.stderr)
+        ignore_signals()
+        restore(lab, task_id, submitted, box, daytime, cycle)
+
+
+def unit_box(state):
+    body = state.get("state", {})
+    return shelter_box(body["position"]) if body.get("position_known") else None
+
+
+def restore(lab: Server, task_id, submitted: bool, box, daytime: int, cycle: str):
+    """Each step on its own: a failed one must not leave the world at night."""
+    def step(action):
+        try:
+            return action()
+        except Exception as e:
+            say(f"cleanup_error: {e}", file=sys.stderr)
+
+    if submitted:
+        current = step(lambda: call(lab.unit_url, "/v1/state"))
+        if current:
+            box = step(lambda: unit_box(current)) or box
+            # Without an id the submit was cut short; the unit was idle, so
+            # whatever it runs now is that task.
+            task_id = task_id or (current["tasks"].get("current") or {}).get("id")
+        if task_id:
+            step(lambda: call(lab.unit_url, f"/v1/tasks/{task_id}/cancel", lab.token, {}))
+            time.sleep(EXIT_S)
+        if box:
+            step(lambda: lab.send("fill", *map(str, box), "air", "replace", BLOCK))
+    step(lambda: lab.send("clear", f'"{lab.name}"', BLOCK))
+    step(lambda: lab.send("time", "set", str(daytime)))
+    step(lambda: lab.send("gamerule", "dodaylightcycle", cycle))
 
 
 def main(argv=None) -> int:
@@ -289,19 +381,22 @@ def main(argv=None) -> int:
         ap.error("--local needs --name, --unit-url and --control-url")
 
     def stop(*_):
+        # Only the first one stops the run; the rest would cut the restore short.
+        ignore_signals()
         raise KeyboardInterrupt
 
-    signal.signal(signal.SIGTERM, stop)
+    for sig in STOP_SIGNALS:
+        signal.signal(sig, stop)
     server = None
     try:
         server = (Local(args.local, args.name, args.unit_url, args.control_url) if args.local
                   else Lab(args.namespace, args.unit))
         return hold(server, args.unit, args.timeout)
     except Failure as e:
-        print(f"error: {e}")
+        say(f"error: {e}")
         return 1
     except KeyboardInterrupt:
-        print("error: interrupted")
+        say("error: interrupted")
         return 130
     finally:
         if server:
