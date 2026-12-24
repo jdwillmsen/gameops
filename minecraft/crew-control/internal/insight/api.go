@@ -5,13 +5,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/auth"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/anon"
 )
-
-// Gate is the part of auth.Auth the evidence view needs.
-type Gate interface {
-	Operator(r *http.Request) (auth.Operator, bool)
-}
 
 type API struct{ tracker *Tracker }
 
@@ -39,7 +34,7 @@ type view struct {
 
 // Mount registers GET /v1/insights. The summary is public, like unit status;
 // the evidence event ids go to signed-in operators only.
-func (a *API) Mount(mux *http.ServeMux, g Gate) {
+func (a *API) Mount(mux *http.ServeMux, g anon.Gate) {
 	mux.HandleFunc("GET /v1/insights", func(w http.ResponseWriter, r *http.Request) {
 		_, signed := g.Operator(r)
 		list := a.tracker.List()

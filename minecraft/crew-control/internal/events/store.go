@@ -132,6 +132,23 @@ type PruneReport struct {
 	Would  []Event
 }
 
+// Scan reads q's pages until the stream ends or maxPages of them have been
+// read. truncated says more was left unread.
+func Scan(ctx context.Context, s Store, q Query, maxPages int) (out []Event, truncated bool, err error) {
+	for i := 0; i < maxPages; i++ {
+		page, err := s.Query(ctx, q)
+		if err != nil {
+			return nil, false, err
+		}
+		out = append(out, page.Events...)
+		if page.Next == nil {
+			return out, false, nil
+		}
+		q.Cursor = *page.Next
+	}
+	return out, true, nil
+}
+
 type Store interface {
 	// Append writes a batch in one insert. At is the event's own time, not
 	// the insert's: a unit may post an event late, and the stream must

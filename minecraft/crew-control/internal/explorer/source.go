@@ -50,23 +50,15 @@ func (s StoreSource) Load(ctx context.Context, w Window) (Loaded, error) {
 		}
 	}
 	q := events.Query{Since: w.Since, Until: w.Until, Limit: 200}
-	var out []events.Event
-	for {
-		page, err := s.Store.Query(ctx, q)
-		if err != nil {
-			return Loaded{}, err
-		}
-		for _, e := range page.Events {
-			if e.ID > w.AfterID {
-				out = append(out, e)
-			}
-		}
-		if page.Next == nil {
-			return Loaded{Events: out}, nil
-		}
-		if len(out) >= scanCap {
-			return Loaded{Events: out, Truncated: true}, nil
-		}
-		q.Cursor = *page.Next
+	all, truncated, err := events.Scan(ctx, s.Store, q, scanCap/q.Limit)
+	if err != nil {
+		return Loaded{}, err
 	}
+	out := all[:0]
+	for _, e := range all {
+		if e.ID > w.AfterID {
+			out = append(out, e)
+		}
+	}
+	return Loaded{Events: out, Truncated: truncated}, nil
 }

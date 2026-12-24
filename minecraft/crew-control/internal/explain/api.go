@@ -116,23 +116,11 @@ func (a *API) explain(w http.ResponseWriter, r *http.Request) {
 // answer may be kept for other callers.
 func (a *API) scan(r *http.Request, unit string, from, to time.Time) (anon.Reply, bool) {
 	q := events.Query{Unit: unit, Since: from.Add(-lookback), Until: to, Limit: pageSize}
-	var es []unitlog.Event
-	truncated := false
-	for i := 0; ; i++ {
-		page, err := a.store.Query(r.Context(), q)
-		if err != nil {
-			return failReply(http.StatusServiceUnavailable, "event store unavailable"), false
-		}
-		es = append(es, unitlog.FromAll(page.Events)...)
-		if page.Next == nil {
-			break
-		}
-		if i+1 >= maxPages {
-			truncated = true
-			break
-		}
-		q.Cursor = *page.Next
+	evs, truncated, err := events.Scan(r.Context(), a.store, q, maxPages)
+	if err != nil {
+		return failReply(http.StatusServiceUnavailable, "event store unavailable"), false
 	}
+	es := unitlog.FromAll(evs)
 	slices.Reverse(es)
 	res := Explain(unit, from, to, es)
 	res.Truncated = truncated
