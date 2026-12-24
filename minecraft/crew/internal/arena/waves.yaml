@@ -57,10 +57,8 @@ tiers:
   5:
     effects:
       - {id: health_boost, seconds: 600, amplifier: 9}
-      - {id: resistance, seconds: 600, amplifier: 2}
-      - {id: regeneration, seconds: 600, amplifier: 3}
-      - {id: absorption, seconds: 600, amplifier: 4}
-      - {id: strength, seconds: 600, amplifier: 2}
+      - {id: resistance, seconds: 600, amplifier: 1}
+      - {id: strength, seconds: 600, amplifier: 1}
     gear:
       - {slot: weapon.mainhand, item: diamond_sword}
       - {slot: armor.head, item: diamond_helmet}
@@ -127,7 +125,9 @@ waves:
     rally: true
     pause: 0s
     mobs:
-      - {mob: warden, count: 1, tier: 5, name: The Warden, pen: 0}
+      # Its own 500 health and 30 damage are the fight; a recipe on top of
+      # them left it unkillable.
+      - {mob: warden, count: 1, tier: 5, native: true, name: The Warden, pen: 0}
     phases:
       - at: 0s
         callout: The Warden rises from the deep dark.

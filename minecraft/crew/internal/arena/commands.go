@@ -191,6 +191,8 @@ type spawn struct {
 	Tier    int
 	Boss    bool
 	Point   Point
+	// Native leaves the mob as the game spawns it.
+	Native bool
 	// Kit spawns the mob from the lab's kit catalog, already wearing its
 	// tier's enchanted and trimmed gear, instead of summoning it bare.
 	Kit bool
@@ -214,6 +216,9 @@ func (s spawn) kitFits() bool {
 // first so effects, gear and the enchant hit exactly that mob; the wave and
 // tier tags then make it visible to the count and to status.
 func (s spawn) commands(recipe Tier) []string {
+	if s.Native {
+		recipe = Tier{}
+	}
 	place := s.summonCommand()
 	if s.Kit {
 		place = fmt.Sprintf("execute positioned %d %d %d run function mobs/%s/t%d", s.Point.X, s.Point.Y, s.Point.Z, s.Type, s.Tier)

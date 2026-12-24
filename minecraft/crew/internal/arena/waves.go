@@ -88,6 +88,9 @@ type Mob struct {
 	Name    string `yaml:"name"`
 	Pen     int    `yaml:"pen"`
 	Variant string `yaml:"variant"`
+	// Native spawns the mob with no recipe; its tier still says which runs
+	// reach its wave.
+	Native bool `yaml:"native"`
 }
 
 // Phase is a timed boss beat. At is measured from the start of its wave.
