@@ -1,6 +1,7 @@
 package camera
 
 import (
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -55,6 +56,14 @@ func renderName(name string, props map[string]any) string {
 		return name + "@" + strconv.Itoa(stateInt(props, "growth"))
 	case base == "nether_wart":
 		return name + "@" + strconv.Itoa(stateInt(props, "age"))
+	case strings.HasSuffix(base, "hanging_sign"):
+		return fmt.Sprintf("%s@%d,%d,%d,%d", name, stateInt(props, "hanging"), stateInt(props, "attached_bit"),
+			stateInt(props, "facing_direction"), stateInt(props, "ground_sign_direction"))
+	case strings.HasSuffix(base, "standing_sign"), base == "standing_banner":
+		return name + "@" + strconv.Itoa(stateInt(props, "ground_sign_direction"))
+	case strings.HasSuffix(base, "wall_sign"), base == "wall_banner",
+		strings.HasSuffix(base, "_skull"), base == "skull", strings.HasSuffix(base, "_head") && !strings.Contains(base, "piston"):
+		return name + "@" + strconv.Itoa(stateInt(props, "facing_direction"))
 	case base == "snow_layer":
 		// The collision box is a layer lower than the picture.
 		h := stateInt(props, "height")

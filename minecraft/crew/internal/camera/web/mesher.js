@@ -294,6 +294,47 @@ function lilyPad(blk) {
   return [{ face: blk.up, col: LILY.map(v => lin(v / 255)), p: [[0, y, 1], [1, y, 1], [1, y, 0], [0, y, 0]], st: WHOLE_ST, both: true }];
 }
 
+// Signs, banners and heads, as plain shapes: what is written on a sign, a
+// banner's colours and a floor head's turn are block entity data the camera is
+// not sent.
+const SIGN = /^(.*_)?(standing|wall|hanging)_sign$/;
+const BANNER = /^(standing|wall)_banner$/;
+const HEAD = /^(skull|(skeleton|wither_skeleton)_skull|(zombie|player|creeper|dragon|piglin)_head)$/;
+// Turns about the upright axis by any angle, clockwise from above.
+function spun(quads, angle) {
+  const c = Math.cos(angle), s = Math.sin(angle);
+  return quads.map(q => ({ ...q, p: q.p.map(([x, y, z]) => [.5 + c * (x - .5) - s * (z - .5), y, .5 + s * (x - .5) + c * (z - .5)]) }));
+}
+// ground_sign_direction counts sixteenths of a turn from facing south;
+// facing_direction names the side faced.
+const groundTurn = d => (parseInt(d, 10) || 0) * Math.PI / 8;
+const WALL_TURN = { 2: Math.PI, 3: 0, 4: Math.PI / 2, 5: -Math.PI / 2 };
+const slab = (face, box) => {
+  const [x0, y0, z0, x1, y1, z1] = box, w = Math.min(16, x1 - x0), h = Math.min(16, y1 - y0), d = Math.min(16, z1 - z0);
+  return part(face, box, [0, 0, Math.max(w, d), h], [0, 0, w, d], [0, 0, w, d]);
+};
+// Each is modelled facing south, its back to the north.
+function sign(base, state, blk) {
+  const s = String(state ?? ''), f = blk.side;
+  if (base.endsWith('hanging_sign')) {
+    const [hanging, attached, facing, ground] = s.split(',');
+    const quads = [...slab(f, [1, 0, 7, 15, 10, 9]), ...slab(f, [3, 10, 7.5, 4, 16, 8.5]), ...slab(f, [12, 10, 7.5, 13, 16, 8.5])];
+    if (hanging !== '1') quads.push(...slab(f, [0, 14, 6, 16, 16, 10]));
+    return spun(quads, attached === '1' ? groundTurn(ground) : WALL_TURN[facing] || 0);
+  }
+  if (base.endsWith('wall_sign')) return spun(slab(f, [0, 4, 0, 16, 12, 1.5]), WALL_TURN[s] || 0);
+  return spun([...slab(f, [7, 0, 7, 9, 9, 9]), ...slab(f, [0, 9, 7, 16, 17, 9])], groundTurn(s));
+}
+function banner(base, state, blk, cloth) {
+  const pole = blk.side, sheet = cloth || blk.side;
+  if (base === 'wall_banner') return spun([...slab(pole, [1, 14, 0, 15, 16, 2]), ...slab(sheet, [1, -14, 2, 15, 16, 3])], WALL_TURN[state] || 0);
+  return spun([...slab(pole, [7, 0, 7, 9, 28, 9]), ...slab(pole, [1, 28, 7, 15, 30, 9]), ...slab(sheet, [1, 3, 9, 15, 30, 10])], groundTurn(state));
+}
+function head(state, blk) {
+  const turn = WALL_TURN[state];
+  return turn === undefined ? slab(blk.side, [4, 0, 4, 12, 8, 12]) : spun(slab(blk.side, [4, 4, 0, 12, 12, 8]), turn);
+}
+
 // The shade of the block face a quad looks most like.
 function shadeOf([a, b, , d]) {
   const u = [0, 1, 2].map(k => b[k] - a[k]), v = [0, 1, 2].map(k => d[k] - a[k]);
@@ -386,6 +427,9 @@ function info(id) {
   else if (blk && FITTING.test(base)) quads = FITTINGS[base](boxText, blk);
   else if (blk && CROP.test(base)) quads = crop(base, boxText, blk);
   else if (blk && base === 'waterlily') quads = lilyPad(blk);
+  else if (blk && SIGN.test(base)) quads = sign(base, boxText, blk);
+  else if (blk && BANNER.test(base)) quads = banner(base, boxText, blk, atlas.table.blocks['minecraft:white_wool']?.side);
+  else if (blk && HEAD.test(base)) quads = head(boxText, blk);
   if (quads) { shape = 'quads'; for (const q of quads) q.shade = q.both ? 1 : shadeOf(q.p); }
   // The table has no model for buttons or the newer bars and the flat list
   // hides them; with the pack's texture their boxes can be drawn.
