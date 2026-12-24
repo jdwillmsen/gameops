@@ -71,13 +71,26 @@ func TestBuildFailsNamingABlockTheChestLacks(t *testing.T) {
 	}
 }
 
-func TestBuildRefusesMoreKindsThanAFullHotbarCanTake(t *testing.T) {
-	r, _, b := survivalBuild(t, 10, 10)
+func TestBuildPlacesMoreKindsThanTheHotbarHasRoomFor(t *testing.T) {
+	r, w, b := survivalBuild(t, 10, 10)
 	for slot := 0; slot < 8; slot++ {
 		r.give(slot, idDirt, 1)
 	}
+	if st, err := r.run(b, 8000); st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if w.count("oak_planks") != 4 || w.count("glass") != 4 {
+		t.Errorf("%d planks, %d glass, want 4 of each", w.count("oak_planks"), w.count("glass"))
+	}
+}
+
+func TestBuildRefusesMoreKindsThanAFullInventoryCanTake(t *testing.T) {
+	r, _, b := survivalBuild(t, 10, 10)
+	for slot := 0; slot < inventorySlots-1; slot++ {
+		r.give(slot, idDirt, 1)
+	}
 	st, err := r.run(b, 100)
-	if st != Failed || err == nil || !strings.Contains(err.Error(), "2 kinds of block and the hotbar has room for 1") {
+	if st != Failed || err == nil || !strings.Contains(err.Error(), "2 kinds of block and the inventory has room for 1") {
 		t.Fatalf("status %v, err %v", st, err)
 	}
 	if r.placeClicks != 0 || r.opens != 0 {

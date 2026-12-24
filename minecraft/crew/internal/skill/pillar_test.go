@@ -83,11 +83,11 @@ func TestBuildTakesDownAnInterruptedPillarBeforeCarryingOn(t *testing.T) {
 	}
 }
 
-func TestBuildReturnsScaffoldingThatWouldCrowdTheHotbarOut(t *testing.T) {
+func TestBuildReturnsScaffoldingThatWouldCrowdTheInventoryOut(t *testing.T) {
 	r, _, b := survivalBuild(t, 10, 10)
 	b.journal = record(t)
 	r.give(0, idNetherrack, 4)
-	for i := 1; i < hotbarSlots-1; i++ {
+	for i := 1; i < inventorySlots-2; i++ {
 		r.give(i, idDirt, 1)
 	}
 	// Two kinds are needed and only the netherrack's slot would make a second.
