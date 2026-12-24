@@ -58,6 +58,11 @@ target), so "the pet went for B" is the pet's target id equal to B's unique id.
 | `burst-tiger`, `burst-cheetah` | burst starts on a landed hit, never on a timer, then tires and is ready again (needs `gameops:event`) |
 | `safety-*` (6) | B hits A, A hits B, A hits its own pet, wild animals among players, a provoked wild animal, a sitting pet beside a rival: no animal ever targets a player, and no player is hurt by one |
 
+The bots are built from the checkout, so the preview's Bedrock version has to
+accept that protocol. To test against an older server, such as the lab's pinned
+version, build crew from the matching `crew-v*` tag and pass it as
+`WILDLIFE_E2E_CREW_BIN=<path>`.
+
 `WILDLIFE_PACK_DIR=<dir>` stages another pack checkout (for example a candidate release) instead of the one in this repo.
 
 ## Limits
