@@ -305,3 +305,48 @@ func TestSectionsAboveTheAnnouncedLimitAreAir(t *testing.T) {
 		t.Error("a reset must forget the announced columns")
 	}
 }
+
+func TestStoreKeepsTheDimensionTheUnitIsIn(t *testing.T) {
+	s := New(names, 64)
+	pos := protocol.BlockPos{0, 64, 0}
+	stone := uniformPayload(stoneHash)
+	end := func() *packet.SubChunk {
+		p := subChunkPacket(0, 4, 0, stone)
+		p.Dimension = packet.DimensionEnd
+		return p
+	}
+
+	s.Apply(end(), &sink{})
+	if _, known := s.Block(pos); known {
+		t.Error("an End sub-chunk was kept in the Overworld")
+	}
+
+	s.Apply(&packet.ChangeDimension{Dimension: packet.DimensionEnd}, &sink{})
+	s.Apply(end(), &sink{})
+	if name, known := s.Block(pos); !known || name != "stone" {
+		t.Errorf("End block = %q, %v; want stone", name, known)
+	}
+	s.Apply(subChunkPacket(1, 4, 0, stone), &sink{})
+	if _, known := s.Block(protocol.BlockPos{16, 64, 0}); known {
+		t.Error("an Overworld sub-chunk was kept in the End")
+	}
+
+	s.SetDimension(packet.DimensionOverworld)
+	if _, known := s.Block(pos); known {
+		t.Error("the End's blocks answered for the Overworld")
+	}
+}
+
+func TestLevelChunkAsksForTheDimensionsOwnHeight(t *testing.T) {
+	s := New(names, 8)
+	s.SetDimension(packet.DimensionEnd)
+	w := &sink{}
+	s.Apply(&packet.LevelChunk{Position: protocol.ChunkPos{0, 0}, Dimension: packet.DimensionEnd, SubChunkLimit: protocol.Option(int32(-1))}, w)
+	if len(w.sent) != 1 {
+		t.Fatalf("sent %d packets, want 1", len(w.sent))
+	}
+	req := w.sent[0].(*packet.SubChunkRequest)
+	if req.Dimension != packet.DimensionEnd || len(req.Offsets) != 16 || req.Offsets[0] != (protocol.SubChunkOffset{0, 0, 0}) {
+		t.Errorf("request = %+v", req)
+	}
+}

@@ -456,9 +456,17 @@ func (a *Actuator) Apply(pk packet.Packet) {
 		if p.Mode == packet.MoveModeTeleport {
 			a.ackTeleport = true
 		}
-	case *packet.Respawn, *packet.ChangeDimension:
+	case *packet.Respawn:
 		a.pose.sprinting, a.pose.sprintHalt = false, false
 		a.pose.gliding, a.pose.boost = false, 0
+	case *packet.ChangeDimension:
+		// The server sends no move of its own for a dimension change, and the
+		// old pose names a place in the dimension just left.
+		a.pose = Pose{
+			Feet:  p.Position.Sub(mgl32.Vec3{0, eyeHeight, 0}),
+			Pitch: a.pose.Pitch,
+			Yaw:   a.pose.Yaw,
+		}
 	default:
 		a.applyContainerLocked(pk)
 	}

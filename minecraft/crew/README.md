@@ -1017,6 +1017,8 @@ Also unchecked: torch placement against real light levels, the cook time on a
 loaded server, and diamond-depth dives (lava lakes are common there).
 
 `goto` walks the unit to within a block and a half of a cell.
+It works in the Overworld and the End; every task that changes the world stays
+Overworld only, and the camera still draws only the Overworld.
 `to` is bounded to the lab's flat square: x and z -500 to 499, y -64 to 320:
 
 ```json

@@ -234,13 +234,13 @@ func (n *Navigate) Name() string { return "navigate" }
 // Resume plans again from wherever the unit now stands.
 func (n *Navigate) Resume() { n.nav.resume() }
 
-func (n *Navigate) Ready(s belief.Snapshot) error { return overworld(s) }
+func (n *Navigate) Ready(s belief.Snapshot) error { return walkable(s) }
 
 func (n *Navigate) Step(ctx context.Context, a Actuator) (Status, error) {
 	if err := ctx.Err(); err != nil {
 		return Failed, err
 	}
-	if err := overworld(n.self()); err != nil {
+	if err := walkable(n.self()); err != nil {
 		return Failed, err
 	}
 	return n.nav.step(a)

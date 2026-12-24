@@ -152,7 +152,6 @@ func TestSkillsRefuseOtherDimensions(t *testing.T) {
 		t.Fatal("setup: not in the nether")
 	}
 	for _, s := range []Skill{
-		NewNavigate(w, r.self, protocol.BlockPos{5, 1, 2}, 1),
 		NewMineBlock(w, r.self, "stone", "cobblestone", "pickaxe", 1, 0),
 		NewDepositChest(w, r.self, protocol.BlockPos{5, 1, 5}, "cobblestone", 1),
 	} {

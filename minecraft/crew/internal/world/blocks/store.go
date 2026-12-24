@@ -12,8 +12,17 @@ import (
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 )
 
-// Overworld range: the only dimension the store keeps.
-const minY, maxY = -64, 319
+// heightRange is a dimension's lowest and highest block, the Overworld's for a
+// number the server has not defined.
+func heightRange(dimension int32) (lo, hi int32) {
+	switch dimension {
+	case packet.DimensionNether:
+		return 0, 127
+	case packet.DimensionEnd:
+		return 0, 255
+	}
+	return -64, 319
+}
 
 // airHash is the network hash of air, which materialises an all-air section
 // when a block is placed in it. It is a hash of the block's name and states,
@@ -45,6 +54,8 @@ type Store struct {
 
 	mu   sync.RWMutex
 	subs map[[3]int32]section
+	// dim is the dimension the unit stands in, the only one the store keeps.
+	dim int32
 	// tops is the highest section index the server announced per column. The
 	// server sends nothing above a column's highest non-empty section, so those
 	// sections are air without ever arriving.
@@ -65,10 +76,11 @@ func New(names Names, maxSubChunks int) *Store {
 func (s *Store) Apply(pk packet.Packet, w PacketWriter) {
 	switch p := pk.(type) {
 	case *packet.LevelChunk:
-		if p.Dimension != 0 {
+		s.mu.Lock()
+		if p.Dimension != s.dim {
+			s.mu.Unlock()
 			return
 		}
-		s.mu.Lock()
 		if !s.published {
 			s.anchor, s.anchored = p.Position, true
 		}
@@ -98,14 +110,27 @@ func (s *Store) Apply(pk packet.Packet, w PacketWriter) {
 			s.set(b.BlockPos, b.BlockRuntimeID)
 		}
 	case *packet.ChangeDimension:
-		s.Reset()
+		s.SetDimension(p.Dimension)
 	}
+}
+
+// SetDimension starts the store over in the dimension the unit is now in. A
+// session needs it too: a unit can join outside the Overworld.
+func (s *Store) SetDimension(dimension int32) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.dim = dimension
+	s.resetLocked()
 }
 
 // Reset forgets every block, for the end of a session or a dimension change.
 func (s *Store) Reset() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.resetLocked()
+}
+
+func (s *Store) resetLocked() {
 	s.subs = map[[3]int32]section{}
 	s.tops = map[[2]int32]int32{}
 	s.anchored, s.published = false, false
@@ -159,10 +184,16 @@ func (s *Store) sectionLocked(pos protocol.BlockPos) (section, bool) {
 	if sec, held := s.subs[[3]int32{cx, sy, cz}]; held {
 		return sec, true
 	}
-	if top, ok := s.tops[[2]int32{cx, cz}]; ok && sy > top && sy <= maxY>>4 {
+	if top, ok := s.tops[[2]int32{cx, cz}]; ok && sy > top && sy <= s.ceiling() {
 		return section{}, true
 	}
 	return section{}, false
+}
+
+// ceiling is the highest sub-chunk index of the store's dimension.
+func (s *Store) ceiling() int32 {
+	_, hi := heightRange(s.dim)
+	return hi >> 4
 }
 
 // BlockHash returns the network hash of the block at pos. A server compares the
@@ -184,7 +215,10 @@ func (s *Store) BlockHash(pos protocol.BlockPos) (hash uint32, known bool) {
 func index(x, y, z int32) int { return int(x<<8 | z<<4 | y) }
 
 func (s *Store) subChunk(p *packet.SubChunk) {
-	if p.Dimension != 0 {
+	s.mu.RLock()
+	dim := s.dim
+	s.mu.RUnlock()
+	if p.Dimension != dim {
 		return
 	}
 	for _, e := range p.SubChunkEntries {
@@ -271,7 +305,8 @@ func SubChunkRequest(p *packet.LevelChunk) *packet.SubChunkRequest {
 	if !ok {
 		return nil
 	}
-	const floor, ceiling = minY >> 4, maxY >> 4
+	lo, hi := heightRange(p.Dimension)
+	floor, ceiling := int(lo>>4), int(hi>>4)
 	top := ceiling
 	if limit >= 0 && floor+int(limit)-1 < top {
 		top = floor + int(limit) - 1

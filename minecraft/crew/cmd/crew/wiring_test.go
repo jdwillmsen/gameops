@@ -528,3 +528,28 @@ func TestUnitsRideReachesTheActuator(t *testing.T) {
 		t.Errorf("riding = %d, want 42", v)
 	}
 }
+
+func TestArriveAcknowledgesADimensionChange(t *testing.T) {
+	w := &recordingWriter{}
+	if err := arrive(w, 7, &packet.ChangeDimension{Dimension: packet.DimensionEnd, LoadingScreenID: protocol.Option(uint32(3))}); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.sent) != 3 {
+		t.Fatalf("sent %d packets, want 3", len(w.sent))
+	}
+	done, ok := w.sent[1].(*packet.PlayerAction)
+	if !ok || done.ActionType != protocol.PlayerActionDimensionChangeDone || done.EntityRuntimeID != 7 {
+		t.Errorf("second packet = %+v", w.sent[1])
+	}
+	end, ok := w.sent[2].(*packet.ServerBoundLoadingScreen)
+	if id, has := end.LoadingScreenID.Value(); !ok || end.Type != packet.LoadingScreenTypeEnd || !has || id != 3 {
+		t.Errorf("third packet = %+v", w.sent[2])
+	}
+}
+
+type recordingWriter struct{ sent []packet.Packet }
+
+func (w *recordingWriter) WritePacket(pk packet.Packet) error {
+	w.sent = append(w.sent, pk)
+	return nil
+}
