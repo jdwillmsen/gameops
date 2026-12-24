@@ -3,6 +3,7 @@ package replay
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -324,5 +325,64 @@ func TestAPIReturnsTheRecordedRowsInOrderAndPages(t *testing.T) {
 func TestAPIStoreErrors(t *testing.T) {
 	if code, _ := serve(t, brokenStore{}, true, rng(nil)); code != 503 {
 		t.Errorf("unavailable store: %d, want 503", code)
+	}
+}
+
+func TestFallbackFailureDuringPagingIsAnError(t *testing.T) {
+	f := NewFallback(logging.New("error"))
+	db := NewMemory()
+	_ = db.Append(ctx, track("crew-01", 4, time.Second))
+	f.SetPrimary(db)
+	first, err := f.Query(ctx, Query{Limit: 2})
+	if err != nil || first.Next == nil {
+		t.Fatalf("first page: %+v, %v", first, err)
+	}
+	// Memory holds samples too, so only the cursor says where paging belongs.
+	_ = f.mem.Append(ctx, track("crew-01", 9, time.Second))
+	f.SetPrimary(brokenStore{})
+	if _, err := f.Query(ctx, Query{Limit: 2, Cursor: *first.Next}); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("second page = %v, want ErrUnavailable", err)
+	}
+}
+
+func TestFallbackKeepsAMemoryReadOnMemory(t *testing.T) {
+	f := NewFallback(logging.New("error"))
+	_ = f.Append(ctx, track("crew-01", 4, time.Second))
+	first, err := f.Query(ctx, Query{Limit: 2})
+	if err != nil || first.Next == nil {
+		t.Fatalf("first page: %+v, %v", first, err)
+	}
+	cur, err := decodeCursor(encodeCursor(*first.Next))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.SetPrimary(NewMemory())
+	rest, err := f.Query(ctx, Query{Limit: 2, Cursor: cur})
+	if err != nil || len(rest.Samples) != 2 {
+		t.Fatalf("rest of a memory read: %d, %v", len(rest.Samples), err)
+	}
+}
+
+func TestFallbackWithNothingHeldReportsTheOutage(t *testing.T) {
+	f := NewFallback(logging.New("error"))
+	f.SetPrimary(brokenStore{})
+	if code, _ := serve(t, f, true, rng(nil)); code != 503 {
+		t.Errorf("status = %d, want 503", code)
+	}
+}
+
+func TestRecorderReportsTheFirstFailedWriteOfARun(t *testing.T) {
+	r := NewRecorder(brokenStore{})
+	n := 0
+	r.OnError = func(error) { n++ }
+	for range 3 {
+		r.write(ctx, track("crew-01", 1, time.Second))
+	}
+	r.store = NewMemory()
+	r.write(ctx, track("crew-01", 1, time.Second))
+	r.store = brokenStore{}
+	r.write(ctx, track("crew-01", 1, time.Second))
+	if n != 2 {
+		t.Errorf("reported %d times, want 2", n)
 	}
 }

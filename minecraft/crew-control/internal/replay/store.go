@@ -34,6 +34,9 @@ type Sample struct {
 type Cursor struct {
 	At time.Time
 	ID int64
+	// Mem marks a page boundary inside Fallback's memory store, whose ids
+	// mean nothing to the database and the reverse.
+	Mem bool
 }
 
 // Query reads oldest first, always: replay only runs forward.

@@ -26,8 +26,9 @@ type API struct{ store Store }
 func NewAPI(s Store) *API { return &API{store: s} }
 
 type wireCursor struct {
-	At time.Time `json:"a"`
-	ID int64     `json:"i"`
+	At  time.Time `json:"a"`
+	ID  int64     `json:"i"`
+	Mem bool      `json:"m,omitempty"`
 }
 
 func encodeCursor(c Cursor) string {

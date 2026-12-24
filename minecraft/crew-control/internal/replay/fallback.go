@@ -2,6 +2,7 @@ package replay
 
 import (
 	"context"
+	"fmt"
 	"sync/atomic"
 	"time"
 
@@ -69,18 +70,42 @@ func (f *Fallback) Append(ctx context.Context, s []Sample) error {
 	return nil
 }
 
+// Query keeps every page of one read on the store that answered the first. A
+// database that fails part way through is reported as unavailable, and one
+// that fails at the start is too unless memory has something to show: an empty
+// answer would read as "nobody moved".
 func (f *Fallback) Query(ctx context.Context, q Query) (Page, error) {
-	if p := f.store(); p != nil {
-		page, err := p.Query(ctx, q)
-		if err == nil {
-			f.readDown.Store(false)
-			return page, nil
-		}
-		if !f.readDown.Swap(true) {
-			f.log.Warn("replay_query_fallback", logging.Fields{"error": err.Error()})
+	if !q.Cursor.Mem {
+		if p := f.store(); p != nil {
+			page, err := p.Query(ctx, q)
+			if err == nil {
+				f.readDown.Store(false)
+				return page, nil
+			}
+			if ctx.Err() != nil {
+				return Page{}, err
+			}
+			if !f.readDown.Swap(true) {
+				f.log.Warn("replay_query_fallback", logging.Fields{"error": err.Error()})
+			}
+			held, _ := f.mem.Query(ctx, q)
+			if q.paged() || len(held.Samples) == 0 {
+				return Page{}, fmt.Errorf("%w: %v", ErrUnavailable, err)
+			}
+			return markMem(held), nil
+		} else if q.paged() {
+			return Page{}, fmt.Errorf("%w: %v", ErrUnavailable, errNoPrimary)
 		}
 	}
-	return f.mem.Query(ctx, q)
+	page, err := f.mem.Query(ctx, q)
+	return markMem(page), err
+}
+
+func markMem(p Page) Page {
+	if p.Next != nil {
+		p.Next.Mem = true
+	}
+	return p
 }
 
 // Prune applies one cutoff to both stores so the memory held during an outage
