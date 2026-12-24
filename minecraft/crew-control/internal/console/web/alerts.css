@@ -1,10 +1,10 @@
-#alerts-unread { background: var(--crit); color: #000; border-radius: 8px; padding: 0 5px; margin-left: 4px; font-size: 11px; }
+#alerts-unread { background: var(--crit); color: var(--on-status); border-radius: 8px; padding: 0 5px; margin-left: 4px; font-size: 11px; }
 #alerts { width: 380px; flex: none; overflow-y: auto; padding: 0; background: var(--surface); border-left: 1px solid var(--border); }
 #alerts[hidden] { display: none; }
 #alerts h2 { margin: 0 0 6px; font-size: 14px; }
 .al-filter { display: flex; gap: 6px; margin-bottom: 6px; }
 .al-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.al-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 2px; border-bottom: 1px solid #242424; border-left: 3px solid var(--warn); padding-left: 6px; }
+.al-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 2px; border-bottom: 1px solid var(--line); border-left: 3px solid var(--warn); padding-left: 6px; }
 .al-row.crit { border-left-color: var(--crit); }
 .al-row.resolved, .al-row.muted, .al-row.acked { opacity: .6; }
 .al-row.resolved { border-left-color: var(--ok); }

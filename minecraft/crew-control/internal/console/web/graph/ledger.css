@@ -4,4 +4,4 @@
 .dg-edge.dg-k-used { stroke-dasharray: 2 4; stroke-linecap: round; }
 .lv-edges { margin: 0; padding: 4px 10px; font-size: 11px; opacity: .75; }
 .lv-modes { display: inline-flex; gap: 4px; }
-.lv-modes button[aria-pressed="true"] { background: #1d3050; }
+.lv-modes button[aria-pressed="true"] { background: var(--current); }

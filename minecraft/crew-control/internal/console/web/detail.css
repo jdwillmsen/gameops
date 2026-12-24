@@ -24,26 +24,26 @@
 .dt-state { padding: 30px 8px; text-align: left; max-width: 720px; margin: 0 auto; }
 .dt-state h2 { color: var(--text); }
 .dt-state p { opacity: .8; }
-.dt-state a { color: #7fb0e8; }
+.dt-state a { color: var(--link); }
 
 /* ---- vitals ---- */
 .dt-vitals { display: flex; flex-wrap: wrap; gap: 10px 18px; }
 .dt-gauge { display: flex; align-items: center; gap: 6px; min-width: 130px; }
 .dt-glabel { font-size: 11px; opacity: .7; min-width: 44px; }
-.dt-track { display: inline-block; width: 84px; height: 8px; background: #2a2a2a; border-radius: 2px; overflow: hidden; }
+.dt-track { display: inline-block; width: 84px; height: 8px; background: var(--line); border-radius: 2px; overflow: hidden; }
 .dt-track i { display: block; height: 100%; }
 .dt-gauge.hp .dt-track i { background: var(--ok); }
-.dt-gauge.food .dt-track i { background: #c9954a; }
+.dt-gauge.food .dt-track i { background: var(--food); }
 .dt-gauge.air .dt-track i { background: var(--info); }
-.dt-gauge.xpl .dt-track i { background: #7fe07f; }
+.dt-gauge.xpl .dt-track i { background: var(--ok); }
 .dt-gauge.low .dt-track i { background: var(--crit); }
 .dt-gval { font-variant-numeric: tabular-nums; min-width: 3.4em; }
 
 .dt-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.dt-chip { background: #1e2220; border: 1px solid #33383344; border-color: #384038; border-radius: 10px; padding: 2px 9px; font-size: 12px; }
-.dt-chip.on { border-color: #2e5b3c; }
-.dt-chip.off { color: #e0a0a0; border-color: #5b2e38; }
-.dt-chip.dim { border-color: #35465c; }
+.dt-chip { background: var(--raised); border: 1px solid var(--border); border-color: var(--border-strong); border-radius: 10px; padding: 2px 9px; font-size: 12px; }
+.dt-chip.on { border-color: var(--selected-border); }
+.dt-chip.off { color: var(--crit); border-color: var(--bad-bg); }
+.dt-chip.dim { border-color: var(--accent); }
 
 /* ---- slot grids ---- */
 .dt-sec h3, .dt-sec h4, .dt-sub { margin: 0 0 6px; font-size: 13px; opacity: .8; font-weight: 600; }
@@ -64,31 +64,31 @@
   width: 100%;
   height: 100%;
   padding: 0;
-  border: 1px solid #2e2e2e;
+  border: 1px solid var(--line);
   border-radius: 3px;
-  background: #191919;
+  background: var(--raised);
   position: relative;
   overflow: hidden;
   display: block;
   cursor: pointer;
 }
 .dt-slot.empty { cursor: default; }
-.dt-slot.empty::after { content: ''; position: absolute; inset: 3px; border: 1px dashed #262626; border-radius: 2px; }
-.dt-slot:hover, .dt-slot:focus-visible { border-color: #4a7bb0; outline: none; }
+.dt-slot.empty::after { content: ''; position: absolute; inset: 3px; border: 1px dashed var(--control); border-radius: 2px; }
+.dt-slot:hover, .dt-slot:focus-visible { border-color: var(--accent); outline: none; }
 .dt-icon { position: absolute; inset: 3px; background-repeat: no-repeat; pointer-events: none; }
 .dt-noicon { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 1px 1px 7px; overflow: hidden; font-size: 9px; line-height: 1.1; text-align: center; white-space: pre-line; opacity: .8; pointer-events: none; }
-.dt-count { position: absolute; right: 2px; bottom: 1px; font-size: 10px; color: #fff; text-shadow: 1px 1px 0 #000; pointer-events: none; }
+.dt-count { position: absolute; right: 2px; bottom: 1px; font-size: 10px; color: var(--on-media); text-shadow: 1px 1px 0 var(--media-bg); pointer-events: none; }
 .dt-mark { position: absolute; left: 2px; top: 0; font-size: 9px; pointer-events: none; }
-.dt-mark.ench { color: #b48cff; }
-.dt-mark.boxl { color: #d9a04c; }
-.dt-dur { position: absolute; left: 3px; right: 3px; bottom: 3px; height: 2.5px; background: #101010; border-radius: 1px; }
-.dt-dur::after { content: ''; display: block; height: 100%; width: var(--f, 100%); background: #5fd08c; border-radius: 1px; }
+.dt-mark.ench { color: var(--enchant); }
+.dt-mark.boxl { color: var(--food); }
+.dt-dur { position: absolute; left: 3px; right: 3px; bottom: 3px; height: 2.5px; background: var(--bg); border-radius: 1px; }
+.dt-dur::after { content: ''; display: block; height: 100%; width: var(--f, 100%); background: var(--ok); border-radius: 1px; }
 .dt-dur.low::after { background: var(--crit); }
 
 /* The slot's own story, spelled beneath its grid: the tooltip for every
    pointer, and the tooltip text again for anyone who reached the slot with
    a tab. */
-.dt-inspect { margin: 4px 0 0; min-height: 1.3em; font-size: 12px; color: #b9d59a; }
+.dt-inspect { margin: 4px 0 0; min-height: 1.3em; font-size: 12px; color: var(--ok); }
 
 @media (max-width: 480px) {
   .dt { padding: 8px 8px 20px; }
@@ -102,8 +102,8 @@
 .dt-hist { border-top: 1px solid var(--border); padding-top: 8px; }
 .dt-hist summary { cursor: pointer; font-size: 15px; font-weight: 600; }
 .ih-days { display: flex; gap: 6px; margin: 8px 0; }
-.ih-day { background: #222; color: inherit; border: 1px solid #444; border-radius: 3px; padding: 2px 10px; font: inherit; cursor: pointer; }
-.ih-day.on { background: #2f3f55; border-color: #7fb0e8; }
+.ih-day { background: var(--control); color: inherit; border: 1px solid var(--border-strong); border-radius: 3px; padding: 2px 10px; font: inherit; cursor: pointer; }
+.ih-day.on { background: var(--accent-bg); border-color: var(--link); }
 .ih-sum { margin: 4px 0; opacity: .85; }
 .ih-net, .ih-log { list-style: none; margin: 4px 0 10px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .ih-log time { opacity: .65; display: inline-block; min-width: 70px; }
