@@ -483,3 +483,17 @@ test('an end rod and a lightning rod read facing_direction differently', async (
   assert.ok(await wideAt('lightning_rod@2') < .5);
   assert.ok(await wideAt('end_rod@3') > .5);
 });
+
+test('bars the table has no model for are drawn from their boxes', async () => {
+  const w = worker(['copper_bars@7,0,7,9,16,9'], { copper_bars: { model: 'cube', nonCube: true } });
+  w.set('0,0,0', (c, put) => put(5, 5, 5, 1));
+  assert.equal(quads((await w.meshes()).get('0,0,0')), 6);
+});
+
+test('two panes in a run draw no face where they meet', async () => {
+  const names = ['glass_pane@7,0,7,9,16,9;9,0,7,16,16,9', 'glass_pane@7,0,7,9,16,9;0,0,7,7,16,9'];
+  const w = worker(names, { glass_pane: { model: 'pane', nonCube: true } });
+  w.set('0,0,0', (c, put) => { put(5, 5, 5, 1); put(6, 5, 5, 2); });
+  const [p] = (await w.meshes()).get('0,0,0');
+  for (let q = 0; q < p.p.length; q += 12) assert.ok(![0, 3, 6, 9].every(k => p.p[q + k] === 6), 'a face on the shared plane');
+});

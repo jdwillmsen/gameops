@@ -19,6 +19,12 @@ func TestRenderNameCarriesTheShapeStatesChange(t *testing.T) {
 		{"oak_stairs", map[string]any{"weirdo_direction": int32(1), "upside_down_bit": true}, "oak_stairs@0,8,0,16,16,16;0,0,0,8,8,16"},
 		{"snow_layer", map[string]any{"height": int32(3)}, "snow_layer@0,0,0,16,8,16"},
 		{"stone", nil, "stone"},
+		{"minecraft:oak_fence", map[string]any{"minecraft:connection_east": false}, "minecraft:oak_fence@6,0,6,10,16,10"},
+		{"minecraft:oak_fence", map[string]any{"minecraft:connection_north": true}, "minecraft:oak_fence@6,0,6,10,16,10;7,6,0,9,9,6;7,12,0,9,15,6"},
+		{"minecraft:glass_pane", map[string]any{"minecraft:connection_west": true, "minecraft:connection_south": uint8(1)}, "minecraft:glass_pane@7,0,7,9,16,9;7,0,9,9,16,16;0,0,7,7,16,9"},
+		{"minecraft:copper_bars", map[string]any{"minecraft:connection_east": true}, "minecraft:copper_bars@7,0,7,9,16,9;9,0,7,16,16,9"},
+		{"minecraft:cobblestone_wall", map[string]any{"wall_post_bit": uint8(1), "wall_connection_type_east": "tall", "wall_connection_type_west": "none"}, "minecraft:cobblestone_wall@4,0,4,12,16,12;12,0,5,16,16,11"},
+		{"minecraft:cobblestone_wall", map[string]any{"wall_post_bit": uint8(0), "wall_connection_type_north": "short", "wall_connection_type_south": "short"}, "minecraft:cobblestone_wall@5,0,0,11,14,8;5,0,8,11,14,16"},
 		{"minecraft:soul_lantern", map[string]any{"hanging": uint8(1)}, "minecraft:soul_lantern@1"},
 		{"minecraft:sea_lantern", nil, "minecraft:sea_lantern"},
 		{"minecraft:iron_chain", map[string]any{"pillar_axis": "x"}, "minecraft:iron_chain@x"},
@@ -85,5 +91,23 @@ func TestShapeVariantsFallBackToTheBlockOncePastTheBudget(t *testing.T) {
 	}
 	if base, boxes := splitVariant("oak_stairs@1,2"); base != "oak_stairs" || boxes != "1,2" {
 		t.Errorf("split = %q %q", base, boxes)
+	}
+}
+
+func TestGateFacesItsDirectionAndSwingsOpen(t *testing.T) {
+	gate := func(facing string, open, inWall bool) string {
+		return renderName("oak_fence_gate", map[string]any{"minecraft:cardinal_direction": facing, "open_bit": open, "in_wall_bit": inWall})
+	}
+	for name, c := range map[string]struct{ got, post string }{
+		"closed south":  {gate("south", false, false), "0,5,7,2,16,9;14,5,7,16,16,9;"},
+		"closed east":   {gate("east", false, false), "7,5,0,9,16,2;7,5,14,9,16,16;"},
+		"set in a wall": {gate("south", false, true), "0,2,7,2,13,9;"},
+		"open south":    {gate("south", true, false), ";0,6,13,2,15,15;"},
+		"open north":    {gate("north", true, false), ";0,6,1,2,15,3;"},
+		"open west":     {gate("west", true, false), ";1,6,0,3,15,2;"},
+	} {
+		if !strings.Contains(c.got, c.post) {
+			t.Errorf("%s = %q, want it to hold %q", name, c.got, c.post)
+		}
 	}
 }
