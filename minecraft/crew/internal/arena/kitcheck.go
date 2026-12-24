@@ -62,8 +62,12 @@ func (d *Director) emptyWarriors() error {
 }
 
 func (d *Director) holdKitPack(name string, steps int) error {
-	_, err := d.exec(fmt.Sprintf("scoreboard players set @a[name=%q] kitwait %d", name, steps))
+	_, err := d.exec(kitPackHoldCommand(name, steps))
 	return err
+}
+
+func kitPackHoldCommand(name string, steps int) string {
+	return fmt.Sprintf("scoreboard players set @a[name=%q] kitwait %d", name, steps)
 }
 
 // releaseKitPack lets the pack look after the warriors again at once.

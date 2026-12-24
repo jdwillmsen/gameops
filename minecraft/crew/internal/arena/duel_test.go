@@ -224,6 +224,18 @@ func TestDuelGivesBothSidesTheSameKitBySlot(t *testing.T) {
 	}
 }
 
+func TestDuelHoldsTheUnitKitPackOffWhileKitting(t *testing.T) {
+	r := newDuelRig()
+	r.d.Rounds = 1
+	r.run(t)
+	// The duelist kit on Rusty, the vanguard, is the case the pack would strip.
+	hold := `scoreboard players set @a[name="Rusty"] kitwait 30`
+	release := `scoreboard players set @a[name="Rusty"] kitwait 0`
+	if !before(r.f.Cmds, hold, `clear "Rusty"`) || !before(r.f.Cmds, `@a[name="Agate"] at @s run function`, release) {
+		t.Errorf("commands:\n%s", strings.Join(r.f.Cmds, "\n"))
+	}
+}
+
 func TestDuelKitFollowsTheSlotAcrossTheSwap(t *testing.T) {
 	r := newDuelRig()
 	r.run(t)

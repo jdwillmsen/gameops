@@ -554,6 +554,11 @@ func (d *Duel) setup(ctx context.Context, red, blue duelSide) error {
 		}
 	}
 	if len(d.Kits) > 0 {
+		// A duel kit may be another role's than the warrior's own, and the
+		// lab's unit-kit pack removes such pieces until they are worn.
+		everyone := append(slices.Clone(red.names), blue.names...)
+		defer d.holdKitPack(everyone, 0)
+		d.holdKitPack(everyone, kitPackHold)
 		for _, s := range []duelSide{red, blue} {
 			for _, n := range s.names {
 				if err := d.run(fmt.Sprintf("clear %q", n), "clear "+n); err != nil {
@@ -587,6 +592,15 @@ func (d *Duel) setup(ctx context.Context, red, blue duelSide) error {
 		}
 	}
 	return nil
+}
+
+// holdKitPack is best effort: a lab without the pack has no such objective.
+func (d *Duel) holdKitPack(names []string, steps int) {
+	for _, n := range names {
+		if _, err := d.Console.Exec(kitPackHoldCommand(n, steps)); err != nil {
+			d.logf("arena: could not set the kit pack hold for %s: %v", n, err)
+		}
+	}
 }
 
 // slotInTeam is a duelist's index in its own entrant's list.
