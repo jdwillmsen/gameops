@@ -84,6 +84,9 @@ type Server struct {
 	// Markers is what the world holds that is worth a mark: beds, containers
 	// and named mobs. Nil leaves them out.
 	Markers MarkerStore
+	// Containers reads what one placed container holds, for admins only.
+	// Nil leaves the route out, as does admin being off.
+	Containers ContainerSource
 	// Waypoints reads the logged-in player's own waypoints. Nil leaves them
 	// out, as does having no login: without one there is nobody to be.
 	Waypoints WaypointSource
@@ -304,6 +307,9 @@ func (s *Server) Handler() http.Handler {
 	s.route(mux, gateViewer, "GET /api/diagnostics", s.handleDiagnostics)
 	if s.adminOn() {
 		s.route(mux, gateAdmin, "GET /api/admin/status", s.handleAdminStatus)
+	}
+	if s.adminOn() && s.Containers != nil {
+		s.route(mux, gateAdmin, "POST /api/admin/container", s.handleContainer)
 	}
 	s.route(mux, gateViewer, "GET /tiles/{dimension}/{zoom}/{x}/{y}", s.handleTile)
 	if s.Live != nil {

@@ -1107,6 +1107,7 @@ is no picture for it:
 | Waypoints | The server agent, where players save them with `!waypoint` | Only the player they belong to |
 | Beds | The world | Every logged-in player |
 | Containers | The world | Every logged-in player |
+| What a container holds | The world, read when asked | Admins |
 | Named mobs | The world | Every logged-in player |
 
 **From the world.** After the chunk count and the retained copy, and before
@@ -1122,7 +1123,7 @@ opened read-only as the count's are, and keeps:
   FWB world that is 767 of 16,330: the rest are chests the world generator
   placed and nobody has opened, or opened and emptied. A large chest is one
   marker, which makes those 767 into 575. A container renamed on an anvil shows its name; what is inside is
-  not sent. A shulker box's record holds no colour, and a trapped chest's
+  not on the marker (see [Container contents](#container-contents)). A shulker box's record holds no colour, and a trapped chest's
   is a chest's, so for each container kept the block's own name is looked
   up in the chunk slice holding it (`<chunk key>` + `0x2f` + the slice's
   height index): `red_shulker_box`, `undyed_shulker_box`, `trapped_chest`.
@@ -1243,6 +1244,26 @@ While the agent cannot be reached the row stays and draws nothing.
 
 `MARKERS_ENABLED=false` skips the read and the route; without `AGENT_URL`
 there is no waypoint route and no waypoint row.
+
+### Container contents
+
+`POST /api/admin/container` with `{"dimension":"overworld","x":0,"y":0,"z":0}`
+answers with what one chest, barrel or shulker box holds. It is behind the
+same gate as `/api/admin/status`, registered only with `ADMIN_ENABLED` and the
+markers on: without a login it is 401, and a member or a service session is
+403, whatever block is named, so a refusal says nothing about what is there.
+It is a POST so that the block is named in the body, which access logs do not
+keep. The map logs the admin's XUID for each look, not the block or what was
+in it.
+
+It reads a view of the last snapshot, so the answer is as old as that
+snapshot. A large chest is read whole, 54 slots; which half the game shows
+first is not recorded here, so the half nearer the origin of the axes comes
+first. Stacks are decoded by the rules the player panel's are. A chunk's
+block entities over 8 MiB or one block entity over 2 MiB is not decoded
+(422), one box holds at most 27 stacks, boxes are opened three deep and 2,048
+stacks are read out of boxes per half, two requests are read at once, and one
+that has not been answered in 5 seconds is given up.
 
 ## Structures
 
