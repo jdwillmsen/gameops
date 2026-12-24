@@ -18,6 +18,9 @@
 // <lab> is the compose service of the local lab, or k8s:<namespace>/<pod>.
 // run prints one JSON result line on stdout; progress goes to stderr.
 //
+// With --status-url, run takes each warrior's deaths from the unit's own record,
+// which includes the quick repeats the director's polling misses.
+//
 // boss fights one named mob against the squad --runs times, prints one JSON
 // record per run and appends each to the run log. It exits 2 when any player
 // outside --crew-names is online: before touching the server, or, when one
@@ -161,8 +164,10 @@ func run(args []string) {
 	}
 	requireAlone(console, *crew)
 
+	units, _ := (*sf.damage).(arena.TotalsSource)
 	d := &arena.Director{
 		Console:       console,
+		Units:         units,
 		Layout:        layout,
 		Book:          book,
 		Tier:          *tier,

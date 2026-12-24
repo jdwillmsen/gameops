@@ -31,8 +31,12 @@ type DamageSource interface {
 // UnitDamage is one unit's lifetime counts: health it lost and health other
 // entities lost to its swings.
 type UnitDamage struct {
-	Taken float64
-	Dealt float64
+	Taken  float64
+	Dealt  float64
+	Deaths uint64
+	// SessionID names the unit's connection these counts were read on. The
+	// counts restart with the process, which always starts a new one.
+	SessionID string
 }
 
 // TotalsSource is a DamageSource that reads dealt as well as taken in one
@@ -143,11 +147,13 @@ func (h *HTTPDamage) read(ctx context.Context, client *http.Client, name string)
 		return UnitDamage{}, fmt.Errorf("status %d", resp.StatusCode)
 	}
 	var body struct {
-		Tasks struct {
+		SessionID string `json:"session_id"`
+		Tasks     struct {
 			Fight *struct {
 				Total struct {
 					DamageTaken float64 `json:"damage_taken"`
 					DamageDealt float64 `json:"damage_dealt"`
+					Deaths      uint64  `json:"deaths"`
 				} `json:"total"`
 			} `json:"fight"`
 		} `json:"tasks"`
@@ -158,7 +164,8 @@ func (h *HTTPDamage) read(ctx context.Context, client *http.Client, name string)
 	if body.Tasks.Fight == nil {
 		return UnitDamage{}, errors.New("the unit reports no fight stats")
 	}
-	return UnitDamage{Taken: body.Tasks.Fight.Total.DamageTaken, Dealt: body.Tasks.Fight.Total.DamageDealt}, nil
+	t := body.Tasks.Fight.Total
+	return UnitDamage{Taken: t.DamageTaken, Dealt: t.DamageDealt, Deaths: t.Deaths, SessionID: body.SessionID}, nil
 }
 
 // FakeDamage is a TotalsSource with settable totals, for tests.
