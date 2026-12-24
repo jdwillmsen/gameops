@@ -125,6 +125,9 @@ type view struct {
 	// escaping takes hazards for what they are to the body, ground or nothing,
 	// to find the way off one.
 	escaping bool
+	// ways remembers whether a leap, by the cells it joins, can be recovered
+	// from.
+	ways map[[2]protocol.BlockPos]bool
 }
 
 type recentChunk struct {
