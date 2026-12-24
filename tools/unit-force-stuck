@@ -20,6 +20,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -45,6 +46,7 @@ ALERT_LIMIT_S = 10
 STUCK_AFTER_S = 90
 TIME_SYNC_S = 30
 ITEMS_SYNC_S = 5
+FORWARD_WAIT_S = 30
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 
@@ -199,13 +201,21 @@ class Lab(Server):
         return run("kubectl", "-n", self.ns, "logs", self.pod, "-c", self.container, "--since=15s")
 
     def forward(self, target: str, local: int) -> str:
+        # A file, not a pipe: the forward prints on every connection, and after a
+        # killed run nobody would read a pipe, so the cancel would be what killed it.
+        out = tempfile.TemporaryFile("a+")
         p = subprocess.Popen(["kubectl", "-n", self.ns, "port-forward", "--address", "127.0.0.1", target,
-                              f"{local}:8080"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                             start_new_session=True)
+                              f"{local}:8080"], stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
         self.forwards.append(p)
-        if "Forwarding from" not in p.stdout.readline():
-            raise Failure(f"port-forward to {target} failed; is local port {local} free?")
-        return f"http://127.0.0.1:{local}"
+        deadline = time.time() + FORWARD_WAIT_S
+        while True:
+            ended = p.poll() is not None
+            out.seek(0)
+            if "Forwarding from" in out.read():
+                return f"http://127.0.0.1:{local}"
+            if ended or time.time() >= deadline:
+                raise Failure(f"port-forward to {target} failed; is local port {local} free?")
+            time.sleep(0.1)
 
     def cancel_command(self, unit: str, task_id: str):
         # The token goes through a pipe so that it is never in a process's arguments.
