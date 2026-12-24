@@ -296,7 +296,11 @@
     $('admin').hidden = false;
     $('admin-passkey').hidden = !passkeys;
     if (passkeys) adminSection();
-    try { showStatus(await (await fetch('api/admin/status', { cache: 'no-store' })).json()); } catch { /* the section is shown without the status */ }
+    try {
+      const res = await fetch('api/admin/status', { cache: 'no-store' });
+      if (res.ok) showStatus(await res.json());
+      else say('admin-status', refusal(res.status));
+    } catch { /* the section is shown without the status */ }
   }
 
   async function accountPanel() {
