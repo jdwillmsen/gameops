@@ -190,7 +190,7 @@ func colourOfSight(blocks []Block, s Sight, spec Spec, p *palette) pixel {
 		}
 	}
 	level := 256
-	if b.Flags&Lava == 0 {
+	if b.Flags&Lava == 0 && spec.Style != Surface {
 		// Down to 60% at the bottom of the band.
 		depth := spec.Cut - s.Y
 		level = 256 - 102*min(max(depth, 0), spec.Thickness)/max(spec.Thickness, 1)

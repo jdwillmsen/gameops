@@ -32,6 +32,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/pack"
 	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/players"
 	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/render"
+	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/render/native"
 	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/roster"
 	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/server"
 	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/structures"
@@ -91,22 +92,13 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	mirrorDir := filepath.Join(cfg.DataDir, "mirror")
-	mapsDir := filepath.Join(cfg.DataDir, "maps")
+	renderer, mapsDir := newRenderer(cfg, logger)
 	for _, dir := range []string{mirrorDir, mapsDir} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
 	}
 
-	renderer := &render.Unmined{
-		Dir:             filepath.Join(cfg.DataDir, "tools", "unmined"),
-		URL:             cfg.UnminedURL,
-		SHA256:          cfg.UnminedSHA256,
-		HTTP:            &http.Client{Timeout: 10 * time.Minute},
-		Logger:          logger,
-		ChunkProcessors: cfg.ChunkProcessors,
-		NetherTopY:      cfg.NetherTopY,
-	}
 	status := &worker.Status{}
 	rendered := slices.Clone(render.Dimensions)
 	for _, level := range cfg.NetherLevels {
@@ -481,6 +473,35 @@ func startLive(ctx context.Context, cfg config.Config, logger *slog.Logger, wg *
 	return layer, seen
 }
 
+// mapRenderer draws the map and lists what it drew, which history keeps.
+type mapRenderer interface {
+	render.Renderer
+	history.Source
+}
+
+// newRenderer returns the configured renderer and the directory its maps go
+// in. Each has a directory of its own, so that going back to the other one
+// finds its map as it left it.
+func newRenderer(cfg config.Config, logger *slog.Logger) (mapRenderer, string) {
+	if cfg.Renderer == config.RendererNative {
+		return &native.Renderer{
+			WorkDir:    filepath.Join(cfg.DataDir, "native"),
+			Workers:    cfg.ChunkProcessors,
+			NetherTopY: cfg.NetherTopY,
+			Logger:     logger,
+		}, filepath.Join(cfg.DataDir, "maps-native")
+	}
+	return &render.Unmined{
+		Dir:             filepath.Join(cfg.DataDir, "tools", "unmined"),
+		URL:             cfg.UnminedURL,
+		SHA256:          cfg.UnminedSHA256,
+		HTTP:            &http.Client{Timeout: 10 * time.Minute},
+		Logger:          logger,
+		ChunkProcessors: cfg.ChunkProcessors,
+		NetherTopY:      cfg.NetherTopY,
+	}, filepath.Join(cfg.DataDir, "maps")
+}
+
 // openHistory opens the days the map has kept, to keep more from the tiles
 // in mapsDir. With history turned off it opens nothing and returns nil,
 // which is also what keeps the routes from being served. A day is kept
@@ -496,6 +517,9 @@ func openHistory(cfg config.Config, mapsDir string, renderer history.Source, mar
 	}
 	past.MapsDir, past.Source = mapsDir, renderer
 	past.Renderer = history.Stamp{SHA256: cfg.UnminedSHA256, NetherTopY: cfg.NetherTopY}
+	if cfg.Renderer == config.RendererNative {
+		past.Renderer.SHA256 = native.Version
+	}
 	if marked != nil {
 		past.Markers = marked.Scanned
 	}

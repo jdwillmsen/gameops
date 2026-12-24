@@ -261,6 +261,17 @@ and promoting it onto the live world — is in the `minecraft-fwb` chart's
 README in `jdw-deployments`, which is also where the claim and the server
 live.
 
+### The service's own renderer
+
+`RENDERER=native` draws the map with this service's own reader instead, in
+`internal/render/native`; `RENDERER=unmined`, the default, is the one above.
+It is not yet uNmINeD's equal: many block colours are estimates, the shading
+is simpler, and every render draws the whole map again. Its map is kept in
+`DATA_DIR/maps-native` and uNmINeD's stays where it is, so switching either
+way loses nothing. A first render with it starts from an empty map, and days
+kept by `history` say which renderer drew them. `backfill` draws with uNmINeD
+only and refuses to run with `RENDERER` set to anything else.
+
 ## Live layer
 
 Players and mobs are drawn where they are now, and move within a few

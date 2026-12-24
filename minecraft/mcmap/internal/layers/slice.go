@@ -21,6 +21,9 @@ const (
 	// the spaces are what stands out. A column open to the sky shows as the
 	// Cut would.
 	Floor
+	// Surface is the world seen from above with nothing cut away: the block
+	// Cut would show, not darkened for how far below the cut it is.
+	Surface
 )
 
 // Spec says what a cut of a dimension is.
@@ -49,7 +52,7 @@ func (s Spec) Valid() error {
 	if s.Thickness < 1 || s.Thickness > MaxY(s.Dim)-MinY(s.Dim)+1 {
 		return fmt.Errorf("thickness %d is not a band of %s", s.Thickness, s.Dim.Name())
 	}
-	if s.Style != Cut && s.Style != Floor {
+	if s.Style != Cut && s.Style != Floor && s.Style != Surface {
 		return fmt.Errorf("unknown style")
 	}
 	return nil
