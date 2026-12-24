@@ -135,10 +135,13 @@ export function initReplay(host) {
       canvas, warn: h('p', { className: 'rp-warn', role: 'status' }),
       events: h('ol', { className: 'rp-events', 'aria-label': 'Events at this moment' }),
       evHead: h('h3', { textContent: 'Events' }),
+      // The map's dots as a list, for anyone who cannot read the canvas.
+      where: h('ul', { className: 'rp-events', 'aria-label': 'Unit positions at this moment' }),
+      whereHead: h('h3', { textContent: 'Positions' }),
     };
     ui.bar = h('div', { className: 'rp-bar' }, windowSel, end, reload, unitSel);
     ui.transport = h('div', { className: 'rp-transport', role: 'group', 'aria-label': 'Playback' }, play, ...speeds, ui.clock);
-    const side = h('aside', { className: 'rp-side' }, ui.evHead, ui.events);
+    const side = h('aside', { className: 'rp-side' }, ui.evHead, ui.events, ui.whereHead, ui.where);
     root.replaceChildren(ui.title, ui.sum, ui.bar, ui.warn,
       h('div', { className: 'rp-body' }, h('div', { className: 'rp-stage' }, canvas, ui.transport, scrub), side));
   }
@@ -168,6 +171,8 @@ export function initReplay(host) {
         h('time', { textContent: clock(e.ms) }), ' ', h('b', { textContent: nameOf(e.unit) }), ` ${e.kind}`,
         e.pos ? ` at ${Math.round(e.pos.x)}, ${Math.round(e.pos.z)}` : ''))
       : [h('li', { className: 'rp-none', textContent: data.eventsError ? 'Unavailable.' : 'No events yet at this moment.' })]));
+    ui.where.replaceChildren(...frameAt(data.tracks, time).filter(p => !sel.unit || p.unit === sel.unit)
+      .map(p => h('li', { textContent: `${nameOf(p.unit)}: x ${Math.round(p.x)}, z ${Math.round(p.z)}` })));
     ui.canvas.setAttribute('aria-label', `Replay map at ${clock(time)}${phase ? `, ${phase}` : ''}. ${summary(data.tracks, data.events, data.since, data.until)}`);
     draw();
   }

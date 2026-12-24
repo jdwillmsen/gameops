@@ -19,6 +19,7 @@
 .rp-scrub { width: 100%; }
 .rp-clock { font: 12px ui-monospace, monospace; opacity: .9; margin-left: auto; }
 .rp-side { flex: 1 1 260px; max-width: 420px; min-width: 240px; }
+.rp input[type="datetime-local"]:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
 .rp-events { margin: 0; padding: 0; list-style: none; font: 12px ui-monospace, monospace; display: flex; flex-direction: column; gap: 3px; }
 .rp-events li { border-left: 3px solid var(--selected-border); padding-left: 6px; }
 .rp-events .sev-ok { border-color: var(--ok); }

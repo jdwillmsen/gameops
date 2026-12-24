@@ -78,11 +78,11 @@
   font-size: 10px;
   white-space: nowrap;
 }
-.dg-plain { color: var(--cc-muted); }
-.dg-info { color: var(--cc-series-1); }
-.dg-live { color: var(--cc-status-warning); }
-.dg-good { color: var(--cc-good-text); }
-.dg-critical { color: var(--cc-status-critical); }
+.dg-plain { color: var(--muted); }
+.dg-info { color: var(--link); }
+.dg-live { color: var(--warn); }
+.dg-good { color: var(--ok); }
+.dg-critical { color: var(--crit); }
 .dg-chip .dg-ico { flex: none; }
 
 .dg-note { margin: 0; font-size: 11px; color: var(--cc-status-warning); flex: 1 1 auto; min-width: 12em; }

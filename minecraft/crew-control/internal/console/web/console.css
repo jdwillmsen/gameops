@@ -181,6 +181,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .ev:hover { background: var(--raised); }
 .ev time { opacity: .6; flex: none; }
 .ev b { flex: none; min-width: 7em; }
+.ev b button { font-weight: inherit; }
 .ev.ok span { color: var(--ok); }
 .ev.warn span { color: var(--warn); }
 .ev.crit span { color: var(--crit); }

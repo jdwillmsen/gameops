@@ -212,7 +212,7 @@ export function initOps(host) {
     for (const id of pg.ids) {
       const tile = h('div', { className: 'tile' + (pg.live ? '' : ' card') });
       tile.dataset.unit = id;
-      if (pg.live) tile.append(h('iframe', { src: wallSrc(id, wallQuality()), title: id }));
+      if (pg.live) tile.append(h('iframe', { src: wallSrc(id, wallQuality()), title: id, tabIndex: -1 }));
       const cover = h('button', { type: 'button', className: 'cover', title: 'Focus this unit' });
       cover.setAttribute('aria-label', `Focus ${id}`);
       cover.addEventListener('click', () => host.focus(id));
@@ -285,7 +285,7 @@ export function initOps(host) {
       close.addEventListener('click', () => { pin = ''; renderPip(); });
       // The pinned tile is the one the viewer is watching closely, so it never
       // shares the wall's economy.
-      box.replaceChildren(h('iframe', { src: wallSrc(pin, 'high'), title: 'pinned ' + pin }), swap, h('div', { className: 'label' }), close);
+      box.replaceChildren(h('iframe', { src: wallSrc(pin, 'high'), title: 'pinned ' + pin, tabIndex: -1 }), swap, h('div', { className: 'label' }), close);
     }
     box.querySelector('.label').textContent = [`pin ${s.name || s.id}${roleSuffix(s)}  ${badge(s)}`, stateWords(alertsOf(s), underAttack(s))].filter(Boolean).join('  ');
     box.classList.toggle('crit', worst(alertsOf(s)) === 'crit');
@@ -320,7 +320,8 @@ export function initOps(host) {
   const feedView = createFeedView($('feed'), e => {
     const li = h('li', { className: `ev ${e.level}` },
       h('time', { textContent: timeText(e.at) }),
-      h('b', { textContent: e.name || e.unit }),
+      // A button so the keyboard can do what a click on the row does.
+      h('b', {}, h('button', { type: 'button', className: 'link', textContent: e.name || e.unit, title: `Focus ${e.name || e.unit}` })),
       h('span', { textContent: e.text }));
     li.addEventListener('click', () => host.focus(e.unit));
     return li;

@@ -56,7 +56,7 @@ export class Panel {
     this.dirty = false;
     this.legendSig = '';
 
-    this.svg = s('svg', { class: 'cc-svg', focusable: 'false' });
+    this.svg = s('svg', { class: 'cc-svg', focusable: 'false', 'aria-label': this.opts.title || kind });
     this.defs = s('defs');
     this.svg.append(this.defs);
     this.plotHost = h('div', { class: 'cc-plot' }, this.svg);

@@ -35,12 +35,12 @@
 .db-scroll { flex: 1; min-height: 0; overflow: auto; }
 .db-table table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .db-table th, .db-table td { text-align: left; padding: 3px 8px 3px 0; font-weight: normal; white-space: nowrap; }
-.db-table thead th { color: var(--cc-muted); font-size: 11px; }
+.db-table thead th { color: var(--cc-ink-2); font-size: 11px; }
 .db-table .cc-num { text-align: right; }
 .db-events { list-style: none; margin: 0; padding: 0; }
 .db-events li { padding: 3px 0; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
 .db-ago { color: var(--cc-muted); }
-.db-empty { color: var(--cc-muted); margin: 6px 0; }
+.db-empty { color: var(--cc-ink-2); margin: 6px 0; }
 .db-worlds-body { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 .db-worlds .db-chart { flex: none; }
 .db-delta { color: var(--cc-muted); font-size: 11px; }
