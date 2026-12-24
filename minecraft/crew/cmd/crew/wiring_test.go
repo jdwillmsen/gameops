@@ -547,6 +547,22 @@ func TestArriveAcknowledgesADimensionChange(t *testing.T) {
 	}
 }
 
+// A unit that dies in the End or the Nether is brought back by a dimension
+// change that opens no loading screen.
+func TestArriveOpensNoLoadingScreenTheServerDidNot(t *testing.T) {
+	w := &recordingWriter{}
+	if err := arrive(w, 7, &packet.ChangeDimension{Dimension: packet.DimensionOverworld}); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.sent) != 1 {
+		t.Fatalf("sent %d packets, want only the acknowledgement", len(w.sent))
+	}
+	done, ok := w.sent[0].(*packet.PlayerAction)
+	if !ok || done.ActionType != protocol.PlayerActionDimensionChangeDone || done.EntityRuntimeID != 7 {
+		t.Errorf("sent %+v", w.sent[0])
+	}
+}
+
 type recordingWriter struct{ sent []packet.Packet }
 
 func (w *recordingWriter) WritePacket(pk packet.Packet) error {
