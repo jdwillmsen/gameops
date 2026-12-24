@@ -330,7 +330,8 @@ func (p *Postgres) pruneOnce(ctx context.Context, before time.Time, limit int) (
 	// Ordered by id so the chunk is the oldest rows and the primary key
 	// answers it without a sort.
 	tag, err := p.pool.Exec(ctx, `DELETE FROM `+eventTable+` WHERE id IN (
-		SELECT id FROM `+eventTable+` WHERE at < $1 ORDER BY id LIMIT $2)`, before, limit)
+		SELECT id FROM `+eventTable+` WHERE at < $1 AND (kind <> $3 OR at < $4) ORDER BY id LIMIT $2)`,
+		before, limit, KindLifecycle, lifecycleCutoff(before))
 	// Unwrapped: prune.Run tells a timeout from other failures by the error.
 	return int(tag.RowsAffected()), err
 }
@@ -340,14 +341,18 @@ func (p *Postgres) dryRun(ctx context.Context, before time.Time, sample int) (Pr
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
 	var rep PruneReport
-	if err := p.pool.QueryRow(ctx, `SELECT count(*) FROM `+eventTable+` WHERE at < $1`, before).Scan(&rep.Total); err != nil {
+	keep := lifecycleCutoff(before)
+	if err := p.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE kind <> $2 OR at < $3),
+		count(*) FILTER (WHERE kind = $2 AND at >= $3) FROM `+eventTable+` WHERE at < $1`,
+		before, KindLifecycle, keep).Scan(&rep.Total, &rep.Exempted); err != nil {
 		return PruneReport{}, wrap(err)
 	}
 	if sample <= 0 || rep.Total == 0 {
 		return rep, nil
 	}
 	rows, err := p.pool.Query(ctx,
-		`SELECT `+columns(ext)+` FROM `+eventTable+` WHERE at < $1 ORDER BY at, id LIMIT $2`, before, sample)
+		`SELECT `+columns(ext)+` FROM `+eventTable+` WHERE at < $1 AND (kind <> $3 OR at < $4) ORDER BY at, id LIMIT $2`,
+		before, sample, KindLifecycle, keep)
 	if err != nil {
 		return PruneReport{}, wrap(err)
 	}

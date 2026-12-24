@@ -98,7 +98,7 @@ Not yet acted on: `server`, `level`, `world_db` (unit detail still reads `CREW_W
 - `POST /v1/jobs`: `{"kind":"plan","template":"parallel-demo"}` or `{"kind":"stock","place":"<id>","want":{"cobblestone":16}}`, 202 with the job, 422 when it cannot be planned; `GET /v1/jobs` (the last 50), `GET /v1/jobs/{id}`, `POST /v1/jobs/{id}/cancel` (409 while the scheduler holds it)
 - `GET /v1/places`: every place with its stock; `POST /v1/places` (`{"id","name","kind","box"}`, as in `CREW_PLACES`) adds or edits one, `POST /v1/places/delete` (`{"id"}`) removes one; seeded places answer 409. Chests units report get `chest-x-y-z` ids, which a request may only rename, never move or create. Moving a place or changing its kind, by request or by `CREW_PLACES`, drops its stock; a rename keeps it
 - `GET /v1/events?unit=&kind=&severity=&since=&until=&limit=&sort=asc|desc&cursor=<next>`: signed-in; the unit event history, newest first by default, every filter optional and exact, times RFC3339. Pages are keyset (`next` carries an `(at, id)` cursor, never an offset), at most 200 events each. Severity is ok, info, warn or crit; kinds are listed under Event history. Rows carry each unit's position, which is why the route is signed-in only
-- `POST /v1/events/prune` (`{"dry_run":true}` counts what would go and lists the oldest 100, `{}` deletes it): signed-in; the 30-day retention, answering `{"pruned","total","would"}`
+- `POST /v1/events/prune` (`{"dry_run":true}` counts what would go and lists the oldest 100, `{}` deletes it): signed-in; the 30-day retention (a year for `lifecycle` rows), answering `{"pruned","total","would"}`, and in a dry run `exempted`
 - `GET /v1/appearance`, `POST /v1/appearance`: signed-in; the operator's own saved theme choice (`theme`, `accent`, `size`, `motion`, `patterns`, the values in `web/kit/theme-boot.js`), kept in `appearance.json` under `DATA_DIR`. `GET` answers `{"appearance":null}` until one is saved. Signed out, the console does not call them. Signed in, the server's copy wins over the browser's, except that a change made in that browser which never reached the server is sent instead; the page is first painted from the browser's copy
 - `GET /v1/explorer/events`, `GET /v1/explorer/tail`, `GET /v1/explorer/views`, `POST /v1/explorer/views`, `POST /v1/explorer/views/delete`: signed-in; the event explorer (see [Event explorer](#event-explorer))
 - `GET /v1/insights`: the rule insights, firing first, each with rule id, unit (or `fleet`), severity, state, first-seen time and a sentence; signed-in sessions also get the evidence event ids. Held in memory, so a restart starts them afresh. See [Insights](#insights-explanations-and-capacity)
@@ -892,8 +892,11 @@ collapsed per unit:
 
 **Retention.** History is kept for 30 days, pruned at start and daily with the
 work queue, in chunks of 5,000 rows so no statement holds the whole backlog.
-`POST /v1/events/prune` with `{"dry_run":true}` counts the rows a pass would
-delete and lists the oldest 100, without deleting anything.
+`lifecycle` rows are kept for a year instead (`LifecycleRetention` in
+`internal/events`), so a retired unit stays queryable and its id stays
+tombstoned. `POST /v1/events/prune` with `{"dry_run":true}` counts the rows a
+pass would delete and lists the oldest 100, without deleting anything, and
+`exempted` counts the rows past 30 days that the longer retention keeps.
 
 The Postgres tests run when `CREW_PG_TEST_DSN` is set (the events tests apply V11 and V12
 and truncate `crew_event`, the alerts tests apply V13 and truncate `crew_alert`,

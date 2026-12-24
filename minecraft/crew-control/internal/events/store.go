@@ -123,13 +123,32 @@ type Page struct {
 	Next   *Cursor
 }
 
+// KindLifecycle is a unit's change into or out of service.
+const KindLifecycle = "lifecycle"
+
+// expired reports whether a prune of everything before the cutoff takes e.
+// The cutoff is the ordinary one; lifecycle rows are held that much longer.
+func expired(e Event, before time.Time) bool {
+	if e.Kind == KindLifecycle {
+		before = lifecycleCutoff(before)
+	}
+	return e.At.Before(before)
+}
+
+func lifecycleCutoff(before time.Time) time.Time {
+	return before.Add(MinRetention - LifecycleRetention)
+}
+
 // PruneReport says what a prune pass found. Total is every row that went (or,
 // in a dry run, would go). Would is a dry run's sample of them, oldest first,
 // bounded by the limit the caller chose; a real pass leaves it empty.
+// Exempted is a dry run's count of the rows old enough to go that are kept
+// for their longer retention.
 type PruneReport struct {
-	Pruned int
-	Total  int
-	Would  []Event
+	Pruned   int
+	Total    int
+	Would    []Event
+	Exempted int
 }
 
 // Scan reads q's pages until the stream ends or maxPages of them have been
@@ -157,7 +176,8 @@ type Store interface {
 	// Query returns one page. It never errors on an empty result; the page
 	// is simply over.
 	Query(ctx context.Context, q Query) (Page, error)
-	// Prune drops, or in a dry run only lists, events older than before.
+	// Prune drops, or in a dry run only lists, events older than before,
+	// except lifecycle rows still within LifecycleRetention.
 	Prune(ctx context.Context, before time.Time, sample int, dryRun bool) (PruneReport, error)
 }
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -271,6 +272,51 @@ func pgStore(t *testing.T) *Postgres {
 	}
 	return NewPostgres(pool)
 }
+
+func keepsLifecycleRows(t *testing.T, s Store) {
+	t.Helper()
+	now := time.Now()
+	row := func(unit, kind string, age time.Duration) Event {
+		return Event{Unit: unit, At: now.Add(-age), Kind: kind, Severity: SevInfo}
+	}
+	const day = 24 * time.Hour
+	if err := s.Append(ctx, []Event{
+		row("crew-01", KindLifecycle, 400*day),
+		row("crew-02", KindLifecycle, 364*day),
+		row("crew-03", KindLifecycle, 31*day),
+		row("crew-04", "died", 31*day),
+		row("crew-05", "died", day),
+		row("crew-06", KindLifecycle, day),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	units := func(es []Event) (out []string) {
+		for _, e := range es {
+			out = append(out, e.Unit)
+		}
+		slices.Sort(out)
+		return out
+	}
+
+	rep, err := s.Prune(ctx, now.Add(-MinRetention), 10, true)
+	if err != nil || rep.Total != 2 || rep.Exempted != 2 || rep.Pruned != 0 {
+		t.Fatalf("dry run: %+v, %v", rep, err)
+	}
+	if got := units(rep.Would); !slices.Equal(got, []string{"crew-01", "crew-04"}) {
+		t.Fatalf("would take %v", got)
+	}
+	rep, err = s.Prune(ctx, now.Add(-MinRetention), 0, false)
+	if err != nil || rep.Pruned != 2 {
+		t.Fatalf("prune: %+v, %v", rep, err)
+	}
+	if got := units(mustQuery(t, s, Query{})); !slices.Equal(got, []string{"crew-02", "crew-03", "crew-05", "crew-06"}) {
+		t.Fatalf("left %v", got)
+	}
+}
+
+func TestMemoryPruneKeepsLifecycleRows(t *testing.T) { keepsLifecycleRows(t, NewMemory()) }
+
+func TestPostgresPruneKeepsLifecycleRows(t *testing.T) { keepsLifecycleRows(t, pgStore(t)) }
 
 func TestPostgresStore(t *testing.T) {
 	pgStore(t)
