@@ -1330,15 +1330,21 @@ kbd, .keys code {
 .sheet.player .tile.low { border-color: var(--warn); }
 .sheet.player .tile.low strong, .sheet.player .tile .low-mark, .sheet.player .gauge.low, .sheet.player .warnings { color: var(--warn); }
 .sheet.player .low-mark { font-weight: 600; white-space: nowrap; }
+.sheet.player .tile .low-mark span { color: inherit; font-size: inherit; }
 .sheet.player .gauge.low .meter .fill { background: var(--warn); }
 .sheet.player .warnings { list-style: none; margin: 0.4rem 0; padding: var(--row-gap); border: 1px solid var(--warn); border-radius: var(--radius-m); overflow-wrap: anywhere; }
 .sheet.player summary { cursor: pointer; margin: 0.7rem 0 0.3rem; font-size: var(--caption); font-weight: 600; }
 .sheet.player .spark-title { margin: 0.7rem 0 0.2rem; font-size: var(--caption); line-height: var(--caption-lh); }
 .sheet.player .spark { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; }
 .sheet.player .spark-day { display: grid; grid-template-rows: 2.6rem auto; align-items: end; justify-items: stretch; }
-.sheet.player .spark-bar { display: block; min-height: 1px; background: var(--accent); }
+.sheet.player .spark-bar { display: block; background: var(--accent); }
+.sheet.player .spark-bar.some { min-height: 2px; }
+/* A background is dropped where the system forces its own colours. */
+@media (forced-colors: active) { .sheet.player .spark-bar { background: CanvasText; } }
 .sheet.player .spark-label { border-top: 1px solid var(--line); color: var(--dim); font-size: var(--caption); line-height: var(--caption-lh); text-align: center; }
 .data-grid tr.ranked { background: linear-gradient(to right, var(--accent-soft) var(--share), transparent var(--share)); }
+/* This theme's wash is solid, so its bar runs under the words and not behind them. */
+:root[data-theme="contrast"] .data-grid tr.ranked { background: linear-gradient(to right, var(--accent-soft) var(--share), transparent var(--share)) bottom / 100% 3px no-repeat; }
 /* A table that sorts and pages: its headings stay put while it scrolls. */
 .data-filter { width: 100%; margin: 0 0 0.3rem; }
 .data-scroll { max-height: 20rem; overflow: auto; }
