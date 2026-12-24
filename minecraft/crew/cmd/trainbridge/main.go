@@ -139,7 +139,7 @@ func parse(args []string, errOut io.Writer) (*bridge, error) {
 	squadB := fs.String("squad-b", "", "lab squad id of the --team-b units, when it differs from --squad; a duel needs two squads")
 	opponent := fs.String("opponent-profile", "", "profile JSON the duel opponent uses (default the shipped behaviour)")
 	warriors := fs.String("warriors", "Rusty,Slate,Tinder", "comma-separated warriors for mob scenarios")
-	warriorKits := fs.String("warrior-kits", "", "comma-separated catalog kits, one per --warriors name")
+	warriorKits := fs.String("warrior-kits", "", "comma-separated catalog kits, one per --warriors name; CLEARS those inventories, t5 or t6, squad warriors only")
 	crew := fs.String("crew-names", strings.Join(arena.DefaultCrewNames, ","), "players allowed online during a fight")
 	duelists := fs.String("duelists-allow", strings.Join(arena.DefaultDuelists, ","), "units a duel may clear and teleport; says nothing about who may be online")
 	teamA := fs.String("team-a", "", "duel team that fights with the candidate profile")

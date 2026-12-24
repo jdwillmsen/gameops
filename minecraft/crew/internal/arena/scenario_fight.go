@@ -106,7 +106,7 @@ func (f *ScenarioFight) validate() error {
 			return err
 		}
 	}
-	return ValidateWarriorKits(f.Warriors, f.WarriorKits)
+	return (&Director{Warriors: f.Warriors, WarriorKits: f.WarriorKits}).validateKitting()
 }
 
 // Run checks the server is crew-only, loads the arena, fights the scenario
