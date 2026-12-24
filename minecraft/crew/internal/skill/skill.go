@@ -61,6 +61,9 @@ type Actuator interface {
 	// Craft makes times crafts of an item and waits for the server's
 	// answer, so it blocks the step for the moment the answer takes.
 	Craft(item string, times int) (int, error)
+	// Leap is the record of a jump over a gap. It belongs to the body, not to
+	// whatever is walking it, so a wrapper passes it through.
+	Leap() *act.Leap
 }
 
 type Skill interface {

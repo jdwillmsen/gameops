@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
+	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
@@ -269,5 +270,48 @@ func TestAMissedLeapIsCountedAcrossNewNavigators(t *testing.T) {
 	}
 	if err == nil || !strings.Contains(err.Error(), "missed a jump 3 times") {
 		t.Errorf("err %v, at %v", err, r.Pose().Feet)
+	}
+}
+
+// A skill may step its walk through a wrapper, which must not hide the jump.
+func TestALeapWalkedThroughAWrapperSurvivesANewNavigator(t *testing.T) {
+	for n := 1; n < 60; n++ {
+		w := platforms(3)
+		r := newRig(t, w, feetAt(10, 4, 3))
+		walk := func() Skill { return NewNavigate(w, r.self, protocol.BlockPos{10, 4, 10}, 0.8) }
+		nav, lowest := walk(), float32(4)
+		r.onTick = func() { lowest = min(lowest, r.Pose().Feet.Y()) }
+		var st Status
+		for i := 0; i < 600; i++ {
+			if i == n {
+				for FlyOn(r) {
+				}
+				nav = walk()
+			}
+			if st, _ = nav.Step(context.Background(), softStep{Actuator: r, world: w}); st != Running {
+				break
+			}
+		}
+		if st != Done || lowest < 3.99 {
+			t.Errorf("interrupted at tick %d: status %v, lowest %v, at %v", n, st, lowest, r.Pose().Feet)
+		}
+	}
+}
+
+// A jump the unit did not get to finish was not missed.
+func TestAServerMoveOrADeathForgetsTheLeap(t *testing.T) {
+	for name, interrupt := range map[string]func(*rig){
+		"death": func(r *rig) { r.Actuator.Died() },
+		"teleport": func(r *rig) {
+			r.Actuator.Apply(&packet.MovePlayer{EntityRuntimeID: 1, Position: mgl32.Vec3{10.5, 2.62, 4.5}, Mode: packet.MoveModeTeleport})
+		},
+	} {
+		r := newRig(t, platforms(3), feetAt(10, 4, 3))
+		j := r.Leap()
+		j.Under, j.To, j.FromY = true, protocol.BlockPos{10, 4, 8}, 4
+		interrupt(r)
+		if j.Under || j.Fell || len(j.Missed) != 0 {
+			t.Errorf("%s: record %+v", name, *j)
+		}
 	}
 }

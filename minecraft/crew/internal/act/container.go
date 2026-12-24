@@ -356,6 +356,7 @@ func (a *Actuator) Died() {
 	a.slotUse = [hotbarSlots]uint64{}
 	a.move = 0
 	a.crafts = newCraftState()
+	a.leap.drop()
 }
 
 func (a *Actuator) applyContainerLocked(pk packet.Packet) {
