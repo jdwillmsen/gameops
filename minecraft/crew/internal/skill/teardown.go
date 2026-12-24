@@ -250,7 +250,10 @@ func (t *Teardown) blocked(a Actuator, idle act.Input) (Status, error) {
 		// What a climb left down a hole only makes the hole shallower, and
 		// held on to it would fill the record until nothing more could be
 		// climbed or built.
-		if !slices.Contains(scaffoldBlocks, t.cur.Name) && t.cur.Pos[1] < cellOf(a.Pose().Feet).Y() {
+		// A block the world has not shown may be the very one underfoot, still
+		// loading, so only one seen standing is let go.
+		name, known := t.world.Block(protocol.BlockPos{t.cur.Pos[0], t.cur.Pos[1], t.cur.Pos[2]})
+		if known && name == t.cur.Name && !slices.Contains(scaffoldBlocks, name) && t.cur.Pos[1] < cellOf(a.Pose().Feet).Y() {
 			t.busy = false
 			if err := t.journal.Remove(t.cur); err != nil {
 				return Failed, err

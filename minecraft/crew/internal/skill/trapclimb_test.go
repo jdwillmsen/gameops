@@ -134,3 +134,21 @@ func TestUnitOnATallPillarInTheOpenBreaksItDownUnderItself(t *testing.T) {
 		t.Errorf("unit at y %v with %d blocks standing", y, w.count("cobblestone"))
 	}
 }
+
+// A unit that has just joined may be on its pillar before the chunk is.
+func TestTeardownKeepsTheRecordOfAClimbItCannotSeeYet(t *testing.T) {
+	j := emptyJournal(t)
+	for y := int32(1); y <= 3; y++ {
+		if err := j.Add(0, [3]int32{6, y, 6}, "cobblestone"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := simWorld{}
+	r := newRig(t, w, feetAt(6, 4, 6))
+
+	st, _ := r.run(NewTeardown(w, r.self, j), 4000)
+
+	if n := len(j.Standing(0)); st != Failed || n != 3 {
+		t.Errorf("status %v with %d still recorded, want the cleanup to fail and keep all 3", st, n)
+	}
+}
