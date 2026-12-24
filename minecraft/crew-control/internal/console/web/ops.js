@@ -4,7 +4,7 @@ import { h } from '/static/kit/dom.js';
 // the focused camera; this file owns everything that scales with the fleet.
 import { MODES, wallSrc, badge, nextMode } from '/static/state.js';
 import {
-  alertsOf, worst, counts, taskLine, effectChips, worldChips, underAttack, sortUnits, step, nextAlerted, gridFor, pageOf, ALL, budgetLabel, budgetsFor,
+  alertsOf, worst, stateWords, counts, taskLine, effectChips, worldChips, underAttack, sortUnits, step, nextAlerted, gridFor, pageOf, ALL, budgetLabel, budgetsFor,
   mergeEvents, filterEvents, isToast, ago, project, nearest, rankItems, KEYS,
 } from '/static/fleet.js';
 import { createFeedView, perFrame, timeText } from '/static/feedview.js';
@@ -251,7 +251,7 @@ export function initOps(host) {
       tile.classList.toggle('attacked', underAttack(s));
       tile.classList.toggle('crit', worst(al) === 'crit');
       tile.classList.toggle('warn', worst(al) === 'warn');
-      tile.querySelector('.label').textContent = `${s.name || s.id}${roleSuffix(s)}  ${badge(s)}`;
+      tile.querySelector('.label').textContent = [`${s.name || s.id}${roleSuffix(s)}  ${badge(s)}`, stateWords(al, underAttack(s))].filter(Boolean).join('  ');
       tile.querySelector('.fx').replaceChildren(...[...worldChips(s), ...effectChips(s)].map(c => h('span', { className: 'fxchip' + (c.harmful ? ' bad' : ''), textContent: c.label })));
       const info = tile.querySelector('.info');
       if (tile.classList.contains('card')) {
@@ -286,7 +286,7 @@ export function initOps(host) {
       // shares the wall's economy.
       box.replaceChildren(h('iframe', { src: wallSrc(pin, 'high'), title: 'pinned ' + pin }), swap, h('div', { className: 'label' }), close);
     }
-    box.querySelector('.label').textContent = `pin ${s.name || s.id}${roleSuffix(s)}  ${badge(s)}`;
+    box.querySelector('.label').textContent = [`pin ${s.name || s.id}${roleSuffix(s)}  ${badge(s)}`, stateWords(alertsOf(s), underAttack(s))].filter(Boolean).join('  ');
     box.classList.toggle('crit', worst(alertsOf(s)) === 'crit');
   }
 
@@ -383,7 +383,7 @@ export function initOps(host) {
       ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - Math.sin(a) * 10, p.y + Math.cos(a) * 10); ctx.stroke();
       ctx.fillStyle = '#c8d4c8';
-      ctx.fillText(s.name || s.id, p.x + 8, p.y - 6);
+      ctx.fillText(`${s.name || s.id}${{ crit: ' !!', warn: ' !' }[lvl] || ''}`, p.x + 8, p.y - 6);
     }
   }
 

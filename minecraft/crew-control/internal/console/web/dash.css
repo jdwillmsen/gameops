@@ -14,7 +14,7 @@
 .db-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; flex: none; }
 .db-group { display: inline-flex; gap: 4px; }
 .db-spacer { flex: 1; }
-.db-sel, .db-name { font: inherit; color: inherit; background: #151815; border: 1px solid var(--line); border-radius: 4px; padding: 3px 6px; }
+.db-sel, .db-name { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 3px 6px; }
 .db-name { width: 160px; }
 .db-edit { padding: 6px 8px; border: 1px dashed var(--line); border-radius: 6px; }
 .db-edit[hidden] { display: none; }

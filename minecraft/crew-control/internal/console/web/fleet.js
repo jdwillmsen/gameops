@@ -49,6 +49,11 @@ export const underAttack = s => Boolean(s && s.online && s.under_attack === true
 
 export const worst = alerts => (alerts.some(a => a.level === 'crit') ? 'crit' : alerts.length ? 'warn' : '');
 
+// Alert level and attack are also drawn as colour; this is their word form.
+export const stateWords = (alerts, attacked) => [
+  { crit: '! critical', warn: '! warning' }[worst(alerts)], attacked && 'under attack',
+].filter(Boolean).join(', ');
+
 export function counts(list) {
   const c = { total: list.length, online: 0, working: 0, idle: 0, dead: 0, offline: 0, alerts: 0 };
   for (const s of list) {

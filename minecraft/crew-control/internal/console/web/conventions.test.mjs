@@ -18,12 +18,15 @@ test('no view defines its own element builder; they use kit/dom.js', () => {
   assert.deepEqual(views.filter(f => own.test(read(f))), []);
 });
 
-// These values are the :root tokens in console.css, which themes override; a
-// literal copy in a view stylesheet would ignore the theme.
-test('view stylesheets use the colour tokens instead of repeating their values', () => {
-  const sheets = [...files('.', '.css', f => f === 'console.css'), 'graph/graph.css', 'graph/ledger.css', ...files('kit', '.css')];
-  const literal = /#(?:111|1b1b1b|ddd|333|6fd08c|f0b040|ff5d5d|5fd0ff|2a2f2c)\b(?![0-9a-f])/i;
-  assert.deepEqual(sheets.filter(f => literal.test(read(f))), []);
+// Themes restate the tokens, so a colour written anywhere else would not follow
+// them. Charts keep their own validated tokens in charts.css.
+test('view stylesheets take every colour from a token', () => {
+  const sheets = [...files('.', '.css'), 'graph/graph.css', 'graph/ledger.css', ...files('kit', '.css')];
+  const literals = f => read(f)
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/--[\w-]+\s*:[^;{}]*/g, '')
+    .match(/[:,( ]#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])[^{}\n]*[;}]|(?:rgba?|hsla?)\(/gi) || [];
+  assert.deepEqual(sheets.flatMap(f => literals(f).map(l => `${f} ${l}`)), []);
 });
 
 // confirmDialog returns a Promise, which is always truthy: a call site that

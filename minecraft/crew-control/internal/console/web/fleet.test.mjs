@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { alertsOf, counts, taskLine, sortUnits, step, nextAlerted, gridFor, pageOf, mergeEvents, filterEvents, ago, project, nearest, fuzzy, rankItems, worst, budgetsFor, budgetLabel, effectChips, worldChips, underAttack } from './fleet.js';
+import { alertsOf, counts, taskLine, sortUnits, step, nextAlerted, gridFor, pageOf, mergeEvents, filterEvents, ago, project, nearest, fuzzy, rankItems, worst, stateWords, budgetsFor, budgetLabel, effectChips, worldChips, underAttack } from './fleet.js';
 
 const u = (id, extra = {}) => ({ id, name: id, online: true, dead: false, health: 20, hunger: 20, task: null, ...extra });
 
@@ -170,4 +170,10 @@ test('worldChips: a closed phase and rain, nothing for an offline unit', () => {
   assert.deepEqual(worldChips(u('a', { day_phase: 'teatime' })), []);
   assert.deepEqual(worldChips(u('a', { raining: 'yes' })), []);
   assert.deepEqual(worldChips(u('a', { online: false, day_phase: 'day' })), []);
+});
+
+test('alert level and attack have a word form, not only a colour', () => {
+  assert.equal(stateWords([], false), '');
+  assert.equal(stateWords([{ level: 'warn' }], false), '! warning');
+  assert.equal(stateWords([{ level: 'warn' }, { level: 'crit' }], true), '! critical, under attack');
 });

@@ -10,11 +10,11 @@
 .ins-table th:first-child, .ins-table td:first-child { text-align: left; }
 .ins-table tr.unsteady td { color: var(--warn); }
 .ins-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; max-height: 120px; overflow-y: auto; }
-.ins-row { padding: 2px 6px; border-left: 3px solid #555; }
-.ins-row.ins-crit.ins-firing { border-left-color: var(--crit, #d03b3b); }
+.ins-row { padding: 2px 6px; border-left: 3px solid var(--border-strong); }
+.ins-row.ins-crit.ins-firing { border-left-color: var(--crit); }
 .ins-row.ins-warn.ins-firing { border-left-color: var(--warn); }
 .ins-row.ins-resolved { opacity: .6; }
-.ins-badge { display: inline-block; padding: 0 5px; margin-right: 6px; border: 1px solid #555; border-radius: 3px; font-size: 11px; }
+.ins-badge { display: inline-block; padding: 0 5px; margin-right: 6px; border: 1px solid var(--border-strong); border-radius: 3px; font-size: 11px; }
 .ins-rule { margin-left: 6px; opacity: .8; }
 .ins-ask { margin-left: 6px; }
 .ins-none { opacity: .7; }
@@ -23,5 +23,5 @@
 .why-row { padding: 3px 0; }
 .why-unexplained .why-text { color: var(--warn); }
 .why-chain { opacity: .75; font-size: 11px; }
-.why-badge { font-size: 11px; padding: 0 5px; border: 1px solid #555; border-radius: 3px; }
-.dt-why { position: absolute; left: 0; right: 0; bottom: 0; max-height: 40%; overflow-y: auto; padding: 6px 12px; background: #181818; border-top: 1px solid var(--border); font: 13px ui-monospace, 'SF Mono', Menlo, Consolas, monospace; color: var(--text); z-index: 2; }
+.why-badge { font-size: 11px; padding: 0 5px; border: 1px solid var(--border-strong); border-radius: 3px; }
+.dt-why { position: absolute; left: 0; right: 0; bottom: 0; max-height: 40%; overflow-y: auto; padding: 6px 12px; background: var(--raised); border-top: 1px solid var(--border); font: 13px ui-monospace, 'SF Mono', Menlo, Consolas, monospace; color: var(--text); z-index: 2; }

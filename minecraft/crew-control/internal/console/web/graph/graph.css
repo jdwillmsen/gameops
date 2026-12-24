@@ -30,7 +30,7 @@
   color: inherit;
 }
 .jv-row:hover { background: var(--cc-grid); }
-.jv-row[aria-pressed="true"] { background: #1d3050; }
+.jv-row[aria-pressed="true"] { background: var(--current); }
 .jv-row-main { display: flex; gap: 8px; align-items: center; }
 .jv-row-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .jv-reason { font-size: 11px; color: var(--cc-status-warning); }
@@ -165,7 +165,7 @@
     width: auto;
     border-left: 0;
     border-top: 1px solid var(--cc-grid);
-    box-shadow: 0 -4px 14px rgba(0, 0, 0, .5);
+    box-shadow: 0 -4px 14px var(--shadow);
     z-index: 50;
   }
 }
