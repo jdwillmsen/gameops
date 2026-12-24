@@ -14,7 +14,7 @@ import (
 )
 
 // fallbackCap bounds the memory held while the database is away. It is a
-// little under an hour of a busy fleet after idle polls are rolled up; an
+// little under an hour of a busy fleet after short hauls are rolled up; an
 // outage longer than that loses its oldest events, which the log says.
 const fallbackCap = 20000
 

@@ -1,6 +1,7 @@
 package insight
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -241,6 +242,13 @@ func TestThroughputCountsRollUps(t *testing.T) {
 		e := g.ev("u", m.Add(time.Second), unitlog.KindTaskRollup, "")
 		e.Count = 25
 		es = append(es, e)
+	}
+	dip := slices.Clone(es)
+	for i := len(dip) - cfg.RecentMinutes; i < len(dip); i++ {
+		dip[i].Count = 24
+	}
+	if f := Throughput(cfg, end.Add(storeLag), "u", dip); f != nil {
+		t.Fatalf("one haul a minute fewer raised %+v", f)
 	}
 	// The minute that just ended has not reached the store yet.
 	if f := Throughput(cfg, end.Add(time.Second), "u", es[:len(es)-1]); f != nil {

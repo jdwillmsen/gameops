@@ -213,6 +213,8 @@ func perMinute(es []unitlog.Event, end time.Time, n int) []float64 {
 // tasks, written as the minute ends, is in the store.
 const storeLag = 5 * time.Second
 
+const sigmaFloorRate = 0.1
+
 // Throughput is R2: an EWMA control chart on the unit's own completions per
 // minute, against its own recent past. It reports only a drop, and gives no
 // verdict until the unit has MinSamples minutes of history. es must be one
@@ -243,7 +245,9 @@ func Throughput(cfg Config, now time.Time, unit string, es []unitlog.Event) *Fin
 		return nil
 	}
 	med := median(base)
-	sigma := math.Max(madScale*mad(base, med), cfg.SigmaFloor)
+	// The relative floor keeps a very steady, high-rate unit from raising a
+	// drop of one task a minute; at low rates the absolute floor is larger.
+	sigma := math.Max(madScale*mad(base, med), math.Max(cfg.SigmaFloor, sigmaFloorRate*med))
 	z := med
 	rec := perMinute(es, end, cfg.RecentMinutes)
 	for _, x := range rec {

@@ -54,7 +54,7 @@ func sel(unit string, fixed ...string) string {
 }
 
 var queries = map[string]query{
-	// Tasks finished per minute, idle polls left out.
+	// Tasks finished per minute.
 	"throughput": {true, func(u, w string) string {
 		return fmt.Sprintf(`60 * sum by (unit) (rate(crew_fleet_tasks_finished_total%s[%s]))`, sel(u, `outcome="done"`), w)
 	}},

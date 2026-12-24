@@ -62,8 +62,7 @@ type Event struct {
 	Task string
 	// Duration is how long the task ran; zero when unknown.
 	Duration time.Duration
-	// Idle marks a roll-up of idle polling, which is not work.
-	// Count is how many idle polls a roll-up stands for.
+	// Count is how many tasks a roll-up stands for.
 	Count int
 	// Anchor is a coarse, coordinate-free position fingerprint that is equal
 	// when a unit has not moved; empty when unknown.
@@ -131,8 +130,10 @@ type payload struct {
 	Cause      int64  `json:"cause_ref"`
 	Template   string `json:"template"`
 	DurationMS int64  `json:"duration_ms"`
-	Count      int    `json:"count"`
-	Anchor     string `json:"anchor"`
+	// TotalMS is a roll-up's run time, read when the store has no duration column.
+	TotalMS int64  `json:"total_ms"`
+	Count   int    `json:"count"`
+	Anchor  string `json:"anchor"`
 	// Task holds an id that is not a UUID, which the row's task_id cannot.
 	Task  string `json:"task"`
 	World string `json:"world"`
@@ -155,6 +156,9 @@ func From(e events.Event) Event {
 	ms := p.DurationMS
 	if e.DurationMS != nil {
 		ms = int64(*e.DurationMS)
+	}
+	if ms == 0 {
+		ms = p.TotalMS
 	}
 	task := taskOf(e)
 	if task == "" {

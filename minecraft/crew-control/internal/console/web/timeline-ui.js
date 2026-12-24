@@ -328,7 +328,7 @@ export function initTimeline(host) {
     if (d.kind === 'mark') return `${it.unit} · ${MARK_WORD[it.kind]} · ${clock(it.t, true)}`;
     if (d.kind === 'span') return `${it.unit} · ${it.kind} · ${clock(it.start, true)} for ${duration(it.end - it.start)}`;
     const word = OUTCOME_WORD[it.outcome] || it.outcome;
-    const count = it.count ? ` · ${it.count} short tasks` : '';
+    const count = it.count ? ` · ${it.count} short task${it.count === 1 ? '' : 's'}` : '';
     return `${it.unit} · ${it.template || 'task'} · ${word} · ${clock(it.start, true)}${it.outcome === 'running' ? '' : ` for ${duration(it.end - it.start)}`}${count}`;
   }
 
