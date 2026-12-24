@@ -41,7 +41,7 @@
   ],
   "materials": [
     {
-      "item": "carrots",
+      "item": "carrot",
       "count": 42
     },
     {
@@ -57,7 +57,7 @@
       "count": 4
     },
     {
-      "item": "water",
+      "item": "water_bucket",
       "count": 7
     }
   ]

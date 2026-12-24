@@ -402,3 +402,16 @@ func TestMoveFromTheMainInventoryGoesThroughTheOpenScreen(t *testing.T) {
 		t.Error("the inventory screen was left open")
 	}
 }
+
+func TestAPlacementThatCannotGoAheadOpensNoScreen(t *testing.T) {
+	target := protocol.BlockPos{2, 1, 2}
+	world := stoneBelow(target)
+	world.names[target] = "stone"
+	a, s := newPlacer(world, mgl32.Vec3{1.5, 1, 2.5}, 20, cobbleInstance(16, 9))
+	if err := a.PlaceBlock(target, "cobblestone"); !errors.Is(err, ErrOccupied) {
+		t.Fatalf("err = %v, want ErrOccupied", err)
+	}
+	if len(s.got) != 0 {
+		t.Errorf("sent %d packets for a placement that could not go ahead", len(s.got))
+	}
+}

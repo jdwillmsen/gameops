@@ -99,23 +99,20 @@ func (a *Actuator) PlaceBlock(target protocol.BlockPos, item string) error {
 	if err := a.stockCreative(item); err != nil {
 		return err
 	}
+	// Checked before the screen is opened, so an attempt that cannot place
+	// opens nothing, and again after: the world moves while it opens.
+	a.mu.Lock()
+	_, _, _, _, err := a.placementLocked(target)
+	a.mu.Unlock()
+	if err != nil {
+		return err
+	}
 	defer a.screenForMove(item)()
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	w, ok := a.solid.(BlockWorld)
-	if !ok {
-		return errNoBlockWorld
-	}
-	if name, known := w.Block(target); !known || !replaceable(name) {
-		return ErrOccupied
-	}
-	eye := a.pose.Feet.Add(mgl32.Vec3{0, eyeHeight, 0})
-	if centre(target).Sub(eye).Len() > placeReach {
-		return ErrOutOfReach
-	}
-	against, face, hit, hash, ok := a.support(target, eye, w)
-	if !ok {
-		return ErrNoSupport
+	against, face, hit, hash, err := a.placementLocked(target)
+	if err != nil {
+		return err
 	}
 	slot, held, err := a.holdItem(item)
 	if err != nil {
@@ -123,7 +120,7 @@ func (a *Actuator) PlaceBlock(target protocol.BlockPos, item string) error {
 	}
 	// The transaction carries no rotation of its own; the look rides the
 	// next input the caller sends, so the pose is aimed here.
-	a.pose.Yaw, a.pose.Pitch = lookAt(eye, origin(against).Add(hit))
+	a.pose.Yaw, a.pose.Pitch = lookAt(a.pose.Feet.Add(mgl32.Vec3{0, eyeHeight, 0}), origin(against).Add(hit))
 	if err := a.w.WritePacket(&packet.MobEquipment{
 		EntityRuntimeID: a.runtimeID,
 		NewItem:         held,
@@ -133,6 +130,27 @@ func (a *Actuator) PlaceBlock(target protocol.BlockPos, item string) error {
 		return err
 	}
 	return a.useOnBlock(against, face, hit, slot, held, hash)
+}
+
+// placementLocked finds the block a placement into target would click, or why
+// there can be none.
+func (a *Actuator) placementLocked(target protocol.BlockPos) (against protocol.BlockPos, face int32, hit mgl32.Vec3, hash uint32, err error) {
+	w, ok := a.solid.(BlockWorld)
+	if !ok {
+		return against, 0, hit, 0, errNoBlockWorld
+	}
+	if name, known := w.Block(target); !known || !replaceable(name) {
+		return against, 0, hit, 0, ErrOccupied
+	}
+	eye := a.pose.Feet.Add(mgl32.Vec3{0, eyeHeight, 0})
+	if centre(target).Sub(eye).Len() > placeReach {
+		return against, 0, hit, 0, ErrOutOfReach
+	}
+	against, face, hit, hash, ok = a.support(target, eye, w)
+	if !ok {
+		return against, 0, hit, 0, ErrNoSupport
+	}
+	return against, face, hit, hash, nil
 }
 
 // stockCreative takes the item first when a creative unit holds none of it on
@@ -189,7 +207,8 @@ func (a *Actuator) moveNeededLocked(item string) bool {
 	}
 	for _, s := range a.inv[hotbarSlots:inventorySlots] {
 		if s.Stack.NetworkID == id && s.Stack.Count > 0 {
-			return true
+			_, _, room := a.hotbarDest(id, int(s.Stack.Count))
+			return room
 		}
 	}
 	return false

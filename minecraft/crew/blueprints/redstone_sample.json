@@ -44,20 +44,20 @@
       "count": 1
     },
     {
+      "item": "redstone",
+      "count": 1
+    },
+    {
       "item": "redstone_lamp",
       "count": 1
     },
     {
-      "item": "redstone_wire",
-      "count": 1
+      "item": "repeater",
+      "count": 2
     },
     {
       "item": "stone",
       "count": 5
-    },
-    {
-      "item": "unpowered_repeater",
-      "count": 2
     }
   ],
   "checks": [

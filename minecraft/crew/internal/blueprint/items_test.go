@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/blueprints"
-	"github.com/jdwillmsen/gameops/minecraft/crew/internal/place"
 )
 
 // serverItems are the item names a Bedrock 1.26.60.6 server accepted from a
@@ -18,20 +17,13 @@ var serverItems = strings.Fields(`
 	melon_seeds oak_fence oak_log oak_planks observer poppy pumpkin
 	pumpkin_seeds quartz_block red_concrete redstone redstone_lamp
 	redstone_torch repeater sea_lantern smooth_stone spruce_planks sticky_piston
-	stone stone_bricks torch wheat_seeds white_concrete wooden_door`)
-
-// noItem are blocks no held item places in one click on a dry site: water
-// comes from a bucket, and sugar cane stands only beside water.
-var noItem = map[string]bool{"water": true, "reeds": true}
+	stone stone_bricks sugar_cane torch water_bucket wheat_seeds white_concrete
+	wooden_door`)
 
 func TestEveryShippedBlockHasAnItemAChestCanHold(t *testing.T) {
 	known := map[string]bool{}
 	for _, item := range serverItems {
 		known[item] = true
-	}
-	table, err := place.Default()
-	if err != nil {
-		t.Fatal(err)
 	}
 	files, err := blueprints.Files.ReadDir(".")
 	if err != nil {
@@ -50,8 +42,13 @@ func TestEveryShippedBlockHasAnItemAChestCanHold(t *testing.T) {
 		if err := json.Unmarshal(raw, &b); err != nil {
 			t.Fatal(err)
 		}
+		for _, m := range b.Materials {
+			if !known[m.Item] {
+				t.Errorf("%s: materials lists %q, which is not an item the server has", f.Name(), m.Item)
+			}
+		}
 		for _, p := range b.Palette {
-			if p.Name == "air" || noItem[p.Name] {
+			if p.Name == "air" {
 				continue
 			}
 			seen++
@@ -59,12 +56,20 @@ func TestEveryShippedBlockHasAnItemAChestCanHold(t *testing.T) {
 			if !known[item] {
 				t.Errorf("%s: %s is placed with %q, which is not an item the server has", f.Name(), p.Name, item)
 			}
-			if block, ok := table.Blocks[p.Name]; ok && block.Item != "" && block.Item != "minecraft:"+item {
-				t.Errorf("%s: %s is placed with %q, but calibration placed it with %q", f.Name(), p.Name, item, block.Item)
-			}
 		}
 	}
 	if seen == 0 {
 		t.Fatal("no shipped blueprint was read")
+	}
+}
+
+func TestItemComesFromTheCalibrationTable(t *testing.T) {
+	for block, want := range map[string]string{
+		"potatoes": "potato", "beetroot": "beetroot_seeds", "unpowered_comparator": "comparator",
+		"redstone_wire": "redstone", "stone": "stone", "no_such_block": "no_such_block",
+	} {
+		if got := Item(block); got != want {
+			t.Errorf("Item(%q) = %q, want %q", block, got, want)
+		}
 	}
 }

@@ -93,7 +93,15 @@
       "count": 2
     },
     {
+      "item": "comparator",
+      "count": 3
+    },
+    {
       "item": "hopper",
+      "count": 3
+    },
+    {
+      "item": "redstone",
       "count": 3
     },
     {
@@ -105,20 +113,12 @@
       "count": 1
     },
     {
-      "item": "redstone_wire",
-      "count": 3
-    },
-    {
       "item": "smooth_stone",
       "count": 18
     },
     {
       "item": "stone_bricks",
       "count": 5
-    },
-    {
-      "item": "unpowered_comparator",
-      "count": 3
     }
   ],
   "stock": [

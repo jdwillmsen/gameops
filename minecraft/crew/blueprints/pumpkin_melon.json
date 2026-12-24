@@ -68,7 +68,7 @@
       "count": 4
     },
     {
-      "item": "melon_stem",
+      "item": "melon_seeds",
       "count": 7
     },
     {
@@ -80,7 +80,7 @@
       "count": 4
     },
     {
-      "item": "pumpkin_stem",
+      "item": "pumpkin_seeds",
       "count": 7
     },
     {
@@ -88,7 +88,7 @@
       "count": 2
     },
     {
-      "item": "water",
+      "item": "water_bucket",
       "count": 7
     }
   ]
