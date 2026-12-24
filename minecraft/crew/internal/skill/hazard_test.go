@@ -6,6 +6,7 @@ import (
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
 )
 
@@ -64,5 +65,41 @@ func TestNavigateGetsOutOfAHazardWithNoWayOn(t *testing.T) {
 		if f.X() > 9 && f.X() < 12 && f.Z() > 9 && f.Z() < 12 {
 			t.Errorf("%s: still in it at %v", name, f)
 		}
+	}
+}
+
+// Nothing beside a walled-off block can be walked to, but from in a hazard the
+// choice of where to stand still has to be what gets the unit out.
+func TestAStandCellIsStillChosenToGetOutOfAHazard(t *testing.T) {
+	w := flatWorld(24)
+	w.fill("lava", 9, 0, 9, 11, 0, 11)
+	w.fill("stone", 0, 1, 15, 23, 3, 15)
+	pose := act.Pose{Feet: feetAt(10, 1, 10), OnGround: true}
+	block := protocol.BlockPos{10, 1, 20}
+	for name, choose := range map[string]func(path.Blocks, protocol.BlockPos, act.Pose) (protocol.BlockPos, bool){
+		"under": standUnder, "level": standLevel,
+	} {
+		if c, ok := choose(w, block, pose); !ok {
+			t.Errorf("%s: no choice, so the unit stays in the lava", name)
+		} else if _, err := path.FindFromPos(w, pose.Feet.X(), pose.Feet.Y(), pose.Feet.Z(), c, 0); !errors.Is(err, path.ErrOnlyOut) {
+			t.Errorf("%s: %v: %v", name, c, err)
+		}
+	}
+}
+
+func TestAChestVisitAndAClimbStillWalkOutOfAHazard(t *testing.T) {
+	w := flatWorld(24)
+	w.fill("lava", 9, 0, 9, 11, 0, 11)
+	w.fill("stone", 0, 1, 15, 23, 3, 15)
+	rg := newRig(t, w, feetAt(10, 1, 10))
+	chest := protocol.BlockPos{10, 1, 20}
+	w.fill("chest", 10, 1, 20, 10, 1, 20)
+	var approach chestApproach
+	if nav, res := approach.pick(w, chest, rg.Pose()); nav == nil {
+		t.Errorf("chest: no walk, result %v", res)
+	}
+	c := &climber{world: w, self: rg.self, goal: protocol.BlockPos{10, 1, 20}}
+	if done, err := c.step(rg); !done || err != nil {
+		t.Errorf("climb: done %t, err %v; want the walk out to come first", done, err)
 	}
 }

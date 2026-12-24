@@ -146,12 +146,7 @@ func standLevel(world path.Blocks, t protocol.BlockPos, pose act.Pose) (protocol
 	slices.SortFunc(found, func(p, q protocol.BlockPos) int {
 		return cmp.Compare(centre(p).Sub(pose.Feet).LenSqr(), centre(q).Sub(pose.Feet).LenSqr())
 	})
-	for _, c := range found[:min(len(found), 8)] {
-		if _, err := path.FindFromPos(world, pose.Feet.X(), pose.Feet.Y(), pose.Feet.Z(), c, 0); err == nil {
-			return c, true
-		}
-	}
-	return protocol.BlockPos{}, false
+	return firstWalkable(world, pose, found[:min(len(found), 8)])
 }
 
 // maxWaits bounds how often a cell waits for the cell it is clicked against.

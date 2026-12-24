@@ -278,6 +278,7 @@ func (t *Teardown) helperFor(a Actuator, pos protocol.BlockPos, pose act.Pose) *
 	if _, ok := t.supply(); s.Creative || ok {
 		limit = pillarMax
 	}
+	var out *reclimb
 	for dx := int32(-1); dx <= 1; dx++ {
 		for dz := int32(-1); dz <= 1; dz++ {
 			if dx == 0 && dz == 0 {
@@ -296,13 +297,16 @@ func (t *Teardown) helperFor(a Actuator, pos protocol.BlockPos, pose act.Pose) *
 					break
 				}
 				if _, err := path.FindFromPos(t.world, pose.Feet.X(), pose.Feet.Y(), pose.Feet.Z(), base, 0); err != nil {
+					if out == nil && errors.Is(err, path.ErrOnlyOut) {
+						out = &reclimb{base: base, height: h}
+					}
 					break
 				}
 				return &reclimb{base: base, height: h}
 			}
 		}
 	}
-	return nil
+	return out
 }
 
 func clearAbove(world path.Blocks, base protocol.BlockPos, h int) bool {
@@ -425,10 +429,25 @@ func standUnder(world path.Blocks, t protocol.BlockPos, pose act.Pose) (protocol
 		return cmp.Compare(centre(p).Sub(pose.Feet).LenSqr(), centre(q).Sub(pose.Feet).LenSqr())
 	})
 	// The nearest spot may be the far side of a wall from the unit.
-	for _, c := range found[:min(len(found), standPaths)] {
-		if _, err := path.FindFromPos(world, pose.Feet.X(), pose.Feet.Y(), pose.Feet.Z(), c, 0); err == nil {
+	return firstWalkable(world, pose, found[:min(len(found), standPaths)])
+}
+
+// firstWalkable is the first of cells the unit can walk to. A unit caught in a
+// hazard with a way to none gets the first all the same: the walk to it is what
+// takes the unit out, and fails from there.
+func firstWalkable(world path.Blocks, pose act.Pose, cells []protocol.BlockPos) (protocol.BlockPos, bool) {
+	var out *protocol.BlockPos
+	for _, c := range cells {
+		_, err := path.FindFromPos(world, pose.Feet.X(), pose.Feet.Y(), pose.Feet.Z(), c, 0)
+		if err == nil {
 			return c, true
 		}
+		if out == nil && errors.Is(err, path.ErrOnlyOut) {
+			out = &c
+		}
+	}
+	if out != nil {
+		return *out, true
 	}
 	return protocol.BlockPos{}, false
 }

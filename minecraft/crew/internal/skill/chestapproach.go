@@ -114,6 +114,7 @@ func (c *chestApproach) pick(world ChestWorld, chest protocol.BlockPos, p act.Po
 		return nil, approachNone
 	}
 	probed := 0
+	var out *protocol.BlockPos
 	for _, cell := range cands {
 		if c.failed[cell] {
 			continue
@@ -123,10 +124,18 @@ func (c *chestApproach) pick(world ChestWorld, chest protocol.BlockPos, p act.Po
 		}
 		if _, err := path.FindFromPos(world, p.Feet.X(), p.Feet.Y(), p.Feet.Z(), cell, 0); err != nil {
 			c.lastErr = err
+			if out == nil && errors.Is(err, path.ErrOnlyOut) {
+				out = &cell
+			}
 			continue
 		}
 		c.cell = cell
 		return newNavigator(world, cell, arriveSlack), approachWalk
+	}
+	// With no way to any, a unit in a hazard still walks out of it.
+	if out != nil {
+		c.cell = *out
+		return newNavigator(world, *out, arriveSlack), approachWalk
 	}
 	if c.retries >= chestRetries {
 		return nil, approachGiveUp

@@ -248,16 +248,28 @@ func (b *Build) choosePillar(a Actuator, pending []int) (pillarChoice, bool) {
 		}
 	}
 	// Walking about up there is for what no pillar reaches by itself.
+	var out *pillarChoice
 	for _, found := range [][]pillarChoice{direct, walked} {
-		if c, ok := b.reachable(pose, found); ok {
+		c, ok, caught := b.reachable(pose, found)
+		if ok {
 			return c, true
 		}
+		if out == nil && caught {
+			out = &c
+		}
+	}
+	// Walking to a pillar is what takes a unit out of a hazard with no way to
+	// any.
+	if out != nil {
+		return *out, true
 	}
 	return pillarChoice{}, false
 }
 
-// reachable is the best of the choices whose pillar can be walked to.
-func (b *Build) reachable(pose act.Pose, found []pillarChoice) (pillarChoice, bool) {
+// reachable is the best of the choices whose pillar can be walked to. With
+// none, caught says the choice returned is one that a unit in a hazard gets out
+// by walking towards.
+func (b *Build) reachable(pose act.Pose, found []pillarChoice) (best pillarChoice, ok, caught bool) {
 	slices.SortStableFunc(found, func(p, q pillarChoice) int {
 		if n := len(q.cells) - len(p.cells); n != 0 {
 			return n
@@ -279,11 +291,14 @@ func (b *Build) reachable(pose act.Pose, found []pillarChoice) (pillarChoice, bo
 		searched[c.base] = true
 		levels[c.base.Y()]++
 		if _, err := path.FindFromPos(b.world, pose.Feet.X(), pose.Feet.Y(), pose.Feet.Z(), c.base, 0); err != nil {
+			if !caught && errors.Is(err, path.ErrOnlyOut) {
+				best, caught = c, true
+			}
 			continue
 		}
-		return c, true
+		return c, true, false
 	}
-	return pillarChoice{}, false
+	return best, false, caught
 }
 
 // ledge is a spot on the structure, walked to on the level from a pillar's

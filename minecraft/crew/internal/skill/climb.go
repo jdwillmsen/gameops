@@ -64,7 +64,8 @@ func (c *climber) step(a Actuator) (done bool, err error) {
 			if c.built >= c.height && p.OnGround {
 				return true, nil
 			}
-		} else if _, e := path.FindFromPos(c.world, p.Feet.X(), p.Feet.Y(), p.Feet.Z(), c.goal, 0); e == nil {
+		} else if _, e := path.FindFromPos(c.world, p.Feet.X(), p.Feet.Y(), p.Feet.Z(), c.goal, 0); e == nil || errors.Is(e, path.ErrOnlyOut) {
+			// Out of a hazard is a walk too, and the pillar can wait for it.
 			return true, nil
 		}
 		if c.height == 0 && c.built >= climbMax {
