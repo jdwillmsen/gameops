@@ -276,9 +276,10 @@ overworld position; a variant with animals elsewhere says how many were left
 out of its herds, so the count still agrees with the totals.
 
 A second section, "animal sound variants", counts
-`properties.minecraft:sound_variant` per identifier, with `legacy` and
-`unrecorded` as above for cows, pigs and chickens. It lists no herds and has no
-metric.
+`properties.minecraft:sound_variant` per identifier. For cows, pigs and chickens,
+`legacy` again means no `properties` compound, and `unrecorded` means a
+`properties` compound with no sound variant in it, even when it has a climate.
+The section lists no herds and has no metric.
 
 ### Orphaned records
 
