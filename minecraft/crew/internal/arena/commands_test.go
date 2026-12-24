@@ -38,9 +38,9 @@ func TestTierRecipesMatchTheSpikeLadder(t *testing.T) {
 			"enchant @e[tag=arena_tiered] sharpness 3",
 		}},
 		{4, []string{
-			"effect @e[tag=arena_tiered] health_boost 600 7",
-			"effect @e[tag=arena_tiered] resistance 600 3",
-			"effect @e[tag=arena_tiered] regeneration 600 5",
+			"effect @e[tag=arena_tiered] health_boost 600 5",
+			"effect @e[tag=arena_tiered] resistance 600 1",
+			"effect @e[tag=arena_tiered] strength 600 0",
 			"replaceitem entity @e[tag=arena_tiered] slot.weapon.mainhand 0 diamond_sword 1",
 			"enchant @e[tag=arena_tiered] sharpness 5",
 		}},

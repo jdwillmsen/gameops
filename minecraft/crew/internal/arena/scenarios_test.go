@@ -333,7 +333,7 @@ func TestExpandNamesTheBossAndTagsIt(t *testing.T) {
 	if !strings.Contains(joined, "tag @e[tag=arena_tiered] add arena_boss") {
 		t.Error("the scenario boss never got the boss tag")
 	}
-	if !strings.Contains(joined, "effect @e[tag=arena_tiered] health_boost 600 7") {
+	if !strings.Contains(joined, "effect @e[tag=arena_tiered] health_boost 600 5") {
 		t.Error("the tier 4 recipe was not applied")
 	}
 }
