@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -371,18 +372,32 @@ func TestFallbackWithNothingHeldReportsTheOutage(t *testing.T) {
 	}
 }
 
-func TestRecorderReportsTheFirstFailedWriteOfARun(t *testing.T) {
-	r := NewRecorder(brokenStore{})
-	n := 0
-	r.OnError = func(error) { n++ }
-	for range 3 {
-		r.write(ctx, track("crew-01", 1, time.Second))
+// The recorder reports nothing itself, so this log is the only sign of a
+// failed write.
+func TestFallbackLogsEachWriteOutageOnce(t *testing.T) {
+	out, err := os.CreateTemp(t.TempDir(), "log")
+	if err != nil {
+		t.Fatal(err)
 	}
-	r.store = NewMemory()
-	r.write(ctx, track("crew-01", 1, time.Second))
-	r.store = brokenStore{}
-	r.write(ctx, track("crew-01", 1, time.Second))
-	if n != 2 {
-		t.Errorf("reported %d times, want 2", n)
+	stderr := os.Stderr
+	os.Stderr = out
+	f := NewFallback(logging.New("error"))
+	os.Stderr = stderr
+
+	write := func() { _ = f.Append(ctx, track("crew-01", 1, time.Second)) }
+	f.SetPrimary(brokenStore{})
+	write()
+	write()
+	f.SetPrimary(NewMemory())
+	write()
+	f.SetPrimary(brokenStore{})
+	write()
+
+	raw, err := os.ReadFile(out.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(raw), "replay_store_degraded"); n != 2 {
+		t.Errorf("logged %d outages, want 2:\n%s", n, raw)
 	}
 }
