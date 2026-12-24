@@ -578,6 +578,60 @@ func TestDuelMarksARoundWhoseHoldLapsed(t *testing.T) {
 	}
 }
 
+func TestDuelMarksARoundKittedWithoutAHold(t *testing.T) {
+	r := newDuelRig()
+	r.d.Rounds = 1
+	sim, failures := r.f.Respond, 0
+	r.f.Respond = func(cmd string) (string, error) {
+		if strings.HasSuffix(cmd, `"Rusty"] kitwait 30`) && failures < 2 {
+			failures++
+			return "", errors.New("exec failed")
+		}
+		return sim(cmd)
+	}
+	rounds := r.run(t)
+	if !rounds[0].KitHoldLapsed || !r.sink.Cards[0].KitHoldLapsed {
+		t.Errorf("round %+v, card %+v: want both marked", rounds[0], r.sink.Cards[0])
+	}
+}
+
+func TestDuelLimitsHowOftenAFailingHoldIsTried(t *testing.T) {
+	r := newDuelRig()
+	r.d.Rounds, r.d.RoundTimeout = 1, 2*time.Minute
+	sim, tries := r.f.Respond, 0
+	r.f.Respond = func(cmd string) (string, error) {
+		if strings.HasSuffix(cmd, `"Rusty"] kitwait 30`) {
+			tries++
+			return "", errors.New("exec failed")
+		}
+		return sim(cmd)
+	}
+	r.run(t)
+	// Two tries at most once in 5 s, over a round of little more than 2 min.
+	if tries > 70 {
+		t.Errorf("a failing hold was tried %d times", tries)
+	}
+}
+
+func TestPolicyTagCommandsCheckTheHoldsAge(t *testing.T) {
+	f, clock := &FakeConsole{}, newFakeClock()
+	hold := &kitHold{Console: f, logf: func(string, ...any) {}, now: clock.Now}
+	hold.start([]string{"Rusty"})
+	policy := &ConsolePolicy{Console: f}
+	restore := hold.watch(&SquadPolicy{Tags: policy})
+	clock.Sleep(kitHoldRenew)
+	if err := policy.Arm(Roster{Red: []string{"Rusty"}}); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.Count("kitwait 30"); n != 2 {
+		t.Errorf("hold set %d times, want it renewed by the first tag command", n)
+	}
+	restore()
+	if policy.Console != Console(f) {
+		t.Error("the policy's console was not put back")
+	}
+}
+
 func TestDuelFailedArmMeasuresNothing(t *testing.T) {
 	r := newDuelRig()
 	r.policy.ArmErr = errors.New("no engine")

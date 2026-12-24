@@ -517,6 +517,7 @@ func (b *bridge) duel(ctx context.Context, cand tactics.Profile, ts trainer.Scen
 	for i := range cards {
 		cards[i].Seed = ts.Seed
 	}
+	skipLapsed(cards, b.logf)
 	// The candidate's card leads, and with Emit candidate it is alone, because
 	// the trainer averages every measured card it is given.
 	slices.SortStableFunc(cards, func(x, y tactics.Scorecard) int {
@@ -526,6 +527,17 @@ func (b *bridge) duel(ctx context.Context, cand tactics.Profile, ts trainer.Scen
 		cards = slices.DeleteFunc(cards, func(c tactics.Scorecard) bool { return c.Profile != cand.Name })
 	}
 	return cards, classify(err)
+}
+
+// skipLapsed marks as aborted, which the trainer does not average, every card
+// of a duel whose sides may not have been matched.
+func skipLapsed(cards []tactics.Scorecard, logf func(string, ...any)) {
+	for i := range cards {
+		if cards[i].KitHoldLapsed {
+			logf("duel not scored: the kit pack hold may have lapsed (%s, %s)", cards[i].Profile, cards[i].Outcome)
+			cards[i].Outcome = tactics.OutcomeAborted
+		}
+	}
 }
 
 func boolRank(v bool) int {
