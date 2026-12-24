@@ -303,7 +303,7 @@ const FRUIT_TURNS = { 2: 1, 3: 3, 4: 0, 5: 2 };
 // height and a second picture reaches across to the fruit.
 function stem(state, blk) {
   const [growth, facing] = String(state || '0,0').split(',').map(Number);
-  const [standing, bent] = blk.stages || [blk.side, blk.side];
+  const [standing = blk.side, bent = standing] = blk.stages || [];
   const turns = FRUIT_TURNS[facing];
   if (turns === undefined) return crossed(standing, 2 * (growth + 1), -1 / 16, stemColor(growth));
   const col = stemColor(7);
@@ -314,12 +314,13 @@ function stem(state, blk) {
 // stage up into the block above.
 function pitcher(state, blk) {
   const [growth, upper] = String(state || '0,0').split(',').map(Number);
-  const stages = blk.stages || [];
-  if (upper) return growth >= 3 && stages[growth + 1] ? crossed(stages[growth + 1]) : [];
+  // An atlas from before the stages has only the pack's first of each.
+  const leaves = blk.stages?.[growth - 1] || blk.south;
+  if (upper) return growth >= 3 ? crossed(blk.stages?.[growth + 1] || blk.east) : [];
   const rim = [3, 3, 13, 13];
   const box = [3, -1, 3, 13, 5, 13];
   const pod = [...part(blk.north, box, [3, 10, 13, 16]), ...part(blk.up, box, null, rim), ...part(blk.down, box, null, null, rim)];
-  return growth && stages[growth - 1] ? [...pod, ...crossed(stages[growth - 1])] : pod;
+  return growth ? [...pod, ...crossed(leaves)] : pod;
 }
 // A cocoa pod hangs by its stalk on the log its direction names, counted from
 // south. It is modelled on a log to the south.

@@ -672,9 +672,9 @@ test('the root crops spread four pictures over eight growth values', async () =>
 async function plantMesh(name, stages = 2) {
   const base = name.split('@')[0];
   const face = n => ({ uv: [n, 9, 0, 0] });
-  const blk = { ...railBlock, up: face(1), down: face(2), north: face(3), side: face(4), east: face(5),
+  const blk = { ...railBlock, up: face(1), down: face(2), north: face(3), side: face(4), east: face(5), south: face(6),
     stages: Array.from({ length: stages }, (_, n) => face(10 + n)) };
-  const tiles = Object.fromEntries([1, 2, 3, 4, 5, ...Array.from({ length: stages }, (_, n) => 10 + n)].map(n => [n + ',9,0,0', n]));
+  const tiles = Object.fromEntries([1, 2, 3, 4, 5, 6, ...Array.from({ length: stages }, (_, n) => 10 + n)].map(n => [n + ',9,0,0', n]));
   const w = worker([name], { [base]: { model: 'cube', nonCube: true } }, { blocks: { ['minecraft:' + base]: blk }, tiles });
   w.set('0,0,0', (c, put) => put(5, 5, 5, 1));
   const meshes = (await w.meshes()).get('0,0,0') || [];
@@ -734,6 +734,13 @@ test('a pitcher plant sprouts from its pod and then grows into the cell above', 
   for (let g = 1; g <= 4; g++) assert.deepEqual(layers(await plantMesh(`pitcher_crop@${g},0`, 6)), [...pod, 9 + g], `${g}`);
   assert.equal((await plantMesh('pitcher_crop@2,1', 6)).length, 0);
   for (const g of [3, 4]) assert.deepEqual(layers(await plantMesh(`pitcher_crop@${g},1`, 6)), [11 + g], `upper ${g}`);
+});
+
+test('an atlas from before the stages still draws a grown pitcher plant and a stem', async () => {
+  assert.deepEqual(layers(await plantMesh('pitcher_crop@4,0', 0)), [1, 2, 3, 6]);
+  assert.deepEqual(layers(await plantMesh('pitcher_crop@4,1', 0)), [5]);
+  assert.deepEqual(layers(await plantMesh('melon_stem@7,4', 0)), [4]);
+  assert.deepEqual(layers(await plantMesh('melon_stem@7,4', 1)), [10]);
 });
 
 test('a cocoa pod swells with age and hangs on the log it faces', async () => {
