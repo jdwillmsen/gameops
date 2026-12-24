@@ -67,11 +67,19 @@ func arrive(w packetWriter, runtimeID uint64, cd *packet.ChangeDimension) error 
 	if cd.Dimension == packet.DimensionNether {
 		return nil
 	}
-	for _, pk := range []packet.Packet{
-		&packet.ServerBoundLoadingScreen{Type: packet.LoadingScreenTypeStart, LoadingScreenID: cd.LoadingScreenID},
-		&packet.PlayerAction{EntityRuntimeID: runtimeID, ActionType: protocol.PlayerActionDimensionChangeDone},
-		&packet.ServerBoundLoadingScreen{Type: packet.LoadingScreenTypeEnd, LoadingScreenID: cd.LoadingScreenID},
-	} {
+	done := &packet.PlayerAction{EntityRuntimeID: runtimeID, ActionType: protocol.PlayerActionDimensionChangeDone}
+	packets := []packet.Packet{done}
+	// The change that brings a unit back from a death elsewhere carries no
+	// loading screen ID, and the server ends the session of a client that
+	// reports on a loading screen anyway.
+	if _, ok := cd.LoadingScreenID.Value(); ok {
+		packets = []packet.Packet{
+			&packet.ServerBoundLoadingScreen{Type: packet.LoadingScreenTypeStart, LoadingScreenID: cd.LoadingScreenID},
+			done,
+			&packet.ServerBoundLoadingScreen{Type: packet.LoadingScreenTypeEnd, LoadingScreenID: cd.LoadingScreenID},
+		}
+	}
+	for _, pk := range packets {
 		if err := w.WritePacket(pk); err != nil {
 			return err
 		}
