@@ -45,6 +45,13 @@ const (
 // what is fetched should not change unless this does.
 const DefaultIconsRef = "46ba6ea985fb5a92d79a9419198f10dda14c199d"
 
+// The renderers that can draw the map. uNmINeD is the one in use; the other
+// is this service's own, which is not yet its equal.
+const (
+	RendererUnmined = "unmined"
+	RendererNative  = "native"
+)
+
 var iconsRef = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
 
 type Config struct {
@@ -61,6 +68,8 @@ type Config struct {
 	Refresh time.Duration
 	Quiet   schedule.Quiet
 
+	// Renderer is which of the two draws the map.
+	Renderer        string
 	UnminedURL      string
 	UnminedSHA256   string
 	ChunkProcessors int
@@ -227,6 +236,7 @@ func Load(getenv func(string) string) (Config, error) {
 		BridgeURL:     getenv("BRIDGE_URL"),
 		BridgeToken:   getenv("BRIDGE_TOKEN"),
 		Level:         getenv("LEVEL_NAME"),
+		Renderer:      or(getenv("RENDERER"), RendererUnmined),
 		UnminedURL:    or(getenv("UNMINED_URL"), DefaultUnminedURL),
 		UnminedSHA256: strings.ToLower(or(getenv("UNMINED_SHA256"), DefaultUnminedSHA256)),
 		InternalAddr:  or(getenv("INTERNAL_ADDR"), ":9090"),
@@ -243,6 +253,9 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if c.Level == "" || strings.ContainsAny(c.Level, `/\`) || c.Level == "." || c.Level == ".." {
 		fail("LEVEL_NAME must be the world's directory name, got %q", c.Level)
+	}
+	if c.Renderer != RendererUnmined && c.Renderer != RendererNative {
+		fail("RENDERER must be %s or %s, got %q", RendererUnmined, RendererNative, c.Renderer)
 	}
 	if u, err := url.Parse(c.UnminedURL); err != nil || u.Scheme != "https" || u.Host == "" {
 		fail("UNMINED_URL must be an https URL, got %q", c.UnminedURL)

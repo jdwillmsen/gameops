@@ -371,3 +371,16 @@ func TestLoad_AdminWithNoLoginIsNotAnError(t *testing.T) {
 		}
 	}
 }
+
+func TestLoad_Renderer(t *testing.T) {
+	base := []string{"BRIDGE_URL", "http://bridge", "BRIDGE_TOKEN", "t", "LEVEL_NAME", "world", "AUTH_DISABLED", "true"}
+	for set, want := range map[string]string{"": RendererUnmined, "unmined": RendererUnmined, "native": RendererNative} {
+		c, err := Load(env(append(base, "RENDERER", set)...))
+		if err != nil || c.Renderer != want {
+			t.Errorf("RENDERER=%q: %q, %v; want %q", set, c.Renderer, err, want)
+		}
+	}
+	if _, err := Load(env(append(base, "RENDERER", "papyrus")...)); err == nil {
+		t.Error("an unknown renderer was accepted")
+	}
+}

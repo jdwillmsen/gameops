@@ -1,0 +1,220 @@
+package native
+
+import (
+	"context"
+	"image"
+	"image/color"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/df-mc/goleveldb/leveldb"
+
+	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/chunks"
+	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/layers/layerstest"
+	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/render"
+)
+
+type made struct {
+	pos    chunks.Pos
+	top    int
+	blocks func(x, y, z int) string
+}
+
+func ground(top int, block string) func(x, y, z int) string {
+	return func(_, y, _ int) string {
+		if y <= top {
+			return block
+		}
+		return "air"
+	}
+}
+
+func flat(d chunks.Dimension, x, z int32, top int, block string) made {
+	return made{pos: chunks.Pos{Dim: d, X: x, Z: z}, top: top, blocks: ground(top, block)}
+}
+
+// world writes a world directory holding the chunks and nothing else.
+func world(t *testing.T, chunksMade ...made) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "world")
+	db, err := leveldb.OpenFile(filepath.Join(dir, "db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range chunksMade {
+		if err := layerstest.Chunk(db, m.pos, m.top, m.blocks); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func newRenderer(t *testing.T) *Renderer {
+	t.Helper()
+	r := &Renderer{WorkDir: filepath.Join(t.TempDir(), "work"), Workers: 2, NetherTopY: 100}
+	if err := r.Prepare(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func pixel(t *testing.T, r *Renderer, out string, zoom, x, y, px, py int) color.NRGBA {
+	t.Helper()
+	img, err := read(r.TilePath(out, format, zoom, x, y))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return color.NRGBAModel.Convert(img.At(px, py)).(color.NRGBA)
+}
+
+func TestRender_DrawsTheMapAndEveryZoomOfIt(t *testing.T) {
+	w := world(t,
+		flat(chunks.Overworld, 0, 0, 64, "stone"),
+		flat(chunks.Overworld, -1, -1, 64, "sand"),
+		// Far enough to be another region.
+		flat(chunks.Overworld, 40, 0, -20, "stone"),
+	)
+	r, out := newRenderer(t), t.TempDir()
+	if err := r.Render(context.Background(), w, "overworld", out, 0); err != nil {
+		t.Fatal(err)
+	}
+
+	info, err := r.Info(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := render.Info{MinZoom: -6, MaxZoom: 0, MinRegionX: -1, MinRegionZ: -1, MaxRegionX: 1, MaxRegionZ: 0, Format: "png"}
+	if info != want {
+		t.Errorf("info = %+v, want %+v", info, want)
+	}
+	if _, ok := r.RenderedAt(out); !ok {
+		t.Error("no time for a finished render")
+	}
+
+	// Ground far below the top of the world is as bright as its block: a
+	// map from above has no cut to be deep under.
+	stone := color.NRGBA{0x7d, 0x7d, 0x7d, 255}
+	if got := pixel(t, r, out, 0, 0, 0, 8, 8); got != stone {
+		t.Errorf("stone at y 64 = %v, want %v", got, stone)
+	}
+	if got := pixel(t, r, out, 0, 2, 0, 136, 8); got != stone {
+		t.Errorf("stone at y -20 = %v, want %v", got, stone)
+	}
+	if got := pixel(t, r, out, 0, -1, -1, 248, 248); got.R < 200 || got.A != 255 {
+		t.Errorf("sand west of the origin = %v", got)
+	}
+	if got := pixel(t, r, out, 0, 0, 0, 100, 100); got.A != 0 {
+		t.Errorf("ground nobody made = %v, want clear", got)
+	}
+	// One zoom out the chunk is half the size, at the same place.
+	if got := pixel(t, r, out, -1, 0, 0, 4, 4); got != stone {
+		t.Errorf("stone at zoom -1 = %v, want %v", got, stone)
+	}
+	if got := pixel(t, r, out, -1, 0, 0, 12, 4); got.A != 0 {
+		t.Errorf("beside it at zoom -1 = %v, want clear", got)
+	}
+
+	var zooms []int
+	if err := r.Tiles(out, format, func(tile render.Tile, _ string) error {
+		zooms = append(zooms, tile.Zoom)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	count := map[int]int{}
+	for _, z := range zooms {
+		count[z]++
+	}
+	// Three tiles of blocks; the two east of the origin share a parent from
+	// zoom -2 on.
+	if count[0] != 3 || count[-1] != 3 || count[-6] != 2 {
+		t.Errorf("tiles by zoom = %v", count)
+	}
+}
+
+func TestRender_DropsTheTilesOfGroundThatIsGone(t *testing.T) {
+	r, out := newRenderer(t), t.TempDir()
+	both := world(t, flat(chunks.Overworld, 0, 0, 64, "stone"), flat(chunks.Overworld, 100, 100, 64, "stone"))
+	one := world(t, flat(chunks.Overworld, 0, 0, 64, "stone"))
+	for _, w := range []string{both, one} {
+		if err := r.Render(context.Background(), w, "overworld", out, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, zoom := range []int{0, -1, -2} {
+		n := 100 >> (4 - zoom)
+		if _, err := os.Stat(r.TilePath(out, format, zoom, n, n)); !os.IsNotExist(err) {
+			t.Errorf("zoom %d tile %d still there: %v", zoom, n, err)
+		}
+	}
+	if err := r.Render(context.Background(), world(t), "overworld", out, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Info(out); err == nil {
+		t.Error("a dimension with no chunk still describes a map")
+	}
+}
+
+func TestRender_CutsTheNetherAtTheHeightAsked(t *testing.T) {
+	column := func(_, y, _ int) string {
+		switch {
+		case y <= 30:
+			return "soul_sand"
+		case y >= 80 && y <= 120:
+			return "netherrack"
+		}
+		return "air"
+	}
+	w := world(t, made{pos: chunks.Pos{Dim: chunks.Nether}, top: 120, blocks: column})
+	r := newRenderer(t)
+	seen := map[int]color.NRGBA{}
+	for _, top := range []int{0, 60} {
+		out := t.TempDir()
+		if err := r.Render(context.Background(), w, "nether", out, top); err != nil {
+			t.Fatal(err)
+		}
+		seen[top] = pixel(t, r, out, 0, 0, 0, 8, 8)
+	}
+	if seen[0] == seen[60] || seen[0].A == 0 || seen[60].A == 0 {
+		t.Errorf("default cut %v and cut at 60 %v, want two different grounds", seen[0], seen[60])
+	}
+}
+
+func TestRender_RefusesWhatItCannotDraw(t *testing.T) {
+	r := newRenderer(t)
+	w := world(t, flat(chunks.Overworld, 0, 0, 64, "stone"))
+	for name, call := range map[string]func(out string) error{
+		"an overworld cut":  func(out string) error { return r.Render(context.Background(), w, "overworld", out, 60) },
+		"no such dimension": func(out string) error { return r.Render(context.Background(), w, "aether", out, 0) },
+		"nothing but air": func(out string) error {
+			return r.Render(context.Background(), world(t, flat(chunks.Overworld, 0, 0, 64, "air")), "overworld", out, 0)
+		},
+		"a cancelled context": func(out string) error {
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			return r.Render(ctx, w, "overworld", out, 0)
+		},
+	} {
+		out := t.TempDir()
+		if err := call(out); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+		if _, ok := r.RenderedAt(out); ok {
+			t.Errorf("%s: reported as rendered", name)
+		}
+	}
+}
+
+func TestHalve_DoesNotDarkenTowardsNothing(t *testing.T) {
+	from := image.NewNRGBA(image.Rect(0, 0, 2, 2))
+	from.SetNRGBA(0, 0, color.NRGBA{200, 100, 50, 255})
+	to := image.NewNRGBA(image.Rect(0, 0, 1, 1))
+	halve(from, to)
+	if got, want := to.NRGBAAt(0, 0), (color.NRGBA{200, 100, 50, 63}); got != want {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}

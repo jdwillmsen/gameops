@@ -61,6 +61,11 @@ func runBackfill(getenv func(string) string, logger *slog.Logger) error {
 	if err != nil {
 		errs = append(errs, errors.New("MARKERS_ENABLED must be true or false"))
 	}
+	// Days drawn by uNmINeD beside days drawn by the other would differ
+	// everywhere for no change in the world.
+	if or("RENDERER", config.RendererUnmined) != config.RendererUnmined {
+		errs = append(errs, errors.New("backfill draws with uNmINeD only: unset RENDERER"))
+	}
 	if err := errors.Join(errs...); err != nil {
 		return err
 	}
