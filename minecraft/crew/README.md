@@ -1092,6 +1092,11 @@ own task API and crew-control both take it.
 
 #### Scaffold cleanup
 
+A stamp reaches cells that are too high from the ground by jumping a pillar of
+netherrack (or sandstone, when the blueprint uses netherrack) up to 5 blocks
+tall, one at a time, and digging it out before it moves on. A unit outside
+creative mode takes those blocks from the materials chest, so put a few in.
+
 Temporary blocks are recorded in `SCAFFOLD_FILE`, with their world and
 dimension, before they are placed; at most 32 stand at once. While any are
 recorded and no task is running, the unit starts a `remove_scaffold` task of its

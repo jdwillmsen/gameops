@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
+	"strings"
 
 	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
@@ -14,6 +16,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/blueprint"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/place"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/scaffold"
 )
 
 const (
@@ -64,6 +67,8 @@ type BuildReport struct {
 	// SkippedItem counts, by block name, the cells whose block has no item
 	// of the same name to place.
 	SkippedItem map[string]int `json:"skipped_item,omitempty"`
+	// Pillars counts the temporary pillars built to reach high cells.
+	Pillars int `json:"pillars,omitempty"`
 }
 
 // BuildReporter is implemented by skills that report a stamp, so the runner
@@ -93,6 +98,12 @@ const (
 	bsStepOff
 	bsPlace
 	bsSupply
+	bsScaffoldSupply
+	bsScaffoldWalk
+	bsScaffoldClimb
+	bsTeardown
+	bsStart
+	bsReturn
 )
 
 // Build stamps a list of blocks into the world. A cell already holding its
@@ -111,6 +122,13 @@ type Build struct {
 	queue    []int
 	deferred []int
 	tried    map[int]bool
+	// doors wait for everything else: a house stays open while there may be
+	// scaffolding inside it, or materials still to fetch.
+	doors []int
+	// returned says the carried scaffolding has been taken back already, and
+	// after is the stage that trip leads on to.
+	returned bool
+	after    buildStage
 
 	cur         int
 	nav         *navigator
@@ -124,6 +142,11 @@ type Build struct {
 	// recipes holds the cells placed by a table recipe, by cell index.
 	recipes map[int]place.Recipe
 	click   clickState
+
+	journal *scaffold.Journal
+	// perch is the pillar being used, from choosing it until it is down.
+	perch    *perch
+	teardown *Teardown
 }
 
 // NewBuild stamps spec's cells.
@@ -132,7 +155,7 @@ func NewBuild(world path.Blocks, self func() belief.Snapshot, spec BuildSpec, op
 	for _, f := range opts {
 		f(&o)
 	}
-	return &Build{world: world, self: self, spec: spec, log: o.log, tried: map[int]bool{}, rep: BuildReport{DryRun: spec.DryRun}}
+	return &Build{world: world, self: self, spec: spec, log: o.log, journal: o.scaffold, tried: map[int]bool{}, rep: BuildReport{DryRun: spec.DryRun}}
 }
 
 func (b *Build) Name() string { return "build_blueprint" }
@@ -159,6 +182,7 @@ func (b *Build) Step(ctx context.Context, a Actuator) (Status, error) {
 	if err := overworld(b.self()); err != nil {
 		return b.fail(a, err)
 	}
+	b.watchPerch(a)
 	for {
 		var o outcome
 		switch b.stage {
@@ -167,7 +191,7 @@ func (b *Build) Step(ctx context.Context, a Actuator) (Status, error) {
 		case bsPick:
 			o = b.pick()
 		case bsRead:
-			o = b.read()
+			o = b.read(a)
 		case bsApproach:
 			o = b.approach(a)
 		case bsBreak:
@@ -178,6 +202,18 @@ func (b *Build) Step(ctx context.Context, a Actuator) (Status, error) {
 			o = b.placeCell(a)
 		case bsSupply:
 			o = b.supply(a)
+		case bsScaffoldSupply:
+			o = b.scaffoldSupply(a)
+		case bsScaffoldWalk:
+			o = b.scaffoldWalk(a)
+		case bsScaffoldClimb:
+			o = b.scaffoldClimb(a)
+		case bsTeardown:
+			o = b.takeDown(a)
+		case bsStart:
+			o = b.start()
+		case bsReturn:
+			o = b.giveBack(a)
 		}
 		if !o.again {
 			if o.st == Failed {
@@ -195,7 +231,14 @@ func (b *Build) fail(a Actuator, err error) (Status, error) {
 
 // Stop aborts a break in progress and shuts a materials chest left open.
 func (b *Build) Stop(a Actuator) {
-	if f, ok := b.fetch.(*Withdraw); ok {
+	if b.teardown != nil {
+		b.teardown.Stop(a)
+	}
+	switch f := b.fetch.(type) {
+	case *Withdraw:
+		b.fetch = nil
+		f.Stop(a)
+	case *Deposit:
 		b.fetch = nil
 		f.Stop(a)
 	}
@@ -207,14 +250,24 @@ func (b *Build) Stop(a Actuator) {
 }
 
 // Resume goes back to reading the cell the unit was on, keeping the counts.
+// A pillar the unit may no longer be on is taken down before anything else.
 func (b *Build) Resume() {
-	if b.stage != bsPlan && b.stage != bsPick {
-		b.queue = append([]int{b.cur}, b.queue...)
-	}
-	if b.stage != bsPlan {
+	switch {
+	case b.stage == bsPlan, b.stage == bsStart:
+	case b.stage == bsReturn:
+		b.stage, b.returned = b.after, false
+	case b.perch != nil:
+		b.abandonPerch()
+	default:
+		if b.stage != bsPick && b.stage != bsTeardown {
+			b.queue = append([]int{b.cur}, b.queue...)
+		}
 		b.stage = bsPick
 	}
-	b.nav, b.cb, b.place, b.fetch = nil, cellBreak{}, nil, nil
+	b.nav, b.cb, b.place, b.fetch, b.teardown = nil, cellBreak{}, nil, nil, nil
+	if b.stage != bsPlan && b.stage != bsStart && b.scaffoldStanding() {
+		b.stage = bsTeardown
+	}
 }
 
 // planCells sorts every cell into already right, to place, or one the unit
@@ -251,11 +304,81 @@ func (b *Build) planCells(a Actuator) outcome {
 		return b.finish()
 	}
 	b.rep.ToPlace = 0
+	b.stage = bsStart
+	return next
+}
+
+// start clears the way for the first block: a slot held by scaffolding from
+// an earlier job, and any of it still standing.
+func (b *Build) start() outcome {
 	if err := b.holdable(); err != nil {
+		if b.returnScaffolding(bsStart) {
+			return next
+		}
 		return outcome{st: Failed, err: err}
 	}
+	b.holdDoors()
 	b.stage = bsPick
+	// Blocks left from before would be in the way of the stamp, or of the next
+	// pillar.
+	if b.scaffoldStanding() {
+		b.stage = bsTeardown
+	}
 	return next
+}
+
+// returnScaffolding takes the scaffold blocks the unit carries back to the
+// materials chest, once, and then carries on at then.
+func (b *Build) returnScaffolding(then buildStage) bool {
+	if !b.survival() || b.journal == nil || b.returned {
+		return false
+	}
+	world, ok := b.world.(ChestWorld)
+	if !ok {
+		return false
+	}
+	s := b.self()
+	for _, name := range scaffoldBlocks {
+		if n := count(s, name); n > 0 && !b.stamps(name) {
+			b.returned, b.after = true, then
+			b.fetch = NewDepositChest(world, b.self, *b.spec.Materials, name, n, WithLogger(b.log))
+			b.stage = bsReturn
+			return true
+		}
+	}
+	return false
+}
+
+func (b *Build) giveBack(a Actuator) outcome {
+	st, err := b.fetch.Step(context.Background(), a)
+	if st == Running {
+		return outcome{st: Running}
+	}
+	// Carrying it on costs a slot, not the stamp.
+	if st == Failed && b.log != nil {
+		b.log.Info("scaffold_return_failed", map[string]any{"reason": err.Error()})
+	}
+	b.fetch, b.nav, b.stage = nil, nil, b.after
+	return next
+}
+
+func (b *Build) stamps(block string) bool {
+	for _, c := range b.spec.Cells {
+		if c.Block == block {
+			return true
+		}
+	}
+	return false
+}
+
+func (b *Build) holdDoors() {
+	b.queue = slices.DeleteFunc(b.queue, func(i int) bool {
+		door := strings.HasSuffix(b.spec.Cells[i].Block, "_door")
+		if door {
+			b.doors = append(b.doors, i)
+		}
+		return door
+	})
 }
 
 // survival says the blocks must be carried there: the unit has a materials
@@ -298,14 +421,21 @@ func (b *Build) supply(a Actuator) outcome {
 		for _, i := range b.queue {
 			want[blueprint.Item(b.spec.Cells[i].Block)]++
 		}
-		for _, i := range b.deferred {
+		for _, i := range slices.Concat(b.deferred, b.doors) {
 			want[blueprint.Item(b.spec.Cells[i].Block)]++
 		}
 		s := b.self()
 		for name := range want {
 			want[name] -= count(s, name)
 		}
-		b.fetch = NewWithdrawChest(world, b.self, *b.spec.Materials, want, WithLogger(b.log))
+		opts := []Option{WithLogger(b.log)}
+		// Scaffolding is fetched with the first load: a unit that has walled
+		// itself in by the time it needs a pillar cannot get back to the chest.
+		if name, ok := b.scaffoldBlock(a); ok && b.mayClimb() && count(s, name) < pillarMax {
+			want[name] = pillarMax - count(s, name)
+			opts = append(opts, Anywhere(name))
+		}
+		b.fetch = NewWithdrawChest(world, b.self, *b.spec.Materials, want, opts...)
 	}
 	st, err := b.fetch.Step(context.Background(), a)
 	switch st {
@@ -430,8 +560,19 @@ func sum(m map[string]int) int {
 }
 
 func (b *Build) pick() outcome {
+	if len(b.queue) == 0 && b.perched() {
+		b.stage = bsTeardown
+		return next
+	}
 	if len(b.queue) == 0 {
 		b.queue, b.deferred = b.deferred, nil
+	}
+	if len(b.queue) == 0 && len(b.doors) > 0 {
+		// Once the doors are in, the chest may be out of reach.
+		if b.returnScaffolding(bsPick) {
+			return next
+		}
+		b.queue, b.doors = b.doors, nil
 	}
 	if len(b.queue) == 0 {
 		return b.finish()
@@ -448,8 +589,18 @@ func (b *Build) cell() BuildCell { return b.spec.Cells[b.cur] }
 
 // giveUp puts a cell that cannot be done now at the end of the queue, once,
 // then fails the stamp on its second refusal.
-func (b *Build) giveUp(err error) outcome {
+func (b *Build) giveUp(a Actuator, err error) outcome {
+	// Nothing fails from on top of a pillar: the cell waits until the unit is
+	// down again.
+	if b.perched() {
+		b.perch.held = append(b.perch.held, b.cur)
+		b.stage = bsPick
+		return next
+	}
 	if b.tried[b.cur] {
+		if errors.Is(err, errReach) && b.planPerch(a, err) {
+			return next
+		}
 		return outcome{st: Failed, err: fmt.Errorf("placing %s: %w", b.cell().Block, err)}
 	}
 	b.tried[b.cur] = true
@@ -458,7 +609,7 @@ func (b *Build) giveUp(err error) outcome {
 	return next
 }
 
-func (b *Build) read() outcome {
+func (b *Build) read(a Actuator) outcome {
 	c := b.cell()
 	name, known := b.world.Block(c.Pos)
 	switch {
@@ -467,6 +618,12 @@ func (b *Build) read() outcome {
 		b.stage = bsPick
 	case known && (name == "air" || name == "water" || name == "flowing_water"):
 		if b.survival() && count(b.self(), blueprint.Item(c.Block)) == 0 {
+			// Fetching from a pillar would mean walking off it.
+			if b.perched() {
+				b.perch.held = append(b.perch.held, b.cur)
+				b.stage = bsPick
+				return next
+			}
 			b.stage = bsSupply
 		} else {
 			b.stage = bsStepOff
@@ -494,7 +651,7 @@ func (b *Build) approach(a Actuator) outcome {
 	if b.nav == nil {
 		stand, ok := standNear(b.world, c.Pos, pose, 0)
 		if !ok {
-			return b.giveUp(errors.New("no standing spot within reach"))
+			return b.giveUp(a, fmt.Errorf("%w: no standing spot within reach", errReach))
 		}
 		b.nav = newNavigator(b.world, stand, arriveSlack)
 	}
@@ -506,7 +663,7 @@ func (b *Build) approach(a Actuator) outcome {
 		b.approached, b.nav, b.stage = true, nil, bsRead
 		return next
 	}
-	return b.giveUp(fmt.Errorf("getting to the cell: %w", err))
+	return b.giveUp(a, fmt.Errorf("%w: getting to the cell: %w", errReach, err))
 }
 
 func (b *Build) breakCell(a Actuator) outcome {
@@ -542,7 +699,7 @@ func (b *Build) stepOff(a Actuator) outcome {
 	if b.nav == nil {
 		stand, ok := standNear(b.world, c.Pos, pose, stepOffApart)
 		if !ok {
-			return b.giveUp(errors.New("no standing spot beside the cell"))
+			return b.giveUp(a, fmt.Errorf("%w: no standing spot beside the cell", errReach))
 		}
 		b.nav = newNavigator(b.world, stand, arriveSlack)
 	}
@@ -554,7 +711,7 @@ func (b *Build) stepOff(a Actuator) outcome {
 		b.nav, b.stage = nil, bsPlace
 		return next
 	}
-	return b.giveUp(fmt.Errorf("stepping off the cell: %w", err))
+	return b.giveUp(a, fmt.Errorf("%w: stepping off the cell: %w", errReach, err))
 }
 
 func bodyIn(feet mgl32.Vec3, at protocol.BlockPos) bool {
@@ -586,7 +743,11 @@ func (b *Build) placeCell(a Actuator) outcome {
 				b.recipes[b.cur], b.place = r, nil
 				return next
 			}
-			return b.giveUp(err)
+			return b.giveUp(a, err)
+		}
+		if errors.Is(err, errReach) || errors.Is(err, act.ErrOutOfReach) {
+			b.place = nil
+			return b.giveUp(a, fmt.Errorf("%w: %w", errReach, err))
 		}
 		return outcome{st: Failed, err: fmt.Errorf("placing %s: %w", c.Block, err)}
 	}

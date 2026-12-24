@@ -1,0 +1,99 @@
+package skill
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/sandertv/gophertunnel/minecraft/protocol"
+)
+
+// towerBuild is a survival unit with a column of planks to stamp, taller than
+// it can reach from the ground.
+func towerBuild(t *testing.T, netherrack, height int) (*rig, simWorld, *Build) {
+	t.Helper()
+	w := flatWorld(14)
+	for x := int32(0); x < 14; x++ {
+		for z := int32(0); z < 14; z++ {
+			for y := int32(7); y <= 16; y++ {
+				w[protocol.BlockPos{x, y, z}] = "air"
+			}
+		}
+	}
+	w[chestPos] = "chest"
+	r := newRig(t, w, feetAt(1, 1, 1))
+	r.chest[0] = slotStack{idOakPlanks, height, 501}
+	if netherrack > 0 {
+		r.chest[1] = slotStack{idNetherrack, netherrack, 502}
+	}
+	var cells []BuildCell
+	for y := int32(1); y <= int32(height); y++ {
+		cells = append(cells, BuildCell{Pos: protocol.BlockPos{8, y, 8}, Block: "oak_planks"})
+	}
+	chest := chestPos
+	j := record(t)
+	return r, w, NewBuild(w, r.self, BuildSpec{Cells: cells, Materials: &chest}, WithScaffold(j))
+}
+
+func blocksOf(w simWorld, name string) int {
+	n := 0
+	for _, b := range w {
+		if b == name {
+			n++
+		}
+	}
+	return n
+}
+
+func TestBuildStandsOnScaffoldingToPlaceHighCellsAndTakesItDown(t *testing.T) {
+	r, w, b := towerBuild(t, 16, 9)
+	if st, err := r.run(b, 8000); st != Done || err != nil {
+		t.Fatalf("status %v, err %v, report %+v", st, err, b.Report())
+	}
+	if rep := b.Report(); rep.Placed != 9 || rep.Pillars == 0 {
+		t.Errorf("report %+v", rep)
+	}
+	if n := blocksOf(w, "netherrack"); n != 0 || len(b.journal.Standing(0)) != 0 {
+		t.Errorf("%d netherrack left, %d recorded", n, len(b.journal.Standing(0)))
+	}
+}
+
+func TestBuildSaysWhenThereIsNothingToScaffoldWith(t *testing.T) {
+	r, _, b := towerBuild(t, 0, 9)
+	st, err := r.run(b, 8000)
+	if st != Failed || err == nil || !strings.Contains(err.Error(), "netherrack") {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+}
+
+func TestBuildTakesDownAnInterruptedPillarBeforeCarryingOn(t *testing.T) {
+	r, w, b := towerBuild(t, 32, 9)
+	for i := 0; blocksOf(w, "netherrack") < 2; i++ {
+		if st, err := b.Step(t.Context(), r); st != Running || i > 4000 {
+			t.Fatalf("no pillar: status %v, err %v", st, err)
+		}
+	}
+	b.Stop(r)
+	b.Resume()
+	if st, err := r.run(b, 8000); st != Done || err != nil {
+		t.Fatalf("status %v, err %v, report %+v", st, err, b.Report())
+	}
+	if n := blocksOf(w, "netherrack"); n != 0 || b.Report().Placed != 9 {
+		t.Errorf("%d netherrack left, report %+v", n, b.Report())
+	}
+}
+
+func TestBuildReturnsScaffoldingThatWouldCrowdTheHotbarOut(t *testing.T) {
+	r, _, b := survivalBuild(t, 10, 10)
+	b.journal = record(t)
+	r.give(0, idNetherrack, 4)
+	for i := 1; i < hotbarSlots-1; i++ {
+		r.give(i, idDirt, 1)
+	}
+	// Two kinds are needed and only the netherrack's slot would make a second.
+	if st, err := r.run(b, 8000); st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if n := r.have("netherrack"); n != 0 {
+		t.Errorf("still carrying %d netherrack", n)
+	}
+}

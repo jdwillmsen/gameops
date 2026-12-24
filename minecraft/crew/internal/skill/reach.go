@@ -1,7 +1,6 @@
 package skill
 
 import (
-	"errors"
 	"fmt"
 	"math"
 
@@ -32,7 +31,7 @@ func (ap *approach) step(a Actuator) (arrived bool, st Status, err error) {
 	if ap.nav == nil {
 		stand, ok := ap.standCell(pose)
 		if !ok {
-			return false, Failed, errors.New("no standing spot within reach of the target")
+			return false, Failed, fmt.Errorf("%w: no standing spot within reach of the target", errReach)
 		}
 		ap.nav = newNavigator(ap.world, stand, arriveSlack)
 	}
@@ -44,7 +43,7 @@ func (ap *approach) step(a Actuator) (arrived bool, st Status, err error) {
 		ap.nav = nil
 		return true, Done, nil
 	}
-	return false, Failed, fmt.Errorf("getting to the target: %w", err)
+	return false, Failed, fmt.Errorf("%w: getting to the target: %w", errReach, err)
 }
 
 // standCell picks the standable cell within reach of the target, nearest the
