@@ -70,6 +70,9 @@ type navigator struct {
 	noGain    int
 	planCount int
 	held      int
+	// flight is the cell a leap under way is bound for. It outlives the plan:
+	// replanning over a gap would plan from the bottom of it.
+	flight *protocol.BlockPos
 }
 
 func newNavigator(world path.Blocks, goal protocol.BlockPos, within float64) *navigator {
@@ -90,6 +93,13 @@ func (n *navigator) step(a Actuator) (Status, error) {
 	p := a.Pose()
 	if n.distance(p) <= n.within {
 		return Done, nil
+	}
+	if p.OnGround {
+		n.flight = nil
+	} else if n.flight != nil && (n.plan == nil || n.onWaypt >= n.patience()) && n.held < holdTicks {
+		n.held++
+		c := centre(*n.flight)
+		return n.tick(a, act.Input{Forward: 1, Yaw: float32(math.Atan2(-float64(c.X()-p.Feet.X()), float64(c.Z()-p.Feet.Z())) * 180 / math.Pi)})
 	}
 	if n.plan == nil || n.onWaypt >= n.patience() || (p.OnGround && n.straying(p)) {
 		// A plan made from part way up a ladder starts at its foot, and
@@ -158,6 +168,9 @@ func (n *navigator) step(a Actuator) (Status, error) {
 	}
 	if leap(n.from, wp) {
 		in.Jump = p.OnGround && dist <= leapReach && dist >= leapPast
+		if in.Jump || !p.OnGround {
+			n.flight = &wp
+		}
 	} else {
 		in.Jump = p.OnGround && dist <= jumpReach && n.level(wp)-float64(p.Feet.Y()) > stepUp && n.needsJump(wp)
 	}

@@ -148,9 +148,19 @@ func find(v *view, from protocol.BlockPos, x, y, z float32, to protocol.BlockPos
 		}
 		out, start = leg, &node{pos: end.pos, y: end.y, x: centre(end.pos.X()), z: centre(end.pos.Z())}
 	}
-	end, ok := search(v, start, maxNodes,
-		func(c protocol.BlockPos) float64 { return octile(c, to) },
-		func(c protocol.BlockPos) bool { return c == to })
+	toGoal := func(c protocol.BlockPos) float64 { return octile(c, to) }
+	arrived := func(c protocol.BlockPos) bool { return c == to }
+	end, ok := search(v, start, maxNodes, toGoal, arrived)
+	if !ok && out == nil {
+		// A leap is taken only from near the middle of a cell, so a unit off to
+		// one side walks there first.
+		if c, cy, found := v.under(start); found && (abs32(start.x-centre(c.X())) > 0.25 || abs32(start.z-centre(c.Z())) > 0.25) {
+			middle := &node{pos: c, y: cy, x: centre(c.X()), z: centre(c.Z())}
+			if end, ok := search(v, middle, maxNodes, toGoal, arrived); ok {
+				return append([]protocol.BlockPos{c}, unwind(end)...), nil
+			}
+		}
+	}
 	switch {
 	case ok:
 		return append(out, unwind(end)...), nil
