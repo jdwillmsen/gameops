@@ -1,0 +1,138 @@
+package lifecycle
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/events"
+)
+
+type unitView struct {
+	ID         string    `json:"id"`
+	Name       string    `json:"name"`
+	World      string    `json:"world"`
+	Role       string    `json:"role,omitempty"`
+	Squad      string    `json:"squad,omitempty"`
+	State      State     `json:"state,omitempty"`
+	ReasonCode string    `json:"reason_code,omitempty"`
+	Since      time.Time `json:"since,omitzero"`
+	Parked     bool      `json:"parked,omitempty"`
+}
+
+type transitionView struct {
+	At         time.Time `json:"at"`
+	From       State     `json:"from,omitempty"`
+	To         State     `json:"to"`
+	ReasonCode string    `json:"reason_code,omitempty"`
+	SessionID  string    `json:"session_id,omitempty"`
+}
+
+// API serves the lifecycle reads. They are public and carry no coordinate.
+type API struct {
+	Tracker *Tracker
+	History func(context.Context, events.Query) (events.Page, error)
+	// Visible reports whether this request may see units of a world.
+	Visible func(r *http.Request, world string) bool
+}
+
+func (a *API) Mount(mux *http.ServeMux) {
+	mux.HandleFunc("GET /v1/units", a.units)
+	mux.HandleFunc("GET /v1/units/{id}/lifecycle", a.lifecycle)
+}
+
+func reply(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// started answers for a tracker still waiting on its history, whose empty
+// list would otherwise read as no units.
+func (a *API) started(w http.ResponseWriter) bool {
+	if a.Tracker.Started() {
+		return true
+	}
+	reply(w, http.StatusServiceUnavailable, map[string]string{"error": "lifecycle not ready"})
+	return false
+}
+
+func (a *API) units(w http.ResponseWriter, r *http.Request) {
+	if !a.started(w) {
+		return
+	}
+	q := r.URL.Query()
+	world, state := q.Get("world"), State(q.Get("state"))
+	if state != none && !slices.Contains(States, state) {
+		reply(w, http.StatusBadRequest, map[string]string{"error": "unknown state"})
+		return
+	}
+	retired := false
+	if s := q.Get("include_retired"); s != "" {
+		var err error
+		if retired, err = strconv.ParseBool(s); err != nil {
+			reply(w, http.StatusBadRequest, map[string]string{"error": "include_retired must be true or false"})
+			return
+		}
+	}
+	out := []unitView{}
+	for _, rec := range a.Tracker.List(retired || state == Retired) {
+		if world != "" && rec.World != world || state != none && rec.State != state || !a.Visible(r, rec.World) {
+			continue
+		}
+		out = append(out, unitView{ID: rec.ID, Name: rec.Name, World: rec.World, Role: rec.Role, Squad: rec.Squad,
+			State: rec.State, ReasonCode: rec.Reason, Since: rec.Since, Parked: rec.Parked})
+	}
+	reply(w, http.StatusOK, out)
+}
+
+func (a *API) lifecycle(w http.ResponseWriter, r *http.Request) {
+	if !a.started(w) {
+		return
+	}
+	id := r.PathValue("id")
+	rec, ok := a.Tracker.Get(id)
+	if !ok || !a.Visible(r, rec.World) {
+		reply(w, http.StatusNotFound, map[string]string{"error": "no such unit"})
+		return
+	}
+	q := events.Query{Unit: id, Kind: Kind, Limit: 50}
+	if s := r.URL.Query().Get("limit"); s != "" {
+		n, err := strconv.Atoi(s)
+		if err != nil || n < 1 || n > 200 {
+			reply(w, http.StatusBadRequest, map[string]string{"error": "bad limit"})
+			return
+		}
+		q.Limit = n
+	}
+	if s := r.URL.Query().Get("cursor"); s != "" {
+		c, err := events.DecodeCursor(s)
+		if err != nil {
+			reply(w, http.StatusBadRequest, map[string]string{"error": "bad cursor"})
+			return
+		}
+		q.Cursor = c
+	}
+	page, err := a.History(r.Context(), q)
+	if err != nil {
+		reply(w, http.StatusServiceUnavailable, map[string]string{"error": "history unavailable"})
+		return
+	}
+	out := struct {
+		Transitions []transitionView `json:"transitions"`
+		Next        string           `json:"next,omitempty"`
+	}{Transitions: []transitionView{}}
+	for _, e := range page.Events {
+		if c, ok := changeOf(e); ok {
+			out.Transitions = append(out.Transitions, transitionView{At: c.At, From: c.From, To: c.To, ReasonCode: c.Reason, SessionID: c.SessionID})
+		}
+	}
+	if page.Next != nil {
+		out.Next = events.EncodeCursor(*page.Next)
+	}
+	reply(w, http.StatusOK, out)
+}

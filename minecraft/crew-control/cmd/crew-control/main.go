@@ -171,6 +171,10 @@ func main() {
 		r, ok := life.Get(id)
 		return ok && r.State == lifecycle.Failed
 	}
+	alertEngine.Failed = func(id string) (string, bool) {
+		r, ok := life.Get(id)
+		return r.Reason, ok && r.Exhausted()
+	}
 	inventory := invhistory.NewTracker()
 	gathered := gather.NewTracker()
 	heatmap := heat.New()
@@ -234,6 +238,13 @@ func main() {
 				return ok
 			}, func() map[string]bool { return onlineUnits(poller) })
 			api.Held = held
+			(&lifecycle.API{Tracker: life, History: eventLog.Query, Visible: func(r *http.Request, world string) bool {
+				w, ok := units.Snapshot().World(world)
+				if _, signedIn := operators.Operator(r); signedIn {
+					return true
+				}
+				return ok && w.Visibility == registry.VisibilityPublic
+			}}).Mount(mux)
 			api.OnSeen = observeSeen(&world, log)
 			api.Role = unitRole(poller)
 			// Wired as a no-op: the builds jobs that compare an observation

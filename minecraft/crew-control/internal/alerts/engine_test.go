@@ -631,3 +631,21 @@ func TestRestoredAlertsSurviveAPollWithoutTheirUnit(t *testing.T) {
 		t.Fatalf("states = %v", got)
 	}
 }
+
+func TestAUnitOutOfRetriesAlertsUntilItComesBack(t *testing.T) {
+	now := time.Unix(1_000_000, 0)
+	e := NewEngine(Config{Failures: 3, SilentFor: time.Minute}, now)
+	failed := true
+	e.Failed = func(string) (string, bool) { return "join_failed", failed }
+	units := []telemetry.Status{st("crew-01", true, nil, now)}
+	e.Poll(now, units, nil)
+	a := find(e, RuleFailed+".crew-01")
+	if a == nil || a.State != StateFiring || a.Severity != SevCrit {
+		t.Fatalf("alert = %+v", a)
+	}
+	failed = false
+	e.Poll(now.Add(time.Second), units, nil)
+	if a := find(e, RuleFailed+".crew-01"); a == nil || a.State != StateResolved {
+		t.Fatalf("alert = %+v", a)
+	}
+}

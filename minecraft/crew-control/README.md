@@ -69,7 +69,7 @@ The file is read every 5 s, and a change applies once two reads in a row agree, 
 
 The FWB check reads names and hostnames only. It cannot see where an IP address or a unit's own `MC_HOST` points, so it does not prove where a unit plays.
 
-A unit added or removed takes effect without a restart, and the others keep their state. A removed unit's fleet series go, its firing alerts resolve and its unfinished work fails, so a job moves the step elsewhere. A unit moved to another world has its unfinished work failed too. The release is retried until the store takes it, and at start the work of any unit the file no longer lists is failed; a move made while the service is down is not noticed.
+A unit added or removed takes effect without a restart, and the others keep their state. A removed unit's fleet series go, its firing alerts resolve and its unfinished work fails, so a job moves the step elsewhere. Its lifecycle goes to `failed` (`heartbeat_lost`) after 60 s and then `retired`; listing it again starts it over at `requested`. A unit moved to another world has its unfinished work failed too. The release is retried until the store takes it, and at start the work of any unit the file no longer lists is failed; a move made while the service is down is not noticed.
 
 Not yet acted on: `server`, `level`, `world_db` (unit detail still reads `CREW_WORLD_DB`), `kit_rev`, `retire` and `operators`. `visibility: operators` hides a world from anonymous `GET /v1/worlds` only; other public routes still show its units. `places` seed the ledger only when `CREW_PLACES` is unset and there is one world, and only at start.
 
@@ -85,6 +85,8 @@ Not yet acted on: `server`, `level`, `world_db` (unit detail still reads `CREW_W
 - `GET /units/{id}/detail`: the unit's inventory, armour, experience and all 27 ender chest slots from the world save, merged with its live polled state. Signed-in operators only, `Cache-Control: no-store`; see [Unit detail](#unit-detail)
 - `GET /v1/heatmap?layer=position|mining|travel|yield&window=15m|1h|6h[&unit=<id>]`: signed-in, `Cache-Control: no-store`, 401 otherwise; see [Heatmaps](#heatmaps)
 - `GET /v1/replay/positions?since=&until=[&unit=<id>][&limit=][&cursor=]`: recorded unit positions, oldest first, keyset-paged; signed-in, `Cache-Control: no-store`, 401 otherwise; see [Replay](#replay)
+- `GET /v1/units?world=&state=&include_retired=`: each declared unit's lifecycle `state`, `reason_code` and `since`; anonymous, no coordinates; units of an `operators` world only for a signed-in operator. 503 until the stored history has been read. See [Unit lifecycle](#unit-lifecycle)
+- `GET /v1/units/{id}/lifecycle?limit=&cursor=`: the unit's transitions, newest first, keyset-paged, 50 a page and at most 200; the same access
 - `GET /healthz`
 - `GET /metrics`: Prometheus text of the fleet series, see [Fleet metrics](#fleet-metrics). Cluster-only: the chart's public route lists paths and does not list this one
 - `GET /signin`: passkey sign-in; the **I have an invite** section takes an operator and invite code and enrols a passkey. `/signin#operator=<id>&invite=<code>` still works and prefills that form. The invite rides in the fragment so it never reaches a log, and is removed from the address bar on load. See [Signing in](#signing-in)
@@ -116,6 +118,16 @@ without an upstream request. Only the `r` query (1 to 3 digits) and the `wire` q
 digits, the camera format the page asks for) are forwarded, and only on `ws`.
 Cookies, `Authorization` and client `X-Forwarded-*` headers are dropped.
 
+## Unit lifecycle
+
+crew-control records where each declared unit is: `requested`, `provisioning`, `joining`, `kitting`, `ready`, `working`, `draining`, `offboarding`, `retired` or `failed`. Each change into or out of service is one `lifecycle` event. Moves between `ready` and `working` are held in memory only, so a steady unit writes no rows, a reconnect two and an outage three.
+
+A unit with no stored history that is found in the world within 5 minutes of crew-control starting is recorded once, straight to `ready`, so the first run does not record a working fleet as new. Until then it has no state.
+
+Units do not report phases yet, so the poll decides: a unit whose `/v1/state` answers is `provisioning`, and after 15 s in the world it is `ready`. A new session id takes it through `joining` again. No answer for 60 s is `failed` (`heartbeat_lost`), which clears as soon as it answers. A unit never heard from fails after its budget (`pod_unreachable`) and is retried with a 30 s to 10 m backoff; after three attempts it stays `failed` and the `unit_failed` alert fires until it answers. A unit that answers but is out of the world stays `provisioning` or `joining` and never fails for it: it may be parked, or waiting for its server. Join and kit budgets apply only to units that report their own phases. A `failed` unit is handed commands but no tasks, and no job step.
+
+After a restart each unit resumes from its latest event. Nothing moves until that history can be read, and a database that is away delays it without holding up anything else. A unit removed while crew-control is down gets no `retired` event.
+
 ## Alerts
 
 Rules run in crew-control on every poll and raise one alert per (rule, unit),
@@ -137,6 +149,7 @@ whatever is still wrong fires again on the first poll.
 | `unit_silent` | warn | the unit has been unreachable for `silent_for` | the unit answers a poll |
 | `harmful_effect` | warn | the unit has poison, wither, fatal poison, levitation, darkness, weakness, slowness, mining fatigue, nausea or blindness | none of those is on it, or the unit is offline |
 | `under_attack` | warn | the unit reports 3 or more hostile mobs within 16 blocks | the count falls to 1 or fewer, or the unit goes offline |
+| `unit_failed` | crit | the unit is `failed` and out of retries ([Unit lifecycle](#unit-lifecycle)) | it comes into service or is removed |
 | `tool_breaking` | warn | the held item has `tool_below` percent of its durability left or less | the item is repaired or put away, or its wear is unknown |
 
 `CREW_ALERTS` sets the thresholds; every key is optional:
@@ -790,7 +803,7 @@ poll every second, the same events as the live feed, and the writer stores them
 in batches of up to 64 (one insert, at least once a second). Today that is
 `online`, `offline`, `died`, `respawned`, `task_started`, `task_done`,
 `task_failed`, `task_cancelled`, `task_ended` (outcome unknown), `stuck`,
-`low_health`, `low_hunger`, `tool_worn`, `effect_gained`, `effect_lost`, `threat_high`, `fight_ended`, `rubberbanding`. A `fight_ended` event closes a run of fight activity read from the growth of a warrior's totals: it is raised when they have held still for 10 s, or at once when a death is counted, and its payload has `swings`, `hits`, `damage` and an `outcome`. The unit sends counts and no verdict, so the outcome is inferred: `loss` if the unit died, else `win` if it landed any hit (it survived having hit something, not necessarily a kill), else `disengaged`; `other` when the fight was cut off by a restart, a lost field or the unit going offline. The mob that killed the unit is not reported. Every event carries the unit's `day_phase` (dawn, day, dusk or night) as the poll that raised it saw it, in the public feed and in the stored payload, and none when the unit had no clock; the biome is never on an event. A `threat_high`. A `rubberbanding` event is raised once when the unit's running `movement.corrections` count (the server overruling its predicted movement) grows by 10 or more within 30 s, and again every 2 minutes while the count keeps growing, or after the window has fallen to 2 or fewer; it carries the closed reason code `movement_corrected`, fixed text, and the count and window in its payload only, never in the public feed text. A unit that predates the field never raises it.
+`low_health`, `low_hunger`, `tool_worn`, `effect_gained`, `effect_lost`, `threat_high`, `fight_ended`, `rubberbanding`. `lifecycle` events come from the lifecycle tracker; their payload has `from`, `to`, `name` and `world`, their `reason_code` says why, and they carry no position (see [Unit lifecycle](#unit-lifecycle)). A `fight_ended` event closes a run of fight activity read from the growth of a warrior's totals: it is raised when they have held still for 10 s, or at once when a death is counted, and its payload has `swings`, `hits`, `damage` and an `outcome`. The unit sends counts and no verdict, so the outcome is inferred: `loss` if the unit died, else `win` if it landed any hit (it survived having hit something, not necessarily a kill), else `disengaged`; `other` when the fight was cut off by a restart, a lost field or the unit going offline. The mob that killed the unit is not reported. Every event carries the unit's `day_phase` (dawn, day, dusk or night) as the poll that raised it saw it, in the public feed and in the stored payload, and none when the unit had no clock; the biome is never on an event. A `threat_high`. A `rubberbanding` event is raised once when the unit's running `movement.corrections` count (the server overruling its predicted movement) grows by 10 or more within 30 s, and again every 2 minutes while the count keeps growing, or after the window has fallen to 2 or fewer; it carries the closed reason code `movement_corrected`, fixed text, and the count and window in its payload only, never in the public feed text. A unit that predates the field never raises it.
 event is raised once as the unit's reported hostile count (within 16 blocks,
 capped at 9 by the unit) reaches 3, and again only after it has fallen to 1 or
 fewer; its payload and text carry the counts and nothing else. Only the bit
