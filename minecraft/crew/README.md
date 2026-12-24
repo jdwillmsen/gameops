@@ -1127,7 +1127,8 @@ recorded and no task is running, the unit starts a `remove_scaffold` task of its
 own, ahead of the queue, so a cancel, a death or a restart is cleaned up once
 the unit is back. A block is broken only while the world still shows what was
 recorded there; one left too high to reach from the ground is climbed back to,
-if the unit still carries scaffold blocks. A cleanup that fails, times out or is
+with blocks the unit carries or takes from the materials chest the pillar was
+stocked from (a creative unit needs neither). A cleanup that fails, times out or is
 cancelled counts against it, as do three cut off by the unit dying; the next
 waits 30 seconds, and after three counts the unit stops trying. A stamp then builds around what is left and reports
 it as `scaffold_left`, and `/v1/state` shows `scaffold` while anything stands.
