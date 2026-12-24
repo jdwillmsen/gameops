@@ -123,7 +123,7 @@ func FuelForKeeping(s belief.Snapshot, input string, qty int, keep map[string]in
 	})
 	for _, n := range names {
 		v := fuelValue(n)
-		if k := (need + v - 1) / v; have[n] >= k {
+		if k := (need + v - 1) / v; have[n] >= k && k <= fullStack {
 			return n, k, true
 		}
 	}
@@ -151,12 +151,13 @@ const (
 	smDrain
 )
 
-// load is one thing to put in the furnace.
+// load is one thing to put in the furnace. It can take several requests: a
+// request moves from one stack, and the unit may hold the item in several.
 type load struct {
-	item  string
-	n     int
-	slot  act.FurnaceSlot
-	moved bool
+	item string
+	n    int
+	slot act.FurnaceSlot
+	done int
 }
 
 // Smelt cooks qty of an item in the furnace at a cell. If the cell is empty it
@@ -179,8 +180,15 @@ type Smelt struct {
 	sub     Skill
 	nav     *navigator
 
-	loads   []load
-	fuel    string
+	loads []load
+	// moving is how many the request in flight carries.
+	moving int
+	fuel   string
+	// planned is the fuel this run set out to load and hadFuel what the unit
+	// carried then. A lit furnace empties its fuel slot, so only the inventory
+	// says how much went in, even when a reply was never read.
+	planned int
+	hadFuel int
 	loaded  bool
 	waited  int
 	until   int
@@ -262,7 +270,7 @@ func (s *Smelt) Resume() {
 		// The furnace kept cooking while the unit was away; the wait goes on.
 	case s.loaded || s.collect:
 		s.phase, s.waited = smWalk, 0
-	case s.phase == smPlace:
+	case s.phase == smStart || s.phase == smPlace:
 		s.phase, s.waited = smStart, 0
 	default:
 		s.phase, s.waited = smWalk, 0
@@ -475,21 +483,36 @@ func (s *Smelt) prepare(a Actuator, snap belief.Snapshot) error {
 	if fuel := holds(act.FurnaceFuel); fuel != "" && fuelValue(fuel) == 0 {
 		return errors.New("the furnace slot holds something else")
 	}
+	// What is already cooked and waiting in the result slot is not cooked again.
 	total := s.qty - s.smelted(snap)
+	if holds(act.FurnaceResult) == s.output {
+		total -= held(act.FurnaceResult)
+	}
 	s.loads = nil
+	fueled := 0
+	if s.planned > 0 {
+		fueled = max(s.hadFuel-count(snap, s.fuel), 0)
+	}
+	switch fuel := holds(act.FurnaceFuel); {
+	case fueled > 0:
+		if fueled < s.planned && total > 0 && (fuel == "" || fuel == s.fuel) {
+			s.loads = append(s.loads, load{item: s.fuel, n: s.planned - fueled, slot: act.FurnaceFuel})
+		}
+	case held(act.FurnaceFuel) == 0 && total > 0:
+		name, n, ok := FuelForKeeping(snap, s.input, total, s.keep)
+		if !ok {
+			return errors.New("no fuel in inventory")
+		}
+		s.fuel, s.planned, s.hadFuel = name, n, count(snap, name)
+		s.loads = append(s.loads, load{item: name, n: n, slot: act.FurnaceFuel})
+	}
+	// Fuel goes in first: once both are in the furnace lights and burns the
+	// fuel stack, and the server refuses a second move onto the stack it burnt.
 	if need := total - held(act.FurnaceIngredient); need > 0 {
 		if count(snap, s.input) < need {
 			return fmt.Errorf("no %s in inventory", s.input)
 		}
 		s.loads = append(s.loads, load{item: s.input, n: need, slot: act.FurnaceIngredient})
-	}
-	if held(act.FurnaceFuel) == 0 {
-		fuel, n, ok := FuelForKeeping(snap, s.input, total, s.keep)
-		if !ok {
-			return errors.New("no fuel in inventory")
-		}
-		s.fuel = fuel
-		s.loads = append(s.loads, load{item: fuel, n: n, slot: act.FurnaceFuel})
 	}
 	return nil
 }
@@ -535,13 +558,14 @@ func (s *Smelt) loadStep(a Actuator, fa Furnacer, snap belief.Snapshot) outcome 
 	}
 	if s.settling {
 		cur := s.loads[s.current()]
-		if count(snap, cur.item) > s.before-cur.n {
+		if count(snap, cur.item) > s.before-s.moving {
 			if s.waited++; s.waited >= answerTicks {
 				return s.failed(a, fmt.Errorf("inventory did not show the %s loaded within %d ticks", cur.item, answerTicks))
 			}
 			return s.idle(a)
 		}
-		s.loads[s.current()].moved, s.settling = true, false
+		s.loads[s.current()].done += s.moving
+		s.settling = false
 	}
 	i := s.current()
 	if i >= len(s.loads) {
@@ -549,10 +573,11 @@ func (s *Smelt) loadStep(a Actuator, fa Furnacer, snap belief.Snapshot) outcome 
 	}
 	l := s.loads[i]
 	from, ok := stackOf(snap, l.item)
-	if !ok || from.Count < l.n {
+	if !ok {
 		return s.failed(a, fmt.Errorf("no %s in inventory", l.item))
 	}
-	id, err := fa.FurnaceLoad(from, l.n, l.slot)
+	s.moving = min(l.n-l.done, from.Count)
+	id, err := fa.FurnaceLoad(from, s.moving, l.slot)
 	if err != nil {
 		return s.failed(a, err)
 	}
@@ -560,10 +585,10 @@ func (s *Smelt) loadStep(a Actuator, fa Furnacer, snap belief.Snapshot) outcome 
 	return s.idle(a)
 }
 
-// current is the index of the first load not yet moved.
+// current is the index of the first load not wholly moved.
 func (s *Smelt) current() int {
 	for i, l := range s.loads {
-		if !l.moved {
+		if l.done < l.n {
 			return i
 		}
 	}
