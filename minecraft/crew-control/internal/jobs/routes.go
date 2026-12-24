@@ -64,6 +64,11 @@ type stepView struct {
 	Attempts  int             `json:"attempts"`
 	WorkID    *uuid.UUID      `json:"work_id"`
 	Reason    string          `json:"reason"`
+	// Critical and SlackS are the step's place in the longest chain by run
+	// time. SlackS is null for a step with no run time, which is never
+	// critical.
+	Critical bool     `json:"critical"`
+	SlackS   *float64 `json:"slack_s"`
 }
 
 // jobView carries task templates, which hold coordinates, so it goes only to
@@ -82,22 +87,67 @@ type jobView struct {
 	Steps    []stepView      `json:"steps"`
 }
 
-func viewOf(j Job) jobView {
+// runTimes is how long each done step's work ran. A queue that cannot say
+// leaves every step unknown rather than failing the answer about the jobs.
+func runTimes(ctx context.Context, s *Scheduler, js []Job) map[uuid.UUID]time.Duration {
+	t, ok := s.cfg.Work.(work.Timed)
+	if !ok {
+		return nil
+	}
+	var ids []uuid.UUID
+	for _, j := range js {
+		for _, st := range j.Steps {
+			if st.State == StepDone && st.WorkID != nil {
+				ids = append(ids, *st.WorkID)
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	got, err := t.RunTimes(ctx, ids)
+	if err != nil {
+		return nil
+	}
+	return got
+}
+
+func viewOf(j Job, ran map[uuid.UUID]time.Duration) jobView {
 	v := jobView{j.ID, j.Kind, j.Spec, j.State, j.Reason, j.Operator, j.Round, j.Deadline, j.Created, j.Updated, make([]stepView, len(j.Steps))}
 	for i, s := range j.Steps {
 		deps := s.DependsOn
 		if deps == nil {
 			deps = []string{}
 		}
-		v.Steps[i] = stepView{s.ID, s.Key, s.Unit, s.Template, deps, s.State, s.Attempts, s.WorkID, s.Reason}
+		v.Steps[i] = stepView{ID: s.ID, Key: s.Key, Unit: s.Unit, Template: s.Template, DependsOn: deps,
+			State: s.State, Attempts: s.Attempts, WorkID: s.WorkID, Reason: s.Reason}
+	}
+	path := make([]PathStep, len(j.Steps))
+	for i, s := range j.Steps {
+		path[i] = PathStep{Key: s.Key, DependsOn: s.DependsOn}
+		if s.State == StepDone && s.WorkID != nil {
+			path[i].Duration, path[i].Known = ran[*s.WorkID]
+		}
+	}
+	// A stored job was validated, so this fails only for one damaged since,
+	// which is better listed without timing than not listed.
+	res, err := CriticalPath(path)
+	if err != nil {
+		return v
+	}
+	for i := range v.Steps {
+		if t := res.Steps[v.Steps[i].Key]; !t.Unknown {
+			slack := t.Slack.Seconds()
+			v.Steps[i].Critical, v.Steps[i].SlackS = t.Critical, &slack
+		}
 	}
 	return v
 }
 
-func viewsOf(js []Job) []jobView {
+func viewsOf(js []Job, ran map[uuid.UUID]time.Duration) []jobView {
 	out := make([]jobView, len(js))
 	for i, j := range js {
-		out[i] = viewOf(j)
+		out[i] = viewOf(j, ran)
 	}
 	return out
 }
@@ -114,7 +164,7 @@ func (a *API) Feed(ctx context.Context) ([]byte, error) {
 	}
 	return json.Marshal(struct {
 		Jobs []jobView `json:"jobs"`
-	}{viewsOf(js)})
+	}{viewsOf(js, runTimes(ctx, s, js))})
 }
 
 // MountOperator registers the job routes. Without sign-in configured they
@@ -255,7 +305,7 @@ func (a *API) create(w http.ResponseWriter, r *http.Request, op string) {
 	}
 	s.Wake()
 	a.changed()
-	writeJSON(w, http.StatusAccepted, viewOf(j))
+	writeJSON(w, http.StatusAccepted, viewOf(j, nil))
 }
 
 func (a *API) list(w http.ResponseWriter, r *http.Request) {
@@ -268,7 +318,7 @@ func (a *API) list(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, viewsOf(js))
+	writeJSON(w, http.StatusOK, viewsOf(js, runTimes(r.Context(), s, js)))
 }
 
 func (a *API) one(w http.ResponseWriter, r *http.Request) {
@@ -286,7 +336,7 @@ func (a *API) one(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, viewOf(j))
+	writeJSON(w, http.StatusOK, viewOf(j, runTimes(r.Context(), s, []Job{j})))
 }
 
 func (a *API) cancel(w http.ResponseWriter, r *http.Request, op string) {
@@ -309,7 +359,7 @@ func (a *API) cancel(w http.ResponseWriter, r *http.Request, op string) {
 				fail(w, r, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, viewOf(j))
+			writeJSON(w, http.StatusOK, viewOf(j, runTimes(r.Context(), s, []Job{j})))
 			return
 		}
 		if try == cancelTries {

@@ -18,7 +18,11 @@ type Memory struct {
 	delivered map[uuid.UUID]time.Time
 }
 
-type memItem struct{ Item }
+type memItem struct {
+	Item
+	// ranAt is the unit's first report of running.
+	ranAt time.Time
+}
 
 func NewMemory() *Memory {
 	return &Memory{now: time.Now, delivered: map[uuid.UUID]time.Time{}}
@@ -46,7 +50,7 @@ func (m *Memory) enqueue(unit, kind string, body json.RawMessage, operator strin
 		}
 	}
 	t := m.now()
-	it := &memItem{Item{
+	it := &memItem{Item: Item{
 		ID: uuid.New(), Unit: unit, Kind: kind, Body: slices.Clone(body),
 		State: Queued, Operator: operator, Created: t, Updated: t, JobID: job, StepID: step,
 	}}
@@ -145,6 +149,9 @@ func (m *Memory) Apply(_ context.Context, unit string, id uuid.UUID, state strin
 			return it.Item, nil
 		}
 		it.State, it.Progress, it.Reason, it.Updated = state, progress, reason, m.now()
+		if state == Running && it.ranAt.IsZero() {
+			it.ranAt = it.Updated
+		}
 		if target, ok := cancelTarget(it.Item); ok && state == Done {
 			for _, t := range m.items {
 				if t.ID == target && t.Unit == unit && !terminal(t.State) {
@@ -188,7 +195,7 @@ func (m *Memory) cancelLocked(it *memItem, operator string) (Item, *Item, error)
 		return Item{}, nil, errNotATask
 	}
 	now := m.now()
-	cmd := &memItem{Item{
+	cmd := &memItem{Item: Item{
 		ID: uuid.New(), Unit: it.Unit, Kind: KindCommand, Body: cancelTaskBody(it.ID),
 		State: Queued, Operator: operator, Created: now, Updated: now,
 	}}
