@@ -16,9 +16,10 @@ function setup({ local, server = null, fail = 0 } = {}) {
   const request = async (method, body) => {
     calls.push(method);
     if (world.hold) await world.hold;
-    if (world.fail) return { ok: false, status: world.fail };
+    if (world.gap) return { ok: world.gap === 200, status: world.gap, json: false };
+    if (world.fail) return { ok: false, status: world.fail, json: true };
     if (method === 'POST') world.server = body;
-    return { ok: true, status: 200, data: { appearance: world.server } };
+    return { ok: true, status: 200, json: true, data: { appearance: world.server } };
   };
   const page = () => createThemeSync({ storage, request, adopt: v => write(storage, v), report: s => states.push(s) });
   const pick = (sync, theme) => { write(storage, choice(theme)); return sync.changed(); };
@@ -137,3 +138,83 @@ test('a lapsed session is said plainly, with nothing to retry', async () => {
   await t.pick(sync, 'light');
   assert.deepEqual(t.last(), { kind: 'error', text: 'Could not save to your account: you are signed out.' });
 });
+
+test("Ann's unsent theme is Ann's, whatever Bob did with the browser in between", async () => {
+  const t = setup();
+  const ann = t.page();
+  await ann.setOperator('ann');
+  t.world.fail = 503;
+  await t.pick(ann, 'light');
+  t.world.fail = 0;
+
+  const bob = t.page();
+  await bob.setOperator('bob');
+  await t.pick(bob, 'contrast');
+
+  t.world.server = choice('dark');
+  await t.page().setOperator('ann');
+  assert.equal(t.world.server.theme, 'light');
+  assert.equal(t.local(), 'light');
+});
+
+test('two operators can each have an unsent theme', async () => {
+  const t = setup();
+  t.world.fail = 503;
+  for (const [who, theme] of [['ann', 'light'], ['bob', 'contrast']]) {
+    const sync = t.page();
+    await sync.setOperator(who);
+    await t.pick(sync, theme);
+  }
+  t.world.fail = 0;
+  await t.page().setOperator('ann');
+  assert.equal(t.world.server.theme, 'light');
+  await t.page().setOperator('bob');
+  assert.equal(t.world.server.theme, 'contrast');
+});
+
+test("a change left unsent does not overwrite the next operator's saved theme on the same page", async () => {
+  const t = setup();
+  const sync = t.page();
+  await sync.setOperator('ann');
+  t.world.fail = 503;
+  await t.pick(sync, 'light');
+  t.world.fail = 0;
+  await sync.setOperator(null);
+  await t.pick(sync, 'dark');
+  t.world.server = choice('contrast');
+  t.calls.length = 0;
+  await sync.setOperator('bob');
+  assert.deepEqual(t.calls, ['GET']);
+  assert.equal(t.local(), 'contrast');
+});
+
+test('a change made once nobody is known to be signed in is not sent to whoever signs in next', async () => {
+  const t = setup({ server: 'contrast' });
+  const sync = t.page();
+  await sync.setOperator(null);
+  await t.pick(sync, 'light');
+  await sync.setOperator('bob');
+  assert.deepEqual(t.calls, ['GET']);
+  assert.equal(t.local(), 'contrast');
+});
+
+for (const gap of [404, 200, 502]) {
+  test(`with no route (${gap}, not JSON) a page load warns of nothing, and a change says where it is kept`, async () => {
+    const t = setup({ local: 'light' });
+    t.world.gap = gap;
+    const sync = t.page();
+    await sync.setOperator('ann');
+    assert.deepEqual(t.last(), { kind: 'local' });
+    assert.equal(t.local(), 'light');
+    await t.pick(sync, 'contrast');
+    assert.deepEqual(t.last(), { kind: 'browserOnly' });
+
+    // The next load tries again without a warning, and sends once the route is there.
+    await t.page().setOperator('ann');
+    assert.deepEqual(t.last(), { kind: 'local' });
+    t.world.gap = 0;
+    await t.page().setOperator('ann');
+    assert.equal(t.world.server.theme, 'contrast');
+    assert.equal(t.last().kind, 'saved');
+  });
+}

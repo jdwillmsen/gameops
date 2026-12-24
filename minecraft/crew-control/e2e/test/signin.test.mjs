@@ -196,6 +196,21 @@ test('the appearance choice follows the signed-in operator', async () => {
     await page.keyboard.press('Escape');
     assert.equal(await page.textContent('#appearance-toggle'), 'Appearance (not saved)');
 
+    // A route that is not there is not the operator's problem until they change something.
+    await page.unroute('**/v1/appearance');
+    await page.route('**/v1/appearance', r => r.fulfill({ status: 404, contentType: 'text/html', body: 'not found' }));
+    await page.reload();
+    assert.equal(await who(page), 'Owner');
+    await page.click('#appearance-toggle');
+    await noteSays('Saved in this browser.');
+    assert.equal(await page.textContent('#appearance-toggle'), 'Appearance');
+    await choose('contrast');
+    await choose('light');
+    await choose('contrast');
+    await noteSays('Saved in this browser only.');
+    assert.equal(await page.textContent('#appearance-toggle'), 'Appearance');
+    await shot('unavailable');
+
     // The unsent choice is sent by the next page, not overwritten by the old one.
     await page.unroute('**/v1/appearance');
     await page.reload();
