@@ -627,3 +627,12 @@ test('each brewing slot shows a bottle on its own arm and a hook when empty', as
     });
   }
 });
+
+test('a lily pad lies flat on the water, tinted green', async () => {
+  const w = worker(['waterlily'], { waterlily: { model: 'cross', nonCube: true } });
+  w.set('0,0,0', (c, put) => put(5, 5, 5, 1));
+  const [p] = (await w.meshes()).get('0,0,0');
+  assert.equal(quads([p]), 2);
+  assert.ok(p.box[4] - 5 < .05 && p.box[3] - p.box[0] === 1);
+  assert.ok(p.c[1] > p.c[0] * 3, `colour ${[...p.c.slice(0, 3)]}`);
+});

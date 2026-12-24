@@ -271,6 +271,14 @@ function brewingStand(state, blk) {
 }
 const FITTINGS = { lever, bell, grindstone, brewing_stand: brewingStand };
 
+// A lily pad lies on the water. The pack's picture is grey; the colour is the
+// one the game gives it.
+const LILY = [32, 128, 48];
+function lilyPad(blk) {
+  const y = 1 / 64;
+  return [{ face: blk.up, col: LILY.map(v => lin(v / 255)), p: [[0, y, 1], [1, y, 1], [1, y, 0], [0, y, 0]], st: WHOLE_ST, both: true }];
+}
+
 // The shade of the block face a quad looks most like.
 function shadeOf([a, b, , d]) {
   const u = [0, 1, 2].map(k => b[k] - a[k]), v = [0, 1, 2].map(k => d[k] - a[k]);
@@ -361,6 +369,7 @@ function info(id) {
   if (blk && (base === 'ladder' || RAIL.test(base))) quads = flatPlane(base, boxText, blk);
   else if (blk && base !== 'sea_lantern' && (LANTERN.test(base) || CHAIN.test(base) || ROD.test(base))) quads = thinModel(base, boxText, blk);
   else if (blk && FITTING.test(base)) quads = FITTINGS[base](boxText, blk);
+  else if (blk && base === 'waterlily') quads = lilyPad(blk);
   if (quads) { shape = 'quads'; for (const q of quads) q.shade = q.both ? 1 : shadeOf(q.p); }
   // The table has no model for buttons or the newer bars and the flat list
   // hides them; with the pack's texture their boxes can be drawn.
@@ -740,8 +749,8 @@ function mesh(key) {
       const lt = cellLight(x, y, z);
       for (const q of inf.quads) {
         const pos = q.p.map(v => [wx + v[0], wy + v[1], wz + v[2]]), uv = faceUVW(q.face, q.st);
-        quad(g, pos, WHITE, 1, q.shade, uv, null, false, lt);
-        if (q.both) quad(g, pos, WHITE, 1, q.shade, uv, null, true, lt);
+        quad(g, pos, q.col || WHITE, 1, q.shade, uv, null, false, lt);
+        if (q.both) quad(g, pos, q.col || WHITE, 1, q.shade, uv, null, true, lt);
       }
       continue;
     }
