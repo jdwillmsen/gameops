@@ -291,6 +291,10 @@ func Interactive(name string) bool {
 			return true
 		}
 	}
+	// A click on either changes its setting.
+	if strings.HasSuffix(name, "_repeater") || strings.HasSuffix(name, "_comparator") {
+		return true
+	}
 	if strings.HasSuffix(name, "_bed") || strings.HasSuffix(name, "_anvil") {
 		return true
 	}

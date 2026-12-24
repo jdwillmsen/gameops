@@ -1,8 +1,11 @@
 package skill
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"math"
+	"slices"
 
 	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
@@ -106,11 +109,102 @@ func (b *Build) supported(r place.Recipe, at protocol.BlockPos) bool {
 	return true
 }
 
+// levelApart keeps a unit placing a piston clear of its column.
+const levelApart = 2
+
+// levelPlaced says the block turns to face a unit that looks down on it from
+// well above, whatever the click asked for.
+func levelPlaced(c BuildCell) bool {
+	if c.Block != "piston" && c.Block != "sticky_piston" {
+		return false
+	}
+	facing, ok := stateInt(c.States["facing_direction"])
+	return ok && facing >= 2
+}
+
+// stepLevel walks the unit down beside the cell before a piston is placed. It
+// reports false once the unit is low enough, or when nowhere low enough can be
+// walked to, which leaves the read-back of the states to judge.
+func (b *Build) stepLevel(a Actuator, c BuildCell) (outcome, bool) {
+	pose := a.Pose()
+	if pose.Feet.Y() <= float32(c.Pos.Y())+0.25 {
+		b.nav = nil
+		return outcome{}, false
+	}
+	if b.nav == nil {
+		stand, ok := standLevel(b.world, c.Pos, pose)
+		if !ok {
+			return outcome{}, false
+		}
+		b.nav = newNavigator(b.world, stand, arriveSlack)
+	}
+	if st, _ := b.nav.step(a); st == Running {
+		return outcome{st: Running}, true
+	}
+	b.nav = nil
+	return outcome{}, false
+}
+
+// standLevel is the nearest cell the unit can walk to that is beside t, no
+// higher than it and within reach of it.
+func standLevel(world path.Blocks, t protocol.BlockPos, pose act.Pose) (protocol.BlockPos, bool) {
+	var found []protocol.BlockPos
+	for dx := int32(-placeSpan); dx <= placeSpan; dx++ {
+		for dz := int32(-placeSpan); dz <= placeSpan; dz++ {
+			if math.Hypot(float64(dx), float64(dz)) < levelApart {
+				continue
+			}
+			for dy := int32(-2); dy <= 0; dy++ {
+				c := protocol.BlockPos{t.X() + dx, t.Y() + dy, t.Z() + dz}
+				if centre(t).Sub(standEye(c)).Len() <= placeReach-arriveSlack && path.Standable(world, c) {
+					found = append(found, c)
+				}
+			}
+		}
+	}
+	slices.SortFunc(found, func(p, q protocol.BlockPos) int {
+		return cmp.Compare(centre(p).Sub(pose.Feet).LenSqr(), centre(q).Sub(pose.Feet).LenSqr())
+	})
+	for _, c := range found[:min(len(found), 8)] {
+		if _, err := path.FindFromPos(world, pose.Feet.X(), pose.Feet.Y(), pose.Feet.Z(), c, 0); err == nil {
+			return c, true
+		}
+	}
+	return protocol.BlockPos{}, false
+}
+
+// maxWaits bounds how often a cell waits for the cell it is clicked against.
+const maxWaits = 2
+
+func (b *Build) pending(at protocol.BlockPos) bool {
+	cells := slices.Concat(b.queue, b.deferred, b.doors)
+	if b.perch != nil {
+		cells = append(cells, b.perch.held...)
+	}
+	for _, i := range cells {
+		if b.spec.Cells[i].Pos == at {
+			return true
+		}
+	}
+	return false
+}
+
 // clickCell places the current cell by its recipe and waits to see it.
 func (b *Build) clickCell(a Actuator, c BuildCell, r place.Recipe) outcome {
 	clicker, ok := a.(blockClicker)
 	if !ok {
 		return outcome{st: Failed, err: errors.New("the actuator cannot click a chosen face")}
+	}
+	if !b.click.clicked && levelPlaced(c) {
+		// From a pillar there is no stepping down: the cell waits for the unit
+		// to be on the ground again.
+		if b.perched() {
+			if a.Pose().Feet.Y() > float32(c.Pos.Y())+0.25 {
+				return b.giveUp(a, errReach)
+			}
+		} else if o, moving := b.stepLevel(a, c); moving {
+			return o
+		}
 	}
 	at := supportAt(r, c.Pos)
 	// A click on a chest, hopper or furnace opens it unless the unit sneaks.
@@ -131,6 +225,21 @@ func (b *Build) clickCell(a Actuator, c BuildCell, r place.Recipe) outcome {
 			// Later cells may be the support, so the cell waits its turn once.
 			if !b.tried[b.cur] {
 				return b.giveUp(a, act.ErrNoSupport)
+			}
+			// A support that is itself still waiting is worth another turn,
+			// but only so often: two cells can wait on each other.
+			if b.waits[b.cur] < maxWaits && b.pending(at) {
+				if b.waits == nil {
+					b.waits = map[int]int{}
+				}
+				b.waits[b.cur]++
+				if b.perched() {
+					b.perch.held = append(b.perch.held, b.cur)
+				} else {
+					b.deferred = append(b.deferred, b.cur)
+				}
+				b.stage = bsPick
+				return next
 			}
 			bump(&b.rep.SkippedState, c.Block)
 			b.stage = bsPick
