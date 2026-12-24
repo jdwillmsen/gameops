@@ -1,6 +1,11 @@
 package path
 
-import "github.com/sandertv/gophertunnel/minecraft/protocol"
+import (
+	"container/heap"
+	"slices"
+
+	"github.com/sandertv/gophertunnel/minecraft/protocol"
+)
 
 // Harmful reports whether a block, given its name without the namespace, hurts
 // or traps a unit that stands on it or in it. The planner keeps the body out of
@@ -14,48 +19,94 @@ func Harmful(name string) bool {
 	return false
 }
 
-// escapeReach bounds how far through one hazard a plan out of it looks.
-const escapeReach = 4
+// passThrough reports whether a hazard has no collision, so the body stands
+// inside it rather than on or against it.
+func passThrough(name string) bool {
+	switch name {
+	case "fire", "soul_fire", "powder_snow", "sweet_berry_bush", "wither_rose":
+		return true
+	}
+	return false
+}
 
-// escape lets a unit already in or on a hazard, with its feet at (x, y, z),
-// plan its way off it: that one patch of hazard counts as ordinary ground
-// underfoot and as open space around the body. Any other stays barred. It must
-// run before the view reads any cell.
-func (v *view) escape(x, y, z float32) {
-	feet := floor32(y + slack)
-	var todo []protocol.BlockPos
-	take := func(c protocol.BlockPos) {
-		if name, known := v.b.Block(c); !known || !Harmful(name) {
-			return
-		}
-		if _, seen := v.out[c]; seen {
-			return
-		}
-		if v.out == nil {
-			v.out = map[protocol.BlockPos]bool{}
-		}
-		// Below the feet it holds the unit up; level with them it is in the way.
-		v.out[c] = c.Y() < feet
-		todo = append(todo, c)
+// endangered reports whether a unit with its feet at (x, y, z) has its body in
+// a hazard, or nothing but hazard to hold it up.
+func (v *view) endangered(x, y, z float32) bool {
+	bs := v.gather(1, x, z, x, z, floor32(y)-1, floor32(y+bodyH))
+	if g, ok := groundIn(bs, x, z, y, 0); !ok || y-g > stepHeight+slack {
+		return true
 	}
 	for cx := floor32(x - halfW + slack); cx <= floor32(x+halfW-slack); cx++ {
 		for cz := floor32(z - halfW + slack); cz <= floor32(z+halfW-slack); cz++ {
-			for cy := floor32(y - slack); cy <= floor32(y+bodyH-slack); cy++ {
-				take(protocol.BlockPos{cx, cy, cz})
+			for cy := floor32(y + slack); cy <= floor32(y+bodyH-slack); cy++ {
+				if name, known := v.b.Block(protocol.BlockPos{cx, cy, cz}); known && Harmful(name) {
+					return true
+				}
 			}
 		}
 	}
-	near := func(c protocol.BlockPos) bool {
-		dx, dz := c.X()-floor32(x), c.Z()-floor32(z)
-		return max(dx, -dx) <= escapeReach && max(dz, -dz) <= escapeReach
+	return false
+}
+
+// escapeLeg is the way from a hazard to the nearest cell that is safe to stand
+// in, crossing hazard as ordinary ground. It goes no further, so that being in
+// a hazard is never a short cut through it.
+func escapeLeg(b Blocks, safe *view, start *node, maxNodes int) ([]protocol.BlockPos, *node, bool) {
+	v := newView(b)
+	v.escaping = true
+	end, ok := search(v, start, maxNodes,
+		func(protocol.BlockPos) float64 { return 0 },
+		func(c protocol.BlockPos) bool { _, ok := safe.footing(c); return ok })
+	if !ok {
+		return nil, nil, false
 	}
-	for len(todo) > 0 {
-		c := todo[len(todo)-1]
-		todo = todo[:len(todo)-1]
-		for _, d := range dirs[:4] {
-			if n := (protocol.BlockPos{c.X() + d[0], c.Y(), c.Z() + d[1]}); near(n) {
-				take(n)
+	leg := unwind(end)
+	if end.parent == nil {
+		// Already over a safe cell, which it has only to get to the middle of.
+		leg = []protocol.BlockPos{end.pos}
+	}
+	return slices.Clip(leg), end, true
+}
+
+// search expands from start, cheapest first, until a cell is done.
+func search(v *view, start *node, maxNodes int, h func(protocol.BlockPos) float64, done func(protocol.BlockPos) bool) (*node, bool) {
+	start.f = h(start.pos)
+	nodes := map[protocol.BlockPos]*node{start.pos: start}
+	open := &queue{}
+	heap.Push(open, start)
+
+	for expanded := 0; open.Len() > 0; {
+		cur := heap.Pop(open).(*node)
+		if done(cur.pos) {
+			return cur, true
+		}
+		if cur.closed {
+			continue
+		}
+		cur.closed = true
+		if expanded++; expanded > maxNodes {
+			break
+		}
+		for _, m := range neighbours(v, cur) {
+			n, seen := nodes[m.pos]
+			if seen && n.closed {
+				continue
+			}
+			g := cur.g + m.cost
+			if seen && g >= n.g {
+				continue
+			}
+			if !seen {
+				n = &node{pos: m.pos, y: m.y, x: centre(m.pos.X()), z: centre(m.pos.Z())}
+				nodes[m.pos] = n
+			}
+			n.g, n.f, n.parent = g, g+h(m.pos), cur
+			if seen {
+				heap.Fix(open, n.index)
+			} else {
+				heap.Push(open, n)
 			}
 		}
 	}
+	return nil, false
 }

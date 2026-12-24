@@ -4,7 +4,6 @@
 package path
 
 import (
-	"container/heap"
 	"errors"
 	"math"
 
@@ -85,7 +84,6 @@ func octile(a, b protocol.BlockPos) float64 {
 // or, in mid-air, on what it falls onto.
 func Find(b Blocks, from, to protocol.BlockPos, maxNodes int) ([]protocol.BlockPos, error) {
 	v := newView(b)
-	v.escape(centre(from.X()), float32(from.Y()), centre(from.Z()))
 	from, y := v.landing(from)
 	return find(v, from, centre(from.X()), y, centre(from.Z()), to, maxNodes)
 }
@@ -96,9 +94,7 @@ func centre(c int32) float32 { return float32(c) + 0.5 }
 // does halfway up a stair, where the cell it is in holds no footing of its
 // own.
 func FindFrom(b Blocks, from protocol.BlockPos, y float32, to protocol.BlockPos, maxNodes int) ([]protocol.BlockPos, error) {
-	v := newView(b)
-	v.escape(centre(from.X()), y, centre(from.Z()))
-	return find(v, from, centre(from.X()), y, centre(from.Z()), to, maxNodes)
+	return find(newView(b), from, centre(from.X()), y, centre(from.Z()), to, maxNodes)
 }
 
 // FindFromPos is FindFrom for a unit that is not at its cell's centre. The
@@ -107,7 +103,6 @@ func FindFrom(b Blocks, from protocol.BlockPos, y float32, to protocol.BlockPos,
 // out. A unit in the air is planned from where it will land.
 func FindFromPos(b Blocks, x, y, z float32, to protocol.BlockPos, maxNodes int) ([]protocol.BlockPos, error) {
 	v := newView(b)
-	v.escape(x, y, z)
 	y = v.settle(x, y, z)
 	from := protocol.BlockPos{floor32(x), floor32(y + slack), floor32(z)}
 	return find(v, from, x, y, z, to, maxNodes)
@@ -141,43 +136,28 @@ func find(v *view, from protocol.BlockPos, x, y, z float32, to protocol.BlockPos
 	if from == to {
 		return nil, nil
 	}
-	start := &node{pos: from, y: y, x: x, z: z, f: octile(from, to)}
-	nodes := map[protocol.BlockPos]*node{from: start}
-	open := &queue{}
-	heap.Push(open, start)
-
-	for expanded := 0; open.Len() > 0; {
-		cur := heap.Pop(open).(*node)
-		if cur.pos == to {
-			return unwind(cur), nil
-		}
-		if cur.closed {
-			continue
-		}
-		cur.closed = true
-		if expanded++; expanded > maxNodes {
+	start := &node{pos: from, y: y, x: x, z: z}
+	var out []protocol.BlockPos
+	if v.endangered(x, y, z) {
+		leg, end, ok := escapeLeg(v.b, v, start, maxNodes)
+		if !ok {
 			return nil, ErrNoPath
 		}
-		for _, m := range neighbours(v, cur) {
-			n, seen := nodes[m.pos]
-			if seen && n.closed {
-				continue
-			}
-			g := cur.g + m.cost
-			if seen && g >= n.g {
-				continue
-			}
-			if !seen {
-				n = &node{pos: m.pos, y: m.y, x: centre(m.pos.X()), z: centre(m.pos.Z())}
-				nodes[m.pos] = n
-			}
-			n.g, n.f, n.parent = g, g+octile(m.pos, to), cur
-			if seen {
-				heap.Fix(open, n.index)
-			} else {
-				heap.Push(open, n)
-			}
+		if end.pos == to {
+			return leg, nil
 		}
+		out, start = leg, &node{pos: end.pos, y: end.y, x: centre(end.pos.X()), z: centre(end.pos.Z())}
+	}
+	end, ok := search(v, start, maxNodes,
+		func(c protocol.BlockPos) float64 { return octile(c, to) },
+		func(c protocol.BlockPos) bool { return c == to })
+	switch {
+	case ok:
+		return append(out, unwind(end)...), nil
+	case out != nil:
+		// Getting out of the hazard is worth it with no way on; the next plan,
+		// made from safety, says there is none.
+		return out, nil
 	}
 	return nil, ErrNoPath
 }
@@ -329,7 +309,12 @@ func NeedsJump(b Blocks, from protocol.BlockPos, y float32, to protocol.BlockPos
 // centre of its cell.
 func NeedsJumpFrom(b Blocks, x, y, z float32, to protocol.BlockPos) bool {
 	v := newView(b)
-	v.escape(x, y, z)
 	_, jump, ok := edge(v.around(x, z, y, to.X(), to.Z()), x, z, y, to.X(), to.Z())
+	if !ok {
+		// A move out of a hazard is only possible with it taken as ground.
+		v = newView(b)
+		v.escaping = true
+		_, jump, ok = edge(v.around(x, z, y, to.X(), to.Z()), x, z, y, to.X(), to.Z())
+	}
 	return ok && jump
 }

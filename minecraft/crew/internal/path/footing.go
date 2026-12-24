@@ -39,10 +39,11 @@ type Collider struct{ b Blocks }
 // Unknown blocks are solid cubes, matching the planner.
 func NewSolid(b Blocks) Collider { return Collider{b} }
 
-// Shape returns the collision boxes of the block at p. Water has none: the
-// body sinks through it, though the planner treats it as a wall.
+// Shape returns the collision boxes of the block at p. Water and hazards such
+// as fire have none: the body goes into them, though the planner treats them as
+// walls.
 func (c Collider) Shape(p protocol.BlockPos) []shape.Box {
-	if c.Liquid(p) {
+	if name, known := c.b.Block(p); known && (Water(name) || passThrough(name)) {
 		return nil
 	}
 	boxes, _ := shapeAt(c.b, p)
@@ -121,9 +122,9 @@ type view struct {
 	recent  [64]recentChunk
 	footed  map[protocol.BlockPos]footed
 	scratch [2][]box
-	// out holds the hazard cells a unit is escaping, true for those that are
-	// floor to it.
-	out map[protocol.BlockPos]bool
+	// escaping takes hazards for what they are to the body, ground or nothing,
+	// to find the way off one.
+	escaping bool
 }
 
 type recentChunk struct {
@@ -172,9 +173,9 @@ func (v *view) load(p protocol.BlockPos) cell {
 	c := cell{known: known}
 	name, _ := v.b.Block(p)
 	barred := Water(name) || Harmful(name)
-	if floor, escaping := v.out[p]; escaping {
-		if !floor {
-			return cell{known: true}
+	if v.escaping && Harmful(name) {
+		if passThrough(name) {
+			return cell{known: known}
 		}
 		barred = false
 	}

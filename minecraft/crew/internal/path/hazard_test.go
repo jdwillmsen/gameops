@@ -121,3 +121,24 @@ func TestAUnitInAHazardCanPlanOut(t *testing.T) {
 		}
 	}
 }
+
+// A unit on safe ground with its body over the edge of a pool, or against a
+// line of fire, is off centre, not in the hazard, and gets no route through it.
+func TestAUnitBesideAHazardNeverCrossesIt(t *testing.T) {
+	liveShapes(t)
+	to := protocol.BlockPos{10, 1, 5}
+	for _, h := range hazards {
+		w := floor()
+		for x := int32(6); x <= 7; x++ {
+			for z := int32(2); z < 12; z++ {
+				w[protocol.BlockPos{x, level(h), z}] = h
+			}
+		}
+		for _, x := range []float32{5.6, 5.71, 5.75, 5.95} {
+			plan, err := path.FindFromPos(w, x, 1, 5.5, to, 0)
+			if err != nil || touches(w, plan, h) {
+				t.Errorf("%s from x %v: plan %v, err %v", h, x, plan, err)
+			}
+		}
+	}
+}
