@@ -1,5 +1,5 @@
 import { signinParams } from '/static/state.js';
-import { enrolRefusal, readInviteForm } from '/static/enrol.js';
+import { readInviteForm } from '/static/enrol.js';
 import { resultIn, sentenceFor, xboxOffered } from '/static/signin-xbox.js';
 import { explain } from '/static/signin-messages.js';
 import { appearanceOperator } from '/static/kit/theme.js';
