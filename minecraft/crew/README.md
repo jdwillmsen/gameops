@@ -913,8 +913,8 @@ A missing floor is bridged with cobblestone if the unit has some. Over open air,
 the floor has nothing to be placed against, the unit first hangs a block under the step
 behind (or, from below, stands one under the floor), so a stair is built out across a
 cave two blocks to a step. Before building out, the unit looks down the columns under and
-beside the new step: lava there (`lava`), an unloaded cell (`unknown`) or nothing solid within
-64 blocks (`deep`) ends the heading instead.
+beside the new step: lava there (`lava`), an unloaded cell (`unknown`) or nothing to land on
+within 64 blocks (`deep`) ends the heading instead.
 
 ```json
 {"template": "mine_ore", "entrance": {"x": 0, "y": 64, "z": 0}, "facing": "east",
