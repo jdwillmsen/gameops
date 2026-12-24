@@ -15,7 +15,7 @@ const named = n => !!n.getAttribute('aria-label');
 test('every select in the assign dialog exposes its name as an attribute', () => {
   const overlay = open('assign');
   const selects = all(overlay, n => n.tag === 'select');
-  assert.deepEqual(selects.map(n => n.getAttribute('aria-label')), ['Task', 'Item']);
+  assert.deepEqual(selects.map(n => n.getAttribute('aria-label')), ['Task', 'Item', 'Empty farmland']);
 });
 
 test('the quantity box is named too, and the coordinate boxes are named by their label', () => {

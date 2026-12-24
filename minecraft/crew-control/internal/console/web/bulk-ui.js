@@ -1,7 +1,7 @@
 // The bulk recall / assign dialog. It shows what will happen to which units
 // and only then offers the send button, which names the count.
 import { buildRequest, confirmText, outcome, MAX_UNITS } from './bulk.js';
-import { GATHER_ITEMS } from './state.js';
+import { GATHER_ITEMS, FARM_CROPS } from './state.js';
 import { h } from './kit/dom.js';
 import { openDialog } from './kit/dialog.js';
 
@@ -25,13 +25,17 @@ export function openBulk(host, action, ids, close) {
   const to = point('Destination', ['', '', '']);
   const chest = point('Chest', ['', '', '']);
   const from = point('From', ['', '', '']);
-  const template = h('select', { 'aria-label': 'Task' }, h('option', { value: 'gather', textContent: 'Gather and deposit' }), h('option', { value: 'haul', textContent: 'Haul between chests' }));
+  const template = h('select', { 'aria-label': 'Task' }, h('option', { value: 'gather', textContent: 'Gather and deposit' }), h('option', { value: 'haul', textContent: 'Haul between chests' }), h('option', { value: 'farm', textContent: 'Farm a plot' }));
   const item = h('select', { 'aria-label': 'Item' }, ...GATHER_ITEMS.map(i => h('option', { value: i, textContent: i })));
   const qty = h('input', { type: 'text', inputMode: 'numeric', value: '16', size: 4, autocomplete: 'off', 'aria-label': 'Quantity' });
   const fromRow = h('div', { className: 'bk-row' }, ...from.nodes);
+  const min = point('Plot from', ['', '', '']);
+  const max = point('Plot to', ['', '', '']);
+  const crop = h('select', { 'aria-label': 'Empty farmland' }, h('option', { value: '', textContent: 'leave empty farmland bare' }), ...FARM_CROPS.map(c => h('option', { value: c, textContent: `sow ${c} in empty farmland` })));
+  const plotRows = [h('div', { className: 'bk-row' }, ...min.nodes), h('div', { className: 'bk-row' }, ...max.nodes), h('div', { className: 'bk-row' }, crop)];
 
   if (action === 'recall') form.append(h('div', { className: 'bk-row' }, ...to.nodes));
-  else form.append(h('div', { className: 'bk-row' }, template, item, qty), h('div', { className: 'bk-row' }, ...chest.nodes), fromRow);
+  else form.append(h('div', { className: 'bk-row' }, template, item, qty), ...plotRows, h('div', { className: 'bk-row' }, ...chest.nodes), fromRow);
 
   const summary = h('p', { className: 'bk-summary', role: 'status' });
   const msg = h('p', { className: 'session-error', role: 'alert' });
@@ -42,10 +46,13 @@ export function openBulk(host, action, ids, close) {
 
   const current = () => buildRequest(action, ids, action === 'recall'
     ? { to: to.read() }
-    : { template: template.value, item: item.value, qty: qty.value, chest: chest.read(), from: from.read() });
+    : { template: template.value, item: item.value, qty: qty.value, chest: chest.read(), from: from.read(), min: min.read(), max: max.read(), crop: crop.value });
 
   function refresh() {
     fromRow.hidden = action !== 'assign' || template.value !== 'haul';
+    const farming = template.value === 'farm';
+    item.hidden = qty.hidden = farming;
+    for (const row of plotRows) row.hidden = !farming;
     const r = current();
     send.textContent = action === 'recall' ? `Recall ${ids.length} unit${ids.length === 1 ? '' : 's'}` : `Assign to ${ids.length} unit${ids.length === 1 ? '' : 's'}`;
     send.disabled = !!r.error;

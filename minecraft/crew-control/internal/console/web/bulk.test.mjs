@@ -40,3 +40,9 @@ test('the outcome names the units that failed', () => {
   assert.match(o.text, /1 sent, 1 failed: Basalt \(queue unavailable\)/);
   assert.equal(outcome(null).text, 'sent to 0 units');
 });
+
+test('assign farm names the plot and the chest', () => {
+  const r = buildRequest('assign', ['a'], { template: 'farm', min: pt, max: pt, chest: pt, crop: '' });
+  assert.equal(r.body.task.template, 'farm');
+  assert.equal(r.what, 'Farm 10 64 -20 to 10 64 -20, deposit at 10 64 -20');
+});

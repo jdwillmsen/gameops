@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -27,8 +28,8 @@ const (
 	minXZ, maxXZ = -500, 499
 	minY, maxY   = -64, 320
 
-	// maxRepairSpan is the widest repair box on any axis.
-	maxRepairSpan = 64
+	// maxAreaSpan is the widest repair box or farm plot on any axis.
+	maxAreaSpan = 64
 	// worldEdge bounds a repair area's x and z. The Colosseum lies beyond the
 	// lab square goto uses, and the unit checks the arena's own footprint, so
 	// this only keeps absurd values out of the queue.
@@ -433,7 +434,34 @@ func validateTemplate(body []byte) error {
 		if t.Area == nil {
 			return errors.New("area with min and max is required")
 		}
-		return checkRepairArea(t.Area.Min, t.Area.Max)
+		return checkArea(t.Area.Min, t.Area.Max)
+	case "farm":
+		var t taskcontract.Farm[struct {
+			Min *point `json:"min"`
+			Max *point `json:"max"`
+		}, point]
+		if err := strict(&t); err != nil {
+			return err
+		}
+		if t.Area == nil {
+			return errors.New("area with min and max is required")
+		}
+		if err := checkArea(t.Area.Min, t.Area.Max); err != nil {
+			return err
+		}
+		// checkArea only keeps a box inside the world; a farm stays in the lab.
+		for _, p := range []*point{t.Area.Min, t.Area.Max} {
+			if err := p.check(); err != nil {
+				return err
+			}
+		}
+		if t.Chest == nil {
+			return errors.New("chest is required")
+		}
+		if t.Crop != "" && !slices.Contains(taskcontract.FarmCrops, t.Crop) {
+			return errors.New("crop must be wheat, carrots, potatoes or beetroot")
+		}
+		return t.Chest.check()
 	case "come", "follow":
 		var t taskcontract.Player
 		if err := strict(&t); err != nil {
@@ -465,7 +493,7 @@ func validateTemplate(body []byte) error {
 	return errors.New("unknown template")
 }
 
-func checkRepairArea(min, max *point) error {
+func checkArea(min, max *point) error {
 	if min == nil || max == nil || min.X == nil || min.Y == nil || min.Z == nil || max.X == nil || max.Y == nil || max.Z == nil {
 		return errors.New("area with min and max is required")
 	}
@@ -473,8 +501,8 @@ func checkRepairArea(min, max *point) error {
 		if ax[0] > ax[1] {
 			return errors.New("area min must not exceed max")
 		}
-		if ax[1]-ax[0]+1 > maxRepairSpan {
-			return fmt.Errorf("area must span at most %d blocks on each axis", maxRepairSpan)
+		if ax[1]-ax[0]+1 > maxAreaSpan {
+			return fmt.Errorf("area must span at most %d blocks on each axis", maxAreaSpan)
 		}
 	}
 	for _, ax := range [][2]int{{*min.X, *max.X}, {*min.Z, *max.Z}} {

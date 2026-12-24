@@ -46,6 +46,8 @@ export function nextMode(mode) {
 // these only save a round trip for a typo.
 const XZ = [-500, 499], Y = [-64, 320], QTY = [1, 256];
 export const GATHER_ITEMS = ['cobblestone', 'oak_log'];
+export const FARM_CROPS = ['wheat', 'carrots', 'potatoes', 'beetroot'];
+const PLOT_SPAN = 64;
 
 const whole = s => (/^-?\d+$/.test(String(s).trim()) ? Number(s) : NaN);
 const within = (n, [lo, hi]) => n >= lo && n <= hi;
@@ -63,7 +65,22 @@ export function gotoBody(raw) {
   return r.error ? r : { body: r.point };
 }
 
+// form: { min, max, chest } as raw points, crop '' to sow only what is harvested.
+function farmBody(form) {
+  const min = readPoint(form.min), max = readPoint(form.max), chest = readPoint(form.chest);
+  const bad = min.error || max.error || chest.error;
+  if (bad) return { error: bad };
+  const spans = ['x', 'y', 'z'].map(a => max.point[a] - min.point[a] + 1);
+  if (spans.some(n => n < 1)) return { error: 'the plot\'s first corner must not exceed its second' };
+  if (spans.some(n => n > PLOT_SPAN)) return { error: `the plot must span at most ${PLOT_SPAN} blocks on each axis` };
+  if (form.crop && !FARM_CROPS.includes(form.crop)) return { error: 'unknown crop' };
+  const body = { template: 'farm', area: { min: min.point, max: max.point }, chest: chest.point };
+  if (form.crop) body.crop = form.crop;
+  return { body };
+}
+
 export function taskBody(form) {
+  if (form.template === 'farm') return farmBody(form);
   if (!GATHER_ITEMS.includes(form.item)) return { error: 'unknown item' };
   const qty = whole(form.qty);
   if (Number.isNaN(qty) || !within(qty, QTY)) return { error: `qty must be ${QTY[0]} to ${QTY[1]}` };
@@ -103,6 +120,7 @@ export function describeItem(it) {
   if (!b) return 'task';
   if (b.template === 'gather_and_deposit') return `gather ${b.item} x${b.qty}`;
   if (b.template === 'haul') return 'haul ' + Object.entries(b.items || {}).map(([k, n]) => `${k} x${n}`).join(', ');
+  if (b.template === 'farm') return b.crop ? `farm ${b.crop}` : 'farm';
   if (b.template === 'goto' && b.to) return `go to ${b.to.x} ${b.to.y} ${b.to.z}`;
   if (b.template === 'repair_build') return `repair ${b.plan || 'build'}${b.dry_run ? ' (dry run)' : ''}`;
   if (b.template === 'build_blueprint') return `build ${b.blueprint || 'blueprint'}${b.dry_run ? ' (dry run)' : ''}`;
