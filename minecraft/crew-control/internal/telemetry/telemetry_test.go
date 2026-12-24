@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -543,6 +544,11 @@ func nextNamed(t *testing.T, ch <-chan [2]string, name string) string {
 	}
 }
 
+var timestamp = regexp.MustCompile(`"\d{4}-\d{2}-\d{2}T[^"]*"`)
+
+// withoutTimes blanks the timestamps, whose digits can spell a coordinate by chance.
+func withoutTimes(data string) string { return timestamp.ReplaceAllString(data, `""`) }
+
 func TestPositionsReachOnlyAuthenticatedStreams(t *testing.T) {
 	unit := newFakeUnit(t, stateKnownWithTask)
 	p := startPoller(t, rosterFor(t, unit.server.URL), 20*time.Millisecond)
@@ -563,7 +569,7 @@ func TestPositionsReachOnlyAuthenticatedStreams(t *testing.T) {
 	for {
 		select {
 		case ev := <-anon:
-			if ev[0] == "positions" || strings.Contains(ev[1], "12.5") {
+			if ev[0] == "positions" || strings.Contains(withoutTimes(ev[1]), "12.5") {
 				t.Fatalf("anonymous stream got coordinates: %v", ev)
 			}
 		case <-deadline:
