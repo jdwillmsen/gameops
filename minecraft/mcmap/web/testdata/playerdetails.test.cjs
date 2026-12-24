@@ -463,7 +463,7 @@ test('says so when nothing is counted yet, and says nothing when the map keeps n
   none.app.playerDetails.open({ id: '-9', name: 'Alex' });
   await tick();
   assert.ok(words(none).includes('Nothing has been counted for this player yet'));
-  assert.ok(!words(none).includes('Combat'));
+  assert.ok(!words(none).includes('mobs killed'));
   const off = load({ body: { ...ANSWER, counters: { state: 'off' } } });
   off.app.playerDetails.open({ id: '-9', name: 'Alex' });
   await tick();
@@ -471,7 +471,7 @@ test('says so when nothing is counted yet, and says nothing when the map keeps n
   const old = load({ body: { ...ANSWER, counters: undefined } });
   old.app.playerDetails.open({ id: '-9', name: 'Alex' });
   await tick();
-  assert.ok(words(old).includes('From the world save') && !words(old).includes('Combat'));
+  assert.ok(words(old).includes('Condition') && !words(old).includes('Combat'));
 });
 
 test('live health and level replace the saved ones, and the panel says which is which', async () => {
@@ -679,6 +679,99 @@ test('contents that are not a list, or that are named like markup, are only text
   assert.equal(body(t).querySelectorAll('img').length, 0);
   assert.equal(groupsOf(t)[0].children.length, 27);
   assert.ok(groupsOf(t)[0].children[0].getAttribute('aria-label').startsWith(`${hostile} (Diamond)`));
+});
+
+const headings = (t, tag) => body(t).querySelectorAll(tag).map((h) => h.textContent);
+const tileOf = (t, label) => body(t).querySelector('.strip').children.find((c) => c.querySelectorAll('span').some((s) => s.textContent === label));
+const DAY = 86_400_000;
+const dateAgo = (n) => new Date(Date.now() - n * DAY).toISOString().slice(0, 10);
+const WEEK = { ...STATS, windowSeconds: 7 * 86_400, onlineSeconds: 9000, days: [{ date: dateAgo(3), onlineSeconds: 3600, blocks: 800 }, { date: dateAgo(0), onlineSeconds: 5400, blocks: 400 }] };
+const weekly = { ...ANSWER, trails: { state: 'known', stats: WEEK } };
+const opened = async (answer) => {
+  const t = load({ body: answer });
+  t.app.playerDetails.open({ id: '-9', name: 'Alex' });
+  await tick();
+  return t;
+};
+
+test('leads with a summary strip and groups the rest into four sections', async () => {
+  const t = await opened({ ...weekly, live: LIVE });
+  assert.equal(body(t).children[0].classList.contains('strip'), true);
+  assert.deepEqual(headings(t, 'h3'), ['Condition', 'Gear and items', 'Combat and building', 'Travel and time']);
+  assert.equal(body(t).querySelector('.strip').children.length, 4);
+  assert.ok(tileOf(t, 'status').textContent.includes('Online'));
+  assert.ok(tileOf(t, 'health').textContent.includes('4.5 of 10 hearts'));
+  assert.ok(tileOf(t, 'level').textContent.startsWith('31'));
+  assert.ok(tileOf(t, 'online, last 7 days').textContent.startsWith('2 h 30 min'));
+});
+
+test('an offline player’s strip says when they were last seen, and is from the save', async () => {
+  const t = await opened({ ...weekly, trails: { state: 'known', stats: { ...WEEK, lastSeen: Math.floor(Date.now() / 1000) - 7200 } } });
+  const status = tileOf(t, 'last seen').textContent;
+  assert.equal(status, '2 h agolast seen');
+  assert.equal(tileOf(t, 'status'), undefined);
+  assert.ok(tileOf(t, 'health').textContent.includes('8.5 of 10 hearts'));
+  assert.ok(tileOf(t, 'level').textContent.startsWith('12'));
+});
+
+test('with nothing known the strip says so and makes nothing up', async () => {
+  const t = await opened({ id: '-9', saved: { state: 'pending' }, trails: { state: 'off' }, counters: { state: 'off' } });
+  const strip = body(t).querySelector('.strip').children.map((c) => c.querySelectorAll('strong')[0].textContent);
+  assert.deepEqual(strip, ['Not known', '—', '—', '—']);
+  assert.equal(body(t).querySelectorAll('.spark').length, 0);
+  assert.equal(body(t).querySelectorAll('.warnings').length, 0);
+});
+
+test('low health and a nearly broken tool are said with a mark and the word, and healthy ones are not', async () => {
+  const record = { ...SAVED, health: { current: 5, max: 20 }, mainhand: { slot: 0, name: 'iron_pickaxe', count: 1, damage: 240, maxDamage: 250 }, inventory: [{ slot: 1, name: 'stone_axe', count: 1, damage: 130, maxDamage: 132 }], enderChest: [{ slot: 0, name: 'bow', count: 1, damage: 383, maxDamage: 384 }] };
+  const t = await opened({ ...ANSWER, saved: { ...ANSWER.saved, record } });
+  const warnings = body(t).querySelector('.warnings').children.map((li) => li.textContent);
+  assert.deepEqual(warnings, ['⚠ Health low: 2.5 of 10 hearts', '⚠ Iron Pickaxe low: 10 of 250 uses left (main hand)', '⚠ Stone Axe low: 2 of 132 uses left (inventory)']);
+  assert.ok(tileOf(t, 'health').textContent.includes('⚠ low'));
+  assert.ok(tileOf(t, 'health').classList.contains('low'));
+  const fine = await opened(ANSWER);
+  assert.equal(body(fine).querySelectorAll('.warnings').length, 0);
+  assert.ok(!words(fine).includes('⚠'));
+});
+
+test('the ender chest is closed until opened, and stays as the reader left it over a refresh', async () => {
+  let blocks = 1;
+  const t = load(() => ({ body: { ...ANSWER, trails: { state: 'known', stats: { ...STATS, blocks } } } }));
+  t.app.playerDetails.open({ id: '-9', name: 'Alex' });
+  await tick();
+  const ender = () => body(t).querySelector('details.ender');
+  assert.equal(ender().open, false);
+  ender().open = true;
+  ender().querySelector('summary').focus();
+  blocks = 2;
+  await t.ticks[0]();
+  assert.equal(ender().open, true);
+  assert.equal(t.doc.activeElement, ender().querySelector('summary'));
+  t.app.playerDetails.open({ id: '7', name: 'Steve' });
+  await tick();
+  assert.equal(ender().open, false);
+});
+
+test('each tally row has a bar as long as its share of the biggest', async () => {
+  const t = await opened(ANSWER);
+  const rows = killsOf(t).querySelectorAll('tr').filter((r) => r.classList.contains('ranked'));
+  assert.deepEqual(rows.map((r) => r.style.getPropertyValue('--share')), ['100.0%', '25.0%', '8.3%']);
+});
+
+test('draws distance and time online as seven days of bars, and says each day in words', async () => {
+  const t = await opened(weekly);
+  const sparks = body(t).querySelectorAll('.spark');
+  assert.equal(sparks.length, 2);
+  for (const spark of sparks) {
+    assert.equal(spark.getAttribute('role'), 'img');
+    assert.equal(spark.children.length, 7);
+  }
+  const heights = (spark) => spark.children.map((c) => c.children[0].style.height);
+  assert.deepEqual(heights(sparks[0]), ['0%', '0%', '0%', '100%', '0%', '0%', '50%']);
+  assert.ok(sparks[0].getAttribute('aria-label').startsWith('Distance by day'));
+  assert.ok(sparks[0].getAttribute('aria-label').includes('800 blocks'));
+  assert.ok(sparks[1].getAttribute('aria-label').includes('1 h 30 min'));
+  assert.ok(body(t).querySelector('details.daily').textContent.includes('400 blocks'));
 });
 
 (async () => {

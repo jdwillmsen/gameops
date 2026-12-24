@@ -45,6 +45,11 @@
   // More marks than this is a health or hunger that is not the game's: a bar
   // says it better.
   const MAX_MARKS = 20;
+  // At or under this share of its full figure a thing is said to be low.
+  const LOW_HEALTH = 0.3;
+  const LOW_DURABILITY = 0.1;
+  const WEEK_DAYS = 7;
+  const DAY_SECONDS = 86_400;
   // What fills the mark of each, by whole and by half, over the same container.
   const MARKS = {
     health: ['ui/heart_container', 'ui/heart', 'ui/heart_half'],
@@ -79,6 +84,8 @@
   // container on the way down. It is kept by slot so that a fresh answer
   // finds the same container again.
   let inside = null;
+  let enderOpen = false;
+  let dailyOpen = false;
   // The quick refresh, which only runs for a player who is online.
   let liveTimer = null;
 
@@ -414,6 +421,10 @@
     const r = { ...saved, ...now };
     if (now.level !== undefined) delete r.progress;
     const hearts = marked(gauge(r.health, 'Health', (g) => `${one(g.current / 2)} of ${one(g.max / 2)} hearts`), 'health', r.health);
+    if (hearts && isLow(r.health)) {
+      hearts.classList.add('low');
+      hearts.append(lowMark());
+    }
     const hunger = marked(gauge(r.hunger, 'Hunger', (g) => `${one(g.current)} of ${one(g.max)}`), 'hunger', r.hunger);
     const sat = gauge(r.saturation, 'Saturation', (g) => one(g.current));
     const absorb = r.absorption && r.absorption.current > 0 ? marked(gauge(r.absorption, 'Absorption', (g) => `${one(g.current / 2)} hearts`), 'absorption', r.absorption) : 'None';
@@ -442,51 +453,142 @@
     return liveLine;
   }
 
-  function savedParts(saved, live) {
-    const out = [];
+  const isLow = (g) => Boolean(g) && num(g.current) !== null && num(g.max) !== null && g.max > 0 && g.current / g.max <= LOW_HEALTH;
+
+  // A warning is a mark and a word as well as a colour.
+  function lowMark() {
+    const mark = el('span', 'low-mark');
+    const icon = el('span', '', '⚠');
+    icon.setAttribute('aria-hidden', 'true');
+    mark.append(icon, ' low');
+    return mark;
+  }
+
+  function warnings(health, record) {
+    const found = [];
+    if (isLow(health)) found.push(['Health', `${one(health.current / 2)} of ${one(health.max / 2)} hearts`]);
+    if (record) {
+      const carried = [
+        ...listOf(record.armor).map((item) => [item, 'worn']),
+        [record.mainhand, 'main hand'],
+        [record.offhand, 'off hand'],
+        ...listOf(record.inventory).map((item) => [item, 'inventory']),
+      ];
+      for (const [item, where] of carried) {
+        const d = item ? durability(item) : null;
+        if (d && d.left / d.max <= LOW_DURABILITY) found.push([item.customName || names.tidy(item.name), `${fmt(d.left)} of ${fmt(d.max)} uses left (${where})`]);
+      }
+    }
+    if (found.length === 0) return null;
+    const list = el('ul', 'warnings');
+    for (const [what, figure] of found) {
+      const row = el('li');
+      const icon = el('span', '', '⚠ ');
+      icon.setAttribute('aria-hidden', 'true');
+      row.append(icon, `${what} low: ${figure}`);
+      list.append(row);
+    }
+    return list;
+  }
+
+  const recordOf = (saved) => (saved && text(saved.state) === 'known' && saved.record ? saved.record : null);
+
+  function summary(data) {
+    const record = recordOf(data.saved);
+    const now = liveVitals(data.live);
+    const stats = data.trails && text(data.trails.state) === 'known' ? data.trails.stats : null;
+    const health = now.health || (record && record.health) || null;
+    const level = now.level !== undefined ? now.level : num(record && record.level);
+    const strip = el('div', 'tiles strip');
+
+    let status;
+    if (data.live) {
+      status = tile('Online', 'status');
+      const dot = el('span', 'on-mark', '●');
+      dot.setAttribute('aria-hidden', 'true');
+      status.children[0].prepend(dot, ' ');
+      status.classList.add('online');
+    } else if (stats && Number.isFinite(stats.lastSeen)) {
+      status = tile(ago(stats.lastSeen * 1000), 'last seen');
+    } else {
+      status = tile('Not known', 'status');
+    }
+
+    const hearts = health && num(health.current) !== null && health.max > 0 ? `${one(health.current / 2)} of ${one(health.max / 2)} hearts` : '—';
+    const heart = tile(hearts, 'health');
+    if (isLow(health)) {
+      heart.classList.add('low');
+      heart.append(lowMark());
+    }
+
+    const window = stats ? num(stats.windowSeconds) || 0 : 0;
+    const days = Math.round(window / DAY_SECONDS);
+    const online = tile(stats ? span(stats.onlineSeconds) : '—', !stats ? 'time online' : days >= 2 ? `online, last ${days} days` : `online, last ${span(window)}`);
+
+    strip.append(status, heart, tile(level === null ? '—' : fmt(level), 'level'), online);
+    return strip;
+  }
+
+  function conditionParts(saved, live) {
+    const out = [el('h3', '', 'Condition')];
     const state = text(saved && saved.state);
     const at = saved && saved.asOf ? Date.parse(saved.asOf) : NaN;
-    out.push(el('h3', '', 'From the world save'));
+    const r = recordOf(saved);
+    const low = warnings(liveVitals(live).health || (r && r.health), r);
     if (state === 'pending') {
       out.push(el('p', 'note', 'The map has not read a snapshot of the world yet.'));
       return out;
     }
-    if (state !== 'known' || !saved.record) {
-      // Only real live figures make a section: with none, vitals() would
-      // still draw its fallback rows.
+    if (!r) {
+      // Only real live figures are drawn: with none, vitals() would still
+      // draw its fallback rows.
       const labelled = liveNote(live);
-      if (labelled) out.push(el('h3', '', 'Right now'), labelled, vitals({}, live));
+      if (labelled) out.push(el('h4', '', 'Right now'), labelled, ...[low, vitals({}, live)].filter(Boolean));
       out.push(el('p', 'note', `No saved record for this player yet. The game writes one when the world next saves after a player joins, and the map reads it from the snapshot after that${Number.isFinite(at) ? `; the last snapshot was ${ago(at)}` : ''}.`));
       return out;
     }
-    const r = saved.record;
     out.push(el('p', 'note', Number.isFinite(at)
       ? `As of the snapshot ${ago(at)}. The game rewrites this when the world saves and when the player logs out, so it can be older than what they are doing now.`
       : 'The game rewrites this when the world saves and when the player logs out, so it can be older than what they are doing now.'));
-
-    const status = vitals(r, live);
-    const labelled = liveNote(live);
-    if (labelled) out.push(labelled);
-    if (status) out.push(status);
-    out.push(...[facts([
+    out.push(...[liveNote(live), low, vitals(r, live), facts([
       ['Game mode', GAME_MODES[text(r.gameMode)] || null],
       ['Dimension when saved', text(r.dimension) ? labelOf(r.dimension) : null],
     ])].filter(Boolean));
+    return out;
+  }
 
-    out.push(el('h3', '', 'Worn and held'), equipment(r));
-    // As the game lays it out: the backpack's three rows, the hotbar under them.
-    out.push(el('h3', '', 'Inventory'), grids(listOf(r.inventory), [[HOTBAR, INVENTORY, 'backpack'], [0, HOTBAR, 'hotbar']], 'Inventory'));
-    out.push(el('h3', '', 'Ender chest'), grids(listOf(r.enderChest), [[0, ENDER, '']], 'Ender chest'));
+  function disclosure(className, label, open, set, content) {
+    const node = el('details', className);
+    node.open = open;
+    node.addEventListener('toggle', () => set(node.open));
+    const head = el('summary', '', label);
+    head.dataset.pos = className;
+    node.append(head, content);
+    return node;
+  }
 
-    out.push(el('h3', '', 'Places and progress'));
-    out.push(facts([
+  function gearParts(saved) {
+    const r = recordOf(saved);
+    if (!r) return [];
+    return [
+      el('h3', '', 'Gear and items'),
+      el('h4', '', 'Worn and held'), equipment(r),
+      // As the game lays it out: the backpack's three rows, the hotbar under them.
+      el('h4', '', 'Inventory'), grids(listOf(r.inventory), [[HOTBAR, INVENTORY, 'backpack'], [0, HOTBAR, 'hotbar']], 'Inventory'),
+      disclosure('ender', 'Ender chest', enderOpen, (v) => { enderOpen = v; }, grids(listOf(r.enderChest), [[0, ENDER, '']], 'Ender chest')),
+    ];
+  }
+
+  function placeParts(saved) {
+    const r = recordOf(saved);
+    if (!r) return [];
+    return [el('h4', '', 'Places and progress'), facts([
       ['Last death', r.death ? place(r.death, 'Where the player last died') : 'No death in the save'],
       ['Respawn point', r.spawn ? place(r.spawn, 'The bed or anchor the player respawns at') : 'None set: they respawn at the world spawn'],
       ['Recipes unlocked', num(r.recipesUnlocked) !== null ? fmt(r.recipesUnlocked) : null],
       ['Has seen the credits', r.seenCredits === true ? 'Yes' : 'No'],
       ['Warden threat', num(r.wardenThreat) !== null ? `Level ${fmt(r.wardenThreat)}` : null],
-    ]));
-    return out;
+    ])];
   }
 
   // --- the trails --------------------------------------------------------
@@ -502,8 +604,39 @@
     return t;
   }
 
+  // The last days of the window, today last, with a day the trails saw
+  // nothing of as nothing rather than left out.
+  function lastDays(days, window) {
+    const whole = Math.ceil(window / DAY_SECONDS);
+    const count = Math.min(WEEK_DAYS, whole < WEEK_DAYS ? whole + 1 : whole);
+    const by = new Map(days.map((d) => [text(d.date), d]));
+    return Array.from({ length: count }, (_, i) => {
+      const date = new Date(Date.now() - (count - 1 - i) * DAY_SECONDS * 1000).toISOString().slice(0, 10);
+      const d = by.get(date);
+      return { date, onlineSeconds: num(d && d.onlineSeconds) || 0, blocks: num(d && d.blocks) || 0 };
+    });
+  }
+
+  function spark(title, days, valueOf, say) {
+    const most = Math.max(0, ...days.map(valueOf));
+    const wrap = el('div', 'spark-wrap');
+    const bars = el('div', 'spark');
+    bars.setAttribute('role', 'img');
+    bars.setAttribute('aria-label', `${title}: ${days.map((d) => `${dayName(d.date)} ${say(valueOf(d))}`).join(', ')}`);
+    for (const d of days) {
+      const column = el('span', 'spark-day');
+      column.title = `${dayName(d.date)}: ${say(valueOf(d))}`;
+      const bar = el('span', 'spark-bar');
+      bar.style.height = most > 0 ? `${Math.round((valueOf(d) / most) * 100)}%` : '0%';
+      column.append(bar, el('span', 'spark-label', dayName(d.date).slice(0, 2)));
+      bars.append(column);
+    }
+    wrap.append(el('p', 'spark-title', `${title} · most ${say(most)}`), bars);
+    return wrap;
+  }
+
   function trailParts(trail) {
-    const out = [el('h3', '', 'From the trails')];
+    const out = [];
     const state = text(trail && trail.state);
     if (state === 'off' || !trail) {
       out.push(el('p', 'note', 'This map is not keeping trails, so there is nothing to say of where this player has been.'));
@@ -516,7 +649,7 @@
     }
     const window = num(s.windowSeconds) || 0;
     const visited = (Array.isArray(s.dimensions) ? s.dimensions : []).filter((d) => typeof d === 'string').map(labelOf).join(', ');
-    out.push(el('p', 'note', `The last ${span(window)}, from the positions the map has seen. Time online counts the gaps of up to ${span(num(s.gapSeconds) || 0)} between positions; days are UTC. A restart of the map forgets it.`));
+    out.push(el('p', 'note', `The last ${span(window)}, from the positions the map has seen. Time online counts the gaps of up to ${span(num(s.gapSeconds) || 0)} between positions; days are UTC, and a day with no bar is one the map saw nothing of. A restart of the map forgets it.`));
     const tiles = el('div', 'tiles');
     tiles.append(
       tile(`${fmt(s.blocks)} blocks`, 'travelled'),
@@ -527,6 +660,11 @@
     out.push(tiles);
     const days = listOf(s.days);
     if (days.length > 0) {
+      const recent = lastDays(days, window);
+      out.push(
+        spark('Distance by day', recent, (d) => d.blocks, (v) => `${fmt(v)} blocks`),
+        spark('Time online by day', recent, (d) => d.onlineSeconds, span),
+      );
       const most = Math.max(1, ...days.map((d) => num(d.onlineSeconds) || 0));
       const list = el('ul', 'days');
       for (const d of days) {
@@ -534,7 +672,7 @@
         row.append(el('span', 'day', dayName(text(d.date))), meter((num(d.onlineSeconds) || 0) / most, span(d.onlineSeconds || 0), `Online on ${dayName(text(d.date))}`), el('span', 'dim', `${fmt(d.blocks || 0)} blocks`));
         list.append(row);
       }
-      out.push(list);
+      out.push(disclosure('daily', 'Day by day', dailyOpen, (v) => { dailyOpen = v; }, list));
     }
     return out;
   }
@@ -567,7 +705,8 @@
       { id: 'name', label: 'Name', value: ([name]) => nameOf(name) },
       { id: 'count', label: 'Count', numeric: true, value: ([, n]) => n, cell: ([, n]) => fmt(n) },
     ];
-    return window.mcgrid.make({ key, label, columns, st: tallyViews.get(key), filter: `Find in ${label.toLowerCase()}` }).update(rows);
+    const most = Math.max(1, ...rows.map(([, n]) => n));
+    return window.mcgrid.make({ key, label, columns, st: tallyViews.get(key), filter: `Find in ${label.toLowerCase()}`, share: ([, n]) => n / most }).update(rows);
   }
 
   function counterParts(counters) {
@@ -575,7 +714,7 @@
     if (state === 'off' || !counters) return [];
     const out = [];
     if (state !== 'known') {
-      out.push(el('h3', '', 'Counted by the map'), el('p', 'note', 'Nothing has been counted for this player yet. The game keeps no statistics, so the map counts from when its script pack started reporting; the first count appears once the player has done something.'));
+      out.push(el('h4', '', 'Counted by the map'), el('p', 'note', 'Nothing has been counted for this player yet. The game keeps no statistics, so the map counts from when its script pack started reporting; the first count appears once the player has done something.'));
       return out;
     }
     const since = sinceDate(text(counters.since));
@@ -585,25 +724,29 @@
     const broken = tallyOf(counters.brokenTypes);
     const placed = tallyOf(counters.placedTypes);
 
-    out.push(el('h3', '', 'Combat'), el('p', 'note', `${when}. The game keeps no statistics, so nothing before that is counted.`));
+    out.push(el('h4', '', 'Combat'), el('p', 'note', `${when}. The game keeps no statistics, so nothing before that is counted.`));
     const combat = el('div', 'tiles');
     combat.append(tile(fmt(total(kills)), 'mobs killed'), tile(fmt(total(deaths)), 'deaths'));
     out.push(combat);
-    if (kills.length > 0) out.push(el('h4', '', 'Mobs killed'), tally(kills, (k) => names.tidy(k), 'kills', 'Mobs killed'));
-    if (deaths.length > 0) out.push(el('h4', '', 'Deaths by cause'), tally(deaths, causeName, 'deaths', 'Deaths by cause'));
+    if (kills.length > 0) out.push(el('h5', '', 'Mobs killed'), tally(kills, (k) => names.tidy(k), 'kills', 'Mobs killed'));
+    if (deaths.length > 0) out.push(el('h5', '', 'Deaths by cause'), tally(deaths, causeName, 'deaths', 'Deaths by cause'));
 
-    out.push(el('h3', '', 'Building'), el('p', 'note', `${when}. The lists name the kinds most often broken and placed, so they can add up to less than the totals.`));
+    out.push(el('h4', '', 'Building'), el('p', 'note', `${when}. The lists name the kinds most often broken and placed, so they can add up to less than the totals.`));
     const building = el('div', 'tiles');
     building.append(tile(fmt(num(counters.broken) || 0), 'blocks broken'), tile(fmt(num(counters.placed) || 0), 'blocks placed'));
     out.push(building);
-    if (broken.length > 0) out.push(el('h4', '', 'Broken'), tally(broken, (k) => names.tidy(k), 'broken', 'Broken'));
-    if (placed.length > 0) out.push(el('h4', '', 'Placed'), tally(placed, (k) => names.tidy(k), 'placed', 'Placed'));
+    if (broken.length > 0) out.push(el('h5', '', 'Broken'), tally(broken, (k) => names.tidy(k), 'broken', 'Broken'));
+    if (placed.length > 0) out.push(el('h5', '', 'Placed'), tally(placed, (k) => names.tidy(k), 'placed', 'Placed'));
 
-    out.push(el('h3', '', 'Sessions'), el('p', 'note', `${when}. Time online is added as it passes, so a server restart loses at most a few seconds.`));
+    return out;
+  }
+
+  function sessionParts(counters) {
+    if (!counters || text(counters.state) !== 'known') return [];
+    const since = sinceDate(text(counters.since));
     const sessions = el('div', 'tiles');
     sessions.append(tile(fmt(num(counters.joins) || 0), 'joins'), tile(span(num(counters.onlineSeconds) || 0), 'online'));
-    out.push(sessions);
-    return out;
+    return [el('h4', '', 'Sessions'), el('p', 'note', `${since ? `Counting since ${since} (UTC)` : 'Counting since the map began'}. Time online is added as it passes, so a server restart loses at most a few seconds.`), sessions];
   }
 
   // --- opening -----------------------------------------------------------
@@ -626,7 +769,7 @@
   function refocus(was) {
     if (was === null) return;
     const buttons = Array.from(view.body.querySelectorAll('button'));
-    const found = was.startsWith('pos:') ? Array.from(view.body.querySelectorAll('button, input, select')).find((b) => b.dataset.pos === was.slice(4) && !b.disabled) : buttons[Number(was.slice(7))];
+    const found = was.startsWith('pos:') ? Array.from(view.body.querySelectorAll('button, input, select, summary')).find((b) => b.dataset.pos === was.slice(4) && !b.disabled) : buttons[Number(was.slice(7))];
     // What had focus has gone, or is now an empty slot that a browser will
     // not focus, so focus stays in the panel, where Escape still shuts it.
     (found && !found.disabled ? found : view.close).focus();
@@ -643,7 +786,20 @@
     drawn = now;
     const was = focused();
     const scrolled = Array.from(view.body.querySelectorAll('.data-scroll'), (l) => l.scrollTop);
-    view.body.replaceChildren(...savedParts(data.saved, data.live), ...counterParts(data.counters), ...trailParts(data.trails));
+    // A disclosure's toggle is told after the fact, so what is open now is
+    // read before it goes.
+    const ender = view.body.querySelector('details.ender');
+    const daily = view.body.querySelector('details.daily');
+    if (ender) enderOpen = ender.open;
+    if (daily) dailyOpen = daily.open;
+    const counted = counterParts(data.counters);
+    view.body.replaceChildren(...[
+      summary(data),
+      ...conditionParts(data.saved, data.live),
+      ...gearParts(data.saved),
+      ...(counted.length > 0 ? [el('h3', '', 'Combat and building'), ...counted] : []),
+      el('h3', '', 'Travel and time'), ...trailParts(data.trails), ...placeParts(data.saved), ...sessionParts(data.counters),
+    ].filter(Boolean));
     icons.paint(view.body);
     view.body.querySelectorAll('.data-scroll').forEach((l, i) => { l.scrollTop = scrolled[i] || 0; });
     refocus(was);
@@ -682,6 +838,9 @@
     tallyViews.clear();
     pickedPos = '';
     inside = null;
+    enderOpen = false;
+    dailyOpen = false;
+    view.body.replaceChildren();
     clearInterval(timer);
     clearInterval(liveTimer);
     view.name.textContent = subject.name || 'Player';
