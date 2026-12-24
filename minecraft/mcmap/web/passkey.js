@@ -90,12 +90,12 @@
     });
   }
 
-  async function signalOrphan(id) {
+  async function signalOrphan(id, lead = 'Start again.') {
     const P = window.PublicKeyCredential;
     if (P && typeof P.signalUnknownCredential === 'function') {
       try { await P.signalUnknownCredential({ rpId: window.location.hostname, credentialId: id }); return; } catch { /* fall through to the note */ }
     }
-    say('admin-note', 'Start again. A passkey for this map may be left in your password manager; you can delete it there.');
+    say('admin-note', `${lead} A passkey for this map may be left in your password manager; you can delete it there.`);
   }
 
   const day = (t) => (t ? String(t).slice(0, 10) : 'unknown');
@@ -145,6 +145,8 @@
       return row;
     }));
   }
+
+  const FULL = 'You already have five passkeys. Remove one, then try again.';
 
   const refusal = (status) => (status === 401 ? 'You are logged out. Reload the page and log in again.'
     : status === 403 ? 'The map says you are not allowed to do that.'
@@ -212,7 +214,7 @@
             $('admin-cancel').hidden = false;
             return;
           }
-          say('admin-note', why === 'label' ? LABEL_RULE : refusal(opts.status));
+          say('admin-note', why === 'label' ? LABEL_RULE : why === 'too_many' ? FULL : refusal(opts.status));
           return;
         }
         opts = await opts.json();
@@ -221,7 +223,14 @@
       try { cred = await navigator.credentials.create(creationOptions(opts)); } catch { say('admin-note', 'No passkey was made.'); return; }
       try {
         const fin = await post('auth/passkey/register/finish', credentialJSON(cred));
-        if (!fin.ok) { say('admin-note', `${refusal(fin.status)} Start again.`); await signalOrphan(cred.id); return; }
+        if (!fin.ok) {
+          let why = '';
+          try { why = (await fin.json()).error; } catch { /* judged by status below */ }
+          const full = why === 'too_many';
+          say('admin-note', full ? FULL : `${refusal(fin.status)} Start again.`);
+          await signalOrphan(cred.id, full ? FULL : undefined);
+          return;
+        }
         const { fingerprint, expiresIn } = await fin.json();
         created = cred.id;
         say('admin-fingerprint', fingerprint);
