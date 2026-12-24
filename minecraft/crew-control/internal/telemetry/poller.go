@@ -110,6 +110,10 @@ type Live struct {
 	ID     string
 	Online bool
 	Dead   bool
+	// Spawned says the unit is in the world, and SessionID names its current
+	// connection; both are its own words.
+	Spawned   bool
+	SessionID string
 	// Health and Hunger are nil until the unit reported them.
 	Health, Hunger *float32
 	Inventory      []LiveItem
@@ -139,6 +143,7 @@ type stateResponse struct {
 		Role string `json:"role"`
 	} `json:"unit"`
 	State struct {
+		Spawned     bool    `json:"spawned"`
 		Dead        bool    `json:"dead"`
 		Health      float32 `json:"health"`
 		HealthKnown bool    `json:"health_known"`
@@ -382,6 +387,7 @@ func (p *Poller) tick(ctx context.Context) {
 
 			p.lives[i] = Live{
 				ID: p.units[i].ID, Online: true, Dead: s.Dead, At: now,
+				Spawned: s.Spawned, SessionID: res.st.SessionID,
 				Health: next.Health, Hunger: next.Hunger,
 				Inventory: s.Inventory, Armour: s.Armour, Effects: s.Effects, Env: env, PlayerID: s.UniqueID,
 			}

@@ -51,6 +51,11 @@ type wireCursor struct {
 	ID int64     `json:"i"`
 }
 
+// EncodeCursor and DecodeCursor are the page boundary as a route spells it.
+func EncodeCursor(c Cursor) string { return encodeCursor(c) }
+
+func DecodeCursor(s string) (Cursor, error) { return decodeCursor(s) }
+
 func encodeCursor(c Cursor) string {
 	b, _ := json.Marshal(wireCursor(c))
 	return base64.RawURLEncoding.EncodeToString(b)

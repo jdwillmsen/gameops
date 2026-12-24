@@ -31,6 +31,12 @@ var reasonCodes = map[string]bool{
 	"placement_failed": true, "no_progress": true, "unit_died": true, "unsafe_nearby": true,
 	// The clipping reasons of movement_clip, from the unit's act package.
 	"predicted_inside_block": true, "corrected_inside_block": true, "corrected_in_free_space": true,
+	// The codes of a lifecycle transition.
+	"declared": true, "pod_unreachable": true, "token_rejected": true, "world_mismatch": true,
+	"declaration_mismatch": true, "auth_failed": true, "protocol_mismatch": true, "spawn_timeout": true,
+	"join_failed": true, "name_collision": true, "heartbeat_lost": true, "operator_drain": true,
+	"declared_retire": true, "drain_timeout": true, "unit_draining": true, "return_incomplete": true,
+	"release_incomplete": true, "retired": true, "retry": true,
 	// The code of a rubberbanding event, which crew-control raises itself.
 	"movement_corrected": true,
 }

@@ -16,6 +16,7 @@ import (
 	"os/signal"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -39,6 +40,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/invhistory"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/jobs"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/ledger"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/lifecycle"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/metrics"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/proxy"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/prune"
@@ -160,6 +162,11 @@ func main() {
 	}
 	alertEngine := alerts.NewEngine(alertCfg, time.Now())
 	alertEngine.Declared = units.Has
+	life := lifecycle.New(func(c lifecycle.Change) { recorder.Add(lifecycle.Event(c), events.Hint{}) })
+	alertEngine.Failed = func(id string) (string, bool) {
+		r, ok := life.Get(id)
+		return r.Reason, ok && r.Exhausted()
+	}
 	inventory := invhistory.NewTracker()
 	gathered := gather.NewTracker()
 	heatmap := heat.New()
@@ -167,6 +174,7 @@ func main() {
 	poller.OnPoll = func(now time.Time, states []telemetry.UnitState) {
 		fleet.ObservePoll(now, states)
 		snap := poller.Snapshot()
+		tickLifecycle(now, life, units, poller)
 		alertEngine.Poll(now, snap, states)
 		ids := make([]string, len(states))
 		for i, s := range states {
@@ -187,7 +195,12 @@ func main() {
 			recorder.Add(bornEvent(b))
 		}
 	}
-	store.OnReady(poller.PublishAllWork)
+	storeReady := make(chan struct{})
+	var readyOnce sync.Once
+	store.OnReady(func() {
+		poller.PublishAllWork()
+		readyOnce.Do(func() { close(storeReady) })
+	})
 	workToken := os.Getenv("WORK_TOKEN")
 	if workToken == "" {
 		log.Warn("work_token_unset", logging.Fields{"effect": "unit work routes are not registered"})
@@ -215,6 +228,17 @@ func main() {
 				_, ok := operators.Operator(r)
 				return ok
 			}, func() map[string]bool { return onlineUnits(poller) })
+			api.Held = func(id string) bool {
+				r, ok := life.Get(id)
+				return ok && r.State == lifecycle.Failed
+			}
+			(&lifecycle.API{Tracker: life, History: eventLog.Query, Visible: func(r *http.Request, world string) bool {
+				w, ok := units.Snapshot().World(world)
+				if _, signedIn := operators.Operator(r); signedIn {
+					return true
+				}
+				return ok && w.Visibility == registry.VisibilityPublic
+			}}).Mount(mux)
 			api.OnSeen = observeSeen(&world, log)
 			api.Role = unitRole(poller)
 			// Wired as a no-op: the builds jobs that compare an observation
@@ -284,6 +308,7 @@ func main() {
 		}
 	})
 	go units.Run(ctx, registry.ReloadEvery)
+	go restoreLifecycle(ctx, storeReady, life, eventLog, units, log)
 
 	pollDone := make(chan struct{})
 	go func() { poller.Run(ctx); close(pollDone) }()
@@ -389,6 +414,62 @@ func releaseRemoved(ctx context.Context, store work.Store, units []string, sched
 	}
 	if sched != nil {
 		sched.Wake()
+	}
+}
+
+// tickLifecycle hands the lifecycle what this tick's poll read of each unit.
+func tickLifecycle(now time.Time, life *lifecycle.Tracker, units *registry.Registry, poller *telemetry.Poller) {
+	snap := units.Snapshot()
+	var declared []lifecycle.Unit
+	for _, u := range snap.Roster.Units() {
+		declared = append(declared, lifecycle.Unit{ID: u.ID, Name: u.Name, World: u.World, Role: u.Role, Squad: u.Squad})
+	}
+	working := map[string]bool{}
+	for _, s := range poller.Snapshot() {
+		working[s.ID] = s.Task != nil
+	}
+	readings := make(map[string]lifecycle.Reading, len(declared))
+	for _, u := range declared {
+		if lv, ok := poller.Live(u.ID); ok && lv.Online {
+			readings[u.ID] = lifecycle.Reading{Reached: true, InWorld: lv.Spawned, Working: working[u.ID],
+				SessionID: events.CleanSession(lv.SessionID)}
+		}
+	}
+	life.Tick(now, declared, snap.Complete, readings)
+}
+
+// restoreLifecycle starts the lifecycle once its history can be read. It
+// waits out a database that is away, since starting without the history would
+// record every unit as new.
+func restoreLifecycle(ctx context.Context, ready <-chan struct{}, life *lifecycle.Tracker, history *events.Lazy, units *registry.Registry, log *logging.Logger) {
+	select {
+	case <-ctx.Done():
+		return
+	case <-ready:
+	}
+	warned := false
+	for {
+		var ids []string
+		for _, u := range units.Units() {
+			ids = append(ids, u.ID)
+		}
+		attempt, cancel := context.WithTimeout(ctx, connectTimeout)
+		latest, err := lifecycle.Latest(attempt, history.QueryPrimary, ids)
+		cancel()
+		if err == nil {
+			life.Restore(latest, time.Now())
+			log.Info("lifecycle_started", logging.Fields{"restored": len(latest)})
+			return
+		}
+		if !warned && ctx.Err() == nil {
+			warned = true
+			log.Warn("lifecycle_waiting", logging.Fields{"error": err.Error()})
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(maxRetryWait):
+		}
 	}
 }
 
