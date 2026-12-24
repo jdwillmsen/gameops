@@ -127,6 +127,9 @@ type Template struct {
 	At        *Chest `json:"at,omitempty"`
 	Rotation  int    `json:"rotation,omitempty"`
 	DryRun    bool   `json:"dry_run,omitempty"`
+	// Materials is the chest a build_blueprint outside creative mode takes
+	// its blocks from.
+	Materials *Chest `json:"materials,omitempty"`
 
 	Items map[string]int `json:"items,omitempty"`
 	From  []Chest        `json:"from,omitempty"`

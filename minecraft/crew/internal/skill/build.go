@@ -42,6 +42,9 @@ type BuildCell struct {
 type BuildSpec struct {
 	Cells  []BuildCell
 	DryRun bool
+	// Materials is the chest a unit outside creative mode fetches the
+	// stamp's blocks from; nil leaves it needing creative mode.
+	Materials *protocol.BlockPos
 }
 
 // BuildReport is what a stamp did, or with a dry run would do. It names
@@ -89,6 +92,7 @@ const (
 	bsBreak
 	bsStepOff
 	bsPlace
+	bsSupply
 )
 
 // Build stamps a list of blocks into the world. A cell already holding its
@@ -116,6 +120,7 @@ type Build struct {
 	skipAfter   bool
 	place       Skill
 	verifyState bool
+	fetch       Skill
 	// recipes holds the cells placed by a table recipe, by cell index.
 	recipes map[int]place.Recipe
 	click   clickState
@@ -136,9 +141,8 @@ func (b *Build) Ready(s belief.Snapshot) error {
 	if err := overworld(s); err != nil {
 		return err
 	}
-	// The stamp's blocks come from the creative inventory; there is no kit.
-	if !b.spec.DryRun && !s.Creative {
-		return errors.New("the unit is not in creative mode")
+	if !b.spec.DryRun && !s.Creative && b.spec.Materials == nil {
+		return errors.New("the unit is not in creative mode and no materials chest was given")
 	}
 	return nil
 }
@@ -172,6 +176,8 @@ func (b *Build) Step(ctx context.Context, a Actuator) (Status, error) {
 			o = b.stepOff(a)
 		case bsPlace:
 			o = b.placeCell(a)
+		case bsSupply:
+			o = b.supply(a)
 		}
 		if !o.again {
 			if o.st == Failed {
@@ -187,8 +193,12 @@ func (b *Build) fail(a Actuator, err error) (Status, error) {
 	return Failed, err
 }
 
-// Stop aborts a break in progress.
+// Stop aborts a break in progress and shuts a materials chest left open.
 func (b *Build) Stop(a Actuator) {
+	if f, ok := b.fetch.(*Withdraw); ok {
+		b.fetch = nil
+		f.Stop(a)
+	}
 	if b.cb.open {
 		b.cb.open = false
 		p := a.Pose()
@@ -204,7 +214,7 @@ func (b *Build) Resume() {
 	if b.stage != bsPlan {
 		b.stage = bsPick
 	}
-	b.nav, b.cb, b.place = nil, cellBreak{}, nil
+	b.nav, b.cb, b.place, b.fetch = nil, cellBreak{}, nil, nil
 }
 
 // planCells sorts every cell into already right, to place, or one the unit
@@ -241,7 +251,82 @@ func (b *Build) planCells(a Actuator) outcome {
 		return b.finish()
 	}
 	b.rep.ToPlace = 0
+	if err := b.holdable(); err != nil {
+		return outcome{st: Failed, err: err}
+	}
 	b.stage = bsPick
+	return next
+}
+
+// survival says the blocks must be carried there: the unit has a materials
+// chest and no creative inventory.
+func (b *Build) survival() bool { return b.spec.Materials != nil && !b.self().Creative }
+
+// holdable refuses, before anything is touched, a stamp with more kinds of
+// block than the hotbar can take: a survival unit cannot throw a stack away
+// to make room, so it would stop partway.
+func (b *Build) holdable() error {
+	if !b.survival() {
+		return nil
+	}
+	kinds := map[string]bool{}
+	for _, i := range b.queue {
+		kinds[b.spec.Cells[i].Block] = true
+	}
+	free := hotbarSlots
+	for _, it := range b.self().Inventory {
+		if it.Slot < hotbarSlots && !kinds[it.Name] {
+			free--
+		}
+	}
+	if len(kinds) > free {
+		return fmt.Errorf("the stamp needs %d kinds of block and the hotbar has room for %d", len(kinds), free)
+	}
+	return nil
+}
+
+// supply fetches what the cells still to do need beyond what is carried. A
+// load bigger than the inventory is taken in trips.
+func (b *Build) supply(a Actuator) outcome {
+	block := b.cell().Block
+	if b.fetch == nil {
+		world, ok := b.world.(ChestWorld)
+		if !ok {
+			return outcome{st: Failed, err: errors.New("the world cannot open a chest")}
+		}
+		want := map[string]int{block: 1}
+		for _, i := range b.queue {
+			want[b.spec.Cells[i].Block]++
+		}
+		for _, i := range b.deferred {
+			want[b.spec.Cells[i].Block]++
+		}
+		s := b.self()
+		for name := range want {
+			want[name] -= count(s, name)
+		}
+		b.fetch = NewWithdrawChest(world, b.self, *b.spec.Materials, want, WithLogger(b.log))
+	}
+	st, err := b.fetch.Step(context.Background(), a)
+	switch st {
+	case Running:
+		return outcome{st: Running}
+	case Failed:
+		return outcome{st: Failed, err: fmt.Errorf("fetching materials: %w", err)}
+	}
+	full := false
+	if w, ok := b.fetch.(*Withdraw); ok {
+		full = w.Full()
+	}
+	b.fetch = nil
+	if count(b.self(), block) == 0 {
+		if full {
+			return outcome{st: Failed, err: fmt.Errorf("no room in the inventory for %s", block)}
+		}
+		return outcome{st: Failed, err: fmt.Errorf("the materials chest has no %s", block)}
+	}
+	// The trip left the unit at the chest, so the cell is approached afresh.
+	b.nav, b.approached, b.stage = nil, false, bsRead
 	return next
 }
 
@@ -381,7 +466,11 @@ func (b *Build) read() outcome {
 		b.rep.AlreadyCorrect++
 		b.stage = bsPick
 	case known && (name == "air" || name == "water" || name == "flowing_water"):
-		b.stage = bsStepOff
+		if b.survival() && count(b.self(), c.Block) == 0 {
+			b.stage = bsSupply
+		} else {
+			b.stage = bsStepOff
+		}
 	case !b.approached:
 		b.stage = bsApproach
 	case !known:
