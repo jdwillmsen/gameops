@@ -25,12 +25,16 @@ const (
 	// block that comes back each time is being put there by something else.
 	maxClears = 3
 	// bodyReach is how close, centre to centre, a cell must be to the unit's
-	// feet column for the server to refuse a block placed in it.
-	bodyReach  = 0.8
+	// feet column to count as inside its body. The server refuses a placement
+	// under 0.8; the rest covers the last glide of a unit coming to rest.
+	bodyReach  = 0.85
 	bodyHeight = 1.8
 	// stepOffApart keeps a unit that leaves a cell far enough from it that
 	// arriving a little short of its spot still clears the cell.
 	stepOffApart = 1.8
+	// besideReach is how near, along either axis, a cell is to a unit whose
+	// body was in it moments ago.
+	besideReach = 1.5
 )
 
 // BuildCell is one block of a stamp: its absolute cell, the block's name as
@@ -136,10 +140,12 @@ type Build struct {
 	// waits counts the turns a cell has waited for its support.
 	waits map[int]int
 
-	cur         int
-	nav         *navigator
-	cb          cellBreak
-	clears      int
+	cur    int
+	nav    *navigator
+	cb     cellBreak
+	clears int
+	// settling counts the ticks waited for the unit to stop beside the cell.
+	settling    int
 	approached  bool
 	skipAfter   bool
 	place       Skill
@@ -638,7 +644,7 @@ func (b *Build) pick() outcome {
 	}
 	b.cur, b.queue = b.queue[0], b.queue[1:]
 	b.nav, b.cb, b.place = nil, cellBreak{}, nil
-	b.clears, b.approached, b.skipAfter, b.verifyState = 0, false, false, false
+	b.clears, b.settling, b.approached, b.skipAfter, b.verifyState = 0, 0, false, false, false
 	b.click = clickState{}
 	b.stage = bsRead
 	return next
@@ -764,6 +770,12 @@ func (b *Build) breakCell(a Actuator) outcome {
 func (b *Build) stepOff(a Actuator) outcome {
 	c := b.cell()
 	pose := a.Pose()
+	// Judged only once the unit has stopped: a moving one can glide back into
+	// the cell, and the server's view of it trails the unit's own.
+	if b.nav == nil && stillBeside(pose, c.Pos) && b.settling < waitTicks {
+		b.settling++
+		return b.stand(a)
+	}
 	if !bodyIn(pose.Feet, c.Pos) {
 		b.nav, b.stage = nil, bsPlace
 		return next
@@ -783,10 +795,17 @@ func (b *Build) stepOff(a Actuator) outcome {
 	case Running:
 		return outcome{st: Running}
 	case Done:
-		b.nav, b.stage = nil, bsPlace
+		b.nav = nil
 		return next
 	}
 	return b.giveUp(a, fmt.Errorf("%w: stepping off the cell: %w", errReach, err))
+}
+
+// stillBeside says a unit next to a cell is still moving.
+func stillBeside(pose act.Pose, at protocol.BlockPos) bool {
+	return pose.Carry.Len() > settledSpeed &&
+		math.Abs(float64(pose.Feet.X())-float64(at.X())-0.5) < besideReach &&
+		math.Abs(float64(pose.Feet.Z())-float64(at.Z())-0.5) < besideReach
 }
 
 func bodyIn(feet mgl32.Vec3, at protocol.BlockPos) bool {

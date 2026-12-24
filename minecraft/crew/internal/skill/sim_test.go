@@ -229,6 +229,12 @@ type rig struct {
 	onTick func()
 	// onPlaced sees each block a click put down, with the click and the look.
 	onPlaced func(u *protocol.UseItemTransactionData, at protocol.BlockPos, yaw float32)
+	// lags makes the server judge a placement by where the unit was one input
+	// earlier; refused counts the ones into avoid it turned down for that.
+	lags           bool
+	behind, latest mgl32.Vec3
+	avoid          protocol.BlockPos
+	refused        int
 	// inventoryOpen says the unit has its own inventory screen up.
 	inventoryOpen bool
 }
@@ -456,6 +462,7 @@ func (r *rig) onInput(p *packet.PlayerAuthInput) {
 		r.t.Fatalf("tick %d followed %d: ticks must rise by one", p.Tick, r.lastTick)
 	}
 	r.lastTick = p.Tick
+	r.behind, r.latest = r.latest, p.Position.Sub(mgl32.Vec3{0, 1.62, 0})
 	r.ticks++
 	r.sneaking = p.InputData.Load(packet.InputFlagSneaking)
 	if p.InputData.Load(packet.InputFlagStartJumping) {
@@ -705,6 +712,14 @@ func (r *rig) onPlace(u *protocol.UseItemTransactionData) {
 	}
 	if hash, _ := r.world.BlockHash(u.BlockPosition); u.BlockRuntimeID != hash {
 		return
+	}
+	if r.lags {
+		// A click can be judged before the input that carried the unit clear.
+		pose.Feet = r.behind
+		if at == r.avoid && math.Abs(float64(pose.Feet.X())-float64(at.X())-0.5) < 0.8 &&
+			math.Abs(float64(pose.Feet.Z())-float64(at.Z())-0.5) < 0.8 {
+			r.refused++
+		}
 	}
 	overlapX := math.Abs(float64(pose.Feet.X())-float64(at.X())-0.5) < 0.8
 	overlapZ := math.Abs(float64(pose.Feet.Z())-float64(at.Z())-0.5) < 0.8
