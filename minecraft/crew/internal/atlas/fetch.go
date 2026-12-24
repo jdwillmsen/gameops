@@ -34,7 +34,7 @@ const (
 	// cacheLayout is written into the complete mark. It is raised when the
 	// fetch starts reading more, so that a directory filled by an older
 	// version is fetched again and not taken as complete.
-	cacheLayout = "4"
+	cacheLayout = "5"
 	indexFile   = "index.json"
 
 	defaultBackoff        = 2 * time.Second
@@ -132,7 +132,7 @@ func cached(cacheDir, tag string) bool {
 	if string(b) == cacheLayout {
 		return true
 	}
-	for _, d := range []string{"entity", "textures/entity", armorDir, trimDir} {
+	for _, d := range []string{"entity", "textures/entity", armorDir, trimDir, bannerDir} {
 		if _, err := os.Stat(filepath.Join(packDir(cacheDir, tag), filepath.FromSlash(d))); err != nil {
 			return false
 		}
@@ -292,7 +292,14 @@ func wanted(p string) bool {
 			return true
 		}
 	}
-	return wantedEntityData(rel) || wantedArmor(rel) || wantedTrim(rel) || rel == shieldTexture+".png"
+	return wantedEntityData(rel) || wantedArmor(rel) || wantedTrim(rel) || wantedBanner(rel) || rel == shieldTexture+".png"
+}
+
+// wantedBanner reports whether rel is a banner cloth or pattern picture.
+func wantedBanner(rel string) bool {
+	dir, name := path.Split(rel)
+	_, ok := bannerKey(name)
+	return dir == bannerDir+"/" && ok
 }
 
 // wantedTrim reports whether rel is a trim picture or a trim palette; the
