@@ -141,6 +141,14 @@ class Server:
     def log(self) -> str:
         raise NotImplementedError
 
+    def cancel_command(self, unit: str, task_id: str) -> str:
+        """The shell command that cancels the task by hand."""
+        raise NotImplementedError
+
+    def forwards_command(self):
+        """The shell command that ends what a killed run leaves running, or None."""
+        return None
+
     def ask(self, parse, *args):
         self.send(*args)
         for _ in range(10):
@@ -172,8 +180,13 @@ class Lab(Server):
             raise Failure(f"{unit} has no MC_USERNAME")
         self.token = base64.b64decode(run("kubectl", "-n", namespace, "get", "secret", "crew-tasks",
                                           "-o", "jsonpath={.data.token}")).decode()
-        self.unit_url = self.forward(f"deploy/{unit}", UNIT_PORT)
-        self.control_url = self.forward("svc/crew-control", CONTROL_PORT)
+        try:
+            self.unit_url = self.forward(f"deploy/{unit}", UNIT_PORT)
+            self.control_url = self.forward("svc/crew-control", CONTROL_PORT)
+        except BaseException:
+            # Nobody else can reach a half-built object to close it.
+            self.close()
+            raise
 
     def console(self, *args):
         return shlex.join(["kubectl", "-n", self.ns, "exec", self.pod, "-c", self.container, "--",
@@ -194,9 +207,23 @@ class Lab(Server):
             raise Failure(f"port-forward to {target} failed; is local port {local} free?")
         return f"http://127.0.0.1:{local}"
 
+    def cancel_command(self, unit: str, task_id: str):
+        # The token goes through a pipe so that it is never in a process's arguments.
+        return (f"kubectl -n {self.ns} get secret crew-tasks -o 'jsonpath={{.data.token}}' | base64 -d"
+                " | sed 's/^/Authorization: Bearer /' | "
+                f"curl -sS -X POST -H @- -d '{{}}' {self.unit_url}/v1/tasks/{task_id}/cancel")
+
+    def forwards_command(self):
+        return shlex.join(["kill", *(str(p.pid) for p in self.forwards)])
+
     def close(self):
         for p in self.forwards:
             p.terminate()
+        for p in self.forwards:
+            try:
+                p.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                p.kill()
 
 
 class Local(Server):
@@ -209,6 +236,10 @@ class Local(Server):
 
     def console(self, *args):
         return f"(in {self.container}'s server console) {' '.join(args)}"
+
+    def cancel_command(self, unit: str, task_id: str):
+        return ("printf 'Authorization: Bearer %s' \"$TASKS_TOKEN\" | "
+                f"curl -sS -X POST -H @- -d '{{}}' {self.unit_url}/v1/tasks/{task_id}/cancel")
 
     def send(self, *args):
         # The image's send-command helper does not find the server in a plain container.
@@ -289,13 +320,17 @@ def hold(lab: Server, unit: str, timeout: int) -> int:
         raise Failure(f"{unit} carries too many building blocks to be given more than it holds; pick another unit")
     cycle = lab.ask(lambda log: gamerule_value(log, "dodaylightcycle"), "gamerule", "dodaylightcycle")
     daytime = lab.ask(daytime_value, "time", "query", "daytime")
+    boxes = []
+    seen(lab, boxes, state)
     say("if this tool is killed outright, put the world back by hand:",
         "  " + lab.console("time", "set", str(daytime)),
         "  " + lab.console("gamerule", "dodaylightcycle", cycle),
-        "  " + lab.console("clear", f'"{name}"', BLOCK))
+        "  " + lab.console("clear", f'"{name}"', BLOCK),
+        *[f"  {remove_blocks(lab, box)}" for box in boxes],
+        *[f"  {c}" for c in [lab.forwards_command()] if c])
     task_id = None
-    submitted = False
-    box = None
+    # A task can end, leaving its walls up, so the two are tracked apart.
+    running = placing = False
     try:
         # A unit learns the time from the server's periodic update, which a
         # stopped daylight cycle no longer sends, so the time is set first.
@@ -306,9 +341,10 @@ def hold(lab: Server, unit: str, timeout: int) -> int:
         # The task refuses to start until the unit has been told it holds the blocks.
         time.sleep(ITEMS_SYNC_S)
         started = datetime.now(timezone.utc)
-        submitted = True
+        running = placing = True
         task_id = call(lab.unit_url, "/v1/tasks", token, {"template": "shelter", "max_ticks": MAX_TICKS})["id"]
-        say(f"unit: {unit}", f"task: {task_id}", f"started: {started.isoformat()}")
+        say(f"unit: {unit}", f"task: {task_id}", f"started: {started.isoformat()}",
+            "to cancel it by hand, before the commands above:", "  " + lab.cancel_command(unit, task_id))
         event = alert = None
         deadline = time.time() + timeout
         while time.time() < deadline and not (event and alert):
@@ -316,11 +352,11 @@ def hold(lab: Server, unit: str, timeout: int) -> int:
             event = event or stuck_event(event_backlog(lab.control_url), unit, started)
             alert = alert or stuck_alert(call(lab.control_url, "/v1/alerts"), unit, started)
             now = call(lab.unit_url, "/v1/state")
+            seen(lab, boxes, now, announce=True)
             current = now["tasks"].get("current")
             if not current or current["id"] != task_id:
-                submitted = False
+                running = False
                 raise Failure(f"the shelter task ended before the unit went stuck; see {unit}'s recent tasks")
-            box = unit_box(now) or box
         if not (event and alert):
             raise Failure(f"after {timeout}s: stuck event {'seen' if event else 'missing'}, "
                           f"alert {'firing' if alert else 'missing'}")
@@ -331,15 +367,26 @@ def hold(lab: Server, unit: str, timeout: int) -> int:
         return 0 if ok else 1
     finally:
         ignore_signals()
-        restore(lab, task_id, submitted, box, daytime, cycle)
+        restore(lab, task_id, running, placing, boxes, daytime, cycle)
 
 
-def unit_box(state):
+def remove_blocks(lab: Server, box) -> str:
+    return lab.console("fill", *map(str, box), "air", "replace", BLOCK)
+
+
+def seen(lab: Server, boxes: list, state, announce: bool = False):
+    """Notes where the unit has stood; its walls can only be beside one of these."""
     body = state.get("state", {})
-    return shelter_box(body["position"]) if body.get("position_known") else None
+    if not body.get("position_known"):
+        return
+    box = shelter_box(body["position"])
+    if box not in boxes:
+        boxes.append(box)
+        if announce:
+            say("the unit moved; to remove its blocks there by hand:", "  " + remove_blocks(lab, box))
 
 
-def restore(lab: Server, task_id, submitted: bool, box, daytime: int, cycle: str):
+def restore(lab: Server, task_id, running: bool, placing: bool, boxes: list, daytime: int, cycle: str):
     """Each step on its own: a failed one must not leave the world at night."""
     def step(action):
         try:
@@ -347,17 +394,18 @@ def restore(lab: Server, task_id, submitted: bool, box, daytime: int, cycle: str
         except Exception as e:
             say(f"cleanup_error: {e}", file=sys.stderr)
 
-    if submitted:
+    if placing:
         current = step(lambda: call(lab.unit_url, "/v1/state"))
         if current:
-            box = step(lambda: unit_box(current)) or box
+            step(lambda: seen(lab, boxes, current))
+        if running:
             # Without an id the submit was cut short; the unit was idle, so
             # whatever it runs now is that task.
-            task_id = task_id or (current["tasks"].get("current") or {}).get("id")
-        if task_id:
-            step(lambda: call(lab.unit_url, f"/v1/tasks/{task_id}/cancel", lab.token, {}))
-            time.sleep(EXIT_S)
-        if box:
+            task_id = task_id or ((current or {}).get("tasks", {}).get("current") or {}).get("id")
+            if task_id:
+                step(lambda: call(lab.unit_url, f"/v1/tasks/{task_id}/cancel", lab.token, {}))
+                time.sleep(EXIT_S)
+        for box in boxes:
             step(lambda: lab.send("fill", *map(str, box), "air", "replace", BLOCK))
     step(lambda: lab.send("clear", f'"{lab.name}"', BLOCK))
     step(lambda: lab.send("time", "set", str(daytime)))
