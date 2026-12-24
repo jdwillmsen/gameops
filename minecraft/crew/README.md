@@ -1146,6 +1146,12 @@ a lake, it steps to one side, though not within the last 32 blocks, where a lake
 across the line still fails the walk. A stand-in ignores yard plots, which the
 unit does not know, so it may be on a neighbour's.
 
+When `return_home` can walk no further, as from the bottom of a pit, the unit
+pillars up to 8 blocks with blocks it carries (cobblestone, for one), from its
+own column or one nearby, and walks on; it builds at most two pillars a trip.
+The blocks are recorded, so scaffold cleanup (below) takes them down once the
+task is over. The walk home after a respawn does not climb.
+
 `build_blueprint` stamps an embedded blueprint (see Crew blueprints) the way a
 builder would: it walks within reach of each cell in build order, breaks a wrong
 block, and places the right one from the creative inventory. Only a unit whose
@@ -1194,8 +1200,10 @@ Submit `{"template": "remove_scaffold"}` to try again, or add `"forget": true`
 to drop the record and leave the blocks. An idle unit never starts a cleanup.
 
 The blocks `mine_shaft` climbed on are cleaned up the same way, with the
-pickaxe in hand. One below the unit's feet that it cannot get to, as at the
-bottom of a hole, is dropped from the record and left there.
+pickaxe in hand, and so are those `return_home` climbed on. The unit breaks what
+it can from the rim of a hole, and never drops somewhere it could not walk back
+from to reach a block. One below the unit's feet that it cannot get to, as at
+the bottom of a hole, is dropped from the record and left there.
 
 `blueprint` is a file name in `blueprints/` without `.json`. `at` is the
 minimum corner of the footprint after rotation. `rotation` is 0, 90, 180 or 270

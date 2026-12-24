@@ -43,7 +43,7 @@ func expandWalk(t Template, world skill.ChestWorld, self func() belief.Snapshot,
 		if !ok {
 			return nil, errNoHome
 		}
-		return []skill.Skill{skill.NewGoHome(world, self, home, homeWithin)}, nil
+		return []skill.Skill{skill.NewGoHome(world, self, home, homeWithin, opts...)}, nil
 	}
 	p := t.Player
 	return []skill.Skill{skill.NewPlayerWalk(world, self, p.Player, t.Template == followTemplate, p.MaxDistance, p.MaxSeconds, opts...)}, nil
