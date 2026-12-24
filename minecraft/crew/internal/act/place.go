@@ -192,8 +192,9 @@ func (a *Actuator) Hold(item string, n int) error {
 			delete(a.responses, a.move)
 			a.move = 0
 			if status != StatusOK {
-				return fmt.Errorf("server refused the move to the hotbar with status %d", status)
+				return a.refusedLocked(status)
 			}
+			a.moveRefused = false
 		case a.tick-a.moveTick >= moveWaitTicks:
 			a.abandonMove()
 		default:
@@ -390,8 +391,9 @@ func (a *Actuator) holdItem(item string) (slot int, held protocol.ItemInstance, 
 			delete(a.responses, a.move)
 			a.move = 0
 			if status != StatusOK {
-				return 0, held, fmt.Errorf("server refused the move to the hotbar with status %d", status)
+				return 0, held, a.refusedLocked(status)
 			}
+			a.moveRefused = false
 			if slot, held, ok := a.hotbarHolding(id); ok {
 				return slot, held, nil
 			}
@@ -410,6 +412,18 @@ func (a *Actuator) holdItem(item string) (slot int, held protocol.ItemInstance, 
 		}
 	}
 	return 0, held, ErrNoItem
+}
+
+// refusedLocked answers a refused move. The first is asked again on a later
+// call, which opens the screen afresh: an answer can arrive between the look
+// that left it shut and the move that followed.
+func (a *Actuator) refusedLocked(status uint8) error {
+	if !a.moveRefused {
+		a.moveRefused = true
+		return ErrItemMoving
+	}
+	a.moveRefused = false
+	return fmt.Errorf("server refused the move to the hotbar with status %d", status)
 }
 
 // abandonMove gives up on a move the server never answered. A late answer to

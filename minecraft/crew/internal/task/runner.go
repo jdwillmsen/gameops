@@ -138,7 +138,8 @@ type Runner struct {
 	cleanup func() (skill.Skill, bool)
 	// uncleaned hears of a cleanup that ended without finishing.
 	uncleaned func()
-	// cleanupDeaths counts deaths during cleanup since one last finished.
+	// cleanupDeaths counts deaths during cleanup since one last ended any
+	// other way.
 	cleanupDeaths int
 	// resetReflex defers Reset to the stepping goroutine, which owns the
 	// reflex's state; the read loop only raises the flag.
@@ -655,12 +656,14 @@ func (r *Runner) finish(e *entry, state, reason string) {
 		interrupted := reason == reasonDied || reason == reasonSessionEnded
 		if e.Template == removeScaffoldTemplate {
 			switch {
-			case state == Done:
-				r.cleanupDeaths = 0
 			case reason == reasonDied:
 				if r.cleanupDeaths++; r.cleanupDeaths >= deathsPerFailure {
 					r.cleanupDeaths, interrupted = 0, false
 				}
+			case reason != reasonSessionEnded:
+				// However else it ended, what killed the unit before did not
+				// stop this one.
+				r.cleanupDeaths = 0
 			}
 			if state != Done && !interrupted && r.uncleaned != nil {
 				r.uncleaned()
