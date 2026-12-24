@@ -870,3 +870,21 @@ func TestPollerKeepsLiveStateForTheDetailView(t *testing.T) {
 		t.Errorf("an offline unit's live state was kept: %+v", lv)
 	}
 }
+
+func TestSnapshotIsSharedUntilTheNextPoll(t *testing.T) {
+	unit := newFakeUnit(t, stateKnownWithTask)
+	p := NewPoller(rosterFor(t, unit.server.URL), &http.Client{}, time.Second)
+	p.tick(context.Background())
+	before := p.Snapshot()
+	if n := testing.AllocsPerRun(100, func() { p.Snapshot() }); n != 0 {
+		t.Errorf("Snapshot allocates %v times between polls, want 0", n)
+	}
+	unit.set(200, "{}")
+	p.tick(context.Background())
+	if p.Snapshot()[0].Task != nil {
+		t.Error("the next poll is not visible")
+	}
+	if before[0].Task == nil {
+		t.Error("a held snapshot changed under its reader")
+	}
+}
