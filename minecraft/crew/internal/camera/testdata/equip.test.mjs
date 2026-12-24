@@ -58,3 +58,44 @@ test('items filed under another texture name are found by it', () => {
   sheet.delete('bow');
   assert.equal(eq.iconName('bow', has), 'bow_standby');
 });
+
+// How a mob's data turns into the pictures it is painted with.
+const traits = t => ({ variant: 0, mark: 0, tier: 0, bits: 0, ...t });
+
+const wolf = {
+  base: [0, 0],
+  picks: [
+    { by: 'variant', at: [[0, 0], [64, 0]] },
+    { by: 'variant', when: 'tamed', at: [[0, 32], [64, 32]] },
+    { by: 'variant', when: 'angry', at: [[0, 64], [64, 64]] },
+  ],
+};
+
+test('the default needs no painting', () => {
+  assert.equal(eq.lookParts(wolf, traits()), null);
+});
+
+test('the variant picks the picture, and anger wins over taming', () => {
+  assert.deepEqual(eq.lookParts(wolf, traits({ variant: 1 })), [[64, 0]]);
+  assert.deepEqual(eq.lookParts(wolf, traits({ variant: 1, bits: 1 })), [[64, 32]]);
+  assert.deepEqual(eq.lookParts(wolf, traits({ variant: 1, bits: 3 })), [[64, 64]]);
+});
+
+const villager = {
+  base: [0, 0],
+  picks: [
+    { by: 'mark', over: true, at: [[64, 0], [128, 0]] },
+    { by: 'variant', over: true, at: [[0, 64], [64, 64]] },
+    { by: 'tier', over: true, hide: [0], at: [[0, 128], [64, 128]] },
+  ],
+};
+
+test('clothes are painted over the skin, without a badge for the unemployed', () => {
+  assert.deepEqual(eq.lookParts(villager, traits()), [[0, 0], [64, 0], [0, 64]]);
+  assert.deepEqual(eq.lookParts(villager, traits({ variant: 1, mark: 1, tier: 1 })), [[0, 0], [128, 0], [64, 64], [64, 128]]);
+});
+
+test('a number with no picture leaves the skin as it is', () => {
+  assert.equal(eq.lookParts(wolf, traits({ variant: 9 })), null);
+  assert.equal(eq.lookParts({ base: [0, 0], picks: [{ by: 'variant', at: [null] }] }, traits()), null);
+});

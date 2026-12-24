@@ -42,6 +42,10 @@ package camera
 // fetches /v1/camera/entities.json and /v1/camera/entities.png, and a page
 // that never gets the frame keeps drawing stand-in boxes.
 //
+// Entity traits carry what picks a mob's texture: [n uvarint] then
+// [id uvarint][variant u8][mark variant u8][trade tier u8][bits u8], bit 0
+// tamed and bit 1 angry. It follows the same rules as entity data.
+//
 // The skin frame carries a PNG in the standard 64-wide player layout (any whole
 // multiple of it; a 64x32 skin has had its left limbs filled in), flags bit 0
 // marks slim arms, and id 0 is the unit's own body, drawn in the third-person
@@ -113,6 +117,12 @@ const (
 	frameBiomeTable  byte = 16
 	frameBiomes      byte = 17
 	frameWeather     byte = 20
+	// 21 to 24 are declared beside their encoders.
+	frameEntityTraits byte = 25
+
+	// Entity trait bits.
+	traitTamed byte = 1
+	traitAngry byte = 2
 
 	// Entity data flag bits.
 	entBaby    byte = 1
@@ -147,6 +157,42 @@ type entityLook struct {
 	// Color's low nibble is a sheep's dye and its high nibble the variant.
 	Color byte
 	Item  string
+	// Traits is what picks a mob's texture, and travels in a frame of its own
+	// so that a page predating it still reads the entity data frame.
+	Traits entityTraits
+}
+
+type entityTraits struct {
+	Variant, Mark, Tier, Bits byte
+}
+
+// lookFrames is what tells a viewer the looks of entities it has just met.
+func lookFrames(looks map[uint64]entityLook) [][]byte {
+	traits := map[uint64]entityLook{}
+	for id, l := range looks {
+		if l.Traits != (entityTraits{}) {
+			traits[id] = l
+		}
+	}
+	out := [][]byte{encodeEntityData(looks)}
+	if len(traits) > 0 {
+		out = append(out, encodeEntityTraits(traits))
+	}
+	return out
+}
+
+func encodeEntityTraits(looks map[uint64]entityLook) []byte {
+	ids := make([]uint64, 0, len(looks))
+	for id := range looks {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	f := binary.AppendUvarint([]byte{frameEntityTraits}, uint64(len(ids)))
+	for _, id := range ids {
+		t := looks[id].Traits
+		f = append(binary.AppendUvarint(f, id), t.Variant, t.Mark, t.Tier, t.Bits)
+	}
+	return f
 }
 
 func (l entityLook) zero() bool { return l == entityLook{} }

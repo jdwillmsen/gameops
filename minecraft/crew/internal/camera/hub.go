@@ -296,7 +296,7 @@ func (h *Hub) Attach() (*Viewer, error) {
 		}
 	}
 	if len(looks) > 0 {
-		v.head = append(v.head, encodeEntityData(looks))
+		v.head = append(v.head, lookFrames(looks)...)
 	}
 	names := map[uint64]string{}
 	for _, e := range h.ents {
@@ -598,6 +598,15 @@ func metaInt(m protocol.EntityMetadata, key uint32) (int64, bool) {
 	return 0, false
 }
 
+// traitByte is a trait as the wire carries it. A value that does not fit a
+// byte is one the camera knows no texture for.
+func traitByte(v int64) byte {
+	if v < 0 || v > 255 {
+		return 0
+	}
+	return byte(v)
+}
+
 // metaFlag reads one flag; indices from 64 up live in the second flags word.
 func metaFlag(m protocol.EntityMetadata, index int) bool {
 	key := uint32(protocol.EntityDataKeyFlags)
@@ -625,12 +634,26 @@ func lookOf(m protocol.EntityMetadata, prev entityLook) entityLook {
 		if metaFlag(m, protocol.EntityDataFlagSitting) {
 			l.Flags |= entSitting
 		}
+		l.Traits.Bits = 0
+		if metaFlag(m, protocol.EntityDataFlagTamed) {
+			l.Traits.Bits |= traitTamed
+		}
+		if metaFlag(m, protocol.EntityDataFlagAngry) {
+			l.Traits.Bits |= traitAngry
+		}
 	}
 	if c, ok := metaInt(m, protocol.EntityDataKeyColorIndex); ok {
 		l.Color = l.Color&^15 | byte(c)&15
 	}
 	if v, ok := metaInt(m, protocol.EntityDataKeyVariant); ok {
 		l.Color = l.Color&15 | byte(v&15)<<4
+		l.Traits.Variant = traitByte(v)
+	}
+	if v, ok := metaInt(m, protocol.EntityDataKeyMarkVariant); ok {
+		l.Traits.Mark = traitByte(v)
+	}
+	if v, ok := metaInt(m, protocol.EntityDataKeyTradeTier); ok {
+		l.Traits.Tier = traitByte(v)
 	}
 	return l
 }
@@ -643,8 +666,16 @@ func (h *Hub) setLook(id uint64, m protocol.EntityMetadata) {
 		return
 	}
 	if look := lookOf(m, e.Look); look != e.Look {
+		old := e.Look
 		e.Look = look
-		h.pushOrderedLocked(encodeEntityData(map[uint64]entityLook{id: look}))
+		changed := map[uint64]entityLook{id: look}
+		if look.Traits != old.Traits {
+			h.pushOrderedLocked(encodeEntityTraits(changed))
+		}
+		old.Traits = look.Traits
+		if look != old {
+			h.pushOrderedLocked(encodeEntityData(changed))
+		}
 	}
 }
 
@@ -658,7 +689,9 @@ func (h *Hub) setEntityLocked(e *entity) {
 		h.pushOrderedLocked(encodeNames(map[uint64]string{e.ID: e.Name}))
 	}
 	if !e.Look.zero() {
-		h.pushOrderedLocked(encodeEntityData(map[uint64]entityLook{e.ID: e.Look}))
+		for _, f := range lookFrames(map[uint64]entityLook{e.ID: e.Look}) {
+			h.pushOrderedLocked(f)
+		}
 	}
 	if e.Skin != nil {
 		h.pushOrderedLocked(encodeSkin(e.ID, *e.Skin))

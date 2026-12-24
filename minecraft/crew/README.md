@@ -1280,6 +1280,7 @@ three.js:
 - `/v1/camera/stats`: counts only
 - `/v1/camera/atlas.png` and `/v1/camera/atlas.json`: the texture atlas and its block table, 404 until built
 - `/v1/camera/mesher.js`: the page's meshing worker
+- `/v1/camera/blockent.js`: the page's sign text, banner patterns and head art
 - `/v1/camera/items.png` and `/v1/camera/items.json`: one item icon sprite sheet and its name lookup, 404 until built
 
 The stream is a position channel and has **no authentication**, so the unit
@@ -1785,7 +1786,7 @@ packed into one sheet. The camera serves `/v1/camera/entities.json` and
 `/v1/camera/entities.png` and announces them with a models frame; the table
 holds a few hundred KB. A cached atlas without them, or with an entity table
 from before armour, is served as it is and rebuilt, which downloads the pack
-again: the entity step adds about 520 files
+again: the entity step adds about 650 files
 (definitions, models and only the textures the definitions name, roughly 1.5
 MB) to the several thousand the atlas already reads.
 
@@ -1798,7 +1799,12 @@ default leg pose, and positions are interpolated between the 50 ms ticks. Baby
 entities use the pack's baby model where it has one and half size otherwise; a
 sheep is drawn as its bare skin with the wool model over it, tinted by its dye
 colour, and shows the skin alone once sheared. Dropped items are drawn as a
-spinning, bobbing icon from the item sheet. Names are drawn above an entity on
+spinning, bobbing icon from the item sheet. Where a mob's texture follows its
+entity data (a villager's clothes, a horse's coat and markings, a cat's or
+tamed wolf's skin, and the variants of rabbits, parrots, llamas, mooshrooms,
+foxes and axolotls), the table lists the choices, the unit sends the numbers in
+an entity traits frame, and the page paints the parts into one texture per
+distinct look. Babies keep their one baby texture. Names are drawn above an entity on
 a dark translucent plate. Until the table loads, and for any type it lacks,
 the old stand-in boxes (sized to the Bedrock hit boxes, coloured per type)
 are drawn.
