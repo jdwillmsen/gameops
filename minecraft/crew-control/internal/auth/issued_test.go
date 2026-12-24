@@ -2,6 +2,7 @@ package auth
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -155,6 +156,50 @@ func TestInvitesAreRateLimited(t *testing.T) {
 	refusedWith(t, http.StatusTooManyRequests, "slow_down", rec.Code, rec.Body.String())
 	e.clk.advance(issueRefill)
 	makeInvite(t, c, "owner")
+}
+
+func TestOneOperatorsInviteLimitDoesNotBlockAnother(t *testing.T) {
+	e := newEnv(t)
+	c, _ := enrolled(t, e, "owner", "owner-code-0001")
+	josh, _ := enrolled(t, e, "josh", "josh-code-0002")
+	mustOK(t, e.client().enrol(newSoftKey(t), "owner", makeInvite(t, c, "owner")), "second device")
+	for range issueBurst - 1 {
+		makeInvite(t, c, "owner")
+	}
+	for range issueTotalBurst {
+		rec := c.post("/auth/invites", map[string]string{"operator": "owner"})
+		refusedWith(t, http.StatusTooManyRequests, "slow_down", rec.Code, rec.Body.String())
+	}
+	for range issueBurst {
+		makeInvite(t, josh, "josh")
+	}
+}
+
+func TestInvitesFromAllOperatorsHaveACeiling(t *testing.T) {
+	const ops = 4
+	e := newEnv(t)
+	var list []Operator
+	for i := range ops {
+		list = append(list, Operator{ID: fmt.Sprintf("op-%d", i), Name: "Op"})
+	}
+	raw, err := json.Marshal(list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.build(string(raw))
+	clients := make([]*client, ops)
+	for i, o := range list {
+		code := fmt.Sprintf("secret-code-%04d", i)
+		e.invite(o.ID, code)
+		clients[i], _ = enrolled(t, e, o.ID, code)
+	}
+	for i := range issueTotalBurst {
+		makeInvite(t, clients[i/issueBurst], list[i/issueBurst].ID)
+	}
+	rec := clients[ops-1].post("/auth/invites", map[string]string{"operator": list[ops-1].ID})
+	refusedWith(t, http.StatusTooManyRequests, "slow_down", rec.Code, rec.Body.String())
+	e.clk.advance(issueTotalRefill)
+	makeInvite(t, clients[ops-1], list[ops-1].ID)
 }
 
 func TestAnUnreadableIssuedFileDoesNotStopTheConsole(t *testing.T) {

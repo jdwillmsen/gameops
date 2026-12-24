@@ -18,9 +18,14 @@ const (
 	// A session lasts for days, and an invite turns it into a passkey that
 	// outlives it, so only someone who has just signed in may make one.
 	issueFreshFor = 10 * time.Minute
-	// Each invite costs a synced write, and nobody needs many.
+	// Each invite costs a synced write, and nobody needs many. The limit is
+	// per operator so that one cannot use up another's.
 	issueBurst  = 5
 	issueRefill = time.Minute
+	// Someone who invites an operator with no way in can enrol as them and
+	// hold a second allowance, so all of them together are capped too.
+	issueTotalBurst  = 15
+	issueTotalRefill = 20 * time.Second
 )
 
 const (
@@ -206,7 +211,9 @@ func (a *Auth) createInvite(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, "passkey_limit")
 		return
 	}
-	if !a.issueLimit.Allow(a.now()) {
+	// The operator's own limit goes first, so that their refused requests take
+	// nothing from the total.
+	if !a.issueLimit[s.Op].Allow(a.now()) || !a.issueTotal.Allow(a.now()) {
 		fail(w, http.StatusTooManyRequests, "slow_down")
 		return
 	}
