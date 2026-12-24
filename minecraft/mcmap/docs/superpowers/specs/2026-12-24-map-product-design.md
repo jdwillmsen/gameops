@@ -1,0 +1,150 @@
+# The map as a product: packaging, modules and assets
+
+Design only; nothing here is built. It answers JDW-306, JDW-309 and JDW-311.
+Licensing, editions, reach and market are recorded on JDW-305, 307, 308 and 313.
+
+## What a customer runs
+
+```
+                 +-------------- game server host ---------------+
+ players --UDP-->| Bedrock Dedicated Server (+ mcmap script pack) |
+                 |    ^ websocket console, loopback only          |
+                 |    |                 world volume (read-only)  |
+                 |  console bridge <------------------------------|
+                 +----|------------------------------------------+
+                      | HTTP + BRIDGE_TOKEN: /snapshot, /script
+                    mcmap ------> DATA_DIR volume
+                      ^  |
+        optional agent+  +--HTTPS (customer's proxy)--> browsers
+        (!map login, waypoints)
+```
+
+| Part | Needed | Notes |
+|---|---|---|
+| Bedrock Dedicated Server | yes | the customer's own download and EULA acceptance; never shipped by us |
+| Script pack | for the live layer | `mcmap install-pack`, needs console content log on |
+| Console bridge | yes | shares the server's network namespace; `BRIDGE_URL` is required |
+| mcmap | yes | one static binary with the web UI embedded |
+| Agent | no | only `!map` login and waypoints; it also needs a second Microsoft account that joins the server |
+
+Without the agent the choices for login are `AUTH_DISABLED=true` (LAN only) or
+Xbox sign-in with `XBOX_ALLOWLIST=true`, which needs an HTTPS host name and an
+app registration per customer. That is the largest install cost, and worth
+solving before any packaging polish.
+
+A draft compose file is beside this document:
+[map-product/compose.draft.yaml](map-product/compose.draft.yaml). It parses,
+and has not been started.
+
+Still specific to our cluster: Vault-backed secrets, the HTTPRoute and TLS, the
+world-guard init step, the agent's Postgres and model settings, and `ICONS_REF`
+and the image tags being moved by Renovate.
+
+### Single binary
+
+`mcmap` is already one binary, but it cannot reach the server's console by
+itself. A single-binary edition would fold the bridge (same Go module) into an
+`all-in-one` subcommand and keep compose as the default. Do compose first: it
+reuses the two published images unchanged.
+
+## Storage
+
+Everything is files under `DATA_DIR`, with one writer.
+
+| Data | Rebuildable | Back up |
+|---|---|---|
+| `mirror`, `maps`, `layers`, `biomes`, `markers`, `players`, `structures`, `icons`, `tools` | yes, from the server | no |
+| `history` (own volume) | no | yes |
+| `auth` (session key, passkeys, known players), `chunks` ledger, `generations`, `counters`, `roster` | no | yes |
+
+None of it needs a database. **Recommendation: add no storage interface now.**
+Document which two groups to back up.
+
+| Backend | Effort (estimate) | Breaking risk | Worth it when |
+|---|---|---|---|
+| local disk | none | none | self-hosted, the only product considered |
+| S3-compatible for tiles and history | 2 to 3 PRs | medium: atomic renames and hard links are relied on | we host maps for others |
+| SQLite for small state | 2 PRs | medium: migration of live files | several writers, which there are not |
+| Postgres | 3 or more PRs | high | a multi-tenant service |
+
+## Modules
+
+Most seams exist already: `server.Server` and `worker.Worker` take an interface
+per feature, a nil one is off, and its routes are not registered
+(`internal/server/server.go`, `Handler`). Editions therefore differ by what
+`cmd/mcmap/main.go` constructs. Do not add a plugin system or a registry.
+
+| Seam | Today | Change |
+|---|---|---|
+| Renderer | `render.Renderer`; uNmINeD behind it | add `render.Native` on `internal/layers` |
+| Data source | `worker.Syncer`; the bridge mirror | add a static source that reads a world directory |
+| Assets | concrete `icons.Source`; `server.MobIcons`, `PlayerHeads`, `MarkerArt` | a `Source` implementation that reads a local art directory |
+| Storage | paths under `DATA_DIR` | none (above) |
+| Entitlement | `*_ENABLED` settings | `internal/license`, asked once in `main.go` before a feature is constructed |
+
+Renderer contract: 256 px tiles; zoom 0 is one block to a pixel and each step
+below halves it; a region is 512 blocks; `TilePath(out, format, zoom, x, y)`;
+`Info` states extent and format; `out` is one directory per dimension and cut,
+reused so unchanged areas are skipped.
+
+Proposed layout:
+
+```
+internal/render/        unmined.go, native/ (new)
+internal/source/        mirror (moved), static (new)
+internal/assets/        fetched (from icons), packaged (new)
+internal/license/       (new)
+```
+
+Migration, each step one PR that leaves production behaviour unchanged:
+
+1. `render.Native` behind `RENDERER=native`, default `unmined`.
+2. Static source, chosen when `WORLD_DIR` is set.
+3. Art-directory provider behind `ASSETS_DIR`.
+4. `internal/license`, with every feature allowed when no edition is built in.
+5. Move packages only if a second implementation makes the move worth it.
+
+Tests: each new implementation gets the same table tests as the one beside it;
+a golden-tile test draws a `layerstest` world with the native renderer; the
+existing Go-run JavaScript tests and the browser checks stay as they are.
+
+## Assets for two editions
+
+### Manifest
+
+One checked-in file lists every picture the page can ask for:
+
+```json
+{"group": "item", "id": "diamond_sword", "tier": "common", "fallback": "item/unknown"}
+```
+
+`group` is one the picture route already serves, plus `mob` and `head`. `id` is
+the game's id without `minecraft:`. Tiles are not listed: the renderer draws
+them from its colour table. `tier: common` marks ids whose absence fails the
+build.
+
+### Workflow
+
+A CI job builds the set from one source (`fetched` or `packaged`) into a
+directory plus a `provenance.csv` (file, author, licence, how made, date), then
+fails if a common id has no file or any packaged file has no provenance row.
+The fetched set is built for the check only and is never uploaded as an
+artifact or put in an image.
+
+### Sources for our own art
+
+| Option | Cost | Legal risk | Note |
+|---|---|---|---|
+| Flat icons drawn by our own code from the colour table | agent time | lowest | enough for blocks; weak for mobs |
+| CC0 packs | free | low, per file | coverage of Minecraft's ids will be partial |
+| Commissioned | money, unknown until quoted | low with an assignment of rights | best looking |
+| Image-generated | small | unsettled: may copy the game's look, may not be ownable | not recommended |
+
+Recommendation: coloured glyphs generated by code for blocks and items, a
+letter-and-colour badge for mobs, and commission later only if the product
+sells. Nothing may imitate the game's textures.
+
+Fetching at run time (today's behaviour) is redistribution by the customer's
+own server to its viewers, under an EULA that forbids distribution and
+commercial use of the game's content. A commercial product should ship with it
+off and let the operator turn it on. This needs a lawyer's or Mojang's answer.
