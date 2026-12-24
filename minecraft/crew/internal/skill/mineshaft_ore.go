@@ -192,7 +192,7 @@ func (m *MineShaft) nextOre(p act.Pose, tier int) (protocol.BlockPos, OreKind, b
 			// Not ruled out: the next stand may see it, or reach it.
 		case c.X() == feet.X() && c.Z() == feet.Z() && c.Y() < feet.Y(), m.floors[c]:
 			m.oreSkip[c] = true
-		case !collectable(m.world, dropRestAt(m.world, c), p):
+		case !collectable(m.world, dropRestAt(m.world, c), p) && m.dropHazard(c) == "":
 			// Breaking it would lose the drop: not ruled out, since another
 			// stand may be beside it.
 		default:
@@ -218,10 +218,9 @@ func (m *MineShaft) nextOre(p act.Pose, tier int) (protocol.BlockPos, OreKind, b
 
 // dropHazard says why an ore's drop must not be gone after, or "". The drop
 // falls to rest in whatever open cells lie below the ore and the unit then
-// walks to a cell beside it; the path planner does not avoid lava (it counts a
-// cell above a lava block as standable), so the ore is left unless liquid is
-// clear of the fall, the rest cell and every cell the unit could stand in to
-// pick it up. A falling block over the ore is left too: opening the ore lets it
+// walks to a cell beside it. A drop that falls into lava is lost and the walk
+// after it passes close by, so the ore is left unless liquid is clear of the
+// fall, the rest cell and every cell the unit could stand in to pick it up. A falling block over the ore is left too: opening the ore lets it
 // drop through the head cell onto the unit.
 func (m *MineShaft) dropHazard(c protocol.BlockPos) string {
 	rest := dropRestAt(m.world, c)

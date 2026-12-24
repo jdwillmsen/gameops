@@ -375,9 +375,8 @@ func TestShaftDoesNotPlaceTorchesUnlessAsked(t *testing.T) {
 	}
 }
 
-// The path planner counts a cell above lava as standable, so an ore whose drop
-// would fall onto a pool, or come to rest beside liquid, is left alone: going
-// for the drop would walk the unit into it.
+// An ore whose drop would fall onto a pool, or come to rest beside liquid, is
+// left alone, and said to be: going for the drop would take the unit to it.
 func TestShaftLeavesOreWhoseDropWouldNeedAWalkNearLiquid(t *testing.T) {
 	ore := protocol.BlockPos{12, -1, 11}
 	for _, c := range []struct {
