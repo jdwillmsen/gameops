@@ -144,6 +144,28 @@ func TestWarriorsReachADragonPerchedOverAPillar(t *testing.T) {
 	}
 }
 
+// Ground that climbs to the perch puts every strike cell far above a unit
+// that is still at the bottom; it must walk up all the same.
+func TestWarriorsClimbToAPerchedDragon(t *testing.T) {
+	const rise = 6
+	perch := arena.Add(mgl32.Vec3{0, rise, 0})
+	r := newDragonWarrior(t, "vanguard", arena.Sub(mgl32.Vec3{20, 0, 0}), perch)
+	r.w.sky = 24
+	c := cellOf(arena)
+	for x := c.X() - 12; x <= c.X()+8; x++ {
+		height := min(int32(rise), x-(c.X()-12)+1)
+		for z := c.Z() - 8; z <= c.Z()+8; z++ {
+			for dy := int32(0); dy < height; dy++ {
+				r.w.over[protocol.BlockPos{x, c.Y() + dy, z}] = "minecraft:stone"
+			}
+		}
+	}
+	r.run(perchStill + 500)
+	if len(r.out.attacks()) == 0 {
+		t.Errorf("no swings; ended at %v, %.1f from the origin", r.feet(), eyeToOrigin(r.a.Pose(), belief.Entity{Pos: perch}))
+	}
+}
+
 func TestSwingsAreMeasuredEyeToOriginInThreeDimensions(t *testing.T) {
 	e := belief.Entity{Pos: arena}
 	for _, tc := range []struct {
