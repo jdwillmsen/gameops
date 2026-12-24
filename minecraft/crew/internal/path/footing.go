@@ -128,6 +128,8 @@ type view struct {
 	// ways remembers whether a leap, by the cells it joins, can be recovered
 	// from.
 	ways map[[2]protocol.BlockPos]bool
+	// searched counts the cells those checks have looked through.
+	searched int
 }
 
 type recentChunk struct {

@@ -68,9 +68,19 @@ func TestALeapIsPlannedOnlyWhereAMissIsHarmless(t *testing.T) {
 
 func TestNoLeapFromOrOntoABlockThatSpoilsIt(t *testing.T) {
 	from, to := protocol.BlockPos{4, 4, 2}, protocol.BlockPos{4, 4, 4}
+	// Steps up to the takeoff, so that only the block can rule the leap out.
+	stepped := func() world {
+		w := ledges()
+		w[protocol.BlockPos{5, 1, 1}] = "dirt"
+		w[protocol.BlockPos{5, 1, 2}], w[protocol.BlockPos{5, 2, 2}] = "dirt", "dirt"
+		return w
+	}
+	if plan, err := Find(stepped(), from, to, 0); err != nil || len(plan) != 1 {
+		t.Fatalf("unspoiled: plan %v, err %v", plan, err)
+	}
 	for _, name := range []string{"honey_block", "soul_sand", "farmland", "slime", "ice", "packed_ice", "web"} {
 		for _, z := range []int32{2, 4} {
-			w := ledges()
+			w := stepped()
 			y := int32(3)
 			if name == "web" {
 				y = 4

@@ -107,6 +107,22 @@ func TestAWayBackIsFoundAcrossAnOpenField(t *testing.T) {
 	}
 }
 
+// A deck of slits offers a leap at every step, each with a long way back.
+func TestOnePlanSharesOneSearchForWaysBack(t *testing.T) {
+	w := open(48)
+	for z := int32(0); z < 48; z++ {
+		if z%3 != 2 {
+			w.box("stone", 0, 3, z, 47, 3, z)
+		}
+	}
+	v := newView(w)
+	from := protocol.BlockPos{24, 4, 3}
+	find(v, from, centre(from.X()), 4, centre(from.Z()), protocol.BlockPos{24, 4, 45}, 400)
+	if v.searched == 0 || v.searched > wayBudget {
+		t.Errorf("looked through %d cells, want 1 to %d", v.searched, wayBudget)
+	}
+}
+
 func BenchmarkStepCourse(b *testing.B) {
 	w := stepCourse()
 	for k := int32(0); k < 6; k++ {

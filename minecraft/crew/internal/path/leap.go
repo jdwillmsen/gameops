@@ -17,6 +17,9 @@ const (
 	// backSearch bounds the cells looked through for a way back from a miss. A
 	// way not found within it counts as no way at all.
 	backSearch = 512
+	// wayBudget is the same bound over every leap one plan weighs, so that
+	// ground full of them cannot hold the unit's tick up for long.
+	wayBudget = 4 * backSearch
 	// climbRank is how many blocks of walking a block of height is worth when
 	// choosing where to look next for a way back.
 	climbRank = 4
@@ -171,7 +174,9 @@ func (q *wayQueue) Pop() any {
 
 // recoverable reports whether every floor a miss of l can land on leads back to
 // where it was taken or to the ledge it is bound for, walking or by leaps whose
-// own misses do too.
+// own misses do too. A miss is looked for in the gap and past the ledge, where
+// a jump that falls short or overshoots comes down; one knocked off to a side
+// is not allowed for.
 func (v *view) recoverable(from protocol.BlockPos, l leap) bool {
 	if len(l.misses) == 0 {
 		return true
@@ -195,7 +200,8 @@ func (v *view) recoverable(from protocol.BlockPos, l leap) bool {
 		add(c)
 	}
 	found := false
-	for i := 0; i < backSearch && todo.Len() > 0 && !found; i++ {
+	for i := 0; i < backSearch && v.searched < wayBudget && todo.Len() > 0 && !found; i++ {
+		v.searched++
 		c := heap.Pop(todo).(wayEntry).pos
 		if y, ok := v.footing(c); ok {
 			n := &node{pos: c, y: y, x: centre(c.X()), z: centre(c.Z())}
@@ -213,7 +219,7 @@ func (v *view) recoverable(from protocol.BlockPos, l leap) bool {
 			cells[c] = cell
 		}
 		// Checked as the search widens, so a short way back costs little.
-		if (i+1)%32 == 0 || todo.Len() == 0 || i+1 == backSearch {
+		if (i+1)%32 == 0 || todo.Len() == 0 || i+1 == backSearch || v.searched == wayBudget {
 			found = leadBack(cells, l.misses, from, l.move.pos)
 		}
 	}
