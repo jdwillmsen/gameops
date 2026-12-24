@@ -193,7 +193,7 @@ func TestUnsetPostgresLeavesWorkRoutesDownUnlessMemoryIsChosen(t *testing.T) {
 	}
 
 	unconfigured := &work.Lazy{}
-	openStore(context.Background(), unconfigured, &atomic.Pointer[ledger.Ledger]{}, &atomic.Pointer[jobs.Scheduler]{}, &events.Lazy{}, telemetry.NewPoller(roster.Roster{}, &http.Client{}, time.Second), nil, "", false, log, nil) // returns at once
+	openStore(context.Background(), nil, unconfigured, &atomic.Pointer[ledger.Ledger]{}, &atomic.Pointer[jobs.Scheduler]{}, &events.Lazy{}, telemetry.NewPoller(roster.Roster{}, &http.Client{}, time.Second), nil, "", false, log, nil) // returns at once
 	if err := enqueue(unconfigured); !errors.Is(err, work.ErrUnavailable) {
 		t.Fatalf("unconfigured store: %v, want ErrUnavailable", err)
 	}
@@ -205,7 +205,7 @@ func TestUnsetPostgresLeavesWorkRoutesDownUnlessMemoryIsChosen(t *testing.T) {
 	seeds := []ledger.Place{{ID: "home-chest", Name: "Home", Kind: ledger.KindChest,
 		Box: ledger.Box{Min: ledger.Pos{X: 1, Y: 64, Z: 2}, Max: ledger.Pos{X: 1, Y: 64, Z: 2}}}}
 	go func() {
-		openStore(ctx, mem, &world, &atomic.Pointer[jobs.Scheduler]{}, &events.Lazy{}, telemetry.NewPoller(roster.Roster{}, &http.Client{}, time.Second), seeds, "", true, log, nil)
+		openStore(ctx, nil, mem, &world, &atomic.Pointer[jobs.Scheduler]{}, &events.Lazy{}, telemetry.NewPoller(roster.Roster{}, &http.Client{}, time.Second), seeds, "", true, log, nil)
 		close(done)
 	}()
 	deadline := time.Now().Add(2 * time.Second)

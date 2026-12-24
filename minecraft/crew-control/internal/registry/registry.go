@@ -80,8 +80,8 @@ func fromUnits(units string) (*Snapshot, error) {
 	}
 	snap := &Snapshot{Roster: rs, Rev: rev([]byte(units))}
 	for _, id := range rs.Worlds() {
-		if id == kindFWB {
-			return nil, errors.New("a world named fwb is not allowed")
+		if marksFWB(id) {
+			return nil, errors.New("a world named for fwb is not allowed")
 		}
 		name := id
 		if id == roster.DefaultWorld {
