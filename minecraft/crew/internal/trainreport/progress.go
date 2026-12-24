@@ -21,7 +21,7 @@ func ProgressBuckets(cards []tactics.Scorecard, profile string, bucketMs int64) 
 	order := []string{}
 	seen := map[string]bool{}
 	for _, c := range cards {
-		if c.Profile != profile || c.Outcome == tactics.OutcomeAborted {
+		if c.Profile != profile || !scored(c) {
 			continue
 		}
 		ts, err := time.Parse(time.RFC3339, c.TS)
@@ -81,7 +81,7 @@ func BestProfile(cards []tactics.Scorecard) string {
 	byProf := map[string]*agg{}
 	var order []string
 	for _, c := range cards {
-		if c.Outcome == tactics.OutcomeAborted {
+		if !scored(c) {
 			continue
 		}
 		a := byProf[c.Profile]

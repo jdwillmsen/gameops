@@ -127,10 +127,28 @@ func duelistList(allow, rosterPath string) ([]string, error) {
 	return names, nil
 }
 
+// noteLapsed says how many rounds were left out of the scores.
+func noteLapsed(w io.Writer, rounds []arena.DuelRound) {
+	n := 0
+	for _, r := range rounds {
+		if r.KitHoldLapsed {
+			n++
+		}
+	}
+	if n > 0 {
+		fmt.Fprintf(w, "arenadirector: %d of %d rounds not scored: the kit pack hold may have lapsed\n", n, len(rounds))
+	}
+}
+
 // fileSink appends each scorecard to a JSONL file.
 type fileSink struct{ path string }
 
 func (s fileSink) Record(c tactics.Scorecard) error {
+	// A lapsed hold means the sides may not have matched, so the card is kept
+	// as a record that no reader averages.
+	if c.KitHoldLapsed {
+		c.Outcome = tactics.OutcomeAborted
+	}
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
 		return err
 	}
@@ -185,6 +203,7 @@ func duel(args []string) {
 			fail("arenadirector: " + encErr.Error())
 		}
 	}
+	noteLapsed(os.Stderr, rounds)
 	var busy *arena.NotAloneError
 	switch {
 	case errors.As(err, &busy):

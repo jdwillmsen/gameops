@@ -64,6 +64,7 @@ type Compare struct {
 type Report struct {
 	FightsRead     int        `json:"fightsRead"`
 	AbortedSkipped int        `json:"abortedSkipped"`
+	LapsedSkipped  int        `json:"lapsedSkipped"`
 	TornLines      int        `json:"tornLines"`
 	Rows           []Row      `json:"rows"`
 	BestProfile    string     `json:"bestProfile,omitempty"`
@@ -119,15 +120,28 @@ func read(r io.Reader) ([]tactics.Scorecard, int, error) {
 	return cards, torn, nil
 }
 
+// scored says whether a card carries signal. A lapsed kit pack hold means the
+// two sides may not have been matched, whatever the card says of the outcome.
+func scored(c tactics.Scorecard) bool {
+	return c.Outcome != tactics.OutcomeAborted && !c.KitHoldLapsed
+}
+
 // Build aggregates scored fights into the report: rows, the best profile
 // (chosen on scored fights only) and its progress. Aborted fights carry no
 // signal, mirroring Score() itself, so they are dropped upstream of all of
 // it.
 func Build(cards []tactics.Scorecard, opt Options) *Report {
 	kept := scoreOnly(cards)
+	lapsed := 0
+	for _, c := range cards {
+		if c.KitHoldLapsed {
+			lapsed++
+		}
+	}
 	rep := &Report{
 		FightsRead:     len(cards),
-		AbortedSkipped: len(cards) - len(kept),
+		AbortedSkipped: len(cards) - len(kept) - lapsed,
+		LapsedSkipped:  lapsed,
 		Rows:           rows(kept),
 	}
 	if len(kept) == 0 {
@@ -141,7 +155,7 @@ func Build(cards []tactics.Scorecard, opt Options) *Report {
 func scoreOnly(cards []tactics.Scorecard) []tactics.Scorecard {
 	var kept []tactics.Scorecard
 	for _, c := range cards {
-		if c.Outcome == tactics.OutcomeAborted {
+		if !scored(c) {
 			continue
 		}
 		kept = append(kept, c)
