@@ -11,11 +11,11 @@ Applies to the crew-control console (`minecraft/crew-control/internal/console/we
 5. **Public vs operator split.** Coordinates and anything private are served only on signed-in routes with `Cache-Control: no-store`; signed-out visitors get a sign-in state, not an error.
 6. **Bounded cost.** Every endpoint and every redraw has a cap (rows, window, bytes, frame rate).
 7. **Closed vocabularies.** Anything shown to the user that came from a unit is mapped through a fixed list; unknown values render as a neutral word, never raw text.
-8. **Dark monospace theme.** Surfaces come from tokens, not literals.
+8. **Monospace, themed by tokens.** The console follows the system or the viewer's choice of dark, light or high contrast (Appearance dialog, saved in the browser). Colours come from tokens, never literals, so a new view follows every theme; no view pins its own.
 
 ## Tokens
 
-Defined once in `console.css` (`:root`); chart tokens in `charts/charts.css`. Do not redeclare them in a view stylesheet; view-local variables are prefixed (`--ov-`, `--hm-`).
+Defined in `console.css`, with the light, high-contrast and accent overrides at its end; chart tokens in `charts/charts.css`. `kit/theme-boot.js` sets the attributes before first paint; canvas code reads tokens with `themeColor` from `kit/theme.js` and redraws on `resize`. The values below are the dark defaults. Do not redeclare them in a view stylesheet; view-local variables are prefixed (`--ov-`, `--hm-`).
 
 | Token | Value | Use |
 |---|---|---|
@@ -74,7 +74,7 @@ Every view paints exactly these, in plain sentences, in the stage:
 - [ ] Sortable headers carry `aria-sort`; toggles carry `aria-pressed`.
 - [ ] Canvas and SVG have a text equivalent (`aria-label` plus a table or list view).
 - [ ] Meaning survives greyscale: pair colour with a word, shape, or pattern.
-- [ ] Text contrast at least 4.5:1 on `#111` and `#1b1b1b`; marks at least 3:1.
+- [ ] Text contrast at least 4.5:1 on `--bg` and `--surface` in every theme; marks at least 3:1.
 - [ ] Live updates announce through `role="status"`, not focus moves.
 - [ ] Letter keys are ignored while typing (`isTyping`) and with Ctrl/Cmd/Alt held.
 - [ ] Respects `prefers-reduced-motion`.
