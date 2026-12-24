@@ -106,7 +106,7 @@ const SHAPED = {
   // Its textures are cut out, so the whole block reads as the open frame.
   scaffolding: inset(0, 0, 0, 16, 16, 16),
 };
-// Ladders and rails are one flat picture each, not a box. Corners run
+// Blocks drawn from their own list of quads, not from whole boxes. Corners run
 // bottom-left, bottom-right, top-right, top-left of the texture.
 const RAIL = /^(golden_|detector_|activator_)?rail$/;
 // By facing_direction, a sixteenth off the wall the ladder hangs on.
@@ -119,8 +119,10 @@ const LADDER = {
 // and end that are raised.
 const RAIL_TURNS = [0, 1, 1, 1, 0, 0, 0, 1, 2, 3];
 const RAIL_RISE = { 2: [0, 1], 3: [0, 0], 4: [2, 0], 5: [2, 1] };
+const WHOLE_ST = [[0, 0], [1, 0], [1, 1], [0, 1]];
 function flatPlane(base, state, blk) {
-  if (base === 'ladder') return { face: blk.side, q: (LADDER[parseInt(state, 10)] || LADDER[2]).map(v => v.map(n => n / 16)) };
+  const plane = (face, q) => [{ face, p: q, st: WHOLE_ST, both: true }];
+  if (base === 'ladder') return plane(blk.side, (LADDER[parseInt(state, 10)] || LADDER[2]).map(v => v.map(n => n / 16)));
   const d = parseInt(state, 10) || 0, rise = RAIL_RISE[d];
   const q = [[0, 1], [1, 1], [1, 0], [0, 0]].map(([x, z]) => {
     for (let k = 0; k < RAIL_TURNS[d]; k++) [x, z] = [1 - z, x];
@@ -130,7 +132,72 @@ function flatPlane(base, state, blk) {
   });
   // The pack files the curve, and a powered rail's lit picture, under up.
   const up = base === 'rail' ? d >= 6 : String(state).endsWith('p');
-  return { face: up ? blk.up : blk.down, q };
+  return plane(up ? blk.up : blk.down, q);
+}
+
+// Lanterns, chains and rods are thinner than a block and use only a corner of
+// their texture, so each part names the pixels it takes, as [left, top, right,
+// bottom] on the 16-pixel tile. Models stand upright; TURN lays them over.
+const LANTERN = /^(.*_)?lantern$/;
+const CHAIN = /^(.*_)?chain$/;
+const ROD = /^(end_rod|.*lightning_rod)$/;
+const stOf = ([l, t, r, b]) => [[l, b], [r, b], [r, t], [l, t]].map(([u, v]) => [u / 16, 1 - v / 16]);
+function part(face, box, side, up, down) {
+  return FACES.map(f => {
+    const uv = f.n === 'up' ? up : f.n === 'down' ? down : side;
+    return uv && { face, st: stOf(uv), p: f.c.map(q => [0, 1, 2].map(k => (box[k] + q[k] * (box[k + 3] - box[k])) / 16)) };
+  }).filter(Boolean);
+}
+// Two planes crossed on the diagonals of the cell's middle, three pixels wide.
+function links(y0, y1, a, uvA, b, uvB) {
+  const lo = (8 - 1.5 * Math.SQRT1_2) / 16, hi = 1 - lo;
+  const at = (face, uv, x0, z0, x1, z1) => ({ face, st: stOf(uv), both: true,
+    p: [[x0, y0 / 16, z0], [x1, y0 / 16, z1], [x1, y1 / 16, z1], [x0, y1 / 16, z0]] });
+  return [at(a, uvA, lo, lo, hi, hi), at(b, uvB, hi, lo, lo, hi)];
+}
+// Proper rotations only, so a quad's front stays its front.
+const TURN = {
+  up: p => p, down: ([x, y, z]) => [x, 1 - y, 1 - z],
+  north: ([x, y, z]) => [x, z, 1 - y], south: ([x, y, z]) => [x, 1 - z, y],
+  west: ([x, y, z]) => [1 - y, x, z], east: ([x, y, z]) => [y, 1 - x, z],
+};
+// Which way each facing_direction points. An end rod's horizontal values name
+// the opposite side from every other block's.
+const POINTS = ['down', 'up', 'north', 'south', 'west', 'east'];
+const END_ROD_POINTS = ['down', 'up', 'south', 'north', 'east', 'west'];
+const turned = (quads, way) => quads.map(q => ({ ...q, p: q.p.map(TURN[way]) }));
+function thinModel(base, state, blk) {
+  const f = blk.side;
+  if (LANTERN.test(base)) {
+    const y = state === '1' ? 1 : 0;
+    return [
+      ...part(f, [5, y, 5, 11, y + 7, 11], [0, 2, 6, 9], [0, 9, 6, 15], [0, 9, 6, 15]),
+      ...part(f, [6, y + 7, 6, 10, y + 9, 10], [1, 0, 5, 2], [1, 10, 5, 14]),
+      // A standing lantern shows its handle; a hanging one the chain above it.
+      ...(y ? [...links(10, 13, f, [11, 6, 14, 9], f, [11, 1, 14, 4]), ...links(13, 16, f, [11, 10, 14, 13], f, [11, 6, 14, 9])]
+        : links(9, 11, f, [11, 1, 14, 3], f, [11, 10, 14, 12])),
+    ];
+  }
+  if (CHAIN.test(base)) {
+    const way = state === 'x' ? 'east' : state === 'z' ? 'south' : 'up';
+    return turned(links(0, 16, blk.side, [0, 0, 3, 16], blk.up, [0, 0, 3, 16]), way);
+  }
+  const d = state === undefined ? 1 : parseInt(state, 10);
+  if (base === 'end_rod') return turned([
+    ...part(f, [6, 0, 6, 10, 1, 10], [2, 6, 6, 7], [2, 2, 6, 6], [2, 2, 6, 6]),
+    ...part(f, [7, 1, 7, 9, 16, 9], [0, 0, 2, 15], [2, 0, 4, 2]),
+  ], END_ROD_POINTS[d] || 'up');
+  return turned([
+    ...part(f, [7, 0, 7, 9, 12, 9], [0, 4, 2, 16], null, [0, 4, 2, 6]),
+    ...part(f, [6, 12, 6, 10, 16, 10], [0, 0, 4, 4], [0, 0, 4, 4], [0, 0, 4, 4]),
+  ], POINTS[d] || 'up');
+}
+// The shade of the block face a quad looks most like.
+function shadeOf([a, b, , d]) {
+  const u = [0, 1, 2].map(k => b[k] - a[k]), v = [0, 1, 2].map(k => d[k] - a[k]);
+  const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+  const axis = [0, 1, 2].reduce((m, k) => Math.abs(n[k]) > Math.abs(n[m]) ? k : m, 0);
+  return SHADE[FACES.find(f => f.axis === axis && Math.sign(f.d[axis]) === Math.sign(n[axis])).n];
 }
 const FIRE = /^(soul_)?fire$/;
 const WATER = /^(water|flowing_water)$/;
@@ -199,7 +266,8 @@ function info(id) {
   // it by the part before.
   const [base, boxText] = m ? m.name.split('@') : ['', ''];
   const custom = parseBoxes(boxText);
-  const blk = (m && atlas && atlas.table.blocks['minecraft:' + base]) || null;
+  // The pack still files the iron chain under its old name.
+  const blk = (m && atlas && (atlas.table.blocks['minecraft:' + base] || (base === 'iron_chain' && atlas.table.blocks['minecraft:chain']))) || null;
   let shape = 'cube';
   if (blk) {
     const k = blk.model;
@@ -210,8 +278,10 @@ function info(id) {
     // rule above hides; the flames are drawn as crossed planes instead.
     if (FIRE.test(base)) shape = 'cross';
   } else if (m && m.nonCube) shape = 'skip';
-  let boxes = null, plane = null;
-  if (blk && (base === 'ladder' || RAIL.test(base))) { shape = 'flat'; plane = flatPlane(base, boxText, blk); }
+  let boxes = null, quads = null;
+  if (blk && (base === 'ladder' || RAIL.test(base))) quads = flatPlane(base, boxText, blk);
+  else if (blk && base !== 'sea_lantern' && (LANTERN.test(base) || CHAIN.test(base) || ROD.test(base))) quads = thinModel(base, boxText, blk);
+  if (quads) { shape = 'quads'; for (const q of quads) q.shade = q.both ? 1 : shadeOf(q.p); }
   if (custom && shape !== 'skip') { shape = 'boxes'; boxes = custom; }
   // Some of these the flat list marks as non-cube, which hid them while there
   // was no shape to draw them in.
@@ -221,7 +291,7 @@ function info(id) {
   const opaque = shape === 'cube' && !trans && !leaves;
   const water = !!m && WATER.test(base);
   r = {
-    m, blk, shape, boxes, plane, trans, leaves, opaque, water, fire: !!blk && FIRE.test(base),
+    m, blk, shape, boxes, quads, trans, leaves, opaque, water, fire: !!blk && FIRE.test(base),
     tint: blk && atlas.tints[blk.tint] || null,
     tintKind: blk && blk.tint || '',
     // Water is clear but for its biome colour; the pack's texture alone is too
@@ -234,7 +304,7 @@ function info(id) {
       : leaves || water || ICE.test(base) || LAVA.test(base) ? 1
       // Scaffolding fills its cell but light passes through it.
       : (shape === 'slab' || shape === 'stairs' || shape === 'boxes') && base !== 'scaffolding' && boxVolume(boxes || BOXES[shape]) >= .5 ? 15 : 0,
-    emit: EMIT[base] ?? (CANDLE.test(base) ? 3 : 0),
+    emit: EMIT[base] ?? (CANDLE.test(base) ? 3 : base.endsWith('copper_lantern') ? 15 : 0),
   };
   infoCache.set(id, r);
   return r;
@@ -583,10 +653,13 @@ function mesh(key) {
           quad(g, q.map(v => [wx + v[0], wy + v[1], wz + v[2]]), col, 1, 1, uv, null, backface, lt);
       continue;
     }
-    if (inf.shape === 'flat') {
-      const { face, q } = inf.plane, uv = faceUVW(face, [[0, 0], [1, 0], [1, 1], [0, 1]]), lt = cellLight(x, y, z);
-      for (const backface of [false, true])
-        quad(g, q.map(v => [wx + v[0], wy + v[1], wz + v[2]]), WHITE, 1, 1, uv, null, backface, lt);
+    if (inf.shape === 'quads') {
+      const lt = cellLight(x, y, z);
+      for (const q of inf.quads) {
+        const pos = q.p.map(v => [wx + v[0], wy + v[1], wz + v[2]]), uv = faceUVW(q.face, q.st);
+        quad(g, pos, WHITE, 1, q.shade, uv, null, false, lt);
+        if (q.both) quad(g, pos, WHITE, 1, q.shade, uv, null, true, lt);
+      }
       continue;
     }
     let boxes = inf.shape === 'cube' ? FULL : inf.boxes || BOXES[inf.shape] || FULL;

@@ -13,8 +13,8 @@ import (
 // name: a slab in the top half, a stair facing any way and every door and
 // trapdoor would otherwise be drawn in one fixed pose, leaving a hole where
 // the block really is. Boxes come from the same table the unit's pathing uses,
-// in sixteenths of a block. A ladder and a rail are flat planes, not boxes, so
-// they carry the state itself.
+// in sixteenths of a block. A block the page builds itself, such as a ladder or
+// a lantern, carries the state instead.
 func renderName(name string, props map[string]any) string {
 	var boxes []shape.Box
 	base := strings.TrimPrefix(name, "minecraft:")
@@ -33,7 +33,12 @@ func renderName(name string, props map[string]any) string {
 		// The collision box is a layer lower than the picture.
 		h := stateInt(props, "height")
 		boxes = []shape.Box{{Max: [3]float32{1, float32(h+1) / 8, 1}}}
-	case base == "ladder":
+	case base == "lantern", strings.HasSuffix(base, "_lantern") && base != "sea_lantern":
+		return name + "@" + strconv.Itoa(stateInt(props, "hanging"))
+	case base == "chain", strings.HasSuffix(base, "_chain"):
+		axis, _ := props["pillar_axis"].(string)
+		return name + "@" + axis
+	case base == "ladder", base == "end_rod", strings.HasSuffix(base, "lightning_rod"):
 		return name + "@" + strconv.Itoa(stateInt(props, "facing_direction"))
 	case base == "rail", base == "golden_rail", base == "detector_rail", base == "activator_rail":
 		s := name + "@" + strconv.Itoa(stateInt(props, "rail_direction"))
