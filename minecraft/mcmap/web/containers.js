@@ -12,31 +12,42 @@
   const ROW = 9;
   // Where the panel and the player list are both sheets from the bottom.
   const STACKED = '(max-width: 720px), (max-height: 480px)';
+  // How often a failed asking who this is is made again, one to a refresh.
+  const RETRIES = 5;
 
   let admin = false;
   // Which asking who this is was the latest, so that an answer overtaken by
   // a logout does not stand.
   let turn = 0;
+  // What is left of RETRIES while the last asking has failed, else 0.
+  let retries = 0;
   let ask = null;
   let shown = null;
 
   const text = (v) => (typeof v === 'string' ? v : '');
   const fmt = (n) => Math.round(n).toLocaleString('en-US');
 
-  async function identify() {
+  // Nobody is offered anything until they can be told apart, so a failure
+  // that says nothing of who this is, unlike a refusal, is worth another go.
+  async function identify(left) {
     const mine = ++turn;
     admin = false;
+    retries = 0;
     try {
       const res = await fetch('api/me', { cache: 'no-store' });
-      if (!res.ok) return;
+      if (res.status >= 400 && res.status < 500) return;
+      if (!res.ok) throw new Error(String(res.status));
       const me = await res.json();
       if (mine === turn) admin = me.admin === true;
-    } catch { /* nobody is offered anything they cannot be told apart for */ }
+    } catch {
+      if (mine === turn) retries = left;
+    }
   }
 
   function forget() {
     turn += 1;
     admin = false;
+    retries = 0;
     if (ask) ask.abort();
     ask = null;
     if (shown) shown.shut();
@@ -139,7 +150,8 @@
   // A logout, or a session that ran out, closes what was open with it.
   document.addEventListener('mcmap:view', () => {
     if (document.body.classList.contains('locked')) forget();
+    else if (retries > 0) identify(retries - 1);
   });
-  document.addEventListener('mcmap:login', identify);
-  identify();
+  document.addEventListener('mcmap:login', () => identify(RETRIES));
+  identify(RETRIES);
 })();
