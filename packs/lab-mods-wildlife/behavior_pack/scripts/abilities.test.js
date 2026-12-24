@@ -5,6 +5,7 @@ import {
   auraDue, auraRecipients, auraAmplifier, nightOnly, packStrengthAmplifier, packSize, formatCensus, formatEffects,
   EVENT_PREFIX, formatEvent, levelAllows, eventDue, MAX_LISTED_TARGETS,
   LITTERS, litterSize, pickParent,
+  tamedOwner, FEED_WINDOW_TICKS,
 } from "./abilities.js";
 
 test("sprintPhase goes ready to active to tired to ready", () => {
@@ -249,4 +250,13 @@ test("pickParent takes the nearest tamed owned adult of the same kind", () => {
   ]);
   assert.equal(got.id, "near");
   assert.equal(pickParent(cub, [adult("away", 20)]), null);
+});
+
+test("tamedOwner prefers the native owner and falls back to a fresh feed only", () => {
+  const feed = { playerId: "a", tick: 100 };
+  assert.equal(tamedOwner("native", feed, 100), "native");
+  assert.equal(tamedOwner(undefined, feed, 100), "a");
+  assert.equal(tamedOwner(undefined, feed, 100 + FEED_WINDOW_TICKS), "a");
+  assert.equal(tamedOwner(undefined, feed, 101 + FEED_WINDOW_TICKS), null);
+  assert.equal(tamedOwner(undefined, undefined, 100), null);
 });

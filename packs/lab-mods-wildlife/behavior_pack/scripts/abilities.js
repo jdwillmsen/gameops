@@ -158,3 +158,12 @@ export function eventDue(state, key, tick, intervalTicks) {
   state.set(key, tick + intervalTicks);
   return { due: true, state };
 }
+
+// The tame event follows the feed that caused it within the same or the next tick.
+export const FEED_WINDOW_TICKS = 5;
+
+// The native owner is empty when an item interaction did the taming, so the last player to feed stands in.
+export function tamedOwner(nativeOwner, feed, tick, window = FEED_WINDOW_TICKS) {
+  if (nativeOwner) return nativeOwner;
+  return feed && tick - feed.tick <= window ? feed.playerId : null;
+}

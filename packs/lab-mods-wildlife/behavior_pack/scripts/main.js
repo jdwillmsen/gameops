@@ -2,7 +2,7 @@ import { world, system, ScriptEventSource, EffectTypes, ItemStack } from "@minec
 import {
   sprintPhase, pruneStale, auraDue, auraRecipients, auraAmplifier, nightOnly,
   packStrengthAmplifier, packSize, formatCensus, formatEffects, CENSUS_SPECIES,
-  formatEvent, levelAllows, eventDue, litterSize, pickParent, PARENT_RANGE, LITTERS,
+  formatEvent, levelAllows, eventDue, litterSize, pickParent, PARENT_RANGE, LITTERS, tamedOwner,
 } from "./abilities.js";
 import { armorAction, itemOfTier } from "./armor.js";
 import { ARMOR_PROPERTY } from "./armor_tiers.js";
@@ -187,12 +187,24 @@ function celebrateTaming(entity) {
   }
 }
 
-// The tameable component still answers during the tame event, before the wild group is removed.
+// Last player to use an item on each wild animal, by animal id.
+let feeds = new Map();
+
+world.beforeEvents.playerInteractWithEntity.subscribe((event) => {
+  const animal = event.target;
+  if (!animal.typeId.startsWith("gameops:") || !event.itemStack || isTamed(animal)) return;
+  if (feeds.size > MAX_LOG_KEYS) feeds = new Map();
+  feeds.set(animal.id, { playerId: event.player.id, tick: system.currentTick });
+});
+
+// tamedToPlayerId answers during the tame event only for script taming, not for feeding.
 world.afterEvents.dataDrivenEntityTrigger.subscribe((event) => {
   try {
-    const ownerId = event.entity.getComponent("minecraft:tameable")?.tamedToPlayerId;
+    const native = event.entity.getComponent("minecraft:tameable")?.tamedToPlayerId;
+    const ownerId = tamedOwner(native, feeds.get(event.entity.id), system.currentTick);
+    feeds.delete(event.entity.id);
     if (ownerId) event.entity.setDynamicProperty(OWNER_PROPERTY, ownerId);
-    logEvent("info", "tamed", { type: event.entity.typeId, id: event.entity.id, owner: ownerId ?? null });
+    logEvent("info", "tamed", { type: event.entity.typeId, id: event.entity.id, owner: ownerId });
     celebrateTaming(event.entity);
   } catch {
     // An entity that unloaded between the event and this callback has nothing to record.
