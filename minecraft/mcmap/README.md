@@ -272,6 +272,11 @@ way loses nothing. A first render with it starts from an empty map, and days
 kept by `history` say which renderer drew them. `backfill` draws with uNmINeD
 only and refuses to run with `RENDERER` set to anything else.
 
+Its colours and shading are tuned by eye against the game, from the lab
+world and our own screenshots. Never tune or check them by measuring what
+uNmINeD draws: the renderer is written from the world format and our own
+observations, and its look has to be its own.
+
 ## Live layer
 
 Players and mobs are drawn where they are now, and move within a few
