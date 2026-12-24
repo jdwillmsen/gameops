@@ -13,7 +13,8 @@ import (
 // name: a slab in the top half, a stair facing any way and every door and
 // trapdoor would otherwise be drawn in one fixed pose, leaving a hole where
 // the block really is. Boxes come from the same table the unit's pathing uses,
-// in sixteenths of a block.
+// in sixteenths of a block. A ladder and a rail are flat planes, not boxes, so
+// they carry the state itself.
 func renderName(name string, props map[string]any) string {
 	var boxes []shape.Box
 	base := strings.TrimPrefix(name, "minecraft:")
@@ -30,14 +31,16 @@ func renderName(name string, props map[string]any) string {
 		boxes = shape.Boxes(base, props)
 	case base == "snow_layer":
 		// The collision box is a layer lower than the picture.
-		h := 0
-		switch v := props["height"].(type) {
-		case int32:
-			h = int(v)
-		case int:
-			h = v
-		}
+		h := stateInt(props, "height")
 		boxes = []shape.Box{{Max: [3]float32{1, float32(h+1) / 8, 1}}}
+	case base == "ladder":
+		return name + "@" + strconv.Itoa(stateInt(props, "facing_direction"))
+	case base == "rail", base == "golden_rail", base == "detector_rail", base == "activator_rail":
+		s := name + "@" + strconv.Itoa(stateInt(props, "rail_direction"))
+		if stateInt(props, "rail_data_bit") != 0 {
+			s += "p"
+		}
+		return s
 	default:
 		return name
 	}
@@ -66,4 +69,20 @@ func renderName(name string, props map[string]any) string {
 		}
 	}
 	return b.String()
+}
+
+func stateInt(props map[string]any, key string) int {
+	switch v := props[key].(type) {
+	case int32:
+		return int(v)
+	case int:
+		return v
+	case uint8:
+		return int(v)
+	case bool:
+		if v {
+			return 1
+		}
+	}
+	return 0
 }

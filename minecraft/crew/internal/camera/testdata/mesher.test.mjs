@@ -31,7 +31,7 @@ function worker(names, kinds, extra = {}) {
   const send = m => sandbox.onmessage({ data: m });
   send({ t: 'mats', replace: true, mats: names.map((n, i) => [i + 1, entry(n)]) });
   Object.assign(blocks, extra.blocks);
-  if (!extra.noAtlas) send({ t: 'atlas', atlas: { table: { blocks }, tiles: {}, tints: extra.tints || {}, waterAlpha: extra.waterAlpha } });
+  if (!extra.noAtlas) send({ t: 'atlas', atlas: { table: { blocks }, tiles: extra.tiles || {}, tints: extra.tints || {}, waterAlpha: extra.waterAlpha } });
   return {
     biomeTable(table) { send({ t: 'biomes', table }); },
     biome(cx, cz, id) { send({ t: 'biome', cx, cz, ids: new Uint16Array(256).fill(id) }); },
@@ -375,3 +375,60 @@ for (const [name, height] of [['redstone_wire', 1], ['chest', 14], ['bed', 9], [
     if (name === 'cactus') assert.ok(Math.abs(west - (5 + 1 / 16)) < 1e-6, `west face at ${west}`);
   });
 }
+
+// Distinct tiles per face, so a test can tell which picture a plane took.
+const railBlock = { model: 'cube', up: { uv: [1, 0, 0, 0] }, down: { uv: [2, 0, 0, 0] }, side: { uv: [2, 0, 0, 0] }, tint: '' };
+const railKinds = Object.fromEntries(['rail', 'golden_rail', 'ladder'].map(n => [n, { model: 'cube', nonCube: true }]));
+const flatWorker = name => {
+  const base = name.split('@')[0];
+  return worker([name, 'stone'], { ...railKinds, stone: { model: 'cube' } }, { blocks: { ['minecraft:' + base]: railBlock }, tiles: { '1,0,0,0': 1, '2,0,0,0': 2 } });
+};
+// The front quad's four corners, relative to the cell, and its texture layer.
+async function plane(name) {
+  const w = flatWorker(name);
+  w.set('0,0,0', (c, put) => put(5, 5, 5, 1));
+  const [p, ...rest] = (await w.meshes()).get('0,0,0');
+  assert.equal(rest.length, 0);
+  assert.equal(quads([p]), 2, 'one plane, seen from both sides');
+  return { at: [0, 1, 2, 3].map(k => [p.p[3 * k] - 5, p.p[3 * k + 1] - 5, p.p[3 * k + 2] - 5]), uv: [0, 1, 2, 3].map(k => [p.u[3 * k], p.u[3 * k + 1]]), layer: p.u[2] };
+}
+
+test('a flat rail lies a sixteenth above the floor, running north-south', async () => {
+  const r = await plane('rail@0');
+  assert.deepEqual(r.at, [[0, 1 / 16, 1], [1, 1 / 16, 1], [1, 1 / 16, 0], [0, 1 / 16, 0]]);
+  assert.equal(r.layer, 2);
+});
+
+test('an east-west rail is the same picture turned a quarter', async () => {
+  assert.deepEqual((await plane('rail@1')).at, [[0, 1 / 16, 0], [0, 1 / 16, 1], [1, 1 / 16, 1], [1, 1 / 16, 0]]);
+});
+
+test('a curved rail takes the turned picture, and joins south and west when turned once', async () => {
+  const r = await plane('rail@7');
+  assert.equal(r.layer, 1);
+  // The picture's bottom edge (south as drawn) is now on the west side.
+  assert.deepEqual(r.at.slice(0, 2).map(v => v[0]), [0, 0]);
+});
+
+for (const [dir, axis, end] of [[2, 0, 1], [3, 0, 0], [4, 2, 0], [5, 2, 1]]) {
+  test(`rail_direction ${dir} climbs one block towards its high end`, async () => {
+    for (const v of (await plane(`rail@${dir}`)).at) assert.equal(v[1], v[axis] === end ? 17 / 16 : 1 / 16, String(v));
+  });
+}
+
+test('a powered rail takes the lit picture and an unpowered one does not', async () => {
+  assert.equal((await plane('golden_rail@1p')).layer, 1);
+  assert.equal((await plane('golden_rail@1')).layer, 2);
+});
+
+for (const [facing, axis, at] of [[2, 2, 15], [3, 2, 1], [4, 0, 15], [5, 0, 1]]) {
+  test(`a ladder with facing_direction ${facing} hangs on its wall`, async () => {
+    const l = await plane(`ladder@${facing}`);
+    for (const v of l.at) assert.equal(v[axis], at / 16, String(v));
+    assert.deepEqual(l.at.map(v => v[1]), [0, 0, 1, 1]);
+  });
+}
+
+test('a ladder with no state in its name is still drawn', async () => {
+  for (const v of (await plane('ladder')).at) assert.equal(v[2], 15 / 16);
+});
