@@ -33,6 +33,7 @@ function worker(names, kinds, extra = {}) {
   Object.assign(blocks, extra.blocks);
   if (!extra.noAtlas) send({ t: 'atlas', atlas: { table: { blocks }, tiles: extra.tiles || {}, tints: extra.tints || {}, waterAlpha: extra.waterAlpha } });
   return {
+    art(key, cells) { send({ t: 'art', key, cells }); },
     biomeTable(table) { send({ t: 'biomes', table }); },
     biome(cx, cz, id) { send({ t: 'biome', cx, cz, ids: new Uint16Array(256).fill(id) }); },
     define(id, name) { send({ t: 'mats', replace: false, mats: [[id, entry(name)]] }); },
@@ -791,4 +792,14 @@ test('a standing sign turns in sixteenths and keeps its board above its post', a
 test('a head sits on the floor or against its wall', async () => {
   assert.ok(Math.max(...(await corners('zombie_head@1')).map(v => v[1])) === .5);
   assert.ok(Math.min(...(await corners('zombie_head@3')).map(v => v[2])) < 1e-4);
+});
+
+test('a head the page draws from the pack leaves out its plain shape', async () => {
+  const w = worker(['skeleton_skull@1'], { skeleton_skull: { model: 'cube', nonCube: true } });
+  w.set('0,0,0', (c, put) => { put(5, 5, 5, 1); put(8, 5, 5, 1); });
+  const before = quads((await w.meshes()).get('0,0,0'));
+  w.art('0,0,0', [(5 << 8) | (5 << 4) | 5]);
+  assert.equal(quads((await w.meshes()).get('0,0,0')), before / 2);
+  w.art('0,0,0', []);
+  assert.equal(quads((await w.meshes()).get('0,0,0')), before);
 });

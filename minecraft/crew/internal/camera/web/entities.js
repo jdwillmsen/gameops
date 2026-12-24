@@ -54,11 +54,11 @@ const FACES = [
 
 // The pack's rotations are the game's: degrees, turned in z, y, x order, and
 // in the sense of a model whose z axis is mirrored when drawn.
-function packEuler(r) {
+export function packEuler(r) {
   return new THREE.Euler(-(r?.[0] ?? 0) * RAD, (r?.[1] ?? 0) * RAD, -(r?.[2] ?? 0) * RAD, 'ZYX');
 }
 
-function boneGeometry(bone, sheet) {
+export function boneGeometry(bone, sheet) {
   const pos = [], nor = [], uv = [], idx = [];
   const piv = bone.pv;
   for (const c of bone.c ?? []) {
@@ -755,6 +755,8 @@ export function createEntities(scene) {
     meshes,
     get count() { return meshes.size; },
     get modelsReady() { return !!table; },
+    // The vanilla sheet, for what draws from it besides mobs.
+    sheetData() { return table && { doc: table, tex: modelTex, key: modelsKey, size: sheet }; },
 
     // Frame 12 arrives on every attach and reconnect, so a load of what is
     // already held does nothing, and a load asked for while another runs is

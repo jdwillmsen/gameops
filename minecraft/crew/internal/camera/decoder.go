@@ -6,6 +6,8 @@ package camera
 type Section struct {
 	Palette []string
 	Cells   [4096]uint16
+	// BlockEntities is the raw block entity data that followed the blocks.
+	BlockEntities []byte
 }
 
 // PlacedSection is a Section with its sub-chunk Y index (world Y >> 4).
