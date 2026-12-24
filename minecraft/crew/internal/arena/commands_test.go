@@ -45,8 +45,8 @@ func TestTierRecipesMatchTheSpikeLadder(t *testing.T) {
 			"enchant @e[tag=arena_tiered] sharpness 5",
 		}},
 		{5, []string{
-			"effect @e[tag=arena_tiered] absorption 600 4",
-			"effect @e[tag=arena_tiered] strength 600 2",
+			"effect @e[tag=arena_tiered] health_boost 600 9",
+			"effect @e[tag=arena_tiered] strength 600 1",
 			"replaceitem entity @e[tag=arena_tiered] slot.armor.head 0 diamond_helmet 1",
 			"enchant @e[tag=arena_tiered] sharpness 5",
 		}},
@@ -304,6 +304,41 @@ func TestVanillaMobStillGearedBesideAPackMob(t *testing.T) {
 		}
 		if hasCommand(packCmds, want) {
 			t.Errorf("pack mob got %q", want)
+		}
+	}
+}
+
+// A mob that heals faster than the squad can hurt it, or that takes no damage
+// to speak of, ends every run on the wave timeout.
+func TestNoRecipeOutlastsTheSquad(t *testing.T) {
+	book, err := DefaultWaves()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for tier, recipe := range book.Tiers {
+		for _, e := range recipe.Effects {
+			if e.ID == "regeneration" || e.ID == "resistance" && e.Amplifier > 1 {
+				t.Errorf("tier %d has %s %d", tier, e.ID, e.Amplifier)
+			}
+		}
+	}
+}
+
+func TestANativeMobGetsNoRecipe(t *testing.T) {
+	book, err := DefaultWaves()
+	if err != nil {
+		t.Fatal(err)
+	}
+	warden := book.Waves[len(book.Waves)-1]
+	spawns, err := (&Director{Book: book, Layout: Layout{Boss: Point{Y: 65}}}).waveSpawns(warden)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, cmd := range spawns[0].commands(book.Tiers[spawns[0].Tier]) {
+		for _, verb := range []string{"effect ", "replaceitem ", "enchant "} {
+			if strings.HasPrefix(cmd, verb) {
+				t.Errorf("the Warden was given %q", cmd)
+			}
 		}
 	}
 }

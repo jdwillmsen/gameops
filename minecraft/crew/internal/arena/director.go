@@ -826,6 +826,7 @@ func (d *Director) waveSpawns(w Wave) ([]spawn, error) {
 				Tier:    m.Tier,
 				Boss:    w.Boss && isBossMob(m.Mob),
 				Point:   at,
+				Native:  m.Native,
 			})
 		}
 	}
