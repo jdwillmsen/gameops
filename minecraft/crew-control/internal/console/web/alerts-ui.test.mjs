@@ -261,3 +261,13 @@ test('a closed stream is rebuilt after 5 s', async () => {
   assert.equal(streams.length, 2);
   assert.equal(streams[1].url, '/v1/alerts/stream');
 });
+
+test('repeated failures back off up to a minute, and a delivered list resets the wait', async () => {
+  await boot();
+  const fail = () => { streams.at(-1).readyState = 2; streams.at(-1).onerror(); return dom.timers.fire(); };
+  const waits = [];
+  for (let i = 0; i < 6; i++) waits.push(await fail());
+  assert.deepEqual(waits, [5000, 10000, 20000, 40000, 60000, 60000]);
+  streams.at(-1).emit('alerts', { alerts: [] });
+  assert.equal(await fail(), 5000);
+});

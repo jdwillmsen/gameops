@@ -122,8 +122,9 @@ export function initAlerts(host) {
         store.set({ list, snoozed: data.snoozed || {}, loaded: true, failed: false });
       },
     }, {
+      // Every open tab retries, so a lasting fault must not be hit at a fixed rate.
       min: 5000,
-      max: 5000,
+      max: 60000,
       onError() { if (!store.get().loaded) store.set({ failed: true }); },
     });
   }
