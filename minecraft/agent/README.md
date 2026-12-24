@@ -431,7 +431,7 @@ to the server's NetherNet port range as well as TCP to the signaling port.
 | `LLM_TIMEOUT_MS` | `8000` | Timeout for each individual LLM call; one answer makes up to `MAX_TOOL_ROUNDS` + 1 of them (every tool round plus the final answer), so `LLM_TOTAL_TIMEOUT_MS` has to leave room for that many |
 | `LLM_TOTAL_TIMEOUT_MS` | `30000` | Bounds one whole `@server` answering attempt, including every tool round trip - separate from `LLM_TIMEOUT_MS` so one stalled call can't eat the entire budget, and separate from having no bound so a model that keeps calling tools can't answer arbitrarily late. Startup refuses a value below (`MAX_TOOL_ROUNDS` + 1) x `LLM_TIMEOUT_MS`; leave margin above that for the tool calls in between, or a model that uses every tool round is cut off mid-answer and the asker gets only the could-not-answer whisper |
 | `MAX_TOOL_ROUNDS` | `2` | Tool rounds one answer may use before the next request withholds tools and forces text out. Accepted 1-6; anything else refuses startup, as does a value the two timeouts above cannot fit |
-| `WIKI_ENABLED` | `false` | Offers the model `wiki_lookup`, which answers game questions from minecraft.wiki - the only request the agent makes to the internet. Off by default: it has not yet cleared its evaluation bar (`docs/eval/2026-12-24-wiki-lookup.md`). Only `true`/`false` (and the other spellings Go's `strconv.ParseBool` accepts) are valid; anything else refuses startup rather than guessing |
+| `WIKI_ENABLED` | `false` | Offers the model `wiki_lookup`, which answers game questions from minecraft.wiki - the only request the agent makes to the internet. Off by default: it has cleared its evaluation bar (`docs/eval/2026-12-24-wiki-bar.md`), and enabling it is the owner's decision. Only `true`/`false` (and the other spellings Go's `strconv.ParseBool` accepts) are valid; anything else refuses startup rather than guessing |
 | `WIKI_BASE_URL` | `https://minecraft.wiki/api.php` | The wiki API `wiki_lookup` calls. Startup refuses any other value unless `WIKI_ALLOW_TEST_BASE_URL=true`, so a stray setting cannot point the agent at a host nobody chose |
 | `WIKI_ALLOW_TEST_BASE_URL` | `false` | Lets `WIKI_BASE_URL` name a test server. For tests and local fakes only; never set in production |
 | `ANSWER_MAX_PER_MINUTE` | `4` | Max `@server` answers a single actor may trigger per rolling minute, tracked separately from `COMMAND_RATE_LIMIT_PER_MINUTE` since one LLM call costs far more than one console command |
@@ -710,7 +710,10 @@ out of chat. The full surface, as wired in `internal/toolset/toolset.go`:
   blocks, mobs, recipes and mechanics, never facts about this server. **Off
   by default** (`WIKI_ENABLED`). The model supplies only a topic and an
   optional aspect; the host is fixed, redirects are refused, and what comes
-  back is framed as reference text, not instructions
+  back is framed as reference text, not instructions. Anyone can edit the
+  wiki, so sentences that read as a notice or an order are removed before the
+  model sees them (`internal/wiki/scrub.go`). That is a denylist: it does not
+  catch a false statement, or a notice worded like game description
 
 A tool whose backing capability is not configured is not offered to the
 model at all - not offered-but-erroring, not offered-but-answering

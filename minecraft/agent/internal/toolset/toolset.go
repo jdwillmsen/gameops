@@ -291,7 +291,9 @@ func Build(pctx *plugin.Context) (*tools.Registry, *CallerScoped) {
 				// is a different thing for the model to say.
 				switch {
 				case errors.Is(err, wiki.ErrNotFound):
-					return fmt.Sprintf("no minecraft.wiki page found for %q", a.Topic), nil
+					// Said outright because a bare miss sends the model looking
+					// up the nearest real thing and answering about that.
+					return fmt.Sprintf("no minecraft.wiki page found for %q. If the player used that name, tell them you don't know of it; do not answer about something else.", a.Topic), nil
 				case err != nil:
 					return "minecraft.wiki is unavailable right now", nil
 				}
