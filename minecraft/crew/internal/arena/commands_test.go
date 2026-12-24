@@ -342,3 +342,24 @@ func TestANativeMobGetsNoRecipe(t *testing.T) {
 		}
 	}
 }
+
+// At tier 4 the two ravagers ran the Captains past the wave timeout in half
+// the runs measured on the lab.
+func TestTheCaptainsRavagersStayAtTierThree(t *testing.T) {
+	book, err := DefaultWaves()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range book.Waves {
+		if w.Name != "The Captains" {
+			continue
+		}
+		for _, m := range w.Mobs {
+			if m.Mob == "ravager" && m.Tier > 3 {
+				t.Errorf("the Captains' ravagers are tier %d", m.Tier)
+			}
+		}
+		return
+	}
+	t.Fatal("no wave named The Captains")
+}

@@ -117,3 +117,23 @@ func TestScenarioFightSetsNightBeforeSummoning(t *testing.T) {
 		t.Errorf("time set midnight at %d, first summon at %d; want night first", night, summon)
 	}
 }
+
+func TestScenarioFightIgnoresAStrayMiss(t *testing.T) {
+	sf, f, _ := scenarioFightRig(t, PassClear, true)
+	respond, reads := f.Respond, 0
+	f.Respond = func(cmd string) (string, error) {
+		if cmd == countCommand() {
+			if reads++; reads == 2 {
+				return found(0), nil
+			}
+		}
+		return respond(cmd)
+	}
+	res, err := sf.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Outcome != tactics.OutcomeTimeout {
+		t.Errorf("outcome = %q, want the fight to run on to its timeout", res.Outcome)
+	}
+}

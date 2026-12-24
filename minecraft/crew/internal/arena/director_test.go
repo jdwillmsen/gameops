@@ -1854,3 +1854,44 @@ func TestAStrayMissIsNotAnEmptyArena(t *testing.T) {
 		t.Errorf("count = %d, %v; want 2", n, err)
 	}
 }
+
+// strayMiss answers the n-th read of one count as another console session's
+// miss would, and every other read with the mob still there.
+func strayMiss(s *sim, count string, n int) *FakeConsole {
+	reads := 0
+	return &FakeConsole{Respond: func(cmd string) (string, error) {
+		if cmd != countCommand() && cmd != bossCountCommand() {
+			return s.Exec(cmd)
+		}
+		if cmd == count {
+			if reads++; reads == n {
+				return found(0), nil
+			}
+		}
+		return found(1), nil
+	}}
+}
+
+func TestAStrayMissDoesNotClearAWaveOrDownABoss(t *testing.T) {
+	boss := Wave{Name: "Boss", Boss: true, Mobs: []Mob{{Mob: "warden", Count: 1, Tier: 5, Pen: 0}}}
+	for _, tc := range []struct {
+		name, count string
+		read        int
+		wave        Wave
+	}{
+		{"wave", countCommand(), 1, wave("One", "zombie", 1, 1, 1)},
+		// A boss only falls after a count has seen it, so the miss comes second.
+		{"boss", bossCountCommand(), 2, boss},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newDirector(strayMiss(newSim(), tc.count, tc.read), testBook(tc.wave), newFakeClock())
+			result, err := d.Run()
+			if err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+			if result.Outcome != OutcomeTimeout || result.WavesCleared != 0 {
+				t.Errorf("result = %+v, want the wave still running at its timeout", result)
+			}
+		})
+	}
+}
