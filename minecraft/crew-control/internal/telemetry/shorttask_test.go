@@ -49,13 +49,65 @@ func TestTheCurrentTaskIsReportedOnceAndBeforeTheNextStarts(t *testing.T) {
 	}
 }
 
-func TestAnOldTaskSlidingBackIntoTheListIsNotCountedAgain(t *testing.T) {
+func queuedTasks(ids ...string) []recentTask {
+	var out []recentTask
+	for _, id := range ids {
+		out = append(out, recentTask{ID: id, State: "queued"})
+	}
+	return out
+}
+
+func TestATaskPushedOutByQueuedWorkIsNotCountedWhenItReturns(t *testing.T) {
 	var tr track
-	old, a, b := ended("old", "done", 900), ended("a", "done", 1000), ended("b", "done", 1001)
-	poll(&tr, 1000, "", b, a)
-	// Queued work had pushed it out of the list; it returns once that starts.
-	if got := poll(&tr, 1002, "", b, a, old); len(got) != 0 {
+	a := ended("a", "done", 1000)
+	poll(&tr, 1000, "")
+	poll(&tr, 1001, "", a)
+	poll(&tr, 1002, "", queuedTasks("q5", "q4", "q3", "q2", "q1")...)
+	back := append(queuedTasks("q5", "q4", "q3", "q2"), a)
+	if got := poll(&tr, 1003, "q1", back...); !same(got, []string{"task_started q1"}) {
+		t.Errorf("counted again: %v", got)
+	}
+}
+
+func TestATaskFirstSeenOnItsWayBackIsNotCounted(t *testing.T) {
+	var tr track
+	// Queued work hides an older task when the controller starts.
+	poll(&tr, 1000, "", queuedTasks("q5", "q4", "q3", "q2", "q1")...)
+	back := append(queuedTasks("q5", "q4", "q3", "q2"), ended("old", "done", 900))
+	if got := poll(&tr, 1001, "q1", back...); !same(got, []string{"task_started q1"}) {
 		t.Errorf("an older task was counted: %v", got)
+	}
+}
+
+func TestAQueuedTaskThatEndsBetweenPollsIsCounted(t *testing.T) {
+	var tr track
+	poll(&tr, 1000, "")
+	later := recentTask{ID: "later", State: "cancelled"}
+	poll(&tr, 1001, "", later, recentTask{ID: "first", State: "queued"})
+	if got := poll(&tr, 1002, "", later, ended("first", "done", 1001)); !same(got, []string{"task_done first"}) {
+		t.Errorf("got %v", got)
+	}
+}
+
+func TestAUnitClockThatStepsBackHidesNothing(t *testing.T) {
+	var tr track
+	a := ended("a", "done", 2000)
+	poll(&tr, 1000, "", a)
+	if got := poll(&tr, 1001, "", ended("b", "failed", 500), a); !same(got, []string{"task_failed b"}) {
+		t.Errorf("got %v", got)
+	}
+}
+
+func TestAFullListOfUnknownTasksSaysSomeMayBeMissing(t *testing.T) {
+	var tr track
+	poll(&tr, 1000, "", ended("a", "done", 1000))
+	var burst []recentTask
+	for _, id := range []string{"f", "e", "d", "c", "b"} {
+		burst = append(burst, ended(id, "done", 1001))
+	}
+	es := tr.observe(observation{online: true, recent: burst}, time.Unix(1001, 0))
+	if len(es) != 6 || es[0].Kind != "tasks_missed" {
+		t.Errorf("got %v", kinds(es))
 	}
 }
 
@@ -83,14 +135,17 @@ func TestNothingIsCountedAgainAfterARestartOrADrop(t *testing.T) {
 	}
 }
 
-func TestATaskEndedWithoutAVerdictIsNotReportedAgain(t *testing.T) {
+func TestTasksEndedWithoutAVerdictAreNotReportedAgain(t *testing.T) {
 	var tr track
 	poll(&tr, 1000, "")
 	poll(&tr, 1001, "a")
-	if got := poll(&tr, 1002, ""); !same(got, []string{"task_ended a"}) {
+	if got := poll(&tr, 1002, "b"); !same(got, []string{"task_ended a", "task_started b"}) {
 		t.Fatalf("no verdict: %v", got)
 	}
-	if got := poll(&tr, 1003, "", ended("a", "done", 1002)); len(got) != 0 {
+	if got := poll(&tr, 1003, ""); !same(got, []string{"task_ended b"}) {
+		t.Fatalf("no verdict: %v", got)
+	}
+	if got := poll(&tr, 1004, "", ended("b", "done", 1003), ended("a", "done", 1002)); len(got) != 0 {
 		t.Errorf("counted twice: %v", got)
 	}
 }

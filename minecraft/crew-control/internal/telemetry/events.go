@@ -9,6 +9,8 @@ import (
 
 const (
 	feedSize = 200
+	// recentListSize is how many tasks a unit's recent list holds.
+	recentListSize = 5
 	// A running task whose progress has not moved for this long is reported
 	// once as stuck. Gather and haul steps normally advance within seconds.
 	stuckAfter = 90 * time.Second
@@ -27,7 +29,7 @@ type Event struct {
 	Name string    `json:"name"`
 	// Kind is one of online, offline, died, respawned, task_started,
 	// task_done, task_failed, task_cancelled, task_ended (outcome unknown),
-	// stuck, low_health, low_hunger, tool_worn, effect_gained, effect_lost, threat_high, fight_ended, rubberbanding.
+	// tasks_missed, stuck, low_health, low_hunger, tool_worn, effect_gained, effect_lost, threat_high, fight_ended, rubberbanding.
 	Kind string `json:"kind"`
 	// Level is ok, info, warn or crit; the console colours and toasts by it.
 	Level string `json:"level"`
@@ -96,17 +98,13 @@ type track struct {
 	anchor      [3]float32
 	anchorKnown bool
 	stuck       bool
-	// reported is the finished tasks of the last recent list, and reportedAt
-	// the latest finish among all seen: the list is short, so an older task
-	// can slide back into it and must not be counted again. Neither is reset
-	// when a unit goes offline, for the same reason.
-	reported   map[string]bool
-	reportedAt time.Time
+	// tasks remembers the ids seen lately: the recent list is short, so one
+	// that drops off it can come back and must not be counted again. It is
+	// not reset when a unit goes offline, for the same reason.
+	tasks taskMemory
 	// recentSeeded is false until the first online poll, which only records
 	// what had already finished.
 	recentSeeded bool
-	// lost is a task reported as ended with no verdict.
-	lost string
 	// wear is, per watched slot, the bucket of each worn item seen there,
 	// see bucketOf; fine items are absent.
 	wear [len(wearSlots)]map[string]int
@@ -221,6 +219,9 @@ func (t *track) advance(o observation, now time.Time) []Event {
 		t.lowFood = o.hunger != nil && *o.hunger <= lowHunger
 		if o.online {
 			t.finishedSince(o.recent, "", now)
+			if o.curID != "" {
+				t.tasks.add(o.curID, false)
+			}
 		}
 		return nil
 	}
@@ -270,9 +271,12 @@ func (t *track) advance(o observation, now time.Time) []Event {
 	}
 	done := t.finishedSince(o.recent, left, now)
 	out = append(out, done...)
-	if left != "" && !t.reported[left] {
-		t.lost = left
+	if left != "" && !t.tasks.reported(left) {
+		t.tasks.add(left, true)
 		out = append(out, finished(left, t.template, o.recent, now))
+	}
+	if o.curID != "" {
+		t.tasks.add(o.curID, false)
 	}
 	if o.curID != t.taskID {
 		if o.curID != "" {
@@ -305,30 +309,68 @@ func (t *track) moved(o observation) bool {
 	return dx*dx+dy*dy+dz*dz > movedBlocks*movedBlocks
 }
 
+// taskMemorySize is how many task ids a unit's track keeps, far more than the
+// recent list holds.
+const taskMemorySize = 64
+
+// taskMemory is the latest task ids seen on a unit, and whether each one's end
+// has been reported.
+type taskMemory struct {
+	done  map[string]bool
+	order []string
+}
+
+func (m *taskMemory) known(id string) bool    { _, ok := m.done[id]; return ok }
+func (m *taskMemory) reported(id string) bool { return m.done[id] }
+
+func (m *taskMemory) add(id string, reported bool) {
+	if m.done == nil {
+		m.done = map[string]bool{}
+	}
+	if !m.known(id) {
+		if len(m.order) == taskMemorySize {
+			delete(m.done, m.order[0])
+			m.order = m.order[1:]
+		}
+		m.order = append(m.order, id)
+	}
+	m.done[id] = m.done[id] || reported
+}
+
+func terminal(state string) bool {
+	return state == "done" || state == "failed" || state == "cancelled"
+}
+
 // finishedSince reports the tasks that finished since the last poll, oldest
 // first, including any that started and ended between two polls and so were
-// never seen as current. left is the task that stopped being current, which is
-// reported whatever its times say.
-func (t *track) finishedSince(recent []recentTask, left string, now time.Time) []Event {
+// never seen as current. left is the task that stopped being current.
+//
+// The list is ordered by when tasks were created, newest first. A task never
+// seen before is new only if it comes ahead of every task that was: one behind
+// them is older, and is only back because the list made room. Order is used
+// rather than the unit's times, which its clock can move.
+//
+// A full list holding nothing seen before is reported as tasks_missed: more may
+// have come and gone between the two polls than it could hold.
+func (t *track) finishedSince(recent []recentTask, left string, now time.Time) (out []Event) {
 	var fresh []recentTask
-	seen := map[string]bool{}
-	mark := t.reportedAt
+	older := false
 	for _, r := range recent {
-		if r.State != "done" && r.State != "failed" && r.State != "cancelled" {
-			continue
-		}
-		seen[r.ID] = true
-		if r.Updated.After(mark) {
-			mark = r.Updated
-		}
-		if t.recentSeeded && !t.reported[r.ID] && r.ID != t.lost && (r.ID == left || !r.Updated.Before(t.reportedAt)) {
+		known := t.tasks.known(r.ID)
+		if terminal(r.State) && t.recentSeeded && !t.tasks.reported(r.ID) && (known || r.ID == left || !older) {
 			fresh = append(fresh, r)
 		}
+		older = older || known
 	}
-	t.reported, t.reportedAt, t.recentSeeded = seen, mark, true
-	slices.SortStableFunc(fresh, func(a, b recentTask) int { return a.Updated.Compare(b.Updated) })
-	out := make([]Event, 0, len(fresh))
-	for _, r := range fresh {
+	if t.recentSeeded && !older && len(t.tasks.order) > 0 && len(recent) >= recentListSize {
+		out = append(out, Event{At: now, Kind: "tasks_missed", Level: "warn", Text: "tasks ended faster than they could be read; some may not be recorded"})
+	}
+	// Oldest first into the memory too, so what it forgets is the oldest.
+	for _, r := range slices.Backward(recent) {
+		t.tasks.add(r.ID, terminal(r.State))
+	}
+	t.recentSeeded = true
+	for _, r := range slices.Backward(fresh) {
 		template := r.Template
 		if r.ID == left {
 			template = t.template

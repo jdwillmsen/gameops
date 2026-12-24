@@ -261,9 +261,9 @@ func TestFinishedTaskEventsCarryTemplateAndDuration(t *testing.T) {
 	// than inventing one, so nothing downstream can mistake it for instant.
 	for name, r := range map[string]recentTask{
 		"no times":       {ID: "t2", State: "done"},
-		"clock reversed": {ID: "t2", State: "done", Created: made, Updated: made.Add(-time.Second)},
+		"clock reversed": {ID: "t3", State: "done", Created: made, Updated: made.Add(-time.Second)},
 	} {
-		tr.observe(observation{online: true, curID: "t2", curTemplate: "goto"}, now.Add(2*time.Second))
+		tr.observe(observation{online: true, curID: r.ID, curTemplate: "goto"}, now.Add(2*time.Second))
 		es = tr.observe(observation{online: true, recent: []recentTask{r}}, now.Add(3*time.Second))
 		if len(es) != 1 || es[0].Took != 0 {
 			t.Fatalf("%s: took %v, want unknown", name, es[0].Took)
