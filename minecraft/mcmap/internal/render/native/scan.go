@@ -40,11 +40,11 @@ type worldScan struct {
 }
 
 // scan walks the database, unless its files are those of the last walk.
-func (r *Renderer) scan(ctx context.Context, db *leveldb.DB, dir string) (*worldScan, error) {
-	stamp, err := stampOf(dir)
-	if err != nil {
-		return nil, err
-	}
+// stamp names those files and has to have been taken before db was opened on
+// them: taken after, a change in between would file the old reading under the
+// new name, and it would never be read again.
+func (r *Renderer) scan(ctx context.Context, db *leveldb.DB, stamp string) (*worldScan, error) {
+	var err error
 	if r.last != nil && r.last.stamp == stamp {
 		return r.last, nil
 	}
@@ -80,7 +80,7 @@ func (r *Renderer) scan(ctx context.Context, db *leveldb.DB, dir string) (*world
 	if err := it.Error(); err != nil {
 		return nil, fmt.Errorf("reading the world: %w", err)
 	}
-	if s.biomes, err = biomes.Scan(ctx, db, time.Now(), -1); err != nil {
+	if s.biomes, err = biomes.ScanBiomes(ctx, db, time.Now()); err != nil {
 		return nil, fmt.Errorf("reading biomes: %w", err)
 	}
 	r.last = s
