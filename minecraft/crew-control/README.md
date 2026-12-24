@@ -229,7 +229,7 @@ Positions sit beside the event store, not in `crew_event`, so a row every two
 seconds per moving unit cannot slow the explorer or the analytics. Until the
 table exists, or while the database is away, a bounded in-memory store serves
 (about 40 minutes of a busy fleet) and is lost on restart; the log says so
-once per outage. A read the database fails answers 503 when memory holds
+once per outage (`replay_store_degraded`, then `replay_store_recovered`). A read the database fails answers 503 when memory holds
 nothing for it, or when it is a later page of a read the database started: the
 two stores' cursors do not mix, so start the read again.
 
