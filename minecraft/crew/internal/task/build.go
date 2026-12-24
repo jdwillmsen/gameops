@@ -12,6 +12,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/blueprint"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/skill"
+	"github.com/jdwillmsen/gameops/minecraft/crew/taskcontract"
 )
 
 const (
@@ -68,14 +69,7 @@ func loadBlueprint(name string) (*blueprint.Blueprint, error) {
 // the chest a unit outside creative mode builds from. The qty is the blocks
 // to stamp.
 func parseBuild(body []byte) (Template, error) {
-	var raw struct {
-		Template  string `json:"template"`
-		Blueprint string `json:"blueprint"`
-		At        *Chest `json:"at"`
-		Rotation  int    `json:"rotation"`
-		DryRun    bool   `json:"dry_run"`
-		Materials *Chest `json:"materials"`
-	}
+	var raw taskcontract.BuildBlueprint[Chest]
 	if err := decodeStrict(body, &raw); err != nil {
 		return Template{}, err
 	}

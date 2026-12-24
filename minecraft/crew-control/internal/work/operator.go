@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/auth"
+	"github.com/jdwillmsen/gameops/minecraft/crew/taskcontract"
 )
 
 const (
@@ -434,13 +435,7 @@ func validateTemplate(body []byte) error {
 		}
 		return checkRepairArea(t.Area.Min, t.Area.Max)
 	case "build_blueprint":
-		var t struct {
-			Template  string `json:"template"`
-			Blueprint string `json:"blueprint"`
-			At        *point `json:"at"`
-			Rotation  int    `json:"rotation"`
-			DryRun    bool   `json:"dry_run"`
-		}
+		var t taskcontract.BuildBlueprint[point]
 		if err := strict(&t); err != nil {
 			return err
 		}
@@ -450,7 +445,13 @@ func validateTemplate(body []byte) error {
 		if t.Rotation != 0 && t.Rotation != 90 && t.Rotation != 180 && t.Rotation != 270 {
 			return errors.New("rotation must be 0, 90, 180 or 270")
 		}
-		return t.At.check()
+		if err := t.At.check(); err != nil {
+			return err
+		}
+		if t.Materials != nil {
+			return t.Materials.check()
+		}
+		return nil
 	}
 	return errors.New("unknown template")
 }
