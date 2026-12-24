@@ -2,6 +2,7 @@ package skill
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -91,5 +92,70 @@ func TestChestSkillsWaitForTheChestsChunk(t *testing.T) {
 				t.Fatalf("status %v, err %v after %d ticks", st, err, r.ticks)
 			}
 		})
+	}
+}
+
+func TestExploreWaitsForChunksThatArriveLate(t *testing.T) {
+	for name, box := range map[string]Area{
+		"box around the unit": {Min: protocol.BlockPos{0, 0, 0}, Max: protocol.BlockPos{20, 3, 20}},
+		"box to travel to":    {Min: protocol.BlockPos{30, 0, 0}, Max: protocol.BlockPos{40, 3, 10}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sim := flatWorld(45)
+			sim[protocol.BlockPos{box.Max.X() - 2, 1, 2}] = "stone"
+			r := newRig(t, sim, feetAt(2, 1, 2))
+			w := &lateWorld{simWorld: sim, r: r, after: 200}
+			st, err := r.run(NewExplore(w, r.self, "stone", box, nil), 2000)
+			if st != Done || err != nil {
+				t.Fatalf("status %v, err %v after %d ticks", st, err, r.ticks)
+			}
+		})
+	}
+}
+
+// chestOnly is a lateWorld whose chest blocks arrive ahead of the ground.
+type chestOnly struct{ *lateWorld }
+
+func (w chestOnly) Block(p protocol.BlockPos) (string, bool) {
+	if w.simWorld[p] == "chest" {
+		return "chest", true
+	}
+	return w.lateWorld.Block(p)
+}
+
+func (w chestOnly) Loaded(p protocol.BlockPos) bool { return w.arrived() }
+
+func TestWithdrawWaitsForTheGroundAroundTheChest(t *testing.T) {
+	sim := haulWorld()
+	r := haulRig(t, sim)
+	r.fillAt(1, srcA, 0, slotStack{idCobblestone, 16, 700})
+	w := chestOnly{&lateWorld{simWorld: sim, r: r, after: 400}}
+	st, err := r.run(NewWithdrawChest(w, r.self, srcA, map[string]int{"cobblestone": 16}), 1000)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v after %d ticks", st, err, r.ticks)
+	}
+}
+
+// columnWorld has only the sections from a height up.
+type columnWorld struct {
+	simWorld
+	from int32
+}
+
+func (w columnWorld) Loaded(p protocol.BlockPos) bool { return p.Y() >= w.from }
+
+func TestAColumnWithOnlyTheAirAboveItIsNotLoaded(t *testing.T) {
+	if !unloadedAround(columnWorld{from: 64}, protocol.BlockPos{2, 64, 2}, defaultRadius, nil) {
+		t.Error("ground that never arrived under a unit's feet counted as loaded")
+	}
+}
+
+func TestAnUnhurriedWaitIsNotForAVisitThatComesBack(t *testing.T) {
+	sim := haulWorld()
+	r := haulRig(t, sim)
+	w := &lateWorld{simWorld: sim, r: r, after: -1}
+	st, err := r.run(NewWithdrawChest(w, r.self, srcA, nil, Hurried()), chunkWaitTicks)
+	if st != Failed || !errors.Is(err, ErrChestChunkNotLoaded) || r.ticks > waitTicks {
+		t.Fatalf("status %v, err %v after %d ticks", st, err, r.ticks)
 	}
 }

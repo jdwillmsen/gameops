@@ -55,9 +55,11 @@ const (
 // visits an expanding ring of waypoints a hop apart, reading again at each,
 // until the ring has covered the search box.
 type Explore struct {
-	world path.Blocks
-	self  func() belief.Snapshot
-	block string
+	// Ticks spent waiting for chunks, over the whole search.
+	chunkWait int
+	world     path.Blocks
+	self      func() belief.Snapshot
+	block     string
 	// box confines the search; accept, when set, further confines which
 	// sightings count, so a unit that is to cut only inside a small area does
 	// not stop beside a tree outside it.
@@ -138,6 +140,9 @@ func (e *Explore) Step(ctx context.Context, a Actuator) (Status, error) {
 }
 
 func (e *Explore) scanStep(a Actuator) outcome {
+	if o, waiting := e.awaitGround(a); waiting {
+		return o
+	}
 	p := a.Pose()
 	feet := cellOf(p.Feet)
 	if !e.started {
@@ -247,7 +252,7 @@ func (e *Explore) nextWaypoint(a Actuator) outcome {
 	for {
 		wp, ok := e.pick(a.Pose())
 		if !ok {
-			return outcome{st: Failed, err: fmt.Errorf("no %s found in search area", e.block)}
+			return e.gaveUp(a, fmt.Sprintf("no %s found in search area", e.block))
 		}
 		stand, ok := e.standNearColumn(wp.cell, a.Pose(), true)
 		if !ok {
@@ -418,6 +423,9 @@ func (e *Explore) travelStep(a Actuator) outcome {
 			e.phase = eScan
 			return next
 		}
+		if o, waiting := e.awaitGround(a); waiting {
+			return o
+		}
 		t, d := e.toBox(feet)
 		for _, frac := range []float64{1, 0.75, 0.5, 0.25} {
 			l := math.Min(exploreHop, d) * frac
@@ -450,7 +458,7 @@ func (e *Explore) travelStep(a Actuator) outcome {
 
 func (e *Explore) travelStalled(a Actuator) outcome {
 	if e.travelFails++; e.travelFails >= maxTravelFails {
-		return outcome{st: Failed, err: errors.New("cannot reach the search area")}
+		return e.gaveUp(a, "cannot reach the search area")
 	}
 	return e.idle(a)
 }

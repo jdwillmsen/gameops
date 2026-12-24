@@ -366,7 +366,7 @@ func (l *Life) newKit(m kitMissing, food int) skill.Skill {
 	if l.makeKit != nil {
 		return l.makeKit(m.weapon, food)
 	}
-	opts := []skill.Option{skill.IntoHotbar()}
+	opts := []skill.Option{skill.IntoHotbar(), skill.Hurried()}
 	if m.weapon {
 		opts = append(opts, skill.OneOf(1, swords...))
 	}

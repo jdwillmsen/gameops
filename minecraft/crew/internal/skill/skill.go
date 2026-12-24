@@ -115,6 +115,8 @@ type options struct {
 	scaffold *scaffold.Journal
 	// keep names items, and how many of each, that a skill must not spend.
 	keep map[string]int
+	// hurried gives a chest that has not arrived only the short wait.
+	hurried bool
 }
 
 // group is a budget of n items to take from any of names, best first.
@@ -125,6 +127,10 @@ type group struct {
 
 // WithLogger sets where a skill reports what it observed.
 func WithLogger(l Logger) Option { return func(o *options) { o.log = l } }
+
+// Hurried is for a visit its caller retries and that holds other work up
+// while it lasts: it does not sit out a late chunk.
+func Hurried() Option { return func(o *options) { o.hurried = true } }
 
 // WithHome sets where return_home walks to.
 func WithHome(pos protocol.BlockPos) Option { return func(o *options) { o.home = &pos } }
