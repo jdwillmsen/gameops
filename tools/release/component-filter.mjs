@@ -25,12 +25,13 @@ function componentCommits(context) {
 // the tag and image are already published. A component's first release lists
 // its whole history, which can pass that.
 const NOTES_LIMIT = 120000;
-const OMITTED = '\n\n_Older entries left out to fit a GitHub release; the git history has them all._\n';
+const OMITTED = '\n\n_Some entries left out to fit a GitHub release; the git history has them all._\n';
 
 export function capNotes(text) {
   if (text.length <= NOTES_LIMIT) return text;
   const room = NOTES_LIMIT - OMITTED.length;
-  return text.slice(0, text.lastIndexOf('\n', room)) + OMITTED;
+  const newline = text.lastIndexOf('\n', room);
+  return text.slice(0, newline > 0 ? newline : room) + OMITTED;
 }
 
 export const analyzeCommits = (config, context) =>

@@ -23,14 +23,21 @@ expect agent 1.1.0
 expect bridge 1.0.1
 expect afkbot 1.0.1
 
-# A first release lists the whole history, which must still fit on GitHub.
-if node --input-type=module -e '
-  const { capNotes } = await import("./tools/release/component-filter.mjs");
-  const short = "* one\n";
-  const long = capNotes("* a commit line\n".repeat(20000));
-  if (capNotes(short) !== short) throw new Error("short notes changed");
-  if (long.length > 125000 || !long.includes("left out")) throw new Error(`not capped: ${long.length}`);
-  if (!long.includes("* a commit line\n\n_Older")) throw new Error("cut inside a line");
+# A first release lists the whole history, which must still fit on GitHub. The
+# commits share one real hash, so the component filter keeps every one of them.
+if HASH="$(git log -1 --format=%H --grep '^feat: agent feature$')" RELEASE_COMPONENT=agent node --input-type=module -e '
+  const { capNotes, generateNotes } = await import("./tools/release/component-filter.mjs");
+  const commits = Array.from({ length: 2000 }, (_, i) => ({ hash: process.env.HASH, message: `feat: change number ${i}` }));
+  const notes = await generateNotes({}, {
+    cwd: process.cwd(), env: process.env, commits, logger: { log() {} },
+    options: { repositoryUrl: "https://example.invalid/o/r" },
+    lastRelease: {}, nextRelease: { version: "1.0.0", gitTag: "agent-v1.0.0" },
+  });
+  if (notes.length > 120000 || !notes.includes("left out")) throw new Error(`not capped: ${notes.length}`);
+  if (!/\)\)\n\n_Some entries/.test(notes)) throw new Error("cut inside a line");
+  const unbroken = capNotes("x".repeat(200000));
+  if (unbroken.length !== 120000) throw new Error(`no newline to cut at: ${unbroken.length}`);
+  if (capNotes("* one\n") !== "* one\n") throw new Error("short notes changed");
 '; then
   echo "ok   release notes are capped"
 else
