@@ -161,7 +161,8 @@ func TestHistoryFiltersSortsAndPages(t *testing.T) {
 
 func TestPruneEndpoint(t *testing.T) {
 	l, mux := api(t)
-	seed(t, l, Event{Unit: "crew-01", At: time.Now().Add(-MinRetention - time.Hour), Kind: "died", Severity: SevCrit})
+	seed(t, l, Event{Unit: "crew-01", At: time.Now().Add(-MinRetention - time.Hour), Kind: "died", Severity: SevCrit},
+		Event{Unit: "crew-01", At: time.Now().Add(-MinRetention - time.Hour), Kind: KindLifecycle, Severity: SevInfo})
 
 	// Signed-out prune is refused by the session wrapper, not the route.
 	gated := http.NewServeMux()
@@ -178,21 +179,26 @@ func TestPruneEndpoint(t *testing.T) {
 		Pruned int    `json:"pruned"`
 		Total  int    `json:"total"`
 		Would  []view `json:"would"`
+
+		Exempted *int `json:"exempted"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &rep); err != nil {
 		t.Fatal(err)
 	}
+	if rep.Exempted == nil || *rep.Exempted != 1 {
+		t.Fatalf("exempted: %s", rec.Body.String())
+	}
 	if rep.Pruned != 0 || rep.Total != 1 || len(rep.Would) != 1 || rep.Would[0].Kind != "died" {
 		t.Fatalf("dry run report: %+v", rep)
 	}
-	if n := len(mustQuery(t, l, Query{})); n != 1 {
+	if n := len(mustQuery(t, l, Query{})); n != 2 {
 		t.Fatalf("dry run pruned anyway: %d rows", n)
 	}
 
-	if rec := post(mux, "/v1/events/prune", "", `{}`); rec.Code != http.StatusOK {
+	if rec := post(mux, "/v1/events/prune", "", `{}`); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "exempted") {
 		t.Fatalf("prune: %d %s", rec.Code, rec.Body.String())
 	}
-	if n := len(mustQuery(t, l, Query{})); n != 0 {
+	if n := len(mustQuery(t, l, Query{})); n != 1 {
 		t.Fatalf("prune left %d rows", n)
 	}
 	if rec := post(mux, "/v1/events/prune", "", `{"dry":true}`); rec.Code != http.StatusBadRequest {

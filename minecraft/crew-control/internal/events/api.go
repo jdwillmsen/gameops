@@ -25,6 +25,10 @@ const (
 	// days, and not much more, so an append-only table stays small.
 	MinRetention = 30 * 24 * time.Hour
 
+	// LifecycleRetention is how long lifecycle rows are kept instead. They
+	// are a handful a unit, and are what says a retired unit ever existed.
+	LifecycleRetention = 365 * 24 * time.Hour
+
 	maxBody = 1 << 10
 )
 
@@ -231,7 +235,13 @@ func (a *API) prune(w http.ResponseWriter, r *http.Request) {
 		Pruned int    `json:"pruned"`
 		Total  int    `json:"total"`
 		Would  []view `json:"would"`
+		// A real pass does not count what it kept, and a zero would read
+		// as nothing having been.
+		Exempted *int `json:"exempted,omitempty"`
 	}{Pruned: rep.Pruned, Total: rep.Total, Would: make([]view, len(rep.Would))}
+	if body.DryRun {
+		out.Exempted = &rep.Exempted
+	}
 	for i, e := range rep.Would {
 		out.Would[i] = viewOf(e)
 	}

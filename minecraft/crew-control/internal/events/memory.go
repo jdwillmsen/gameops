@@ -151,7 +151,10 @@ func (m *Memory) Prune(_ context.Context, before time.Time, sample int, dryRun b
 	kept := m.events[:0]
 	write := !dryRun
 	for _, e := range m.events {
-		if !e.At.Before(before) {
+		if !expired(e, before) {
+			if dryRun && e.At.Before(before) {
+				rep.Exempted++
+			}
 			if write {
 				kept = append(kept, e)
 			}
