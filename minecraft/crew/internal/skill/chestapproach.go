@@ -47,6 +47,11 @@ type chestApproach struct {
 	cell    protocol.BlockPos
 	retries int
 	waited  int
+	// lates counts the pauses spent on ground that had not arrived, which are
+	// not retries; missing says the current pause is one.
+	lates   int
+	missing bool
+	hurried bool
 	// lastErr is why the last candidate could not be walked to.
 	lastErr error
 }
@@ -106,6 +111,7 @@ func (c *chestApproach) pick(world ChestWorld, chest protocol.BlockPos, p act.Po
 	if c.waited > 0 {
 		return nil, approachWait
 	}
+	c.missing = unloadedAround(world, chest, standSpan, nil)
 	cands := standCandidates(world, chest, p)
 	if len(cands) == 0 {
 		if c.retries < chestRetries && groundUnseen(world, chest) {
@@ -149,7 +155,11 @@ func (c *chestApproach) pick(world ChestWorld, chest protocol.BlockPos, p act.Po
 func (c *chestApproach) pause() {
 	if c.waited++; c.waited >= chestRetryTicks {
 		c.waited, c.failed = 0, nil
-		c.retries++
+		if c.missing && !c.hurried && c.lates < chunkWaitTicks/chestRetryTicks {
+			c.lates++
+		} else {
+			c.retries++
+		}
 	}
 }
 

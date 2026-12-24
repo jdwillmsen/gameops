@@ -52,6 +52,7 @@ type Withdraw struct {
 	slots    int
 	anywhere map[string]bool
 	wear     bool
+	hurried  bool
 
 	phase wPhaseState
 	reach chestApproach
@@ -98,7 +99,8 @@ func NewWithdrawChest(world ChestWorld, self func() belief.Snapshot, chest proto
 	for _, f := range opts {
 		f(&o)
 	}
-	w := &Withdraw{world: world, self: self, chest: chest, want: map[string]int{}, log: o.log, groups: o.groups, slots: inventorySlots, anywhere: o.anywhere, wear: o.wear}
+	w := &Withdraw{world: world, self: self, chest: chest, want: map[string]int{}, log: o.log, groups: o.groups, slots: inventorySlots, anywhere: o.anywhere, wear: o.wear, hurried: o.hurried}
+	w.reach.hurried = o.hurried
 	if o.hotbar {
 		w.slots = hotbarSlots
 	}
@@ -196,7 +198,11 @@ func (w *Withdraw) start(a Actuator) outcome {
 		// An unknown target is usually a chunk that has not arrived yet, as
 		// on a cold join, not a missing chest; it is only given up once the
 		// wait says the chunk is not coming.
-		if ph.waited++; ph.waited >= chunkWaitTicks {
+		limit := chunkWaitTicks
+		if w.hurried {
+			limit = waitTicks
+		}
+		if ph.waited++; ph.waited >= limit {
 			return w.failed(a, ErrChestChunkNotLoaded)
 		}
 		return w.idle(a)

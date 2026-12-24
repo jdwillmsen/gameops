@@ -282,11 +282,15 @@ type noSourceError struct{ msg string }
 
 func (e noSourceError) Error() string { return e.msg }
 
-func (m *Mine) noSource() error {
+func (m *Mine) noSource(p act.Pose) error {
+	msg := fmt.Sprintf("no reachable %s within %d blocks", m.block, m.radius)
 	if m.area != nil {
-		return noSourceError{fmt.Sprintf("no reachable %s in the area", m.block)}
+		msg = fmt.Sprintf("no reachable %s in the area", m.block)
 	}
-	return noSourceError{fmt.Sprintf("no reachable %s within %d blocks", m.block, m.radius)}
+	if !m.hold && m.unloaded(p) {
+		msg += chunksMissing
+	}
+	return noSourceError{msg}
 }
 
 // fail ends the skill, aborting a break that is still in progress first. The
@@ -359,12 +363,12 @@ func (m *Mine) find(a Actuator, p act.Pose) outcome {
 // where it stands: fail, or, when it was given a search box, look further.
 func (m *Mine) noReach(a Actuator, p act.Pose) outcome {
 	// A unit that has just joined has not been told about the ground around it.
-	if !m.hold && m.unloaded(p) {
+	if !m.hold && m.chunkWait < chunkWaitTicks && m.unloaded(p) {
 		m.phase, m.nav = mAwait, nil
 		return next
 	}
 	if m.seek == nil || m.hold || m.seek.rounds >= maxSeekRounds {
-		return m.failed(a, m.noSource())
+		return m.failed(a, m.noSource(p))
 	}
 	m.seek.rounds++
 	tried := map[protocol.BlockPos]bool{}
@@ -372,6 +376,8 @@ func (m *Mine) noReach(a Actuator, p act.Pose) outcome {
 		tried[b] = true
 	}
 	m.seek.ex = newExplore(m.world, m.self, m.block, m.seek.box, m.seek.accept, tried)
+	// The wait already spent here is not spent again out there.
+	m.seek.ex.chunkWait = m.chunkWait
 	m.phase, m.nav = mSeek, nil
 	return next
 }
