@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/df-mc/goleveldb/leveldb"
 	"github.com/df-mc/goleveldb/leveldb/util"
@@ -329,6 +330,115 @@ func TestRender_FailsWhenNothingCanBeReadThoughTilesAreThere(t *testing.T) {
 	}
 	if got := pixel(t, r, out, 0, 0, 0, 8, 8); got.A == 0 {
 		t.Error("the last good tile was lost")
+	}
+}
+
+// rewrite puts chunks over those of a world, as the game does when they
+// change; the chunks not named keep their bytes.
+func rewrite(t *testing.T, dir string, chunksMade ...made) {
+	t.Helper()
+	db, err := leveldb.OpenFile(filepath.Join(dir, "db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, m := range chunksMade {
+		if err := layerstest.Chunk(db, m.pos, m.top, m.blocks); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// age sets every tile under out to long ago, so that a later look at its
+// time says whether it has been written since.
+func age(t *testing.T, r *Renderer, out string) {
+	t.Helper()
+	if err := r.Tiles(out, format, func(_ render.Tile, path string) error {
+		return os.Chtimes(path, longAgo, longAgo)
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+var longAgo = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+
+func written(t *testing.T, r *Renderer, out string) map[render.Tile]bool {
+	t.Helper()
+	got := map[render.Tile]bool{}
+	if err := r.Tiles(out, format, func(tile render.Tile, path string) error {
+		info, err := os.Stat(path)
+		if err != nil {
+			return err
+		}
+		if !info.ModTime().Equal(longAgo) {
+			got[tile] = true
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func TestRender_RedrawsOnlyWhatChanged(t *testing.T) {
+	// Chunk 15 is the eastern edge of the first tile and chunk 16 the
+	// western edge of the second, which is lit by it; 100 is far from both.
+	before := []made{
+		flat(chunks.Overworld, 15, 0, 64, "stone"),
+		flat(chunks.Overworld, 16, 0, 64, "stone"),
+		flat(chunks.Overworld, 100, 100, 64, "stone"),
+	}
+	r, out := newRenderer(t), t.TempDir()
+	render1 := func(w string) {
+		t.Helper()
+		if err := r.Render(context.Background(), w, "overworld", out, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := world(t, before...)
+	render1(w)
+	lit := pixel(t, r, out, 0, 1, 0, 0, 8)
+
+	age(t, r, out)
+	render1(w)
+	if got := written(t, r, out); len(got) != 0 {
+		t.Errorf("an unchanged world rewrote %v", got)
+	}
+
+	rewrite(t, w, flat(chunks.Overworld, 15, 0, 70, "sand"))
+	render1(w)
+	got := written(t, r, out)
+	for _, tile := range []render.Tile{{Zoom: 0}, {Zoom: 0, X: 1}, {Zoom: -1}, {Zoom: -6}} {
+		if !got[tile] {
+			t.Errorf("%+v was not redrawn", tile)
+		}
+	}
+	for _, tile := range []render.Tile{{Zoom: 0, X: 6, Y: 6}, {Zoom: -1, X: 3, Y: 3}} {
+		if got[tile] {
+			t.Errorf("%+v was redrawn for a change far from it", tile)
+		}
+	}
+	if now := pixel(t, r, out, 0, 1, 0, 0, 8); now == lit {
+		t.Errorf("the edge is lit as before, %v", now)
+	}
+}
+
+func TestRender_DrawsAgainATileThatHasGone(t *testing.T) {
+	w := world(t, flat(chunks.Overworld, 0, 0, 64, "stone"))
+	r, out := newRenderer(t), t.TempDir()
+	for _, gone := range []int{0, -3} {
+		if err := r.Render(context.Background(), w, "overworld", out, 0); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(r.TilePath(out, format, gone, 0, 0)); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Render(context.Background(), w, "overworld", out, 0); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(r.TilePath(out, format, gone, 0, 0)); err != nil {
+			t.Errorf("zoom %d: %v", gone, err)
+		}
 	}
 }
 
