@@ -13,6 +13,7 @@ import (
 //go:embed web/dash.js web/dash-data.js web/dash-panels.js web/dash-ui.js web/dash.css web/world-compare.js
 //go:embed web/insights.js web/insights-ui.js web/why.js web/insights.css
 //go:embed web/invhistory.js web/invhistory-ui.js
+//go:embed web/history.js web/history-ui.js
 //go:embed web/signin-messages.js
 //go:embed web/director.js web/panels.js web/frame-ring.js web/director-ui.js web/director.css web/bulk.js web/bulk-ui.js web/bulk.css
 var assets embed.FS

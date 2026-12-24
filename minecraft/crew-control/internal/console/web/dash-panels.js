@@ -15,6 +15,7 @@ import { alertsOf, ago } from './fleet.js';
 import { STATE_LABEL } from './overview.js';
 import { healthShare, windowSamples, throughput, outcomes, taskDurations, durationHistogram, deathsByPhase, median, stateOf, inFilter } from './dash-data.js';
 import { compareWorlds, METRICS } from './world-compare.js';
+import { createHistoryPanel } from './history-ui.js';
 import { stateView } from './kit/states.js';
 
 const MAX_BARS = 12;
@@ -311,6 +312,15 @@ export const PANELS = {
         destroy: () => { chart.destroy(); root.remove(); },
       };
     },
+  },
+
+  'metric-history': {
+    title: 'Metric history',
+    about: 'Stored history of one fleet metric over up to seven days, for signed-in operators. The unit filter applies; the time window above does not.',
+    size: { w: 12, h: 3 },
+    // The minute is in the model so that the panel asks again as time passes.
+    query: ({ filter, now }) => ({ unit: filter.unit, minute: Math.floor(now / 60_000) }),
+    create: createHistoryPanel,
   },
 
   'recent-events': {
