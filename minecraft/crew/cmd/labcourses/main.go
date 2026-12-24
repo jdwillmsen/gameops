@@ -37,13 +37,14 @@ type course struct {
 }
 
 var courses = map[string]course{
-	"grounds": {buildGrounds, groundsAreas},
-	"courses": {buildCourses, coursesAreas},
-	"trees":   {buildTrees, treesAreas},
-	"works":   {buildWorks, worksAreas},
-	"signs":   {buildSigns, signsAreas},
-	"arena":   {buildArena, arenaAreas},
-	"gallery": {buildGallery, galleryAreas},
+	"grounds":  {buildGrounds, groundsAreas},
+	"courses":  {buildCourses, coursesAreas},
+	"trees":    {buildTrees, treesAreas},
+	"works":    {buildWorks, worksAreas},
+	"fixtures": {buildFixtures, fixturesAreas},
+	"signs":    {buildSigns, signsAreas},
+	"arena":    {buildArena, arenaAreas},
+	"gallery":  {buildGallery, galleryAreas},
 }
 
 func main() {
@@ -144,11 +145,11 @@ func main() {
 		os.Exit(writePlans(os.Args[2:]))
 	}
 	if len(os.Args) != 2 {
-		usage("usage: labcourses grounds|courses|trees|works|signs|arena|gallery|arena-layout|blueprint <name> <x> <z> [rot]|blueprint-import [-o <dir>] <file> <name> <kind>|-o <dir> <field>...")
+		usage("usage: labcourses grounds|courses|trees|works|fixtures|signs|arena|gallery|arena-layout|blueprint <name> <x> <z> [rot]|blueprint-import [-o <dir>] <file> <name> <kind>|-o <dir> <field>...")
 	}
 	c, ok := courses[os.Args[1]]
 	if !ok {
-		usage(fmt.Sprintf("labcourses: unknown field %q (want grounds, courses, trees, works, signs, arena or gallery)", os.Args[1]))
+		usage(fmt.Sprintf("labcourses: unknown field %q (want grounds, courses, trees, works, fixtures, signs, arena or gallery)", os.Args[1]))
 	}
 	if err := render(os.Stdout, c); err != nil {
 		fmt.Fprintln(os.Stderr, "labcourses:", err)

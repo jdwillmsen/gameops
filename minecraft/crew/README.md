@@ -1534,7 +1534,9 @@ minecraft/crew/lab/courses.sh --confirm-overwrite k8s:<namespace>/<lab-server-po
 
 `works` sits inside x and z -500..499, outside which a unit refuses to walk,
 and more than 200 blocks from the hub, within which the unit kit pulls a
-working unit back to its yard.
+working unit back to its yard. `fixtures` is not a field of its own: it puts
+back only what the field test's gather and fell cases use up (the grove, the
+quarry, the fixed and dense oaks) and empties the chests they fill.
 
 `signs` places the hub's labels: a credit for the hub's author at spawn, a
 direction label inside each east and west gate, and a name at each field's
@@ -1574,11 +1576,13 @@ through the fields and prints one line per case as it finishes, then a summary:
 
 ```
 drops-ledge-1 crew-07 pass done,server_pos=-283.5,64.0,-487.5 41
-summary pass=1 fail=0 skip=0 units=1 seconds=44
+summary pass=1 fail=0 could-not-run=0 units=1 seconds=44
 ```
 
 It exits 0 only when every selected case passed, 1 when one failed, 3 when some
-were skipped (not run) and 2 for bad arguments. The cases cover goto onto each ledge, across each trench and up
+could not run, 4 when a borrowed unit could not be restored and 2 for bad
+arguments. A `could-not-run` line says why; it is never counted as a pass. The
+cases cover goto onto each ledge, across each trench and up
 each jump step, into the shapes cell and onto pads 1, 7 and 13, plus a
 cobblestone gather in the quarry, an oak gather in the grove and a haul between
 two storage chests. In the tree field they fell fixed oaks 1, 2 and 3 (each
@@ -1589,6 +1593,16 @@ the names; `--units crew-04,crew-05` limits the units; `--reset
 grounds|courses|trees|works --confirm-overwrite` rebuilds a field first (the
 gather and haul cases deplete stocked chests, fell oaks and fell the grove).
 
+- The gather and fell cases need a pickaxe or an axe, and every gatherer on the
+  lab is on a work plan. `--borrow --confirm-overwrite` runs them on the idle
+  builder, after the other cases: it rebuilds `fixtures`, holds the builder in
+  survival with the unit kit's `kit_survival` tag, gives it the tools it lacks,
+  and on every exit removes the tag, clears those tools and checks it is back
+  in creative with its own items. It rebuilds `fixtures` again afterwards, so
+  the next run starts clean. **A pass there does not check a gatherer's own kit
+  or work plan.** A run killed with SIGKILL cannot restore the builder; the next
+  run reports `borrow_unit_is_already_in_survival` instead of borrowing it, and
+  `tag <name> remove kit_survival` on the console puts it right.
 - A unit is used only when nothing is queued or running on it and nobody but
   this run has touched it for 120 seconds (`FIELDTEST_QUIET_S`), so a load test
   or a crew-control job keeps its units. Each unit runs one case at a time;

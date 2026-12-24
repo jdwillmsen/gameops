@@ -4,6 +4,7 @@
 # first.
 #
 # usage: fieldtest.sh [--list] [--units crew-04,crew-05]
+#                      [--borrow --confirm-overwrite]
 #                      [--reset grounds|courses|trees|works --confirm-overwrite]
 #                      k8s:<namespace> [case-glob] [timeout-s]
 #   case-glob  bash glob over case names, default '*' (for example 'drops-*')
@@ -11,18 +12,29 @@
 #   --list     prints the case names matching the glob and exits, touching nothing
 #
 # Output, one line per case as it finishes:
-#   <case> <unit> <pass|fail|skip> <reason> <seconds>
-# then "summary pass=N fail=M skip=L units=K seconds=S". A skip is a case that
-# was not run: it lies outside the lab square, the unit lacks the tool or no
-# unit was free. Exit 0 only when every selected case passed, 1 when any
-# failed, 3 when none failed but some were skipped, 2 for bad arguments.
-# Reasons contain no spaces.
+#   <case> <unit> <pass|fail|could-not-run> <reason> <seconds>
+# then "summary pass=N fail=M could-not-run=L units=K seconds=S". A case that
+# could not run was not tested, for the reason given: it lies outside the lab
+# square, the unit lacks the tool, no unit was free or the run was stopped.
+# Exit 0 only when every selected case passed, 1 when any failed, 3 when none
+# failed but some could not run, 4 when a borrowed unit could not be restored,
+# 2 for bad arguments. Reasons contain no spaces.
+#
+# The gather and fell cases need a pickaxe or an axe, and on the lab every
+# gatherer is on a work plan. --borrow runs them on the idle builder instead,
+# after the other cases: it rebuilds what they mine and fell, holds the builder
+# in survival with the unit kit's kit_survival tag, gives it the tools it
+# lacks (and dirt to pillar with), and on every way out removes the tag, clears those and checks
+# the builder is back in creative with its own items. A pass there does not
+# check a gatherer's own kit or work plan. A run killed with SIGKILL cannot
+# restore the builder; the next run says so instead of borrowing it.
 #
 # Warriors are left out unless --units names them: one breaks off a task to
 # fight, so its result says nothing about the field.
 # Only idle units are used (nothing queued or running, and nobody else has
 # touched them for FIELDTEST_QUIET_S seconds, default 120), one case at a time per
 # unit; a unit that turns out busy is dropped and its case goes to another.
+# --borrow waits out that window for its builder when nothing is queued on it.
 # Tasks this script did not start are never cancelled. A goto is also checked
 # on the server (querytarget), because "done" only says the unit believes it
 # arrived. A unit standing outside the lab square cannot be walked anywhere, so
@@ -152,17 +164,18 @@ die() {
 
 usage_exit() {
   echo "fieldtest.sh: $*" >&2
-  echo "usage: fieldtest.sh [--list] [--units a,b] [--reset grounds|courses|trees|works --confirm-overwrite] k8s:<namespace> [case-glob] [timeout-s]" >&2
+  echo "usage: fieldtest.sh [--list] [--units a,b] [--borrow --confirm-overwrite] [--reset grounds|courses|trees|works --confirm-overwrite] k8s:<namespace> [case-glob] [timeout-s]" >&2
   exit 2
 }
 
 parse_args() {
-  list=false reset="" confirm=false only_units="" mode="" glob='*' timeout=300
+  list=false borrow=false reset="" confirm=false only_units="" mode="" glob='*' timeout=300
   local positional=()
   while (($#)); do
     case $1 in
       --list) list=true ;;
       --confirm-overwrite) confirm=true ;;
+      --borrow) borrow=true ;;
       --reset)
         (($# >= 2)) || usage_exit "--reset needs grounds, courses, trees or works"
         reset=$2
@@ -183,6 +196,9 @@ parse_args() {
   fi
   if [[ -n $reset ]] && ! $confirm; then
     usage_exit "--reset replaces a field in the shared world; add --confirm-overwrite"
+  fi
+  if $borrow && ! $confirm; then
+    usage_exit "--borrow rebuilds the grove, quarry and oaks in the shared world; add --confirm-overwrite"
   fi
   if [[ -n $only_units && ! $only_units =~ ^crew-[0-9]+(,crew-[0-9]+)*$ ]]; then
     usage_exit "--units wants names like crew-04,crew-05"
@@ -387,7 +403,10 @@ fi
 
 tmp=$(mktemp -d)
 pids=()
-declare -A port_of name_of
+declare -A port_of name_of plan_of
+ran=false summarised=false npass=0 nfail=0 ncnr=0 units_used=0
+borrow_unit="" borrowed="" restore_failed=false
+given=()
 started=$SECONDS
 
 # The header goes through stdin so the token is not in the process list.
@@ -399,34 +418,212 @@ api() {
 }
 
 declare -A job_pid=() job_case=()
+pending=() tool_pending=()
 
-# Cancels every task this run started and has not seen finish, then stops
-# the children and the port-forwards. Invoked through the traps.
+# A case's result line, counted in the summary.
+record() {
+  echo "$1"
+  case $1 in
+    *" pass "*) npass=$((npass + 1)) ;;
+    *" could-not-run "*) ncnr=$((ncnr + 1)) ;;
+    *) nfail=$((nfail + 1)) ;;
+  esac
+}
+
+could_not_run() {
+  local why=$1 c
+  shift
+  for c in "$@"; do record "$c - could-not-run $why 0"; done
+}
+
+summary() {
+  summarised=true
+  if [[ -n $borrow_unit ]] && $borrowed_any; then
+    echo "note: gather and fell cases ran on $borrow_unit, a builder held in survival with given tools;" \
+      "they do not check a gatherer's own kit or work plan"
+  fi
+  echo "summary pass=$npass fail=$nfail could-not-run=$ncnr units=$units_used seconds=$((SECONDS - started))"
+}
+borrowed_any=false
+
+# The server console. The answer is not readable from here, so anything that
+# matters is checked against the unit's own report afterwards.
+console() {
+  kubectl -n "$ns" exec -c "$ctr" "$pod" -- send-command "$*" >/dev/null 2>&1
+}
+
+unit_state() { api "${port_of[$1]}" /v1/state 2>/dev/null; }
+
+has_item() { jq -e --arg n "$2" 'any(.state.inventory[]; .name == $n)' >/dev/null <<<"$1"; }
+
+# Whether a tool can be used: only the hotbar is in reach.
+in_hotbar() { jq -e --arg n "$2" 'any(.state.inventory[]; .name == $n and .slot < 9)' >/dev/null <<<"$1"; }
+
+# "name count" per item carried, one line each.
+item_counts() {
+  jq -r '.state.inventory | group_by(.name)[] | "\(.[0].name) \(map(.count) | add)"' <<<"$1"
+}
+
+session_of() { jq -r '.session_id // ""' <<<"$1"; }
+
+# Seconds the unit kit is given to act on a tag: it runs every 2 s.
+kit_wait=${FIELDTEST_KIT_WAIT_S:-6}
+
+# The dirt is what it pillars up with to reach the top of a tall trunk.
+lend=(iron_pickaxe iron_axe dirt)
+lent_count() { if [[ $1 == dirt ]]; then echo 16; else echo 1; fi; }
+
+# Puts the borrowed unit in survival with the given tools, again if it has
+# reconnected and lost them. Sets hold_err.
+hold_ready() {
+  local unit=$1 name=${name_of[$1]} state tool try
+  state=$(unit_state "$unit") || { hold_err=borrow_unit_unreadable; return 1; }
+  # Sent even when it reads as survival: just after a reconnect it can read so
+  # while the tag is gone and the kit is about to put it back in creative.
+  if ! console "tag $name add kit_survival" || ! console "gamemode survival $name"; then
+    hold_err=console_command_failed
+    return 1
+  fi
+  if [[ $(jq -r .state.creative <<<"$state") != false ]]; then
+    sleep "$kit_wait"
+    state=$(unit_state "$unit") || { hold_err=borrow_unit_unreadable; return 1; }
+    [[ $(jq -r .state.creative <<<"$state") == false ]] ||
+      { hold_err=kit_survival_tag_had_no_effect; return 1; }
+  fi
+  for tool in ${given[@]+"${given[@]}"}; do
+    has_item "$state" "$tool" || console "give $name $tool $(lent_count "$tool")" || { hold_err=console_command_failed; return 1; }
+  done
+  for ((try = 0; try < 10; try++)); do
+    state=$(unit_state "$unit") || { hold_err=borrow_unit_unreadable; return 1; }
+    if in_hotbar "$state" iron_pickaxe && in_hotbar "$state" iron_axe && in_hotbar "$state" dirt; then return 0; fi
+    sleep 1
+  done
+  hold_err=tools_not_in_hotbar
+  return 1
+}
+
+# Takes the unit for the tool cases. Sets borrow_err; anything changed is
+# undone by restore, which every way out calls.
+borrow_start() {
+  local unit=$1 name=${name_of[$1]} state tool
+  [[ ${plan_of[$unit]} != true ]] || { borrow_err=borrow_unit_has_a_work_plan; return 1; }
+  idle "${port_of[$unit]}" "$unit" || { borrow_err=borrow_unit_busy; return 1; }
+  state=$(unit_state "$unit") || { borrow_err=borrow_unit_unreadable; return 1; }
+  [[ $(jq -r .state.spawned <<<"$state") == true ]] || { borrow_err=borrow_unit_not_in_the_world; return 1; }
+  # Survival before we touch it means an earlier run or a person holds it, and
+  # what it carries is not safely its own.
+  [[ $(jq -r .state.creative <<<"$state") == true ]] || { borrow_err=borrow_unit_is_already_in_survival; return 1; }
+  jq -e '.state.position | .[0] >= -500 and .[0] < 500 and .[2] >= -500 and .[2] < 500' >/dev/null <<<"$state" ||
+    { borrow_err=borrow_unit_stands_outside_the_lab_square; return 1; }
+  item_counts "$state" >"$tmp/items"
+  home=$(jq -r '.state.position | "\(.[0]) \(.[1] - 1.62) \(.[2])"' <<<"$state")
+  home_session=$(session_of "$state")
+  given=()
+  for tool in "${lend[@]}"; do
+    has_item "$state" "$tool" || given+=("$tool")
+  done
+  borrowed=$unit
+  echo "fieldtest.sh: borrowing $unit ($name)" >&2
+  hold_ready "$unit" || { borrow_err=$hold_err; return 1; }
+}
+
+# Whether the unit is as it was borrowed. Prints what is not.
+restored() {
+  local unit=$1 state item count now tool
+  state=$(unit_state "$unit") || { echo "its state cannot be read"; return 1; }
+  [[ $(jq -r .state.creative <<<"$state") == true ]] || { echo "not in creative"; return 1; }
+  for tool in ${given[@]+"${given[@]}"}; do
+    ! has_item "$state" "$tool" || { echo "still holds the given $tool"; return 1; }
+  done
+  while read -r item count; do
+    # It eats while it works.
+    [[ $item != bread ]] || continue
+    now=$(item_counts "$state" | awk -v n="$item" '$1 == n { print $2 }')
+    ((${now:-0} >= count)) || {
+      if [[ $(session_of "$state") != "$home_session" ]]; then
+        echo "lost $item when it reconnected"
+      else
+        echo "has ${now:-0} of its $count $item"
+      fi
+      return 1
+    }
+  done <"$tmp/items"
+}
+
+restore() {
+  [[ -n $borrowed ]] || return 0
+  local unit=$borrowed name=${name_of[$borrowed]} tool try why=""
+  for ((try = 0; try < 5; try++)); do
+    console "tag $name remove kit_survival" || true
+    for tool in ${given[@]+"${given[@]}"}; do
+      console "clear $name $tool" || true
+    done
+    console "gamemode creative $name" || true
+    console "tp $name $home" || true
+    sleep 2
+    if why=$(restored "$unit"); then
+      borrowed=""
+      echo "fieldtest.sh: restored $unit ($name): creative, its own items, given tools cleared" >&2
+      return 0
+    fi
+  done
+  borrowed=""
+  restore_failed=true
+  cat >&2 <<EOF
+!!! fieldtest.sh: COULD NOT RESTORE $unit ($name): $why
+!!! Check it, and run on the lab console:
+!!!   tag $name remove kit_survival
+$(for tool in ${given[@]+"${given[@]}"}; do echo "!!!   clear $name $tool"; done)
+!!!   gamemode creative $name
+EOF
+  return 1
+}
+
+# Puts back what the gather and fell cases mine and fell.
+rebuild_fixtures() {
+  "${FIELDTEST_COURSES:-$here/courses.sh}" --confirm-overwrite "k8s:$ns/$pod" fixtures >&2
+}
+
+# Cancels every task this run started and has not seen finish, gives back a
+# borrowed unit, then stops the children and the port-forwards. Invoked through
+# the traps.
 # shellcheck disable=SC2317
 cleanup() {
-  trap - EXIT INT TERM
+  local status=$?
+  # A second Ctrl-C must not stop the unit being given back.
+  trap '' INT TERM HUP PIPE
+  trap - EXIT
+  set +e
   local f unit id
   # The cases first, so none submits behind the cancels. The port-forwards
   # stay up until the cancels have gone through them.
   local job
   for job in "${job_pid[@]}"; do
-    kill "$job" 2>/dev/null || true
-    wait "$job" 2>/dev/null || true
+    kill "$job" 2>/dev/null
+    wait "$job" 2>/dev/null
   done
   for f in "$tmp"/task.*; do
     [[ -s $f ]] || continue
     unit=${f##*/task.}
     id=$(<"$f")
     if [[ -n ${port_of[$unit]:-} ]]; then
-      api "${port_of[$unit]}" "/v1/tasks/$id/cancel" -X POST >/dev/null 2>&1 || true
+      api "${port_of[$unit]}" "/v1/tasks/$id/cancel" -X POST >/dev/null 2>&1
     fi
   done
-  if ((${#pids[@]})); then kill "${pids[@]}" 2>/dev/null || true; fi
+  restore
+  if $ran && ! $summarised; then
+    could_not_run run_stopped "${job_case[@]}" "${pending[@]}" "${tool_pending[@]}"
+    summary
+  fi
+  if ((${#pids[@]})); then kill "${pids[@]}" 2>/dev/null; fi
   rm -rf "$tmp"
+  if $restore_failed; then status=4; fi
+  exit "$status"
 }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+trap 'exit 129' HUP
 
 portbusy() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 
@@ -457,18 +654,20 @@ fi
 mapfile -t found < <(kubectl -n "$ns" get deploy -o json | jq -r '
   .items[] | select(.metadata.name | test("^crew-[0-9]+$"))
   | (.spec.template.spec.containers[0].env // [] | map({(.name): (.value // "")}) | add // {}) as $e
-  | [.metadata.name, $e.MC_USERNAME // "", $e.CREW_UNIT_ROLE // ""]
+  | [.metadata.name, $e.MC_USERNAME // "-", $e.CREW_UNIT_ROLE // "-", ($e | has("WORK_PLAN"))]
   | @tsv')
 candidates=()
 for line in "${found[@]}"; do
-  IFS=$'\t' read -r unit uname role <<<"$line"
-  [[ -n $uname ]] || continue
+  IFS=$'\t' read -r unit uname role plan <<<"$line"
+  [[ $uname != - ]] || continue
   if [[ -n $only_units ]]; then
     [[ ,$only_units, == *,"$unit",* ]] || continue
   elif [[ $role == warrior ]]; then
     continue
   fi
   name_of[$unit]=$uname
+  plan_of[$unit]=$plan
+  if $borrow && [[ $role == builder && -z $borrow_unit ]]; then borrow_unit=$unit; fi
   candidates+=("$unit")
 done
 ((${#candidates[@]})) || die "no crew units found in $ns"
@@ -500,18 +699,38 @@ idle() {
         (now - (.updated | sub("\\.[0-9]+"; "") | fromdateiso8601)) > $q))' >/dev/null 2>&1
 }
 
+# A run just before this one leaves the unit to borrow recently used and
+# nothing more, so that much is waited out.
+await_quiet() {
+  local port=$1 deadline=$((SECONDS + quiet + 10)) said=false
+  while ! idle "$port"; do
+    ((SECONDS < deadline)) || return 1
+    api "$port" /v1/tasks 2>/dev/null |
+      jq -e 'all(.[]; .state != "queued" and .state != "running")' >/dev/null 2>&1 || return 1
+    $said || echo "fieldtest.sh: waiting for $2 to have been quiet for ${quiet}s" >&2
+    said=true
+    sleep 2
+  done
+}
+
+usable() {
+  if $borrow && [[ $1 == "$borrow_unit" ]]; then
+    await_quiet "${port_of[$1]}" "$1"
+  else
+    idle "${port_of[$1]}"
+  fi
+}
+
 free=()
 for i in "${!candidates[@]}"; do
   unit=${candidates[$i]}
-  if awaitforward "${port_of[$unit]}" "${fwd_pid[$i]}" && idle "${port_of[$unit]}"; then
+  if awaitforward "${port_of[$unit]}" "${fwd_pid[$i]}" && usable "$unit"; then
     free+=("$unit")
   else
     kill "${fwd_pid[$i]}" 2>/dev/null || true
     echo "fieldtest.sh: skipping $unit (busy, used in the last ${quiet}s, or unreachable)" >&2
   fi
 done
-((${#free[@]})) || die "no idle unit in $ns"
-
 # Polls the unit's task until it ends or the timeout cancels it. Prints
 # "<state> <reason>" with the reason's spaces replaced.
 await_task() {
@@ -626,12 +845,20 @@ run_case() {
   local name=$1 unit=$2 begin=$SECONDS port
   port=${port_of[$unit]}
   local pre=${case_pre[$name]} spec=${case_task[$name]} want=${case_expect[$name]}
-  local id res state reason target pos dest
+  local id res state reason target pos dest session="" got
   finish() {
     local verdict=$1 why=$2
-    # A case the unit has no tool for says nothing about the field.
+    # A case the unit has no tool for says nothing about the field, and nor
+    # does one whose borrowed unit reconnected and dropped what it was given.
     if [[ $why =~ ^task_failed:(no_.*_in_inventory)$ ]]; then
-      verdict=skip why=${BASH_REMATCH[1]}
+      verdict=could-not-run why=${BASH_REMATCH[1]}
+    fi
+    if [[ $unit == "$borrowed" && $verdict == fail && -n $session ]]; then
+      local seen
+      seen=$(session_of "$(unit_state "$unit")")
+      if [[ -n $seen && $seen != "$session" ]]; then
+        verdict=could-not-run why=borrow_unit_reconnected
+      fi
     fi
     echo "$name $unit $verdict $why $((SECONDS - begin))" >"$tmp/res.$name"
     : >"$tmp/task.$unit"
@@ -649,7 +876,7 @@ run_case() {
   for point in "$pre" "$(goto_target "$spec")"; do
     [[ -n $point ]] || continue
     read -r x _ z <<<"$point"
-    inside_lab "$x" "$z" || { finish skip outside_the_lab_square; return 0; }
+    inside_lab "$x" "$z" || { finish could-not-run outside_the_lab_square; return 0; }
   done
   dest=${pre:-$(goto_target "$spec")}
   if [[ -n $dest ]]; then
@@ -668,6 +895,11 @@ run_case() {
     res=$(await_task "$port" "$id")
     state=${res%% *}
     [[ $state == "done" ]] || { finish fail "pre_goto_$state:${res#* }"; return 0; }
+  fi
+  # Right before the task, so that a reconnect on the way costs no tools.
+  if [[ $unit == "$borrowed" ]]; then
+    hold_ready "$unit" || { finish could-not-run "$hold_err"; return 0; }
+    session=$(session_of "$(unit_state "$unit")")
   fi
   id=$(submit "$unit" "$(task_body "$spec")") || { finish fail submit_rejected; return 0; }
   res=$(await_task "$port" "$id")
@@ -688,12 +920,35 @@ run_case() {
     fi
     return 0
   fi
-  finish pass "$state"
+  got=$(api "$port" /v1/tasks 2>/dev/null | jq -r --arg id "$id" '.[] | select(.id == $id and .item != null) | .progress')
+  finish pass "$state${got:+,collected=$got}"
 }
 
-pending=("${selected[@]}")
-npass=0 nfail=0 nskip=0
+# With --borrow the cases that need a tool wait for the borrowed unit.
+needs_tool() { [[ ${case_task[$1]} == *gather_and_deposit* ]]; }
+for c in "${selected[@]}"; do
+  if $borrow && needs_tool "$c"; then tool_pending+=("$c"); else pending+=("$c"); fi
+done
 units_used=${#free[@]}
+ran=true
+
+# Takes a unit out of the free list, if it is in it.
+take() {
+  local i
+  for i in "${!free[@]}"; do
+    [[ ${free[$i]} == "$1" ]] || continue
+    unset "free[$i]"
+    free=(${free[@]+"${free[@]}"})
+    return 0
+  done
+  return 1
+}
+
+start_case() {
+  run_case "$1" "$2" &
+  job_pid[$2]=$!
+  job_case[$2]=$1
+}
 
 while :; do
   while ((${#pending[@]} && ${#free[@]})); do
@@ -701,11 +956,42 @@ while :; do
     pending=("${pending[@]:1}")
     u=${free[0]}
     free=("${free[@]:1}")
-    run_case "$c" "$u" &
-    job_pid[$u]=$!
-    job_case[$u]=$c
+    start_case "$c" "$u"
   done
-  ((${#job_pid[@]})) || break
+  # The tool cases go last and alone, so the unit is held for no longer than
+  # they take and no other case sees the rebuild.
+  if ((${#tool_pending[@]} && !${#pending[@]})); then
+    if [[ -z $borrowed ]] && ((!${#job_pid[@]})); then
+      why=""
+      if [[ -z $borrow_unit ]]; then
+        why=no_builder_to_borrow
+      elif ! take "$borrow_unit"; then
+        why=borrow_unit_busy
+      elif ! rebuild_fixtures; then
+        why=field_rebuild_failed
+      elif ! borrow_start "$borrow_unit"; then
+        why=$borrow_err
+      fi
+      if [[ -n $why ]]; then
+        could_not_run "$why" "${tool_pending[@]}"
+        tool_pending=()
+        restore || true
+      else
+        borrowed_any=true
+      fi
+    fi
+    if [[ -n $borrowed && -z ${job_pid[$borrowed]:-} ]] && ((${#tool_pending[@]})); then
+      c=${tool_pending[0]}
+      tool_pending=("${tool_pending[@]:1}")
+      start_case "$c" "$borrowed"
+    fi
+  fi
+  if ((!${#job_pid[@]})); then
+    ((${#pending[@]} && !${#free[@]})) || break
+    could_not_run no_idle_unit "${pending[@]}"
+    pending=()
+    continue
+  fi
   sleep 1
   for u in "${!job_pid[@]}"; do
     kill -0 "${job_pid[$u]}" 2>/dev/null && continue
@@ -713,31 +999,35 @@ while :; do
     c=${job_case[$u]}
     unset "job_pid[$u]" "job_case[$u]"
     line=$(cat "$tmp/res.$c" 2>/dev/null || echo "$c $u fail case_crashed 0")
+    rm -f "$tmp/res.$c"
     if [[ $line == BUSY || $line == OUTSIDE ]]; then
-      why="took other work"
-      [[ $line == OUTSIDE ]] && why="stands outside the lab square"
+      why="took other work" cnr=borrow_unit_busy
+      [[ $line == OUTSIDE ]] && why="stands outside the lab square" cnr=borrow_unit_stands_outside_the_lab_square
       echo "fieldtest.sh: $u $why; retiring it" >&2
-      pending=("$c" "${pending[@]}")
       units_used=$((units_used - 1))
+      if [[ $u == "$borrowed" ]]; then
+        could_not_run "$cnr" "$c" ${tool_pending[@]+"${tool_pending[@]}"}
+        tool_pending=()
+        restore || true
+      else
+        pending=("$c" ${pending[@]+"${pending[@]}"})
+      fi
       continue
     fi
-    echo "$line"
-    case $line in
-      "$c $u pass "*) npass=$((npass + 1)) ;;
-      "$c $u skip "*) nskip=$((nskip + 1)) ;;
-      *) nfail=$((nfail + 1)) ;;
-    esac
-    free+=("$u")
+    record "$line"
+    [[ $u == "$borrowed" ]] || free+=("$u")
   done
-  if ((${#pending[@]} && !${#free[@]} && !${#job_pid[@]})); then
-    for c in "${pending[@]}"; do
-      echo "$c - skip no_idle_unit 0"
-      nskip=$((nskip + 1))
-    done
-    break
+  # Given back as soon as its last case is over, and the field left as found.
+  if [[ -n $borrowed ]] && ((!${#tool_pending[@]} && !${#job_pid[@]})); then
+    restore || true
+    rebuild_fixtures || rebuild_failed=true
   fi
 done
 
-echo "summary pass=$npass fail=$nfail skip=$nskip units=$units_used seconds=$((SECONDS - started))"
+summary
+if ${rebuild_failed:-false}; then
+  echo "fieldtest.sh: the grove, quarry and oaks were not put back" >&2
+  exit 1
+fi
 ((nfail == 0)) || exit 1
-((nskip == 0)) || exit 3
+((ncnr == 0)) || exit 3

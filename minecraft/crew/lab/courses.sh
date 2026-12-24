@@ -6,11 +6,13 @@
 #            (x -444..-301, z -500..-357)
 #   works    rails, boats, arena, gates, climbing, bridges south of the
 #            grounds (x 150..293, z -200..-57)
+#   fixtures only what fieldtest.sh's gather and fell cases use up: the grove
+#            and quarry, the fixed and dense oaks, and the chests they fill
 #   signs    name-tag labels at spawn, the hub's gates and the fields
 #   gallery  every blueprint on a numbered pad east of the arenas
 #            (x 304..439, z -860..-725), crew lab only
 #
-# usage: courses.sh [--confirm-overwrite] [--plan <file>] <lab> grounds|courses|trees|works|signs|gallery|blueprint <args...>
+# usage: courses.sh [--confirm-overwrite] [--plan <file>] <lab> grounds|courses|trees|works|fixtures|signs|gallery|blueprint <args...>
 #   <lab> is the compose service of the local lab, or k8s:<namespace>/<pod>
 #   for the cluster lab's server pod.
 #
@@ -29,7 +31,7 @@ set -euo pipefail
 
 confirm=false
 prebuilt=
-usage="usage: courses.sh [--confirm-overwrite] [--plan <file>] <lab> grounds|courses|trees|works|signs|gallery|blueprint <args...>"
+usage="usage: courses.sh [--confirm-overwrite] [--plan <file>] <lab> grounds|courses|trees|works|fixtures|signs|gallery|blueprint <args...>"
 while [[ ${1:-} == --* ]]; do
   case $1 in
     --confirm-overwrite) confirm=true ;;
