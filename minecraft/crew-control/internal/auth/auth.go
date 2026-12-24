@@ -152,24 +152,31 @@ func (a *Auth) event(name string, fields logging.Fields) {
 // the operator must still be listed and the passkey it names must still
 // exist, so removing either ends the session at the next request.
 func (a *Auth) Operator(r *http.Request) (Operator, bool) {
+	_, op, ok := a.current(r)
+	return op, ok
+}
+
+// current is Operator with the session it was read from, for callers that
+// need both: a second look at the cookie could straddle a sign-out.
+func (a *Auth) current(r *http.Request) (session, Operator, bool) {
 	if !a.Enabled() {
-		return Operator{}, false
+		return session{}, Operator{}, false
 	}
 	s, ok := a.verify(r)
 	if !ok {
-		return Operator{}, false
+		return session{}, Operator{}, false
 	}
 	op, ok := a.operator(s.Op)
 	if !ok {
-		return Operator{}, false
+		return session{}, Operator{}, false
 	}
 	if s.Via == viaXbox {
-		return op, a.xbox != nil && a.xbox.active(op.ID, s.Key)
+		return s, op, a.xbox != nil && a.xbox.active(op.ID, s.Key)
 	}
 	if s.Via != "" || !a.keys.Active(op.ID, s.Key) {
-		return Operator{}, false
+		return session{}, Operator{}, false
 	}
-	return op, true
+	return s, op, true
 }
 
 // stateChanging is the CSRF rule for every POST: SameSite=Strict keeps the
@@ -246,12 +253,11 @@ func (a *Auth) Mount(mux *http.ServeMux) {
 }
 
 func (a *Auth) me(w http.ResponseWriter, r *http.Request) {
-	op, ok := a.Operator(r)
+	s, op, ok := a.current(r)
 	if !ok {
 		fail(w, http.StatusUnauthorized, "signed_out")
 		return
 	}
-	s, _ := a.verify(r)
 	s = a.renew(w, s)
 	writeJSON(w, http.StatusOK, map[string]any{"operator": op, "expires": s.Exp})
 }
