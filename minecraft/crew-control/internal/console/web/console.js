@@ -471,6 +471,14 @@ async function checkSession() {
   }
 }
 
+// For a feed that dropped: unlike checkSession it leaves a session that is
+// still good alone, because setOperator would reload the feed and, while the
+// server refuses it, loop.
+async function signOutIfOver() {
+  const r = await api('GET', '/auth/me');
+  if (r.status === 401) setOperator(null);
+}
+
 // A session can lapse or be revoked while the page sits open, and the stream
 // just stops sending work without saying why.
 document.addEventListener('visibilitychange', () => {
@@ -710,6 +718,7 @@ const explorer = initExplorer({
   operator: () => operator,
   api,
   sync,
+  signOutIfOver,
 });
 
 const timeline = initTimeline({
