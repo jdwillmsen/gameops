@@ -11,10 +11,12 @@
 #   --list     prints the case names matching the glob and exits, touching nothing
 #
 # Output, one line per case as it finishes:
-#   <case> <unit> <pass|fail> <reason> <seconds>
-# then "summary pass=N fail=M units=K seconds=S". Exit 0 only when every
-# selected case passed, 1 otherwise, 2 for bad arguments. Reasons contain no
-# spaces.
+#   <case> <unit> <pass|fail|skip> <reason> <seconds>
+# then "summary pass=N fail=M skip=L units=K seconds=S". A skip is a case that
+# was not run: it lies outside the lab square, the unit lacks the tool or no
+# unit was free. Exit 0 only when every selected case passed, 1 when any
+# failed, 3 when none failed but some were skipped, 2 for bad arguments.
+# Reasons contain no spaces.
 #
 # Warriors are left out unless --units names them: one breaks off a task to
 # fight, so its result says nothing about the field.
@@ -395,15 +397,21 @@ api() {
     curl -sS --fail-with-body --max-time 10 -H @- "$@" "http://127.0.0.1:$port$path"
 }
 
+declare -A job_pid=() job_case=()
+
 # Cancels every task this run started and has not seen finish, then stops
 # the children and the port-forwards. Invoked through the traps.
 # shellcheck disable=SC2317
 cleanup() {
   trap - EXIT INT TERM
   local f unit id
-  # Children first: a child still polling could otherwise resubmit nothing,
-  # but would race the cancel below.
-  jobs -p | xargs -r kill 2>/dev/null || true
+  # The cases first, so none submits behind the cancels. The port-forwards
+  # stay up until the cancels have gone through them.
+  local job
+  for job in "${job_pid[@]}"; do
+    kill "$job" 2>/dev/null || true
+    wait "$job" 2>/dev/null || true
+  done
   for f in "$tmp"/task.*; do
     [[ -s $f ]] || continue
     unit=${f##*/task.}
@@ -469,7 +477,8 @@ for unit in "${candidates[@]}"; do
   port=$((19000 + 10#${unit#crew-}))
   if portbusy "$port"; then die "local port $port is already in use"; fi
   port_of[$unit]=$port
-  kubectl -n "$ns" port-forward --address 127.0.0.1 "deploy/$unit" "$port:8080" >/dev/null 2>&1 &
+  # Its own session, or a Ctrl-C would take it down before the cancels.
+  setsid kubectl -n "$ns" port-forward --address 127.0.0.1 "deploy/$unit" "$port:8080" >/dev/null 2>&1 &
   fwd_pid[${#fwd_pid[@]}]=$!
   pids+=($!)
 done
@@ -618,15 +627,29 @@ run_case() {
   local pre=${case_pre[$name]} spec=${case_task[$name]} want=${case_expect[$name]}
   local id res state reason target pos dest
   finish() {
-    echo "$name $unit $1 $2 $((SECONDS - begin))" >"$tmp/res.$name"
+    local verdict=$1 why=$2
+    # A case the unit has no tool for says nothing about the field.
+    if [[ $why =~ ^task_failed:(no_.*_in_inventory)$ ]]; then
+      verdict=skip why=${BASH_REMATCH[1]}
+    fi
+    echo "$name $unit $verdict $why $((SECONDS - begin))" >"$tmp/res.$name"
     : >"$tmp/task.$unit"
-    [[ $1 == pass ]] || rescue "${name_of[$unit]}"
+    # A unit someone else is using stays where it is.
+    if [[ $verdict == fail && $why != *rejected ]] && idle "$port" "$unit"; then
+      rescue "${name_of[$unit]}"
+    fi
   }
 
   if ! idle "$port" "$unit"; then
     echo BUSY >"$tmp/res.$name"
     return 0
   fi
+  local point x z
+  for point in "$pre" "$(goto_target "$spec")"; do
+    [[ -n $point ]] || continue
+    read -r x _ z <<<"$point"
+    inside_lab "$x" "$z" || { finish skip outside_the_lab_square; return 0; }
+  done
   dest=${pre:-$(goto_target "$spec")}
   if [[ -n $dest ]]; then
     local rc=0
@@ -668,8 +691,7 @@ run_case() {
 }
 
 pending=("${selected[@]}")
-declare -A job_pid job_case
-npass=0 nfail=0
+npass=0 nfail=0 nskip=0
 units_used=${#free[@]}
 
 while :; do
@@ -699,17 +721,22 @@ while :; do
       continue
     fi
     echo "$line"
-    if [[ $line == "$c $u pass "* ]]; then npass=$((npass + 1)); else nfail=$((nfail + 1)); fi
+    case $line in
+      "$c $u pass "*) npass=$((npass + 1)) ;;
+      "$c $u skip "*) nskip=$((nskip + 1)) ;;
+      *) nfail=$((nfail + 1)) ;;
+    esac
     free+=("$u")
   done
   if ((${#pending[@]} && !${#free[@]} && !${#job_pid[@]})); then
     for c in "${pending[@]}"; do
-      echo "$c - fail no_idle_unit 0"
-      nfail=$((nfail + 1))
+      echo "$c - skip no_idle_unit 0"
+      nskip=$((nskip + 1))
     done
     break
   fi
 done
 
-echo "summary pass=$npass fail=$nfail units=$units_used seconds=$((SECONDS - started))"
-((nfail == 0))
+echo "summary pass=$npass fail=$nfail skip=$nskip units=$units_used seconds=$((SECONDS - started))"
+((nfail == 0)) || exit 1
+((nskip == 0)) || exit 3
