@@ -1,19 +1,15 @@
 package task
 
 import (
-	"time"
-
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 )
 
-// A haul that succeeds this quickly found nothing to move. It is counted as
-// idle, by the same rule crew-control applies to its own series, so that done
-// means work on both.
-const idlePollMax = 2 * time.Second
-
-func metricOutcome(template, state string, took time.Duration) string {
-	if state == Done && template == "haul" && took > 0 && took <= idlePollMax {
+// A haul that succeeds having moved nothing found nothing to do. It is counted
+// as idle so that done means work. How long it took says nothing: a haul
+// between close chests moves a full load in under two seconds.
+func metricOutcome(template, state string, moved int) string {
+	if state == Done && template == haulTemplate && moved == 0 {
 		return "idle"
 	}
 	return state
