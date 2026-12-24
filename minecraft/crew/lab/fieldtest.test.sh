@@ -53,6 +53,12 @@ done
 [[ $(route -277 -437 -420 -480 | tr '\n' ';') == "-277 -452;-291 -452;-291 -438;-303 -438;-303 -498;-420 -498;" ]] || fail "courses to trees route: $(route -277 -437 -420 -480 | tr '\n' ';')"
 [[ $(route 220 -460 253 -640 | tr '\n' ';') == "220 -452;199 -452;199 -560;199 -652;253 -652;" ]] || fail "grounds to works route: $(route 220 -460 253 -640 | tr '\n' ';')"
 
+others='pod/a-minecraft-fwb-prd-minecraft-bedrock-0
+pod/a-proving-grounds-prd-minecraft-bedrock-0'
+[[ -z $(lab_pod <<<"$others") ]] || fail "a server that is not the crew lab was picked: $(lab_pod <<<"$others")"
+[[ $(lab_pod <<<"$others
+pod/z-crew-lab-prd-minecraft-bedrock-0") == "z-crew-lab-prd-minecraft-bedrock-0" ]] || fail "crew lab pod not picked"
+
 script="$here/fieldtest.sh"
 code=0; "$script" --bogus >/dev/null 2>&1 || code=$?
 ((code == 2)) || fail "unknown option exits $code, want 2"
