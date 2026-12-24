@@ -277,6 +277,11 @@ func (t *track) advance(o observation, now time.Time) []Event {
 	}
 	if o.curID != "" {
 		t.tasks.add(o.curID, false)
+		// An id that runs again, as a redelivered one does after a unit
+		// restart, has a second end to report.
+		if o.curID != t.taskID && !listedAsEnded(o.recent, o.curID) {
+			t.tasks.reopen(o.curID)
+		}
 	}
 	if o.curID != t.taskID {
 		if o.curID != "" {
@@ -341,6 +346,14 @@ func terminal(state string) bool {
 	return state == "done" || state == "failed" || state == "cancelled"
 }
 
+// reopen forgets that a task's end was reported.
+func (m *taskMemory) reopen(id string) { m.done[id] = false }
+
+// listedAsEnded reports whether the recent list holds a final state for id.
+func listedAsEnded(recent []recentTask, id string) bool {
+	return slices.ContainsFunc(recent, func(r recentTask) bool { return r.ID == id && terminal(r.State) })
+}
+
 // finishedSince reports the tasks that finished since the last poll, oldest
 // first, including any that started and ended between two polls and so were
 // never seen as current. left is the task that stopped being current.
@@ -370,6 +383,9 @@ func (t *track) finishedSince(recent []recentTask, left string, now time.Time) (
 	// Oldest first into the memory too, so what it forgets is the oldest.
 	for _, r := range slices.Backward(recent) {
 		t.tasks.add(r.ID, terminal(r.State))
+		if !terminal(r.State) && !listedAsEnded(recent, r.ID) {
+			t.tasks.reopen(r.ID)
+		}
 	}
 	t.recentSeeded = true
 	for _, r := range slices.Backward(fresh) {

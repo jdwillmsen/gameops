@@ -157,3 +157,24 @@ func TestAFullListOfWaitingWorkIsNotReportedAsMissed(t *testing.T) {
 		t.Errorf("got %v", got)
 	}
 }
+
+func TestARedeliveredTaskHasItsSecondEndReported(t *testing.T) {
+	for name, rerun := range map[string]func(*track) []string{
+		"seen running": func(tr *track) []string { return poll(tr, 1003, "a") },
+		"seen queued": func(tr *track) []string {
+			return poll(tr, 1003, "", recentTask{ID: "a", State: "queued"})
+		},
+	} {
+		var tr track
+		poll(&tr, 1000, "")
+		poll(&tr, 1001, "a")
+		poll(&tr, 1002, "")
+		rerun(&tr)
+		if got := poll(&tr, 1004, "", ended("a", "done", 1004)); !same(got, []string{"task_done a"}) {
+			t.Errorf("%s: %v", name, got)
+		}
+		if got := poll(&tr, 1005, "", ended("a", "done", 1004)); len(got) != 0 {
+			t.Errorf("%s: counted twice: %v", name, got)
+		}
+	}
+}
