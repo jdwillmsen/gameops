@@ -194,9 +194,9 @@ func (w *Withdraw) start(a Actuator) outcome {
 	name, known := w.world.Block(w.chest)
 	if !known {
 		// An unknown target is usually a chunk that has not arrived yet, as
-		// on a cold join, not a missing chest; it is waited for briefly and
-		// only given up once the wait says the chunk is not coming.
-		if ph.waited++; ph.waited >= waitTicks {
+		// on a cold join, not a missing chest; it is only given up once the
+		// wait says the chunk is not coming.
+		if ph.waited++; ph.waited >= chunkWaitTicks {
 			return w.failed(a, ErrChestChunkNotLoaded)
 		}
 		return w.idle(a)

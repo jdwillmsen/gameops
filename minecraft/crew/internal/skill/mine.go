@@ -51,6 +51,7 @@ const (
 	mBreak
 	mPickup
 	mSeek
+	mAwait
 )
 
 // maxSeekRounds is how many times in a row a seeking Mine may look further
@@ -78,6 +79,8 @@ type Mine struct {
 	skip      map[protocol.BlockPos]bool
 	walkFails int
 	nav       *navigator
+	// Ticks spent waiting for chunks since the last block broke.
+	chunkWait int
 
 	// hold keeps the unit where it stands: only blocks already in reach are
 	// broken, drops are left, and progress is not judged. Fell uses it from a
@@ -264,6 +267,8 @@ func (m *Mine) Step(ctx context.Context, a Actuator) (Status, error) {
 			o = m.pickupStep(a, have, p)
 		case mSeek:
 			o = m.seekStep(ctx, a)
+		case mAwait:
+			o = m.awaitStep(a)
 		}
 		if !o.again {
 			return o.st, o.err
@@ -353,6 +358,11 @@ func (m *Mine) find(a Actuator, p act.Pose) outcome {
 // noReach is what a Mine does when no block of its kind can be reached from
 // where it stands: fail, or, when it was given a search box, look further.
 func (m *Mine) noReach(a Actuator, p act.Pose) outcome {
+	// A unit that has just joined has not been told about the ground around it.
+	if !m.hold && m.unloaded(p) {
+		m.phase, m.nav = mAwait, nil
+		return next
+	}
 	if m.seek == nil || m.hold || m.seek.rounds >= maxSeekRounds {
 		return m.failed(a, m.noSource())
 	}
@@ -442,7 +452,7 @@ func (m *Mine) standCell(b protocol.BlockPos, from mgl32.Vec3) (protocol.BlockPo
 func (m *Mine) breakStep(a Actuator, snap belief.Snapshot, p act.Pose) outcome {
 	if name, known := m.world.Block(m.target); known && name != m.block {
 		m.sessionOpen = false
-		m.lastBreak = m.waited
+		m.lastBreak, m.chunkWait = m.waited, 0
 		if m.breakStarted {
 			m.cut = append(m.cut, m.target)
 			if m.seek != nil {

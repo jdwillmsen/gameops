@@ -167,7 +167,15 @@ func (d *Deposit) failed(a Actuator, err error) outcome {
 }
 
 func (d *Deposit) start(a Actuator) outcome {
-	if name, known := d.world.Block(d.chest); !known || (name != "chest" && name != "trapped_chest") {
+	name, known := d.world.Block(d.chest)
+	if !known {
+		if d.waited++; d.waited >= chunkWaitTicks {
+			return d.failed(a, ErrChestChunkNotLoaded)
+		}
+		return d.idle(a)
+	}
+	d.waited = 0
+	if name != "chest" && name != "trapped_chest" {
 		return d.failed(a, errors.New("no chest at the target"))
 	}
 	p := a.Pose()

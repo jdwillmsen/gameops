@@ -302,12 +302,12 @@ func TestWithdrawGivesUpWhenTheChestsChunkNeverArrives(t *testing.T) {
 	delete(w, srcA)
 	r := haulRig(t, w)
 	s := NewWithdrawChest(w, r.self, srcA, map[string]int{"cobblestone": 16})
-	st, err := r.run(s, waitTicks+100)
+	st, err := r.run(s, chunkWaitTicks+100)
 	if st != Failed || !errors.Is(err, ErrChestChunkNotLoaded) {
 		t.Fatalf("status %v, err %v", st, err)
 	}
-	if r.ticks < waitTicks-1 || r.ticks > waitTicks {
-		t.Errorf("gave up after %d ticks, want the %d-tick bound held", r.ticks, waitTicks)
+	if r.ticks < chunkWaitTicks-1 || r.ticks > chunkWaitTicks {
+		t.Errorf("gave up after %d ticks, want the %d-tick bound held", r.ticks, chunkWaitTicks)
 	}
 	if open, _, _ := r.Container(); open || !r.chestClosed {
 		t.Error("a chest was left open")
