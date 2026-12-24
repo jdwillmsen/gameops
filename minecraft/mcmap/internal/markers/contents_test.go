@@ -76,6 +76,28 @@ func TestOpenReadsBothHalvesOfALargeChest(t *testing.T) {
 	}
 }
 
+// The game numbers a large chest's slots from the half it calls the lead,
+// wherever that half stands.
+func TestOpenPutsTheLeadHalfFirst(t *testing.T) {
+	for name, lead := range map[string]int32{"the half nearer the origin": 2, "the farther half": 3} {
+		half := func(x, other int32, item string) map[string]any {
+			m := chestAt(x, 64, 2, map[string]any{"pairx": other, "pairz": int32(2), "Items": holding(stackIn(item, 0)), "pairlead": uint8(0)})
+			if x == lead {
+				m["pairlead"] = uint8(1)
+			}
+			return m
+		}
+		r := contentsReader(t, blockEntities(t, 0, 0, 0, half(2, 3, "apple"), half(3, 2, "bone")))
+		want := map[int32]string{2: "apple", 3: "bone"}[lead]
+		for _, x := range []int32{2, 3} {
+			got, err := r.Open(context.Background(), chunks.Overworld, x, 64, 2)
+			if err != nil || len(got.Items) != 2 || got.Items[0].Name != want || got.Items[0].Slot != 0 || got.Items[1].Slot != 27 {
+				t.Errorf("%s leads, asked at %d: %+v, %v", name, x, got, err)
+			}
+		}
+	}
+}
+
 // A chest that names a partner which does not name it back, or one that is
 // not beside it, is read alone.
 func TestOpenTakesNoStrangerForTheOtherHalf(t *testing.T) {

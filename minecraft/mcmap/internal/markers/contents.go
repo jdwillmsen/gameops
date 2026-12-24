@@ -40,8 +40,8 @@ type Contents struct {
 	At   *time.Time `json:"asOf,omitempty"`
 	Kind string     `json:"kind"`
 	Name string     `json:"name,omitempty"`
-	// Slots is 27, or 54 for a large chest, whose second half's stacks
-	// are numbered from 27.
+	// Slots is 27, or 54 for a large chest, whose slots are numbered as
+	// the game numbers them: the half it calls the lead is 0 to 26.
 	Slots int `json:"slots"`
 	// Unopened is a generated container nobody has opened: the game has
 	// not decided what is in it.
@@ -110,6 +110,7 @@ type entity struct {
 	id, name         string
 	pairX, pairZ     int32
 	paired, unopened bool
+	lead             bool
 }
 
 var containerKinds = map[string]string{"Chest": "chest", "Barrel": "barrel", "ShulkerBox": "shulker"}
@@ -146,7 +147,11 @@ func (r *Reader) Open(ctx context.Context, dim chunks.Dimension, x, y, z int32) 
 			return Contents{}, err
 		case other.id == "Chest" && other.paired && other.pairX == x && other.pairZ == z:
 			halves = append(halves, other)
-			if first.pairX < x || (first.pairX == x && first.pairZ < z) {
+			// Where the record does not say which half leads, the one
+			// nearer the origin of the axes is put first, so that either
+			// half asked about answers alike.
+			nearer := first.pairX < x || (first.pairX == x && first.pairZ < z)
+			if other.lead && !first.lead || other.lead == first.lead && nearer {
 				halves[0], halves[1] = halves[1], halves[0]
 			}
 		}
@@ -222,6 +227,9 @@ func findContainer(ctx context.Context, db *leveldb.DB, dim chunks.Dimension, x,
 				e.pairX, hasPX = intOf(tag, payload)
 			case "pairz":
 				e.pairZ, hasPZ = intOf(tag, payload)
+			case "pairlead":
+				lead, _ := intOf(tag, payload)
+				e.lead = lead != 0
 			case "LootTable":
 				e.unopened = true
 			case "CustomName":
