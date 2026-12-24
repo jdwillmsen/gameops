@@ -12,7 +12,7 @@ import (
 // not discarded for stand-in boxes.
 func TestEntityTableFromBeforeArmourLoadsButIsNotComplete(t *testing.T) {
 	dir := t.TempDir()
-	a := &Atlas{png: []byte("p"), table: Table{Version: tableVersion}, itemPNG: []byte("i"), items: ItemTable{},
+	a := &Atlas{png: []byte("p"), table: Table{Version: tableVersion, Revision: tableRevision}, itemPNG: []byte("i"), items: ItemTable{},
 		entPNG: []byte("e"), entities: EntityTable{Version: 1, Width: 1, Height: 1, Models: map[string]EntityModel{"minecraft:x": {Height: 1}}}}
 	if err := a.Save(dir); err != nil {
 		t.Fatal(err)

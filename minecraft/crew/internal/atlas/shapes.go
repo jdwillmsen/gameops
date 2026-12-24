@@ -88,6 +88,10 @@ var materialDefaults = map[string]string{
 }
 
 // blockAliases maps names the pack still uses to the names the server sends.
+// growthCrops list their growth stages, in order, as one texture key's
+// variations.
+var growthCrops = map[string]bool{"wheat": true, "carrots": true, "potatoes": true, "beetroot": true, "nether_wart": true}
+
 var blockAliases = map[string]string{
 	"grass":      "grass_block",
 	"grass_path": "dirt_path",
