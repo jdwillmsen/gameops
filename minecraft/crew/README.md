@@ -1078,6 +1078,10 @@ creative mode or be given a `materials` chest (below), or the task fails (a
  "at": {"x": 0, "y": 64, "z": 0}, "rotation": 90, "dry_run": false}
 ```
 
+The chest holds items, which are not always named as the block a blueprint
+lists: `unpowered_comparator` is a `comparator`, `unpowered_repeater` a
+`repeater`, `redstone_wire` is `redstone`, and crops are their seeds.
+
 A `builder` that is not in creative mode builds from a chest instead: add
 `"materials": {"x": 0, "y": 64, "z": 0}`, a chest outside the footprint. The
 unit takes only what the cells still need, goes back for more when a load runs

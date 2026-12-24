@@ -229,7 +229,7 @@ func (b *Build) planCells(a Actuator) outcome {
 			b.rep.AlreadyCorrect++
 		case len(c.States) > 0 && !canRead:
 			bump(&b.rep.SkippedState, c.Block)
-		case items[c.Block] == 0:
+		case items[blueprint.Item(c.Block)] == 0:
 			bump(&b.rep.SkippedItem, c.Block)
 		case !clickDerivable(c.States):
 			r, ok := tableRecipe(c)
@@ -271,7 +271,7 @@ func (b *Build) holdable() error {
 	}
 	kinds := map[string]bool{}
 	for _, i := range b.queue {
-		kinds[b.spec.Cells[i].Block] = true
+		kinds[blueprint.Item(b.spec.Cells[i].Block)] = true
 	}
 	free := hotbarSlots
 	for _, it := range b.self().Inventory {
@@ -288,18 +288,18 @@ func (b *Build) holdable() error {
 // supply fetches what the cells still to do need beyond what is carried. A
 // load bigger than the inventory is taken in trips.
 func (b *Build) supply(a Actuator) outcome {
-	block := b.cell().Block
+	item := blueprint.Item(b.cell().Block)
 	if b.fetch == nil {
 		world, ok := b.world.(ChestWorld)
 		if !ok {
 			return outcome{st: Failed, err: errors.New("the world cannot open a chest")}
 		}
-		want := map[string]int{block: 1}
+		want := map[string]int{item: 1}
 		for _, i := range b.queue {
-			want[b.spec.Cells[i].Block]++
+			want[blueprint.Item(b.spec.Cells[i].Block)]++
 		}
 		for _, i := range b.deferred {
-			want[b.spec.Cells[i].Block]++
+			want[blueprint.Item(b.spec.Cells[i].Block)]++
 		}
 		s := b.self()
 		for name := range want {
@@ -319,11 +319,11 @@ func (b *Build) supply(a Actuator) outcome {
 		full = w.Full()
 	}
 	b.fetch = nil
-	if count(b.self(), block) == 0 {
+	if count(b.self(), item) == 0 {
 		if full {
-			return outcome{st: Failed, err: fmt.Errorf("no room in the inventory for %s", block)}
+			return outcome{st: Failed, err: fmt.Errorf("no room in the inventory for %s", item)}
 		}
-		return outcome{st: Failed, err: fmt.Errorf("the materials chest has no %s", block)}
+		return outcome{st: Failed, err: fmt.Errorf("the materials chest has no %s", item)}
 	}
 	// The trip left the unit at the chest, so the cell is approached afresh.
 	b.nav, b.approached, b.stage = nil, false, bsRead
@@ -466,7 +466,7 @@ func (b *Build) read() outcome {
 		b.rep.AlreadyCorrect++
 		b.stage = bsPick
 	case known && (name == "air" || name == "water" || name == "flowing_water"):
-		if b.survival() && count(b.self(), c.Block) == 0 {
+		if b.survival() && count(b.self(), blueprint.Item(c.Block)) == 0 {
 			b.stage = bsSupply
 		} else {
 			b.stage = bsStepOff
@@ -569,7 +569,7 @@ func (b *Build) placeCell(a Actuator) outcome {
 		return b.clickCell(a, c, r)
 	}
 	if b.place == nil {
-		b.place = NewPlaceBlock(b.world, b.self, c.Pos, c.Block, WithLogger(b.log))
+		b.place = newPlaceAs(b.world, b.self, c.Pos, blueprint.Item(c.Block), c.Block, WithLogger(b.log))
 	}
 	st, err := b.place.Step(context.Background(), a)
 	switch st {

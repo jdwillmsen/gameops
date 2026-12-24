@@ -29,6 +29,7 @@ const (
 	idGlass       = 21
 	idTorch       = 22
 	idSapling     = 41
+	idComparator  = 42
 	chestHash     = 3162850062
 	blockHash     = 777
 )
@@ -43,6 +44,9 @@ var itemTable = []protocol.ItemEntry{
 	{Name: "minecraft:glass", RuntimeID: idGlass},
 	{Name: "minecraft:torch", RuntimeID: idTorch},
 	{Name: "minecraft:oak_sapling", RuntimeID: idSapling},
+	{Name: "minecraft:comparator", RuntimeID: idComparator},
+	// The server lists the block too, as an item no chest can hold.
+	{Name: "minecraft:unpowered_comparator", RuntimeID: 43},
 	{Name: "minecraft:wooden_pickaxe", RuntimeID: idWoodenPick},
 	{Name: "minecraft:iron_axe", RuntimeID: idAxe},
 	{Name: "minecraft:wooden_sword", RuntimeID: 300},
@@ -658,7 +662,7 @@ func (r *rig) onClick(p *packet.InventoryTransaction) {
 // click out of reach or a held stack that is not the one named.
 func (r *rig) onPlace(u *protocol.UseItemTransactionData) {
 	r.placeClicks++
-	blocks := map[int32]string{idDirt: "dirt", idCobblestone: "cobblestone", idOakPlanks: "oak_planks", idGlass: "glass", idTorch: "torch", idSapling: "oak_sapling"}
+	blocks := map[int32]string{idDirt: "dirt", idCobblestone: "cobblestone", idOakPlanks: "oak_planks", idGlass: "glass", idTorch: "torch", idSapling: "oak_sapling", idComparator: "unpowered_comparator"}
 	for name, id := range extraBlocks {
 		blocks[id] = name
 	}

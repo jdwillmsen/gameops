@@ -84,3 +84,19 @@ func TestBuildRefusesMoreKindsThanAFullHotbarCanTake(t *testing.T) {
 		t.Errorf("clicked %d times and opened the chest %d times", r.placeClicks, r.opens)
 	}
 }
+
+func TestBuildTakesTheItemThatPlacesTheBlockFromTheChest(t *testing.T) {
+	w := flatWorld(14)
+	w[chestPos] = "chest"
+	r := newRig(t, w, feetAt(1, 1, 1))
+	r.chest[0] = slotStack{idComparator, 3, 501}
+	at := protocol.BlockPos{8, 1, 9}
+	chest := chestPos
+	b := NewBuild(w, r.self, BuildSpec{Cells: []BuildCell{{Pos: at, Block: "unpowered_comparator"}}, Materials: &chest})
+	if st, err := r.run(b, 4000); st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if w[at] != "unpowered_comparator" || b.Report().Placed != 1 || r.chest[0].count != 2 {
+		t.Errorf("block %q, report %+v, %d left in the chest", w[at], b.Report(), r.chest[0].count)
+	}
+}
