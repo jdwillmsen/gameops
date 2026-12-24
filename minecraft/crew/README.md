@@ -1558,6 +1558,25 @@ sample's check follows that proven path while keeping two repeaters as placed
 examples for the day a server update fixes console placement. The validator
 warns whenever a palette contains a repeater.
 
+#### Library and gallery
+
+| Kind | Blueprints |
+|---|---|
+| house | `small_house`, `starter_hut`, `cottage`, `two_storey_house`, `villa_garden`, `watchtower`, `longhouse` |
+| redstone | `piston_door`, `hidden_staircase`, `auto_crop_farm`, `item_sorter`, `lamp_clock`, `auto_smelter`, `redstone_sample` |
+| farm | `wheat_field`, `carrot_field`, `sugar_cane`, `pumpkin_melon`, `animal_pen`, `farm_plot` |
+| infrastructure | `bridge`, `wall_gate`, `road_lamps`, `lighthouse` |
+
+A unit can place every cell of `starter_hut`, `wall_gate` and `farm_plot`
+(the plot is fenced dirt: tilling and planting are not builds).
+
+`lab/courses.sh <lab> gallery` stamps them all north of the courses field,
+x -294..-159, z -700..-565, one numbered pad each in name order.
+`lab/redstone-check.sh <lab>` then drives each redstone circuit and exits
+non-zero when one fails. Run it against a freshly built gallery: a check leaves
+items in the chests. `stock` in a blueprint is what a circuit holds from the
+start, and `items` in a check is what the check feeds it.
+
 ### Operator overlay
 
 The page draws a game-style overlay from `/v1/state`, polled once a second:

@@ -52,7 +52,7 @@ func TestBlueprintStampsAllRotations(t *testing.T) {
 				for _, cmd := range b.cmds {
 					f := strings.Fields(cmd)
 					switch f[0] {
-					case "fill", "setblock", "testforblock":
+					case "fill", "setblock", "testforblock", "replaceitem":
 					default:
 						t.Errorf("rotation %d: unexpected command %q", rot, cmd)
 						continue
@@ -62,7 +62,11 @@ func TestBlueprintStampsAllRotations(t *testing.T) {
 					}
 					var coords [][3]int
 					var x, y, z int
-					mustScan(t, cmd, f[1:4], &x, &y, &z)
+					first := 1
+					if f[0] == "replaceitem" {
+						first = 2
+					}
+					mustScan(t, cmd, f[first:first+3], &x, &y, &z)
 					coords = append(coords, [3]int{x, y, z})
 					if f[0] == "fill" {
 						var x1, y1, z1 int

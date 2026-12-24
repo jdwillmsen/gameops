@@ -29,15 +29,12 @@ func blueprintCommands(bp *blueprint.Blueprint, ox, oz, rotation int) ([]box, bu
 	w, d := bp.Footprint(rotation)
 	area := box{ox, oz, ox + w - 1, oz + d - 1}
 	b.fill(area.x0, ground+1, area.z0, area.x1, ground+bp.Size.Y, area.z1, "air")
-	for _, c := range bp.Cells(rotation) {
-		name := c.Block.Name
-		if name == "door" || strings.HasSuffix(name, "_door") || name == "redstone_wire" {
-			b.raw("setblock %d %d %d %s%s", ox+c.Pos.X, ground+c.Pos.Y+1, oz+c.Pos.Z, name, formatStates(c.Block.States))
-			continue
-		}
-		b.raw("fill %d %d %d %d %d %d %s%s", ox+c.Pos.X, ground+c.Pos.Y+1, oz+c.Pos.Z, ox+c.Pos.X, ground+c.Pos.Y+1, oz+c.Pos.Z, name, formatStates(c.Block.States))
-	}
+	stampCells(&b, bp, ox, oz, rotation)
 	for _, check := range bp.Checks {
+		for _, l := range check.Items {
+			x, z := blueprint.Rotate(l.At.X, l.At.Z, bp.Size.X, bp.Size.Z, rotation)
+			b.raw("%s", loadCommand(ox+x, ground+l.At.Y+1, oz+z, l))
+		}
 		x, z := blueprint.Rotate(check.Set.X, check.Set.Z, bp.Size.X, bp.Size.Z, rotation)
 		block := check.Block
 		b.raw("setblock %d %d %d %s%s", ox+x, ground+check.Set.Y+1, oz+z, block.Name, formatStates(blueprint.RotateStates(block.States, rotation)))
@@ -49,6 +46,27 @@ func blueprintCommands(bp *blueprint.Blueprint, ox, oz, rotation int) ([]box, bu
 		b.raw("testforblock %d %d %d %s%s", ox+x, ground+check.Expect.Y+1, oz+z, check.Expected.Name, formatStates(blueprint.RotateStates(check.Expected.States, rotation)))
 	}
 	return tickingAreas(area), b
+}
+
+// stampCells places the blueprint's blocks and stock on open ground, its minimum corner
+// at ox, oz. The space must already be clear.
+func stampCells(b *builder, bp *blueprint.Blueprint, ox, oz, rotation int) {
+	for _, c := range bp.Cells(rotation) {
+		name := c.Block.Name
+		if name == "door" || strings.HasSuffix(name, "_door") || name == "redstone_wire" {
+			b.raw("setblock %d %d %d %s%s", ox+c.Pos.X, ground+c.Pos.Y+1, oz+c.Pos.Z, name, formatStates(c.Block.States))
+			continue
+		}
+		b.raw("fill %d %d %d %d %d %d %s%s", ox+c.Pos.X, ground+c.Pos.Y+1, oz+c.Pos.Z, ox+c.Pos.X, ground+c.Pos.Y+1, oz+c.Pos.Z, name, formatStates(c.Block.States))
+	}
+	for _, l := range bp.Stock {
+		x, z := blueprint.Rotate(l.At.X, l.At.Z, bp.Size.X, bp.Size.Z, rotation)
+		b.raw("%s", loadCommand(ox+x, ground+l.At.Y+1, oz+z, l))
+	}
+}
+
+func loadCommand(x, y, z int, l blueprint.Stack) string {
+	return fmt.Sprintf("replaceitem block %d %d %d slot.container %d %s %d", x, y, z, l.Slot, l.Item, l.Count)
 }
 
 func formatStates(states map[string]any) string {

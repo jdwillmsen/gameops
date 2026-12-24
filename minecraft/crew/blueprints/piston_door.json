@@ -1,0 +1,123 @@
+{
+  "name": "piston_door",
+  "kind": "redstone",
+  "size": {
+    "x": 8,
+    "y": 4,
+    "z": 6
+  },
+  "palette": [
+    {
+      "name": "air"
+    },
+    {
+      "name": "smooth_stone"
+    },
+    {
+      "name": "stone_bricks"
+    },
+    {
+      "name": "sticky_piston",
+      "states": {
+        "facing_direction": 4
+      }
+    },
+    {
+      "name": "quartz_block"
+    },
+    {
+      "name": "sticky_piston",
+      "states": {
+        "facing_direction": 5
+      }
+    },
+    {
+      "name": "redstone_wire"
+    },
+    {
+      "name": "lever",
+      "states": {
+        "lever_direction": "up_north_south",
+        "open_bit": false
+      }
+    }
+  ],
+  "layers": [
+    "111111111111111111111111111111111111111111111111",
+    "000000000000000023400452020000200666666000070000",
+    "000000000000000023400452060000600000000000000000",
+    "000000000000000022222222000000000000000000000000"
+  ],
+  "materials": [
+    {
+      "item": "lever",
+      "count": 1
+    },
+    {
+      "item": "quartz_block",
+      "count": 4
+    },
+    {
+      "item": "redstone_wire",
+      "count": 8
+    },
+    {
+      "item": "smooth_stone",
+      "count": 48
+    },
+    {
+      "item": "sticky_piston",
+      "count": 4
+    },
+    {
+      "item": "stone_bricks",
+      "count": 14
+    }
+  ],
+  "checks": [
+    {
+      "set": {
+        "x": 3,
+        "y": 1,
+        "z": 5
+      },
+      "block": {
+        "name": "lever",
+        "states": {
+          "lever_direction": "up_north_south",
+          "open_bit": true
+        }
+      },
+      "expect": {
+        "x": 3,
+        "y": 1,
+        "z": 2
+      },
+      "expected": {
+        "name": "quartz_block"
+      }
+    },
+    {
+      "set": {
+        "x": 3,
+        "y": 1,
+        "z": 5
+      },
+      "block": {
+        "name": "lever",
+        "states": {
+          "lever_direction": "up_north_south",
+          "open_bit": true
+        }
+      },
+      "expect": {
+        "x": 4,
+        "y": 2,
+        "z": 2
+      },
+      "expected": {
+        "name": "quartz_block"
+      }
+    }
+  ]
+}

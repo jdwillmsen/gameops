@@ -1,0 +1,241 @@
+{
+  "name": "item_sorter",
+  "kind": "redstone",
+  "size": {
+    "x": 6,
+    "y": 5,
+    "z": 3
+  },
+  "palette": [
+    {
+      "name": "air"
+    },
+    {
+      "name": "smooth_stone"
+    },
+    {
+      "name": "redstone_lamp"
+    },
+    {
+      "name": "unpowered_comparator",
+      "states": {
+        "minecraft:cardinal_direction": "east",
+        "output_lit_bit": false,
+        "output_subtract_bit": false
+      }
+    },
+    {
+      "name": "chest",
+      "states": {
+        "minecraft:cardinal_direction": "south"
+      }
+    },
+    {
+      "name": "hopper",
+      "states": {
+        "facing_direction": 0,
+        "toggle_bit": false
+      }
+    },
+    {
+      "name": "redstone_torch",
+      "states": {
+        "torch_facing_direction": "south"
+      }
+    },
+    {
+      "name": "stone_bricks"
+    },
+    {
+      "name": "hopper",
+      "states": {
+        "facing_direction": 4,
+        "toggle_bit": false
+      }
+    },
+    {
+      "name": "unpowered_comparator",
+      "states": {
+        "minecraft:cardinal_direction": "north",
+        "output_lit_bit": false,
+        "output_subtract_bit": false
+      }
+    },
+    {
+      "name": "redstone_wire"
+    },
+    {
+      "name": "hopper",
+      "states": {
+        "facing_direction": 5,
+        "toggle_bit": false
+      }
+    },
+    {
+      "name": "unpowered_comparator",
+      "states": {
+        "minecraft:cardinal_direction": "west",
+        "output_lit_bit": false,
+        "output_subtract_bit": false
+      }
+    }
+  ],
+  "layers": [
+    "111111111111111111",
+    "234000000000000000",
+    "005600007700007700",
+    "008070009A0000AA00",
+    "00B4C2000000000000"
+  ],
+  "materials": [
+    {
+      "item": "chest",
+      "count": 2
+    },
+    {
+      "item": "hopper",
+      "count": 3
+    },
+    {
+      "item": "redstone_lamp",
+      "count": 2
+    },
+    {
+      "item": "redstone_torch",
+      "count": 1
+    },
+    {
+      "item": "redstone_wire",
+      "count": 3
+    },
+    {
+      "item": "smooth_stone",
+      "count": 18
+    },
+    {
+      "item": "stone_bricks",
+      "count": 5
+    },
+    {
+      "item": "unpowered_comparator",
+      "count": 3
+    }
+  ],
+  "stock": [
+    {
+      "at": {
+        "x": 2,
+        "y": 3,
+        "z": 0
+      },
+      "item": "cobblestone",
+      "count": 41
+    },
+    {
+      "at": {
+        "x": 2,
+        "y": 3,
+        "z": 0
+      },
+      "item": "cobblestone",
+      "count": 1,
+      "slot": 1
+    },
+    {
+      "at": {
+        "x": 2,
+        "y": 3,
+        "z": 0
+      },
+      "item": "cobblestone",
+      "count": 1,
+      "slot": 2
+    },
+    {
+      "at": {
+        "x": 2,
+        "y": 3,
+        "z": 0
+      },
+      "item": "cobblestone",
+      "count": 1,
+      "slot": 3
+    },
+    {
+      "at": {
+        "x": 2,
+        "y": 3,
+        "z": 0
+      },
+      "item": "cobblestone",
+      "count": 1,
+      "slot": 4
+    }
+  ],
+  "checks": [
+    {
+      "set": {
+        "x": 2,
+        "y": 1,
+        "z": 0
+      },
+      "block": {
+        "name": "chest",
+        "states": {
+          "minecraft:cardinal_direction": "south"
+        }
+      },
+      "expect": {
+        "x": 5,
+        "y": 4,
+        "z": 0
+      },
+      "expected": {
+        "name": "lit_redstone_lamp"
+      },
+      "items": [
+        {
+          "at": {
+            "x": 2,
+            "y": 4,
+            "z": 0
+          },
+          "item": "dirt",
+          "count": 4
+        }
+      ]
+    },
+    {
+      "set": {
+        "x": 2,
+        "y": 1,
+        "z": 0
+      },
+      "block": {
+        "name": "chest",
+        "states": {
+          "minecraft:cardinal_direction": "south"
+        }
+      },
+      "expect": {
+        "x": 0,
+        "y": 1,
+        "z": 0
+      },
+      "expected": {
+        "name": "lit_redstone_lamp"
+      },
+      "items": [
+        {
+          "at": {
+            "x": 2,
+            "y": 4,
+            "z": 0
+          },
+          "item": "cobblestone",
+          "count": 16
+        }
+      ]
+    }
+  ]
+}

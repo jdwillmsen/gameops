@@ -1,0 +1,58 @@
+{
+  "name": "farm_plot",
+  "kind": "farm",
+  "size": {
+    "x": 9,
+    "y": 2,
+    "z": 9
+  },
+  "palette": [
+    {
+      "name": "air"
+    },
+    {
+      "name": "oak_fence"
+    },
+    {
+      "name": "dirt"
+    },
+    {
+      "name": "composter"
+    },
+    {
+      "name": "chest"
+    },
+    {
+      "name": "torch",
+      "states": {
+        "torch_facing_direction": "top"
+      }
+    }
+  ],
+  "layers": [
+    "111101111100000001102222201102222201102222201102222201102222201130000041111111111",
+    "500000005000000000000000000000000000000000000000000000000000000000000000500000005"
+  ],
+  "materials": [
+    {
+      "item": "chest",
+      "count": 1
+    },
+    {
+      "item": "composter",
+      "count": 1
+    },
+    {
+      "item": "dirt",
+      "count": 25
+    },
+    {
+      "item": "oak_fence",
+      "count": 31
+    },
+    {
+      "item": "torch",
+      "count": 4
+    }
+  ]
+}

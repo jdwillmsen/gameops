@@ -29,7 +29,18 @@ type Material struct {
 	Item  string `json:"item"`
 	Count int    `json:"count"`
 }
+
+// Stack is a stack put into a container before a check, for circuits that
+// move items.
+type Stack struct {
+	At    Position `json:"at"`
+	Item  string   `json:"item"`
+	Count int      `json:"count"`
+	Slot  int      `json:"slot,omitempty"`
+}
+
 type Check struct {
+	Items    []Stack  `json:"items,omitempty"`
 	Set      Position `json:"set"`
 	Block    Block    `json:"block"`
 	Expect   Position `json:"expect"`
@@ -44,7 +55,10 @@ type Blueprint struct {
 	Layers     []string   `json:"layers"`
 	BuildOrder []Position `json:"build_order,omitempty"`
 	Materials  []Material `json:"materials"`
-	Checks     []Check    `json:"checks,omitempty"`
+	// Stock is put into containers after the blocks: a circuit's own
+	// supplies, which block placement alone cannot give it.
+	Stock  []Stack `json:"stock,omitempty"`
+	Checks []Check `json:"checks,omitempty"`
 }
 
 const alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_"
@@ -198,6 +212,9 @@ func (b *Blueprint) Validate() error {
 			}
 		}
 	}
+	if err := b.validateStacks(b.Stock); err != nil {
+		return err
+	}
 	if len(b.Checks) > 0 && b.Kind != "redstone" {
 		return fmt.Errorf("checks are only valid for redstone blueprints")
 	}
@@ -207,8 +224,23 @@ func (b *Blueprint) Validate() error {
 				return fmt.Errorf("check position %v is outside size", p)
 			}
 		}
+		if err := b.validateStacks(c.Items); err != nil {
+			return err
+		}
 		if c.Block.Name == "" || c.Expected.Name == "" {
 			return fmt.Errorf("checks require set and expected block names")
+		}
+	}
+	return nil
+}
+
+func (b *Blueprint) validateStacks(stacks []Stack) error {
+	for _, l := range stacks {
+		if l.At.X < 0 || l.At.X >= b.Size.X || l.At.Y < 0 || l.At.Y >= b.Size.Y || l.At.Z < 0 || l.At.Z >= b.Size.Z {
+			return fmt.Errorf("stack position %v is outside size", l.At)
+		}
+		if l.Item == "" || l.Count < 1 || l.Count > 64 || l.Slot < 0 {
+			return fmt.Errorf("stacks require a name, a count of 1..64 and a slot")
 		}
 	}
 	return nil
