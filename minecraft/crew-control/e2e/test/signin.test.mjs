@@ -237,7 +237,7 @@ test('the appearance choice follows the signed-in operator', async () => {
     await pick('Text', '#1a1a1a');
     // The set already reads with the refused text colour, so the page turns light
     // and saves once before the last pick is in.
-    await page.waitForFunction(async () => (await (await fetch('/v1/appearance')).json()).appearance.colors.text === '#1a1a1a');
+    for (let i = 0; i < 50 && (await stored()).colors.text !== '#1a1a1a'; i++) await page.waitForTimeout(100);
     assert.equal(await theme(), 'light');
     assert.deepEqual((await stored()).colors, { bg: '#faf7f0', surface: '#ffffff', text: '#1a1a1a' });
     await page.evaluate(() => localStorage.clear());
