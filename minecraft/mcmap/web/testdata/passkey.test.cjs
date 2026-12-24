@@ -115,6 +115,19 @@ test('the Admin section is there for an admin only', async () => {
   assert.match(admin.el('admin-status').textContent, /live/);
 });
 
+test('an admin status the map refused is never shown as status rows', async () => {
+  for (const status of [403, 500]) {
+    const e = env({ answers: {
+      'GET api/me': json(200, { gamertag: 'Steve Builds', admin: true }),
+      'GET api/passkeys': json(200, []),
+      'GET api/admin/status': json(status, { error: 'forbidden' }),
+    } });
+    await e.win.mcmapPasskey.ready;
+    assert.doesNotMatch(e.el('admin-status').textContent, /error:/, String(status));
+    assert.match(e.el('admin-status').textContent, /map/, String(status));
+  }
+});
+
 test('a game-code login on the open page brings the account panel and the Admin section', async () => {
   let me = json(401, {});
   const e = env({ answers: {
