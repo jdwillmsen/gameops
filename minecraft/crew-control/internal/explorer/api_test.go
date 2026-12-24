@@ -4,9 +4,11 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -219,6 +221,50 @@ func TestTailPushesOnlyNewMatchingEvents(t *testing.T) {
 		return
 	}
 	t.Fatal("stream ended without an event")
+}
+
+// liveGate is a session that can end while a request is still open.
+type liveGate struct {
+	gate
+	out atomic.Bool
+}
+
+func (g *liveGate) Operator(r *http.Request) (auth.Operator, bool) {
+	if g.out.Load() {
+		return auth.Operator{}, false
+	}
+	return g.gate.Operator(r)
+}
+
+func TestTailEndsWithTheSession(t *testing.T) {
+	mem := events.NewMemory()
+	g := &liveGate{gate: gate{"owner"}}
+	a := NewAPI(StoreSource{mem}, NewMemoryViews(), g)
+	a.now = func() time.Time { return t0.Add(time.Hour) }
+	a.every = 10 * time.Millisecond
+	mux := http.NewServeMux()
+	a.Mount(mux)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/v1/explorer/tail", nil)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+
+	// The event is stored after the sign-out, so none of it may arrive.
+	g.out.Store(true)
+	put(t, mem, ev(0, "crew-03", "died", "crit", 5*time.Second, `{}`))
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatalf("the tail stayed open after sign-out: %v", err)
+	}
+	if strings.Contains(string(body), "data: ") {
+		t.Fatalf("events sent after sign-out: %s", body)
+	}
 }
 
 func TestTailCapAndBadAfter(t *testing.T) {

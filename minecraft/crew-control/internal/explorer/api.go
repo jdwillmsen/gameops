@@ -157,7 +157,9 @@ func (a *API) query(w http.ResponseWriter, r *http.Request) {
 
 // tail streams events stored after the head the client last saw, narrowed by
 // the same filter. It polls the source rather than hooking the writer, so it
-// works unchanged over any store.
+// works unchanged over any store. The session is checked again on every
+// poll, because a stream outlives the request check that let it in: it must
+// end when the operator signs out, lapses or is removed.
 func (a *API) tail(w http.ResponseWriter, r *http.Request) {
 	p, err := ParseParams(r.URL.Query())
 	if err != nil {
@@ -204,6 +206,9 @@ func (a *API) tail(w http.ResponseWriter, r *http.Request) {
 			fl.Flush()
 			quiet.Reset(keepAlive)
 		case <-tick.C:
+			if _, ok := a.gate.Operator(r); !ok {
+				return
+			}
 			batch, head, err := a.fresh(r.Context(), p.Filter, after)
 			if err != nil {
 				// A store hiccup is retried on the next tick; the stream

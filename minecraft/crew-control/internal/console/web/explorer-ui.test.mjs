@@ -29,12 +29,14 @@ function boot({ signedIn = true, events = [], total = events.length } = {}) {
   doc.activeElement = null;
   streams.length = 0;
   const calls = [];
+  const checks = [];
   const host = {
     statuses: new Map([['crew-01', { name: 'Ann' }]]),
     order: () => ['crew-01'],
     state: () => ({ view: 'events' }),
     operator: () => (signedIn ? { name: 'op' } : null),
     sync() {},
+    signOutIfOver() { checks.push(1); },
     api: async (method, path) => {
       calls.push(path);
       if (path.startsWith('/v1/explorer/views')) return { ok: true, status: 200, data: { views: [] } };
@@ -45,7 +47,7 @@ function boot({ signedIn = true, events = [], total = events.length } = {}) {
   const into = doc.createElement('main');
   doc.body.append(into);
   ui.mount(into);
-  return { ui, host, calls, into, root: into.children[0] };
+  return { ui, host, calls, checks, into, root: into.children[0] };
 }
 
 const heads = root => all(root, n => n.tag === 'th');
@@ -160,6 +162,28 @@ test('a dropped tail is reopened from the newest id seen', async () => {
   assert.equal(streams.length, 2);
   assert.match(streams[1].url, /after=5$/);
   assert.equal(bodyRows(root).length, 2);
+});
+
+test('a tail the server ended asks about the session, and sign-out stops the retry', async () => {
+  const { ui, host, checks } = boot({ events: [ev(1)] });
+  await settle();
+  host.signOutIfOver = async () => { checks.push(1); await null; host.operator = () => null; ui.onOperator(); };
+  streams[0].readyState = 0;
+  streams[0].onerror();
+  await settle();
+  assert.equal(checks.length, 1);
+  assert.equal(dom.timers.pending().length, 0);
+  assert.equal(streams.length, 1);
+});
+
+test('signing out closes the open tail', async () => {
+  const { ui, host } = boot({ events: [ev(1)] });
+  await settle();
+  host.operator = () => null;
+  ui.onOperator();
+  await settle();
+  assert.equal(streams.length, 1);
+  assert.equal(streams[0].readyState, 2);
 });
 
 test('signed out, the table shows the public feed and opens no tail', async () => {

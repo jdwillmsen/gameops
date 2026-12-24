@@ -22,7 +22,7 @@ const localInput = iso => {
   return new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
 };
 
-// host: { statuses, order(), state(), operator(), api(method, path, body), sync() }
+// host: { statuses, order(), state(), operator(), api(method, path, body), sync(), signOutIfOver() }
 export function initExplorer(host) {
   const root = h('section', { className: 'ex' });
   root.setAttribute('aria-label', 'Event explorer');
@@ -52,6 +52,7 @@ export function initExplorer(host) {
   async function load(more = false) {
     const my = ++token;
     if (!signedIn()) {
+      closeTail();
       const all = filterAndSort(publicRows, filter);
       total = all.length;
       rows = all.slice(0, ROW_CAP);
@@ -106,7 +107,14 @@ export function initExplorer(host) {
         head = Math.max(head, d.head || 0);
         incoming(d.events || []);
       },
-    }, { min: 2000, max: 2000, always: true });
+    }, {
+      min: 2000,
+      max: 2000,
+      always: true,
+      // The server ends a tail whose session is over; asking now closes it
+      // here too instead of retrying into a 401 every two seconds.
+      onError() { host.signOutIfOver(); },
+    });
   }
 
   function incoming(batch) {
