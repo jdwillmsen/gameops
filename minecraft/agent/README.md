@@ -264,7 +264,7 @@ point. That point is FWB's base, x=168 z=248, unless `-reference-x` and
 |---|---|
 | `temperate`, `cold`, `warm` | `properties.minecraft:climate_variant` |
 | `legacy` | a record with no `properties` compound at all |
-| `unrecorded` | a `properties` compound with no climate in it |
+| `unrecorded` | a `properties` compound with no climate in it, or a mooshroom with no `Variant` tag |
 | `red`, `brown` (mooshroom) | the integer `Variant` tag, 0 and 1 |
 
 `legacy` is kept apart from `temperate` on purpose. A record carrying no
@@ -274,6 +274,11 @@ together would hide how much of the herd the save never assigned a climate.
 Herds are located in the overworld only, because the reference point is an
 overworld position; a variant with animals elsewhere says how many were left
 out of its herds, so the count still agrees with the totals.
+
+A second section, "animal sound variants", counts
+`properties.minecraft:sound_variant` per identifier, with `legacy` and
+`unrecorded` as above for cows, pigs and chickens. It lists no herds and has no
+metric.
 
 ### Orphaned records
 

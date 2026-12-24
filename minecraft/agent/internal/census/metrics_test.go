@@ -211,7 +211,7 @@ func TestRenderMetricsExportsClimateVariantsZeroFilled(t *testing.T) {
 		{Identifier: "cow", Dimension: Overworld, Climate: "temperate"},
 		{Identifier: "cow", Dimension: Overworld, Climate: "temperate"},
 		{Identifier: "cow", Dimension: Overworld, Climate: ClimateLegacy},
-		{Identifier: "mooshroom", Dimension: Overworld, Variant: MooshroomBrown},
+		{Identifier: "mooshroom", Dimension: Overworld, Variant: variantTag(MooshroomBrown)},
 	}, ScanStats{Records: 4, Decoded: 4}, time.Time{}, "archive")
 	out := RenderMetrics(c, scrapedAt, DefaultMetricsOptions())
 

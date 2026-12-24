@@ -2,6 +2,8 @@ package census
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -27,9 +29,9 @@ func TestAggregateCountsVariantsWithLegacyKeptApart(t *testing.T) {
 		{Identifier: "cow", Dimension: Overworld, Climate: "temperate", X: 1, Z: 0},
 		{Identifier: "cow", Dimension: Overworld, Climate: ClimateLegacy, X: 2, Z: 0},
 		{Identifier: "cow", Dimension: Overworld, Climate: "cold", X: 3, Z: 0},
-		{Identifier: "mooshroom", Dimension: Overworld, Variant: MooshroomRed},
-		{Identifier: "mooshroom", Dimension: Overworld, Variant: MooshroomBrown},
-		{Identifier: "mooshroom", Dimension: Overworld, Variant: MooshroomBrown},
+		{Identifier: "mooshroom", Dimension: Overworld, Variant: variantTag(MooshroomRed)},
+		{Identifier: "mooshroom", Dimension: Overworld, Variant: variantTag(MooshroomBrown)},
+		{Identifier: "mooshroom", Dimension: Overworld, Variant: variantTag(MooshroomBrown)},
 		{Identifier: "zombie", Dimension: Overworld, Climate: ClimateLegacy},
 	})
 	for _, want := range []struct {
@@ -85,7 +87,35 @@ func TestAggregateLeavesAnimalsOutsideTheOverworldOutOfItsHerds(t *testing.T) {
 
 func TestAggregateSeparatesAnUnrecordedClimateFromLegacy(t *testing.T) {
 	c := variantCensus([]Entity{{Identifier: "chicken", Dimension: Overworld}})
-	groupOf(t, c, "chicken", ClimateUnrecorded)
+	groupOf(t, c, "chicken", VariantUnrecorded)
+}
+
+func variantTag(v int) *int { return &v }
+
+func TestAggregateCountsSoundVariants(t *testing.T) {
+	c := variantCensus([]Entity{
+		{Identifier: "cow", Climate: "temperate", Sound: "moody"},
+		{Identifier: "cow", Climate: "cold", Sound: "moody"},
+		{Identifier: "cow", Climate: "temperate", Sound: "default"},
+		{Identifier: "cow", Climate: ClimateLegacy},
+		{Identifier: "cow", Climate: "warm"},
+		{Identifier: "wolf", Climate: ClimateLegacy, Sound: "big"},
+		{Identifier: "zombie", Climate: ClimateLegacy},
+	})
+	want := []SoundCount{
+		{"cow", "moody", 2},
+		{"cow", "default", 1},
+		{"cow", ClimateLegacy, 1},
+		{"cow", VariantUnrecorded, 1},
+		{"wolf", "big", 1},
+	}
+	if !slices.Equal(c.Sounds, want) {
+		t.Errorf("Sounds = %+v, want %+v", c.Sounds, want)
+	}
+	out := Render(c, DefaultReportOptions())
+	if !strings.Contains(out, "animal sound variants") || !strings.Contains(out, "moody             2") {
+		t.Errorf("report is missing the sound breakdown\n---\n%s", out)
+	}
 }
 
 func TestNearestHerdsOrdersByFlatDistanceFromTheReference(t *testing.T) {
