@@ -25,7 +25,7 @@ const CHEST = {
 };
 const large = (more) => ({ kind: 'chest', slots: 54, items: [], ...more });
 
-async function load({ admin = true, answer = CHEST, status = 200 } = {}) {
+async function load({ admin = true, answer = CHEST, status = 200, me = 200 } = {}) {
   const p = page(new Map(), { files: [] });
   const { win, doc } = p;
   const made = new Map();
@@ -40,9 +40,14 @@ async function load({ admin = true, answer = CHEST, status = 200 } = {}) {
   const byId = doc.getElementById;
   doc.getElementById = (id) => made.get(id) || byId(id);
   const asked = [];
-  const state = { admin, status, answer };
+  // me: the status api/me answers with, or 0 for no answer at all.
+  const state = { admin, status, answer, me, meAsked: 0 };
   win.fetch = async (url, options = {}) => {
-    if (url === 'api/me') return { ok: true, status: 200, json: async () => ({ gamertag: 'Sam', ...(state.admin ? { admin: true } : {}) }) };
+    if (url === 'api/me') {
+      state.meAsked += 1;
+      if (state.me === 0) throw new TypeError('Failed to fetch');
+      return { ok: state.me === 200, status: state.me, json: async () => ({ gamertag: 'Sam', ...(state.admin ? { admin: true } : {}) }) };
+    }
     asked.push({ url, ...options });
     return { ok: state.status === 200, status: state.status, json: async () => state.answer };
   };
@@ -63,8 +68,9 @@ async function load({ admin = true, answer = CHEST, status = 200 } = {}) {
   const app = win.mcmap;
   const body = made.get('player-body');
   const open = async (where = WHERE) => { const did = app.containers.open(where); await tick(); await tick(); return did; };
+  const refresh = async () => { doc.dispatchEvent({ type: 'mcmap:view' }); await tick(); };
   const groups = () => body.querySelectorAll('div').filter((d) => d.getAttribute('role') === 'group');
-  return { win, doc, app, dialog, made, body, asked, state, open, groups, words: () => body.textContent, ticking, narrow };
+  return { win, doc, app, dialog, made, body, asked, state, open, refresh, groups, words: () => body.textContent, ticking, narrow };
 }
 
 test('an admin is shown the container, asked for by a POST that keeps the place out of the address', async () => {
@@ -148,6 +154,68 @@ test('anyone else is offered nothing and nothing is asked for', async () => {
   assert.equal(await t.open(), false);
   assert.equal(t.asked.length, 0);
   assert.equal(t.dialog.open, undefined);
+});
+
+test('an admin whose first asking failed is offered the panel once a later one is answered', async () => {
+  for (const me of [0, 500, 503]) {
+    const t = await load({ me });
+    assert.equal(await t.open(), false);
+    t.state.me = 200;
+    await t.refresh();
+    assert.equal(t.app.containers.allowed(), true);
+    assert.equal(await t.open(), true);
+    assert.ok(t.words().includes('slots filled'));
+    await t.refresh();
+    assert.equal(t.state.meAsked, 2, 'an answer is not asked for again');
+  }
+});
+
+test('anyone else is asked about until there is an answer, and still offered nothing', async () => {
+  const t = await load({ admin: false, me: 503 });
+  t.state.me = 200;
+  for (let i = 0; i < 3; i += 1) await t.refresh();
+  assert.equal(t.state.meAsked, 2);
+  assert.equal(await t.open(), false);
+  assert.equal(t.asked.length, 0);
+});
+
+test('a viewer who is logged out or refused is not asked about again', async () => {
+  for (const me of [401, 403]) {
+    const t = await load({ me });
+    for (let i = 0; i < 3; i += 1) await t.refresh();
+    assert.equal(t.state.meAsked, 1);
+    assert.equal(t.app.containers.allowed(), false);
+  }
+});
+
+test('the asking stops after a few failures, and a login starts it afresh', async () => {
+  const t = await load({ me: 503 });
+  for (let i = 0; i < 20; i += 1) await t.refresh();
+  assert.equal(t.state.meAsked, 6);
+  t.doc.dispatchEvent({ type: 'mcmap:login' });
+  await tick();
+  assert.equal(t.state.meAsked, 7);
+  t.state.me = 200;
+  await t.refresh();
+  assert.equal(t.app.containers.allowed(), true);
+});
+
+test('refreshes while an asking is under way do not add to it', async () => {
+  const t = await load({ me: 503 });
+  for (let i = 0; i < 4; i += 1) t.doc.dispatchEvent({ type: 'mcmap:view' });
+  await tick();
+  assert.equal(t.state.meAsked, 2);
+});
+
+test('a logout ends the asking', async () => {
+  const t = await load({ me: 503 });
+  t.doc.body.classList.add('locked');
+  await t.refresh();
+  t.doc.body.classList.remove('locked');
+  t.state.me = 200;
+  await t.refresh();
+  assert.equal(t.state.meAsked, 1);
+  assert.equal(t.app.containers.allowed(), false);
 });
 
 test('a refusal is said, and no more is offered after it', async () => {
