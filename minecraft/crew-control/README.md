@@ -254,8 +254,10 @@ minutes), answers `{"operator","expires"}` (`expires` is Unix seconds) and
 and a browser restart, and is `Secure`, `HttpOnly` and `SameSite=Strict`.
 `POST /auth/logout` clears the cookie and records the session in
 `signed-out.json` under `DATA_DIR`, so a copied cookie stops working too, even
-after a restart. Removing an operator or a passkey still ends their sessions
-at the next request.
+after a restart. If that file is corrupt or unreadable at start the list begins
+empty, so cookies that were signed out work again until they expire; the log
+says so. Removing an operator or a passkey still ends their sessions at the
+next request.
 
 **Failures.** Every refusal carries a code (`invite_refused`, `login_refused`,
 `ceremony_expired`, `passkey_limit`, `passkey_refused`, `slow_down`,
