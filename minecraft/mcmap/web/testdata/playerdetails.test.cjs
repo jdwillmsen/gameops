@@ -772,6 +772,25 @@ test('draws distance and time online as seven days of bars, and says each day in
   assert.ok(sparks[0].getAttribute('aria-label').includes('800 blocks'));
   assert.ok(sparks[1].getAttribute('aria-label').includes('1 h 30 min'));
   assert.ok(body(t).querySelector('details.daily').textContent.includes('400 blocks'));
+  // Only a day with something on it is given a bar that shows.
+  assert.deepEqual(sparks[0].children.map((c) => c.children[0].classList.contains('some')), [false, false, false, true, false, false, true]);
+});
+
+test('a day the server counts that this clock has not reached is still drawn', async () => {
+  const ahead = new Date(Date.now() + DAY).toISOString().slice(0, 10);
+  const t = await opened({ ...ANSWER, trails: { state: 'known', stats: { ...WEEK, days: [{ date: ahead, onlineSeconds: 60, blocks: 7 }] } } });
+  assert.ok(body(t).querySelectorAll('.spark')[0].getAttribute('aria-label').endsWith('7 blocks'));
+});
+
+test('focus on a Go to button stays on it when tallies appear above it', async () => {
+  let kills = {};
+  const t = load(() => ({ body: { ...ANSWER, counters: { ...COUNTERS, kills } } }));
+  t.app.playerDetails.open({ id: '-9', name: 'Alex' });
+  await tick();
+  press(body(t), 'Go to').focus();
+  kills = COUNTERS.kills;
+  await t.ticks[0]();
+  assert.equal(t.doc.activeElement, press(body(t), 'Go to'));
 });
 
 (async () => {

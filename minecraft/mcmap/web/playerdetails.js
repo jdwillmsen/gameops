@@ -388,14 +388,16 @@
 
   // --- the save ----------------------------------------------------------
 
-  function place(p, where) {
+  function place(p, where, pos) {
     if (!p || ![p.x, p.y, p.z].every(Number.isFinite)) return null;
     const row = el('span', 'where');
     row.append(`X ${fmt(p.x)}, Y ${fmt(p.y)}, Z ${fmt(p.z)} · ${labelOf(text(p.dimension))} `);
-    row.append(button('Go to', () => {
+    const go = button('Go to', () => {
       const ok = app.go ? app.go(text(p.dimension), p.x + 0.5, p.z + 0.5) : false;
       note(ok ? '' : `The map has not drawn ${labelOf(text(p.dimension))} yet.`);
-    }));
+    });
+    go.dataset.pos = `go:${pos}`;
+    row.append(go);
     row.title = where;
     return row;
   }
@@ -583,8 +585,8 @@
     const r = recordOf(saved);
     if (!r) return [];
     return [el('h4', '', 'Places and progress'), facts([
-      ['Last death', r.death ? place(r.death, 'Where the player last died') : 'No death in the save'],
-      ['Respawn point', r.spawn ? place(r.spawn, 'The bed or anchor the player respawns at') : 'None set: they respawn at the world spawn'],
+      ['Last death', r.death ? place(r.death, 'Where the player last died', 'death') : 'No death in the save'],
+      ['Respawn point', r.spawn ? place(r.spawn, 'The bed or anchor the player respawns at', 'spawn') : 'None set: they respawn at the world spawn'],
       ['Recipes unlocked', num(r.recipesUnlocked) !== null ? fmt(r.recipesUnlocked) : null],
       ['Has seen the credits', r.seenCredits === true ? 'Yes' : 'No'],
       ['Warden threat', num(r.wardenThreat) !== null ? `Level ${fmt(r.wardenThreat)}` : null],
@@ -610,8 +612,10 @@
     const whole = Math.ceil(window / DAY_SECONDS);
     const count = Math.min(WEEK_DAYS, whole < WEEK_DAYS ? whole + 1 : whole);
     const by = new Map(days.map((d) => [text(d.date), d]));
+    // The days are the server's, which may have reached one this clock has not.
+    const end = Math.max(Date.now(), ...days.map((d) => Date.parse(`${text(d.date)}T00:00:00Z`)).filter(Number.isFinite));
     return Array.from({ length: count }, (_, i) => {
-      const date = new Date(Date.now() - (count - 1 - i) * DAY_SECONDS * 1000).toISOString().slice(0, 10);
+      const date = new Date(end - (count - 1 - i) * DAY_SECONDS * 1000).toISOString().slice(0, 10);
       const d = by.get(date);
       return { date, onlineSeconds: num(d && d.onlineSeconds) || 0, blocks: num(d && d.blocks) || 0 };
     });
@@ -627,6 +631,7 @@
       const column = el('span', 'spark-day');
       column.title = `${dayName(d.date)}: ${say(valueOf(d))}`;
       const bar = el('span', 'spark-bar');
+      if (valueOf(d) > 0) bar.classList.add('some');
       bar.style.height = most > 0 ? `${Math.round((valueOf(d) / most) * 100)}%` : '0%';
       column.append(bar, el('span', 'spark-label', dayName(d.date).slice(0, 2)));
       bars.append(column);
@@ -649,7 +654,7 @@
     }
     const window = num(s.windowSeconds) || 0;
     const visited = (Array.isArray(s.dimensions) ? s.dimensions : []).filter((d) => typeof d === 'string').map(labelOf).join(', ');
-    out.push(el('p', 'note', `The last ${span(window)}, from the positions the map has seen. Time online counts the gaps of up to ${span(num(s.gapSeconds) || 0)} between positions; days are UTC, and a day with no bar is one the map saw nothing of. A restart of the map forgets it.`));
+    out.push(el('p', 'note', `The last ${span(window)}, from the positions the map has seen. Time online counts the gaps of up to ${span(num(s.gapSeconds) || 0)} between positions; days are UTC, and a day with no bar has nothing recorded. A restart of the map forgets it.`));
     const tiles = el('div', 'tiles');
     tiles.append(
       tile(`${fmt(s.blocks)} blocks`, 'travelled'),
