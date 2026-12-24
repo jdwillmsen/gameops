@@ -19,6 +19,8 @@ standing rules: `docs/specs/2026-10-14-crew-design.md`.
 | `CONTROL_URL`, `CONTROL_TOKEN` | unset | crew-control's base URL and its `WORK_TOKEN`; set both or neither. When set, the unit long-polls crew-control for tasks, stop and per-task `cancel_task` commands and reports their progress, with the contents of the last chest the task closed (dropped and resent once without them if crew-control answers 400 or 413). Unset, it takes tasks only from the Task API |
 | `TASK_TIMEOUT_S` | `900` | Longest a task may run before it fails with `timed out` (30 to 3600) |
 | `IDLE_WANDER` | `true` | A unit with no task looks about and takes short walks. `false` leaves it standing, though it still sends an input every tick |
+| `DNS_EVICT_DIR` | unset | Off when unset. A size-limited `emptyDir` (e.g. `sizeLimit: 1Mi`) used for nothing else. If no name lookup has been answered for 5 minutes since the process started, the unit overfills it so the kubelet evicts the pod and its controller makes a new one. The startup probe must allow more than 5 minutes |
+| `DNS_EVICT_RECORD` | `/data/dns-eviction-<unit>` | When the unit last had itself evicted; on a volume that outlives the pod. At most one eviction an hour, and none if it cannot be written |
 | `CREW_HARNESS` | `false` | Test harness only, for a throwaway preview server: opens the `interact_entity`, `attack_entity` and `equip_item` task templates and lists every known entity (position, tamed, sitting, owner, target) in `/v1/state`. Never set it on the lab |
 | `IDLE_RADIUS` | `8` | How far from where it went idle a wander may stray, in blocks (1 to 32) |
 | `DEFEND` | `true` | Fight hostile mobs, retreat at low health and from creepers, and step back from a player's blow |

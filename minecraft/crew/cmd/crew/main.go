@@ -35,6 +35,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/camera"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/config"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/control"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/dnsevict"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/life"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/scaffold"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/sessiondiag"
@@ -100,6 +101,11 @@ func storedSubChunks(viewDistance uint8) int {
 }
 
 var version = "dev"
+
+const (
+	dnsEvictAfter = 5 * time.Minute
+	dnsEvictEvery = 30 * time.Second
+)
 
 func main() {
 	log := logging.New(os.Getenv("LOG_LEVEL"))
@@ -195,6 +201,21 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 			return 1
 		}
 		return code
+	}
+
+	if cfg.DNSEvictDir != "" {
+		control := ""
+		if cfg.ControlURL != nil {
+			control = cfg.ControlURL.String()
+		}
+		go dnsevict.Watch{
+			Dir:    cfg.DNSEvictDir,
+			Record: cfg.DNSEvictRecord,
+			Hosts:  dnsevict.Hosts(cfg.Host, control),
+			After:  dnsEvictAfter,
+			Every:  dnsEvictEvery,
+			Log:    logAdapter{log},
+		}.Run(ctx)
 	}
 
 	// SetSquad must precede the runner's first tick, and the client's
