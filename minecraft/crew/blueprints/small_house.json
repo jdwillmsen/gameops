@@ -19,7 +19,7 @@
     {
       "name": "wooden_door",
       "states": {
-        "direction": 0,
+        "minecraft:cardinal_direction": "west",
         "open_bit": false,
         "upper_block_bit": false
       }
@@ -27,7 +27,7 @@
     {
       "name": "wooden_door",
       "states": {
-        "direction": 0,
+        "minecraft:cardinal_direction": "west",
         "open_bit": false,
         "upper_block_bit": true
       }

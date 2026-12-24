@@ -23,7 +23,7 @@
     {
       "name": "unpowered_repeater",
       "states": {
-        "direction": 3,
+        "minecraft:cardinal_direction": "east",
         "repeater_delay": 0
       }
     },
