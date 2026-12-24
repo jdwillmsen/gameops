@@ -1,6 +1,7 @@
 package path
 
 import (
+	"container/heap"
 	"strings"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
@@ -16,6 +17,9 @@ const (
 	// backSearch bounds the cells looked through for a way back from a miss. A
 	// way not found within it counts as no way at all.
 	backSearch = 512
+	// climbRank is how many blocks of walking a block of height is worth when
+	// choosing where to look next for a way back.
+	climbRank = 4
 )
 
 // leap is a jump the unit could try, and the floors a miss would leave it on.
@@ -138,6 +142,33 @@ type wayCell struct {
 	leaps []leap
 }
 
+// wayQueue holds the cells still to be looked at for a way back, the likeliest
+// first: an open floor spreads wider than the search may, in every direction
+// but the one that matters.
+type wayQueue []wayEntry
+
+type wayEntry struct {
+	pos   protocol.BlockPos
+	rank  float64
+	order int
+}
+
+func (q wayQueue) Len() int { return len(q) }
+func (q wayQueue) Less(i, j int) bool {
+	if q[i].rank != q[j].rank {
+		return q[i].rank < q[j].rank
+	}
+	return q[i].order < q[j].order
+}
+func (q wayQueue) Swap(i, j int) { q[i], q[j] = q[j], q[i] }
+func (q *wayQueue) Push(x any)   { *q = append(*q, x.(wayEntry)) }
+func (q *wayQueue) Pop() any {
+	old := *q
+	e := old[len(old)-1]
+	*q = old[:len(old)-1]
+	return e
+}
+
 // recoverable reports whether every floor a miss of l can land on leads back to
 // where it was taken or to the ledge it is bound for, walking or by leaps whose
 // own misses do too.
@@ -151,38 +182,38 @@ func (v *view) recoverable(from protocol.BlockPos, l leap) bool {
 	}
 	cells := map[protocol.BlockPos]*wayCell{}
 	seen := map[protocol.BlockPos]bool{from: true, l.move.pos: true}
-	var todo []protocol.BlockPos
+	todo := &wayQueue{}
 	add := func(c protocol.BlockPos) {
 		if !seen[c] {
 			seen[c] = true
-			todo = append(todo, c)
+			// The way out is up, and near one end of the leap.
+			rank := min(octile(c, from), octile(c, l.move.pos)) + climbRank*float64(max(0, from.Y()-c.Y()))
+			heap.Push(todo, wayEntry{pos: c, rank: rank, order: len(seen)})
 		}
 	}
 	for _, c := range l.misses {
 		add(c)
 	}
 	found := false
-	for i := 0; i < len(todo) && i < backSearch && !found; i++ {
-		c := todo[i]
-		y, ok := v.footing(c)
-		if !ok {
-			continue
-		}
-		n := &node{pos: c, y: y, x: centre(c.X()), z: centre(c.Z())}
-		cell := &wayCell{leaps: v.candidates(n)}
-		for _, m := range walks(v, n) {
-			cell.walks = append(cell.walks, m.pos)
-			add(m.pos)
-		}
-		for _, next := range cell.leaps {
-			add(next.move.pos)
-			for _, miss := range next.misses {
-				add(miss)
+	for i := 0; i < backSearch && todo.Len() > 0 && !found; i++ {
+		c := heap.Pop(todo).(wayEntry).pos
+		if y, ok := v.footing(c); ok {
+			n := &node{pos: c, y: y, x: centre(c.X()), z: centre(c.Z())}
+			cell := &wayCell{leaps: v.candidates(n)}
+			for _, m := range walks(v, n) {
+				cell.walks = append(cell.walks, m.pos)
+				add(m.pos)
 			}
+			for _, next := range cell.leaps {
+				add(next.move.pos)
+				for _, miss := range next.misses {
+					add(miss)
+				}
+			}
+			cells[c] = cell
 		}
-		cells[c] = cell
 		// Checked as the search widens, so a short way back costs little.
-		if (i+1)%32 == 0 || i+1 >= len(todo) || i+1 == backSearch {
+		if (i+1)%32 == 0 || todo.Len() == 0 || i+1 == backSearch {
 			found = leadBack(cells, l.misses, from, l.move.pos)
 		}
 	}
