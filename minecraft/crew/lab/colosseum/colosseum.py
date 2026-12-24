@@ -591,6 +591,9 @@ def light_ring():
         # clear the crenellation where the ladder tops out, then the ladder itself
         put(box(x - 2, GROUND + 52, z - 2, x + 2, GROUND + 52, z + 2) & (dd >= 39) & (dd < 46), AIR)
         put(box(x, GROUND + 1 + 40, z, x, GROUND + 1 + 50, z), mat("ladder", f'["facing_direction"={face}]', True))
+        # a ladder pops off without a block behind it, and the attic windows cut some away
+        bx, bz = x + {4: 1, 5: -1}.get(face, 0), z + {2: 1, 3: -1}.get(face, 0)
+        put(box(bx, GROUND + 1 + 40, bz, bx, GROUND + 1 + 50, bz) & (vox == AIR), CUT)
     x, z = RING[0]
     for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
         lx, lz = x + dx, z + dz
