@@ -1083,8 +1083,8 @@ A `builder` that is not in creative mode builds from a chest instead: add
 unit takes only what the cells still need, goes back for more when a load runs
 out, and fails with `the materials chest has no <block>` when the chest is
 short. It fails before touching anything when the stamp needs more kinds of
-block than its hotbar has room for. crew-control does not accept `materials`
-yet, so only the unit's own task API takes it.
+block than its hotbar has room for. The unit's
+own task API and crew-control both take it.
 
 `blueprint` is a file name in `blueprints/` without `.json`. `at` is the
 minimum corner of the footprint after rotation. `rotation` is 0, 90, 180 or 270
