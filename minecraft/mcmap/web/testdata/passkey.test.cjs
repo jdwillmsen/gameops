@@ -195,10 +195,16 @@ test('the command in the steps is copied exactly as it has to be typed', async (
   e.win.navigator.clipboard = { writeText: async (text) => { copied.push(text); } };
   e.el('admin-command').textContent = '!map passkey';
   await startAdding(e);
+  // The page's clock is cut to a few milliseconds, so the word would be
+  // cleared before it is read on a busy machine: its timer is held instead.
+  const held = [];
+  e.win.setTimeout = (fn) => held.push(fn);
   e.el('admin-copy').click();
   for (let i = 0; i < 3; i++) await tick();
   assert.deepEqual(copied, ['!map passkey']);
   assert.equal(e.el('admin-copied').textContent, 'Copied');
+  held.forEach((fn) => fn());
+  assert.equal(e.el('admin-copied').textContent, '');
 });
 
 test('a label outside the rules is refused before anything is asked of the server', async () => {
