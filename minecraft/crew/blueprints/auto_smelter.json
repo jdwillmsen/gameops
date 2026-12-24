@@ -64,6 +64,10 @@
       "count": 1
     },
     {
+      "item": "comparator",
+      "count": 1
+    },
+    {
       "item": "furnace",
       "count": 1
     },
@@ -78,10 +82,6 @@
     {
       "item": "smooth_stone",
       "count": 8
-    },
-    {
-      "item": "unpowered_comparator",
-      "count": 1
     }
   ],
   "checks": [

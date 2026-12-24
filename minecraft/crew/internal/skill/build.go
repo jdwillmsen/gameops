@@ -229,7 +229,7 @@ func (b *Build) planCells(a Actuator) outcome {
 			b.rep.AlreadyCorrect++
 		case len(c.States) > 0 && !canRead:
 			bump(&b.rep.SkippedState, c.Block)
-		case items[blueprint.Item(c.Block)] == 0:
+		case blueprint.Unplaceable(c.Block) || items[blueprint.Item(c.Block)] == 0:
 			bump(&b.rep.SkippedItem, c.Block)
 		case !clickDerivable(c.States):
 			r, ok := tableRecipe(c)

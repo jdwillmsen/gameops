@@ -17,6 +17,15 @@ func (a *Actuator) ClickBlock(against protocol.BlockPos, face int32, hit mgl32.V
 	if err := a.stockCreative(item); err != nil {
 		return err
 	}
+	// An unknown block fails before the screen is opened for nothing.
+	a.mu.Lock()
+	if w, ok := a.solid.(BlockWorld); ok {
+		if _, known := w.BlockHash(against); !known {
+			a.mu.Unlock()
+			return ErrNoSupport
+		}
+	}
+	a.mu.Unlock()
 	defer a.screenForMove(item)()
 	a.mu.Lock()
 	defer a.mu.Unlock()

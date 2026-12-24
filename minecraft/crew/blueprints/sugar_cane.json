@@ -41,19 +41,19 @@
       "count": 35
     },
     {
-      "item": "reeds",
-      "count": 70
-    },
-    {
       "item": "stone_bricks",
       "count": 32
+    },
+    {
+      "item": "sugar_cane",
+      "count": 70
     },
     {
       "item": "torch",
       "count": 2
     },
     {
-      "item": "water",
+      "item": "water_bucket",
       "count": 14
     }
   ]

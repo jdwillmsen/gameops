@@ -300,9 +300,15 @@ func (b *Blueprint) blockAt(y, x, z int) Block {
 	return b.Palette[idx]
 }
 
+// materials lists the items a stamp takes, as a chest would hold them, from
+// its count of each block.
 func materials(counts map[string]int) []Material {
-	out := make([]Material, 0, len(counts))
-	for k, v := range counts {
+	items := map[string]int{}
+	for block, n := range counts {
+		items[Item(block)] += n
+	}
+	out := make([]Material, 0, len(items))
+	for k, v := range items {
 		out = append(out, Material{k, v})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Item < out[j].Item })
