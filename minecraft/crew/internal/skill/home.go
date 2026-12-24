@@ -28,11 +28,18 @@ const (
 	// homeLevel is how far above or below the home cell's floor still counts
 	// as home.
 	homeLevel = 3
+	// homeNear is how far from a home cell with no floor the unit may stand
+	// instead.
+	homeNear = 8
+	// homeGain is how much closer a hop off the straight line must bring the
+	// unit, so detours cannot walk it back and forth.
+	homeGain = 4
 )
 
 var (
 	errHomeNoGround = errors.New("no loaded ground toward home")
 	errHomeStuck    = errors.New("could not make headway toward home")
+	errHomeNoFloor  = errors.New("the home cell has no floor and no ground near it can be reached")
 )
 
 // GoHome walks the unit back to a cell by hops over loaded ground, a hop at a
@@ -50,6 +57,10 @@ type GoHome struct {
 	final    bool
 	stalled  int
 	hopFails int
+	goal     protocol.BlockPos
+	// unreached are stand-ins for a floorless home cell that could not be
+	// walked to.
+	unreached map[protocol.BlockPos]bool
 }
 
 // NewGoHome is done when the unit stands within a distance of the home cell,
@@ -102,10 +113,14 @@ func (g *GoHome) Step(ctx context.Context, a Actuator) (Status, error) {
 			// Ground that is not loaded yet arrives with time; send idle inputs
 			// until it does.
 			if g.stalled++; g.stalled >= homeStallTicks {
+				if g.noFloor() {
+					return Failed, errHomeNoFloor
+				}
 				return Failed, errHomeNoGround
 			}
 			return g.idle(a)
 		}
+		g.goal = goal
 		g.nav, g.final = newNavigator(g.world, goal, arriveSlack), final
 	}
 	st, err := g.nav.step(a)
@@ -125,8 +140,19 @@ func (g *GoHome) Step(ctx context.Context, a Actuator) (Status, error) {
 		return g.idle(a)
 	}
 	g.nav = nil
+	noFloor := g.noFloor()
+	if g.final && noFloor {
+		if g.unreached == nil {
+			g.unreached = map[protocol.BlockPos]bool{}
+		}
+		g.unreached[g.goal] = true
+	}
 	if g.hopFails++; g.hopFails >= homeMaxHopFails {
-		return Failed, fmt.Errorf("%w: %v", errHomeStuck, err)
+		reason := errHomeStuck
+		if noFloor {
+			reason = errHomeNoFloor
+		}
+		return Failed, fmt.Errorf("%w: %v", reason, err)
 	}
 	return g.idle(a)
 }
@@ -140,32 +166,84 @@ func (g *GoHome) idle(a Actuator) (Status, error) {
 }
 
 // nextHop picks the next standing spot: the home cell itself once it is within
-// a hop and its ground is loaded, else a spot on the line toward it. Each
-// failed hop in a row shortens the next, so a cliff or a lake across the line
-// is sidestepped by a shorter walk.
+// a hop and its ground is loaded, ground beside it when the cell has lost its
+// floor, else a spot toward it. Each failed hop in a row shortens the next, so
+// a cliff across the line is sidestepped by a shorter walk, and a line with no
+// ground at all, as over a lake, is left for one to either side.
 func (g *GoHome) nextHop(p act.Pose) (goal protocol.BlockPos, final, ok bool) {
 	feet := cellOf(p.Feet)
 	dx, dz := float64(g.home.X()-feet.X()), float64(g.home.Z()-feet.Z())
 	d := math.Hypot(dx, dz)
-	if d <= homeHop && g.hopFails == 0 {
+	if d <= homeHop {
+		if g.noFloor() {
+			c, found := g.standIn(feet)
+			return c, found, found
+		}
 		// Ground in the home column that is a ledge far above or below the home
 		// cell is not home: reaching it would end the trip without arriving.
-		if c, found := groundNear(g.world, g.home.X(), g.home.Z(), g.home.Y()); found && abs32(c.Y()-g.home.Y()) <= homeLevel {
+		if c, found := g.homeGround(g.home.X(), g.home.Z()); found && g.hopFails == 0 {
 			return c, true, true
 		}
 	}
 	fracs := []float64{1, 0.75, 0.5, 0.25}
-	for _, frac := range fracs[min(g.hopFails, len(fracs)-1):] {
-		l := math.Min(homeHop, d) * frac
-		x := feet.X() + int32(math.Round(dx/d*l))
-		z := feet.Z() + int32(math.Round(dz/d*l))
-		// A hop that rounds to the cell the unit stands in goes nowhere, and
-		// would only reset the failure count.
-		if c, found := groundNear(g.world, x, z, feet.Y()); found && (c.X() != feet.X() || c.Z() != feet.Z()) {
-			return c, false, true
+	angles := []float64{0}
+	if d > homeHop {
+		angles = []float64{0, 30, -30, 60, -60}
+	}
+	for _, angle := range angles {
+		sin, cos := math.Sincos(angle * math.Pi / 180)
+		ux, uz := (dx*cos-dz*sin)/d, (dx*sin+dz*cos)/d
+		for _, frac := range fracs[min(g.hopFails, len(fracs)-1):] {
+			l := math.Min(homeHop, d) * frac
+			x := feet.X() + int32(math.Round(ux*l))
+			z := feet.Z() + int32(math.Round(uz*l))
+			if angle != 0 && math.Hypot(float64(g.home.X()-x), float64(g.home.Z()-z)) > d-homeGain {
+				continue
+			}
+			// A hop that rounds to the cell the unit stands in goes nowhere, and
+			// would only reset the failure count.
+			if c, found := groundNear(g.world, x, z, feet.Y()); found && (c.X() != feet.X() || c.Z() != feet.Z()) {
+				return c, false, true
+			}
 		}
 	}
 	return protocol.BlockPos{}, false, false
+}
+
+// homeGround is the ground of a column at a level that counts as home.
+func (g *GoHome) homeGround(x, z int32) (protocol.BlockPos, bool) {
+	c, found := groundNear(g.world, x, z, g.home.Y())
+	return c, found && abs32(c.Y()-g.home.Y()) <= homeLevel
+}
+
+// noFloor says the home column has loaded and holds no ground at home's level,
+// as when it has been dug out.
+func (g *GoHome) noFloor() bool {
+	if _, known := g.world.Block(protocol.BlockPos{g.home.X(), g.home.Y() - 1, g.home.Z()}); !known {
+		return false
+	}
+	_, found := g.homeGround(g.home.X(), g.home.Z())
+	return !found
+}
+
+// standIn is the untried ground nearest a floorless home cell, and of equals
+// the one nearest the unit.
+func (g *GoHome) standIn(feet protocol.BlockPos) (best protocol.BlockPos, ok bool) {
+	bestHome, bestUnit := math.Inf(1), math.Inf(1)
+	for dx := int32(-homeNear); dx <= homeNear; dx++ {
+		for dz := int32(-homeNear); dz <= homeNear; dz++ {
+			c, found := g.homeGround(g.home.X()+dx, g.home.Z()+dz)
+			if !found || g.unreached[c] {
+				continue
+			}
+			home := math.Hypot(float64(dx), float64(dz))
+			unit := math.Hypot(float64(c.X()-feet.X()), float64(c.Z()-feet.Z()))
+			if home < bestHome || home == bestHome && unit < bestUnit {
+				best, ok, bestHome, bestUnit = c, true, home, unit
+			}
+		}
+	}
+	return best, ok
 }
 
 // groundNear is the standable cell in a loaded column nearest the height y0,

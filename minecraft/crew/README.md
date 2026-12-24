@@ -1067,6 +1067,11 @@ the player leaves it, changes dimension or gets farther than `max_distance`
 wall is still in view. A unit with no `HOME_POS` refuses `return_home`, which
 takes no place of its own.
 
+The walk home, after `return_home` or a respawn, ends on the home cell. Where
+that cell has lost its floor, it ends on the nearest ground at home's level
+within 8 blocks, and fails saying so if none can be reached. Where nothing on
+the straight line home can be stood on, as over a lake, it steps to one side.
+
 `build_blueprint` stamps an embedded blueprint (see Crew blueprints) the way a
 builder would: it walks within reach of each cell in build order, breaks a wrong
 block, and places the right one from the creative inventory. Only a unit whose

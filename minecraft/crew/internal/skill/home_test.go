@@ -126,8 +126,8 @@ func TestGoHomeDoesNotEndOnALedgeAboveTheHomeCell(t *testing.T) {
 	if !ok {
 		t.Fatal("no hop at all")
 	}
-	if final {
-		t.Errorf("the final hop is %v, %d levels over home", goal, goal.Y()-home.Y())
+	if !final || goal.Y() != home.Y() {
+		t.Errorf("the hop is %v (final %v), want ground beside the home cell at its level", goal, final)
 	}
 }
 
@@ -142,4 +142,54 @@ func TestGoHomeNeverHopsToTheCellItStandsIn(t *testing.T) {
 			t.Errorf("hopFails %d: hop to the feet cell %v", hf, goal)
 		}
 	}
+}
+
+// dig opens a shaft under the home cell and its neighbours, out to a radius.
+func dig(w simWorld, home protocol.BlockPos, r int32) {
+	for dx := -r; dx <= r; dx++ {
+		for dz := -r; dz <= r; dz++ {
+			w[protocol.BlockPos{home.X() + dx, home.Y() - 1, home.Z() + dz}] = "air"
+		}
+	}
+}
+
+func TestGoHomeEndsBesideAHomeCellWithNoFloor(t *testing.T) {
+	w := flatWorld(40)
+	home := protocol.BlockPos{20, 1, 20}
+	dig(w, home, 2)
+	r := newRig(t, w, feetAt(2, 1, 2))
+	st, err := r.run(NewGoHome(r.world, r.self, home, 2), 2000)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	near(t, r, home, 5)
+}
+
+func TestGoHomeSaysTheHomeCellHasNoFloor(t *testing.T) {
+	w := flatWorld(40)
+	home := protocol.BlockPos{20, 1, 20}
+	dig(w, home, homeNear+1)
+	r := newRig(t, w, feetAt(2, 1, 2))
+	st, err := r.run(NewGoHome(r.world, r.self, home, 2), 3000)
+	if st != Failed || !errors.Is(err, errHomeNoFloor) {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+}
+
+// Water across the whole straight line leaves no hop on it, though the way
+// round is loaded.
+func TestGoHomeStepsAsideWhenTheLineHasNoGround(t *testing.T) {
+	w := flatWorld(120)
+	for x := int32(14); x <= 50; x++ {
+		for z := int32(0); z <= 14; z++ {
+			w[protocol.BlockPos{x, 0, z}] = "water"
+		}
+	}
+	r := newRig(t, w, feetAt(12, 1, 2))
+	home := protocol.BlockPos{100, 1, 2}
+	st, err := r.run(NewGoHome(r.world, r.self, home, 2), 6000)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	near(t, r, home, 3)
 }
