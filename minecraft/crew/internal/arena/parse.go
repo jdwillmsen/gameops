@@ -39,12 +39,15 @@ func ParseTargetPosition(out string) (TargetPosition, error) {
 // ParseCount reads a testfor reply. Bedrock lists every target by name, so
 // duplicates matter ("Found Zombie, Zombie" is two mobs), and a miss is an
 // ERROR line rather than a zero. Log line prefixes are ignored.
+//
+// The console is shared, so a miss never overrides a reply that names targets:
+// believing another session's miss would end a fight that is still running.
 func ParseCount(out string) (int, error) {
 	found := false
 	count := 0
 	for _, line := range strings.Split(out, "\n") {
-		if i := strings.Index(line, "No targets matched"); i >= 0 {
-			found, count = true, 0
+		if strings.Contains(line, "No targets matched") {
+			found = true
 			continue
 		}
 		i := strings.Index(line, "Found ")
@@ -53,7 +56,7 @@ func ParseCount(out string) (int, error) {
 		}
 		names := strings.TrimSpace(line[i+len("Found "):])
 		if names == "" {
-			found, count = true, 0
+			found = true
 			continue
 		}
 		n := 0
