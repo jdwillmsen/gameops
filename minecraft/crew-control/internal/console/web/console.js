@@ -20,7 +20,7 @@ import { createKeys } from '/static/kit/keys.js';
 import { confirmDialog } from '/static/kit/confirm.js';
 import { appearanceOperator } from '/static/kit/theme.js';
 import { step } from '/static/fleet.js';
-import { MODES, parse, format, tileSrc, wallSrc, badge, nextMode, gotoBody, taskBody, startPoint, splitWork, describeItem, isTyping, canCancel, GATHER_ITEMS, PARALLEL_DEMO, stockBody, seenAgo, stepCount, jobCancellable, jobTitle, placeBody, renameBody, knownState } from '/static/state.js';
+import { MODES, parse, format, tileSrc, badge, nextMode, gotoBody, taskBody, startPoint, splitWork, describeItem, isTyping, canCancel, GATHER_ITEMS, PARALLEL_DEMO, stockBody, seenAgo, stepCount, jobCancellable, jobTitle, placeBody, renameBody, knownState } from '/static/state.js';
 
 const statuses = new Map();
 let order = [];

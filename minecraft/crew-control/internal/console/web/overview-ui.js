@@ -9,7 +9,7 @@ import { sortCell, markSort, orderChildren } from './kit/table.js';
 import { statusRole } from './squad.js';
 import { createInsightStrip } from './insights-ui.js';
 import {
-  SAMPLE_MS, MAX_HEALTH, STATES, STATE_LABEL, SORTS, SORT_LABEL, DEFAULT_DIR, LEVELS,
+  SAMPLE_MS, MAX_HEALTH, STATE_LABEL, SORTS, SORT_LABEL, DEFAULT_DIR, LEVELS,
   createBoard, sortRows, filterRows, emptyFilter, isFiltered, parseParams, formatParams, sinceLabel, moveFocus, nextAttention, trailLabels,
 } from './overview.js';
 

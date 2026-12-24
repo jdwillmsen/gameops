@@ -6,7 +6,7 @@ import { h } from './kit/dom.js';
 
 import { stateView } from './kit/states.js';
 import {
-  buildLanes, colorFor, zoomRange, panRange, clampRange, ticks, cullBars, fetchWindow, jobRows, duration,
+  buildLanes, colorFor, zoomRange, panRange, ticks, cullBars, fetchWindow, jobRows, duration,
 } from './timeline.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
