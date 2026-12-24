@@ -43,9 +43,10 @@ type Contents struct {
 	// Slots is 27, or 54 for a large chest, whose slots are numbered as
 	// the game numbers them: the half it calls the lead is 0 to 26.
 	Slots int `json:"slots"`
-	// Unopened is a generated container nobody has opened: the game has
-	// not decided what is in it.
-	Unopened bool              `json:"unopened,omitempty"`
+	// Unopened is the first slot of each generated half nobody has
+	// opened. The game has not decided what is in those 27, which is not
+	// the same as their being empty.
+	Unopened []int             `json:"unopened,omitempty"`
 	Items    []playerdata.Item `json:"items"`
 }
 
@@ -162,13 +163,12 @@ func (r *Reader) Open(ctx context.Context, dim chunks.Dimension, x, y, z int32) 
 		at := r.at.UTC()
 		out.At = &at
 	}
-	unopened := 0
 	for i, half := range halves {
 		if out.Name == "" {
 			out.Name = CleanName(half.name)
 		}
 		if half.unopened {
-			unopened++
+			out.Unopened = append(out.Unopened, i*playerdata.ContainerSlots)
 			continue
 		}
 		items, err := playerdata.DecodeContainer(half.raw)
@@ -180,7 +180,6 @@ func (r *Reader) Open(ctx context.Context, dim chunks.Dimension, x, y, z int32) 
 			out.Items = append(out.Items, item)
 		}
 	}
-	out.Unopened = unopened == len(halves)
 	if err := ctx.Err(); err != nil {
 		return Contents{}, err
 	}

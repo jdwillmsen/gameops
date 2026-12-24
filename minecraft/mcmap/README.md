@@ -1257,8 +1257,11 @@ keep. The map logs the admin's XUID for each look, not the block or what was
 in it.
 
 It reads a view of the last snapshot, so the answer is as old as that
-snapshot. A large chest is read whole, 54 slots, the half its record marks `pairlead`
-first: the game numbers the slots 0 to 26 from that half. Stacks are decoded by the rules the player panel's are. A chunk's
+snapshot; `asOf` is left out where that is not known, as just after a start.
+A large chest is read whole, 54 slots, the half its record marks `pairlead`
+first: the game numbers the slots 0 to 26 from that half. A generated half
+nobody has opened is named in `unopened` by its first slot, since what is in
+it has not been decided. Stacks are decoded by the rules the player panel's are. A chunk's
 block entities over 8 MiB or one block entity over 2 MiB is not decoded
 (422), one box holds at most 27 stacks, boxes are opened three deep and 2,048
 stacks are read out of boxes per half, two requests are read at once, and one
