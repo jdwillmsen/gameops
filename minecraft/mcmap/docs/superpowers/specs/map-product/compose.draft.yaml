@@ -1,0 +1,89 @@
+# DRAFT, never started. A standalone map beside a customer's own server.
+# Tags are the ones in use when written; pin what you have tested together.
+name: bedrock-map
+
+services:
+  # The world volume must exist with the level in it before the pack can be
+  # installed, so on a new world run `up` once more after the first start.
+  install-pack:
+    image: ghcr.io/jdwillmsen/minecraft-map:1.53.0
+    command: ["install-pack"]
+    user: "1000:1000"
+    environment:
+      DATA_DIR: /data
+      LEVEL_NAME: ${LEVEL_NAME:-world}
+    volumes:
+      - world:/data
+
+  bds:
+    image: itzg/minecraft-bedrock-server:2026.10.2
+    depends_on:
+      install-pack:
+        condition: service_completed_successfully
+    environment:
+      # Accepting Mojang's EULA is the operator's act, so it has no default.
+      EULA: ${EULA:?set EULA=TRUE to accept the Minecraft EULA}
+      LEVEL_NAME: ${LEVEL_NAME:-world}
+      UID: "1000"
+      GID: "1000"
+      CONTENT_LOG_CONSOLE_OUTPUT_ENABLED: "true"
+      # Loopback only: the console runs any command.
+      WEBSOCKET_CONSOLE: "true"
+      WEBSOCKET_ADDRESS: "127.0.0.1:8765"
+      WEBSOCKET_ALLOWED_ORIGINS: "mc-console-bridge://sidecar"
+      WEBSOCKET_PASSWORD: ${CONSOLE_PASSWORD:?}
+    ports:
+      - "19132:19132/udp"
+    volumes:
+      - world:/data
+    stdin_open: true
+    tty: true
+
+  bridge:
+    image: ghcr.io/jdwillmsen/mc-console-bridge:0.12.6
+    # Shares the server's network so the console never leaves loopback.
+    network_mode: "service:bds"
+    depends_on: [bds]
+    environment:
+      CONSOLE_PASSWORD: ${CONSOLE_PASSWORD:?}
+      BRIDGE_TOKEN: ${BRIDGE_TOKEN:?}
+      HTTP_ADDR: ":8766"
+      DATA_DIR: /data
+    volumes:
+      - world:/data:ro
+
+  # The map runs as uid 65532 and a new volume is owned by root.
+  map-volumes:
+    image: busybox:1.37
+    command: ["chown", "-R", "65532:65532", "/data", "/history"]
+    volumes:
+      - map-data:/data
+      - map-history:/history
+
+  map:
+    image: ghcr.io/jdwillmsen/minecraft-map:1.53.0
+    depends_on:
+      bridge:
+        condition: service_started
+      map-volumes:
+        condition: service_completed_successfully
+    environment:
+      BRIDGE_URL: http://bds:8766
+      BRIDGE_TOKEN: ${BRIDGE_TOKEN:?}
+      LEVEL_NAME: ${LEVEL_NAME:-world}
+      HISTORY_ENABLED: "true"
+      HISTORY_DIR: /history
+      LAYERS_ENABLED: "true"
+      # No agent here, so there is no `!map` login. The map shows every base:
+      # keep it on loopback until a login is configured.
+      AUTH_DISABLED: "true"
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - map-data:/data
+      - map-history:/history
+
+volumes:
+  world:
+  map-data:
+  map-history:
