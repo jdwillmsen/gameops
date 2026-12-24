@@ -203,6 +203,30 @@ func TestApplyRepeatsUntilTheRescanIsClean(t *testing.T) {
 	}
 }
 
+func TestALaterPassThatFailsReportsAPartialRepair(t *testing.T) {
+	planDir, scan := fixture(t)
+	c := &arena.FakeConsole{}
+	idle(c)
+	base, lists := c.Respond, 0
+	c.Respond = func(cmd string) (string, error) {
+		if cmd == "list" {
+			if lists++; lists > 1 {
+				return "There are 1/10 players online:\nSomeone", nil
+			}
+		}
+		return base(cmd)
+	}
+	var out, errb bytes.Buffer
+	code := run(context.Background(), []string{"apply", "--execute", "--json", "--quiet", "1ms", "--load-wait", "1ms", "--lab", "lab", "--layout", layout, "--plan-dir", planDir}, &out, &errb, healingDeps(t, c, planDir, scan, 100))
+	var rep repair.Report
+	if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
+		t.Fatalf("%v: %s", err, out.String())
+	}
+	if code != 2 || rep.Status != repair.StatusAborted || rep.Error == "" || rep.RepairsRun == 0 {
+		t.Errorf("exit %d, report %+v (%s)", code, rep, errb.String())
+	}
+}
+
 func TestApplyRefusedDuringAFightExitsTwo(t *testing.T) {
 	planDir, scan := fixture(t)
 	c := &arena.FakeConsole{}

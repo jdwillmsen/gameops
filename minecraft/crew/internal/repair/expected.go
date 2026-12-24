@@ -43,7 +43,7 @@ func (d *Damage) expectedKind(want *Grid, x, y, z int, wn, gn string) string {
 		if base == "sticky_piston" && states["facing_direction"] == facing {
 			return ExpectedPistonHead
 		}
-	case strings.HasPrefix(wname, "lit_") && aliases[wname] == gname && sameStates(wstates, gstates):
+	case strings.HasPrefix(wname, "lit_") && aliases[wname] == gname && holds(gstates, wstates):
 		return ExpectedFurnaceOut
 	}
 	return ""
@@ -55,6 +55,17 @@ func sameBlock(want, got string) bool {
 	wname, wstates := splitBlock(want)
 	gname, gstates := splitBlock(got)
 	return (wname == gname || aliases[gname] == wname) && sameStates(wstates, gstates)
+}
+
+// holds reports whether a scanned block has every state the plan names. A
+// plan with no unlit twin leaves the scan spelled with all its states.
+func holds(got, want map[string]string) bool {
+	for k, v := range want {
+		if !ignoredStates[k] && got[k] != v {
+			return false
+		}
+	}
+	return true
 }
 
 func sameStates(a, b map[string]string) bool {

@@ -122,7 +122,7 @@ func (r Report) Write(w io.Writer) {
 		fmt.Fprintf(w, "  %6d  %s\n", c.Cells, c.Change)
 	}
 	if r.After != nil {
-		fmt.Fprintf(w, "rescan after %d passes: %d damaged, %d expected to vary\n", r.Passes, r.After.Damaged, r.After.Expected)
+		fmt.Fprintf(w, "rescan after %d passes: %d damaged, %d expected to vary, %d not scanned\n", r.Passes, r.After.Damaged, r.After.Expected, r.After.Unscanned)
 		for _, c := range r.After.Top {
 			fmt.Fprintf(w, "  %6d  %s\n", c.Cells, c.Change)
 		}
