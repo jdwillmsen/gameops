@@ -497,3 +497,133 @@ test('two panes in a run draw no face where they meet', async () => {
   const [p] = (await w.meshes()).get('0,0,0');
   for (let q = 0; q < p.p.length; q += 12) assert.ok(![0, 3, 6, 9].every(k => p.p[q + k] === 6), 'a face on the shared plane');
 });
+
+// Every face of the block points at one tile, so only the geometry is read.
+async function corners(name) {
+  const base = name.split('@')[0];
+  const blk = { ...railBlock, north: railBlock.up, south: railBlock.up, east: railBlock.down, west: railBlock.down };
+  const w = worker([name], { [base]: { model: 'cube' } }, { blocks: { ['minecraft:' + base]: blk } });
+  w.set('0,0,0', (c, put) => put(5, 5, 5, 1));
+  const out = [];
+  for (const p of (await w.meshes()).get('0,0,0')) for (let i = 0; i < p.p.length; i += 3) out.push([p.p[i] - 5, p.p[i + 1] - 5, p.p[i + 2] - 5]);
+  return out;
+}
+const mean = (pts, k) => pts.reduce((n, v) => n + v[k], 0) / pts.length;
+// The corners further than the base plate reaches from the mount: the handle.
+const handle = (pts, k, from) => pts.filter(v => Math.abs(v[k] - from) > 4 / 16);
+
+test('a wall lever points up when off and down when on', async () => {
+  // Facing north it is mounted on the south side of its cell.
+  const off = handle(await corners('lever@north,0'), 2, 1), on = handle(await corners('lever@north,1'), 2, 1);
+  assert.ok(off.length && on.length);
+  assert.ok(mean(off, 1) > .5, `off at ${mean(off, 1)}`);
+  assert.ok(mean(on, 1) < .5, `on at ${mean(on, 1)}`);
+});
+
+test('a lever stands off the side it is mounted on', async () => {
+  for (const [way, axis, mount] of [['up_north_south,0', 1, 0], ['down_north_south,0', 1, 1], ['east,0', 0, 0], ['west,0', 0, 1]]) {
+    const pts = await corners('lever@' + way);
+    assert.ok(Math.abs(mean(pts, axis) - mount) < .45, `${way}: ${mean(pts, axis)}`);
+    for (const v of pts) assert.ok(v.every(c => c > -1e-4 && c < 1 + 1e-4), `${way} leaves its cell: ${v}`);
+  }
+});
+
+test('a standing bell has its posts across the way it faces', async () => {
+  const spread = async (name, k) => { const pts = await corners(name); return Math.max(...pts.map(v => v[k])) - Math.min(...pts.map(v => v[k])); };
+  assert.equal(await spread('bell@standing,0', 0), 1);
+  assert.equal(await spread('bell@standing,1', 2), 1);
+  assert.equal(await spread('bell@hanging,0', 0), .5);
+});
+
+test('a grindstone hung from a ceiling is the standing one upside down', async () => {
+  const floor = await corners('grindstone@standing,2'), ceiling = await corners('grindstone@hanging,2');
+  assert.equal(Math.max(...floor.map(v => v[1])), 1);
+  assert.equal(Math.min(...floor.map(v => v[1])), 0);
+  assert.ok(Math.abs(mean(floor, 1) + mean(ceiling, 1) - 1) < 1e-4);
+});
+
+test('a button is drawn although the table has no model for it', async () => {
+  const w = worker(['stone_button@5,0,6,11,2,10'], { stone_button: { model: 'cube', nonCube: true } });
+  w.set('0,0,0', (c, put) => put(5, 5, 5, 1));
+  assert.equal(quads((await w.meshes()).get('0,0,0')), 6);
+});
+
+// The quads of one block with each face's tile told apart: layer 1 is the
+// lever's handle, layer 2 the stone of its base.
+async function faces(name) {
+  const base = name.split('@')[0];
+  const blk = { ...railBlock, north: railBlock.up, south: railBlock.up, east: railBlock.down, west: railBlock.down, side: railBlock.up };
+  const w = worker([name], { [base]: { model: 'cube' } }, { blocks: { ['minecraft:' + base]: blk }, tiles: { '1,0,0,0': 1, '2,0,0,0': 2 } });
+  w.set('0,0,0', (c, put) => put(5, 5, 5, 1));
+  const out = [];
+  for (const p of (await w.meshes()).get('0,0,0')) for (let q = 0; q < p.p.length / 3; q += 4) {
+    const at = [0, 1, 2, 3].map(k => [0, 1, 2].map(a => p.p[3 * (q + k) + a] - 5));
+    const uv = [0, 1, 2, 3].map(k => [p.u[3 * (q + k)] * 16, p.u[3 * (q + k) + 1] * 16]);
+    out.push({ at, uv, layer: p.u[3 * q + 2] });
+  }
+  return out;
+}
+const points = quadList => quadList.flatMap(q => q.at);
+const cropOf = q => [Math.min(...q.uv.map(v => v[0])), Math.min(...q.uv.map(v => v[1])), Math.max(...q.uv.map(v => v[0])), Math.max(...q.uv.map(v => v[1]))].map(Math.round);
+const touches = (pts, axis, end) => pts.some(v => Math.abs(v[axis] - end) < 1e-4);
+
+// [axis, sign] the handle of an unpowered lever leans to.
+for (const [way, axis, sign] of [
+  ['up_north_south', 2, 1], ['up_east_west', 0, 1], ['down_north_south', 2, 1], ['down_east_west', 0, 1],
+  ['north', 1, 1], ['east', 1, 1], ['south', 1, 1], ['west', 1, 1],
+]) {
+  test(`an unpowered ${way} lever leans one way and a powered one the other`, async () => {
+    const lean = async open => mean(points((await faces(`lever@${way},${open}`)).filter(q => q.layer === 1)), axis) - .5;
+    assert.ok(sign * await lean(0) > .1, `off ${await lean(0)}`);
+    assert.ok(sign * await lean(1) < -.1, `on ${await lean(1)}`);
+  });
+}
+
+test('a lever takes the stick from its own tile and its base from the stone', async () => {
+  const all = await faces('lever@up_north_south,0');
+  const crops = layer => [...new Set(all.filter(q => q.layer === layer).map(q => cropOf(q).join(',')))].sort();
+  assert.deepEqual(crops(1), ['7,6,9,16', '7,6,9,8']);
+  assert.deepEqual(crops(2), ['0,13,8,16', '5,4,11,12']);
+});
+
+// The face of the cell a side-mounted piece reaches to, by direction.
+for (const [d, axis, end] of [[0, 2, 0], [1, 0, 1], [2, 2, 1], [3, 0, 0]]) {
+  test(`a bell on a wall reaches its support for direction ${d}`, async () => {
+    const pts = points(await faces(`bell@side,${d}`));
+    assert.ok(touches(pts, axis, end), 'does not reach the wall');
+    assert.ok(!touches(pts, axis, 1 - end), 'reaches the far side');
+  });
+  // The wheel fills the depth, so the support is the side the legs touch: they
+  // stand wider apart than the wheel.
+  test(`a grindstone on a wall has its legs on its support for direction ${d}`, async () => {
+    const pts = points(await faces(`grindstone@side,${d}`));
+    const widest = at => Math.min(...pts.filter(v => Math.abs(v[axis] - at) < 1e-4).map(v => v[2 - axis]));
+    assert.equal(widest(end), .125);
+    assert.equal(widest(1 - end), .25);
+  });
+  test(`a bell between two walls spans its axis for direction ${d}`, async () => {
+    const pts = points(await faces(`bell@multiple,${d}`));
+    assert.ok(touches(pts, axis, 0) && touches(pts, axis, 1));
+    assert.ok(!touches(pts, 2 - axis, 0) && !touches(pts, 2 - axis, 1));
+  });
+  test(`a standing bell and grindstone turn with direction ${d}`, async () => {
+    const width = async (name, k) => { const v = points(await faces(`${name}@standing,${d}`)).map(p => p[k]); return Math.max(...v) - Math.min(...v); };
+    // The bell's posts are a block apart across the way it faces; the
+    // grindstone's wheel is deeper than its two legs are wide.
+    assert.equal(await width('bell', 2 - axis), 1);
+    assert.ok(await width('grindstone', axis) <= .75 && await width('grindstone', 2 - axis) <= .75);
+    assert.ok(Math.abs(await width('grindstone', 2 - axis) - .75) < 1e-4);
+  });
+}
+
+test('each brewing slot shows a bottle on its own arm and a hook when empty', async () => {
+  // Where each arm ends, east then north-west then south-west.
+  const ends = [[16, 8], [8 - 4 * Math.SQRT2, 8 - 4 * Math.SQRT2], [8 - 4 * Math.SQRT2, 8 + 4 * Math.SQRT2]];
+  for (const slots of ['100', '010', '001']) {
+    const all = await faces(`brewing_stand@${slots}`);
+    ends.forEach(([x, z], i) => {
+      const arm = all.find(q => q.at.some(v => Math.abs(v[0] - x / 16) < 1e-4 && Math.abs(v[2] - z / 16) < 1e-4));
+      assert.deepEqual(cropOf(arm), slots[i] === '1' ? [0, 0, 8, 16] : [8, 0, 16, 16], `${slots} arm ${i}`);
+    });
+  }
+});

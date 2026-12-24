@@ -37,6 +37,20 @@ func renderName(name string, props map[string]any) string {
 		boxes = paneBoxes(props)
 	case strings.HasSuffix(base, "_wall"):
 		boxes = wallBoxes(props)
+	case strings.HasSuffix(base, "_button"):
+		boxes = buttonBoxes(props)
+	case base == "lever":
+		dir, _ := props["lever_direction"].(string)
+		return name + "@" + dir + "," + strconv.Itoa(stateInt(props, "open_bit"))
+	case base == "bell", base == "grindstone":
+		at, _ := props["attachment"].(string)
+		return name + "@" + at + "," + strconv.Itoa(stateInt(props, "direction"))
+	case base == "brewing_stand":
+		s := name + "@"
+		for _, slot := range []string{"a", "b", "c"} {
+			s += strconv.Itoa(stateInt(props, "brewing_stand_slot_"+slot+"_bit"))
+		}
+		return s
 	case base == "snow_layer":
 		// The collision box is a layer lower than the picture.
 		h := stateInt(props, "height")
