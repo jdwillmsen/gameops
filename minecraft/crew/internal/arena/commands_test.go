@@ -186,15 +186,17 @@ func hasCommand(cmds []string, want string) bool {
 	return false
 }
 
-func TestFloorRepairFillsOnlyAirInTwoBoundedFills(t *testing.T) {
+func TestFloorRepairFillsOnlyAirWithSandOnASolidBase(t *testing.T) {
 	l := Layout{Center: Point{X: 0, Z: -760}, GroundY: 63, FloorRadius: 45}
 	cmds := floorRepairCommands(l)
-	if len(cmds) != 2 {
-		t.Fatalf("got %d commands, want 2: %v", len(cmds), cmds)
+	if len(cmds) != 4 {
+		t.Fatalf("got %d commands, want 4: %v", len(cmds), cmds)
 	}
 	want := []string{
-		"fill -45 60 -805 45 63 -760 sand replace air",
-		"fill -45 60 -759 45 63 -715 sand replace air",
+		"fill -45 60 -805 45 62 -760 sandstone replace air",
+		"fill -45 63 -805 45 63 -760 sand replace air",
+		"fill -45 60 -759 45 62 -715 sandstone replace air",
+		"fill -45 63 -759 45 63 -715 sand replace air",
 	}
 	for i, c := range cmds {
 		if c != want[i] {

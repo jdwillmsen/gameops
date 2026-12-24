@@ -95,17 +95,25 @@ func floorRepairBoxes(l Layout) []Box {
 
 // floorRepairCommands refill air in the floor's top layers. Charged creepers
 // blast craters the squad and the mobs then fall into, which breaks pathing
-// and leaves survivors out of reach. Two fills keep each under the 32768-block
-// limit; only air is replaced, so nothing standing is touched.
+// and leaves survivors out of reach. Only the surface is sand: sand falls, so
+// under it a crater that breaks into the rooms below the floor would pour it
+// into them, while sandstone stays where it is put. Two fills per layer set
+// keep each under the 32768-block limit; only air is replaced, so nothing
+// standing is touched.
 func floorRepairCommands(l Layout) []string {
 	boxes := floorRepairBoxes(l)
 	if boxes == nil {
 		return nil
 	}
-	cmds := make([]string, 0, len(boxes))
+	cmds := make([]string, 0, 2*len(boxes))
 	for _, b := range boxes {
-		cmds = append(cmds, fmt.Sprintf("fill %d %d %d %d %d %d sand replace air",
-			b.X0, b.Y0, b.Z0, b.X1, b.Y1, b.Z1))
+		base := b
+		base.Y1--
+		top := b
+		top.Y0 = b.Y1
+		cmds = append(cmds,
+			base.Fill("sandstone")+" replace air",
+			top.Fill("sand")+" replace air")
 	}
 	return cmds
 }
