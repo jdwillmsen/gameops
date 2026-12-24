@@ -62,3 +62,34 @@ func TestALeapIsPlannedOnlyWhereAMissIsHarmless(t *testing.T) {
 		}
 	}
 }
+
+func TestNoLeapFromOrOntoABlockThatSpoilsIt(t *testing.T) {
+	from, to := protocol.BlockPos{4, 4, 2}, protocol.BlockPos{4, 4, 4}
+	for _, name := range []string{"honey_block", "soul_sand", "farmland", "slime", "ice", "packed_ice", "web"} {
+		for _, z := range []int32{2, 4} {
+			w := ledges()
+			y := int32(3)
+			if name == "web" {
+				y = 4
+			}
+			w[protocol.BlockPos{4, y, z}] = name
+			if plan, err := Find(w, from, to, 0); err == nil {
+				t.Errorf("%s at z %d: planned %v", name, z, plan)
+			}
+		}
+	}
+}
+
+func TestNoLeapOverAHoleWithNoWayOut(t *testing.T) {
+	// Walls beside the gap leave a slot under it.
+	w := ledges()
+	for y := int32(1); y <= 3; y++ {
+		for z := int32(0); z < 10; z++ {
+			w[protocol.BlockPos{3, y, z}], w[protocol.BlockPos{5, y, z}] = "dirt", "dirt"
+		}
+	}
+	w[protocol.BlockPos{4, 1, 3}] = "dirt"
+	if plan, err := Find(w, protocol.BlockPos{4, 4, 2}, protocol.BlockPos{4, 4, 4}, 0); err == nil && len(plan) == 1 {
+		t.Errorf("planned %v", plan)
+	}
+}
