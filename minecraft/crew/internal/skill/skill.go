@@ -16,6 +16,7 @@ import (
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/scaffold"
 )
 
 type Status int
@@ -111,6 +112,7 @@ type options struct {
 	// because a unit does not need to hold them to use them.
 	anywhere map[string]bool
 	wear     bool
+	scaffold *scaffold.Journal
 	// keep names items, and how many of each, that a skill must not spend.
 	keep map[string]int
 }
@@ -126,6 +128,18 @@ func WithLogger(l Logger) Option { return func(o *options) { o.log = l } }
 
 // WithHome sets where return_home walks to.
 func WithHome(pos protocol.BlockPos) Option { return func(o *options) { o.home = &pos } }
+
+// WithScaffold gives a skill the record of the unit's scaffold blocks.
+func WithScaffold(j *scaffold.Journal) Option { return func(o *options) { o.scaffold = j } }
+
+// ScaffoldOf is the record the options carry.
+func ScaffoldOf(opts ...Option) (*scaffold.Journal, bool) {
+	var o options
+	for _, f := range opts {
+		f(&o)
+	}
+	return o.scaffold, o.scaffold != nil
+}
 
 // HomeOf is the home the options set.
 func HomeOf(opts ...Option) (protocol.BlockPos, bool) {

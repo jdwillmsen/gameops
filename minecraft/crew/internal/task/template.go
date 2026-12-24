@@ -37,6 +37,9 @@ const (
 	bedTemplate      = "use_bed"
 	craftTemplate    = "craft"
 	shelterTemplate  = "shelter"
+	// removeScaffoldTemplate is the cleanup a unit starts itself; submitting
+	// it also retries one that was given up.
+	removeScaffoldTemplate = "remove_scaffold"
 	// The harness templates act on other entities, which a lab unit must never
 	// be asked to do, so they exist only after EnableHarness.
 	interactTemplate = "interact_entity"
@@ -308,6 +311,8 @@ func ParseTemplate(body []byte) (Template, error) {
 		return parseReturnHome(body)
 	case repairTemplate:
 		return parseRepair(body)
+	case removeScaffoldTemplate:
+		return parseRemoveScaffold(body)
 	case interactTemplate, attackTemplate:
 		if harnessOn {
 			return parseEntityUse(body)
@@ -378,6 +383,16 @@ func parseEquip(body []byte) (Template, error) {
 		return Template{}, errors.New("item must be 1 to 32 of a-z, 0-9 or _")
 	}
 	return Template{Template: raw.Template, Item: raw.Item}, nil
+}
+
+func parseRemoveScaffold(body []byte) (Template, error) {
+	var raw struct {
+		Template string `json:"template"`
+	}
+	if err := decodeStrict(body, &raw); err != nil {
+		return Template{}, err
+	}
+	return Template{Template: raw.Template}, nil
 }
 
 func parseGather(body []byte) (Template, error) {
@@ -775,6 +790,16 @@ func parseTransfer(body []byte) (Template, error) {
 
 // Expand lists the skills a template stands for, in order.
 func Expand(t Template, world skill.ChestWorld, self func() belief.Snapshot, opts ...skill.Option) ([]skill.Skill, error) {
+	if t.Template == removeScaffoldTemplate {
+		journal, ok := skill.ScaffoldOf(opts...)
+		if !ok {
+			return nil, errors.New("this unit keeps no scaffold record")
+		}
+		if err := journal.Retry(); err != nil {
+			return nil, err
+		}
+		return []skill.Skill{skill.NewTeardown(world, self, journal)}, nil
+	}
 	if t.Template == shaftTemplate && t.Entrance != nil && t.Area != nil && t.To != nil {
 		sk, err := skill.NewMineShaft(world, self, skill.ShaftSpec{
 			Entrance: protocol.BlockPos{t.Entrance.X, t.Entrance.Y, t.Entrance.Z},

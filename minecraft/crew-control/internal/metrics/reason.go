@@ -77,7 +77,7 @@ const TemplateOther = "other"
 var Templates = []string{
 	"gather_and_deposit", "haul", "withdraw", "deposit", "mine_shaft",
 	"goto", "inspect", "observe_blocks", "place_block", "craft",
-	"repair_build", "build_blueprint", "come", "follow", "return_home", "plant_trees", "use_bed", "shelter",
+	"repair_build", "build_blueprint", "remove_scaffold", "come", "follow", "return_home", "plant_trees", "use_bed", "shelter",
 }
 
 // Template maps a reported template onto the closed set.

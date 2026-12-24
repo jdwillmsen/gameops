@@ -53,7 +53,11 @@ type Config struct {
 
 	ViewDistance uint8
 
-	AuthCacheDir   string
+	AuthCacheDir string
+	// ScaffoldFile records the temporary blocks the unit has placed, so it
+	// can take them down after a restart. It belongs on a disk that outlives
+	// the process.
+	ScaffoldFile   string
 	ReconnectMinMs int
 	ReconnectMaxMs int
 
@@ -409,6 +413,7 @@ func Load() (Config, error) {
 		Offline:        offline,
 		ViewDistance:   viewDistance,
 		AuthCacheDir:   stringDefault("AUTH_CACHE_DIR", "/data/auth"),
+		ScaffoldFile:   stringDefault("SCAFFOLD_FILE", "/data/scaffold/"+unitID+".json"),
 		ReconnectMinMs: reconnectMin,
 		ReconnectMaxMs: reconnectMax,
 		StatusAddr:     statusAddr,

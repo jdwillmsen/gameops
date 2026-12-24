@@ -1,0 +1,92 @@
+package scaffold
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func open(t *testing.T, path, world string) *Journal {
+	t.Helper()
+	j, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j.SetWorld(world)
+	return j
+}
+
+func TestARecordSurvivesARestartAndIsScopedToItsWorldAndDimension(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sub", "unit.json")
+	j := open(t, path, "lab")
+	for _, y := range []int32{5, 7, 6} {
+		if err := j.Add(0, [3]int32{1, y, 2}, "netherrack"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	again := open(t, path, "lab")
+	got := again.Standing(0)
+	if len(got) != 3 || got[0].Pos[1] != 7 || got[2].Pos[1] != 5 {
+		t.Fatalf("standing = %+v, want three, highest first", got)
+	}
+	if len(again.Standing(1)) != 0 || len(open(t, path, "other").Standing(0)) != 0 {
+		t.Error("blocks were offered for another dimension or world")
+	}
+	if err := again.Remove(got[0]); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(open(t, path, "lab").Standing(0)); n != 2 {
+		t.Errorf("%d left after a removal, want 2", n)
+	}
+}
+
+func TestTheRecordIsCapped(t *testing.T) {
+	j := open(t, filepath.Join(t.TempDir(), "unit.json"), "lab")
+	for i := range int32(MaxBlocks) {
+		if err := j.Add(0, [3]int32{i, 0, 0}, "netherrack"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := j.Add(0, [3]int32{-1, 0, 0}, "netherrack"); !errors.Is(err, ErrFull) {
+		t.Errorf("err = %v, want ErrFull", err)
+	}
+}
+
+func TestCleanupsStopBeingDueAfterRepeatedFailures(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "unit.json")
+	j := open(t, path, "lab")
+	if j.Due(0) {
+		t.Fatal("an empty record is due")
+	}
+	if err := j.Add(0, [3]int32{}, "netherrack"); err != nil {
+		t.Fatal(err)
+	}
+	for range MaxFailures {
+		if !j.Due(0) {
+			t.Fatal("not due before the failures ran out")
+		}
+		if err := j.Failed(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if open(t, path, "lab").Due(0) {
+		t.Error("still due, and across a restart")
+	}
+	if err := j.Retry(); err != nil {
+		t.Fatal(err)
+	}
+	if !j.Due(0) {
+		t.Error("not due after a retry")
+	}
+}
+
+func TestAnUnreadableRecordIsAnErrorAndIsKept(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "unit.json")
+	if err := os.WriteFile(path, []byte("{"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(path); err == nil {
+		t.Fatal("a broken record opened as empty")
+	}
+}
