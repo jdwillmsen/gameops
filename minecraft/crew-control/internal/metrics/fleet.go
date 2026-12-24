@@ -67,8 +67,8 @@ const (
 // between, and crediting the gap to the last state would be a guess.
 const maxTickGap = 10 * time.Second
 
-// durationBuckets spans a quick gather to a long shaft; idle polls are
-// excluded, so nothing needs resolution below a second.
+// durationBuckets spans a quick gather to a long shaft; anything under a
+// second, as many hauls are, needs no finer resolution than the first bucket.
 var durationBuckets = []float64{1, 2, 5, 10, 20, 30, 60, 120, 300, 600, 1800}
 
 // Fleet holds the series. Its registry is its own, not the process default,
@@ -161,7 +161,7 @@ func New(unitIDs []string, opts ...Option) *Fleet {
 	}
 	f.started = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "crew_fleet_tasks_started_total",
-		Help: "Tasks the poller saw start, by unit and template. A sample: a task that began and ended between two polls is never seen, and quick idle-eligible tasks (haul) are seen only about one time in five at a one-second poll. Includes starts that turned out to be idle polls. Do not subtract finished from started to get work in flight: a unit that goes offline and returns mid-task starts the same task again, and a task already running when crew-control starts is never seen to start.",
+		Help: "Tasks the poller saw start, by unit and template. A sample: a task that began and ended between two polls is never seen, and quick tasks (haul) are seen only about one time in five at a one-second poll. Do not subtract finished from started to get work in flight: a unit that goes offline and returns mid-task starts the same task again, and a task already running when crew-control starts is never seen to start.",
 	}, []string{"world", "unit", "template"})
 	f.finished = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "crew_fleet_tasks_finished_total",
@@ -173,12 +173,12 @@ func New(unitIDs []string, opts ...Option) *Fleet {
 	}, []string{"world", "template", "reason"})
 	f.duration = prometheus.NewHistogramVec(prometheus.HistogramOpts{
 		Name:    "crew_fleet_task_duration_seconds",
-		Help:    "How long finished tasks ran, from the unit's own created and updated times, by template and outcome (done or failed). Idle polls are left out. Exact for the tasks counted, but only tasks the poller saw end are in it.",
+		Help:    "How long finished tasks ran, from the unit's own created and updated times, by template and outcome (done or failed). Exact for the tasks counted, but only tasks the poller saw end are in it.",
 		Buckets: durationBuckets,
 	}, []string{"world", "template", "outcome"})
 	f.lastDone = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "crew_fleet_unit_last_done_timestamp_seconds",
-		Help: "Unix time the poller last saw this unit finish a task as done (not idle). Unset until it has; time() minus this is how long a unit has gone without real work.",
+		Help: "Unix time the poller last saw this unit finish a task as done. Unset until it has; time() minus this is how long a unit has gone without real work.",
 	}, []string{"world", "unit"})
 	f.deaths = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "crew_fleet_unit_deaths_total",

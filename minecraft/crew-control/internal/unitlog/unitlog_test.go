@@ -76,8 +76,8 @@ func TestWorldAndDimensionComeFromTheClosedListsOnly(t *testing.T) {
 
 // Rows written while short hauls were counted as idle are still completions.
 func TestStoredIdleRollUpsAreCompletions(t *testing.T) {
-	e := From(events.Event{Kind: events.KindIdleRollup, Outcome: events.OutcomeNoop, Payload: []byte(`{"template":"haul","count":40}`)})
-	if e.Kind != KindTaskRollup || e.Completions() != 40 {
+	e := From(events.Event{Kind: events.KindIdleRollup, Outcome: events.OutcomeNoop, Payload: []byte(`{"template":"haul","count":40,"total_ms":20000}`)})
+	if e.Kind != KindTaskRollup || e.Completions() != 40 || e.Duration != 20*time.Second {
 		t.Fatalf("%+v", e)
 	}
 }
