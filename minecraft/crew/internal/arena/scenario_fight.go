@@ -212,7 +212,7 @@ func (f *ScenarioFight) Run(ctx context.Context) (FightResult, error) {
 		if err != nil {
 			return FightResult{}, err
 		}
-		live, err := d.countCmd(countCommand(), "scenario mobs")
+		live, err := d.countMobs(countCommand(), "scenario mobs")
 		if err != nil {
 			return FightResult{}, err
 		}

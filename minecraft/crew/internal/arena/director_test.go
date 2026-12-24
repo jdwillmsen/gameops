@@ -1839,3 +1839,18 @@ func TestCountCmdOutlastsALateReply(t *testing.T) {
 		t.Fatalf("count = %d, %v after %d reads, want 1", n, err, reads)
 	}
 }
+
+// A stray miss from another console session must not end a wave that still has
+// mobs in it.
+func TestAStrayMissIsNotAnEmptyArena(t *testing.T) {
+	replies := []string{"No targets matched selector", "Found Husk, Husk"}
+	d := &Director{Sleep: func(time.Duration) {}, Console: &FakeConsole{Respond: func(string) (string, error) {
+		out := replies[0]
+		replies = replies[1:]
+		return out, nil
+	}}}
+	n, err := d.countMobs(countCommand(), "wave")
+	if err != nil || n != 2 {
+		t.Errorf("count = %d, %v; want 2", n, err)
+	}
+}

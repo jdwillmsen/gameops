@@ -445,7 +445,7 @@ func (d *Director) runWave(wave Wave, pending []spawn, runStart, waveStart time.
 		}
 
 		if bossSpawned {
-			n, err := d.countCmd(bossCountCommand(), "boss")
+			n, err := d.countMobs(bossCountCommand(), "boss")
 			if err != nil {
 				return "", false, err
 			}
@@ -470,7 +470,7 @@ func (d *Director) runWave(wave Wave, pending []spawn, runStart, waveStart time.
 			return OutcomeWipe, false, nil
 		}
 
-		live, err = d.countCmd(countCommand(), "wave")
+		live, err = d.countMobs(countCommand(), "wave")
 		if err != nil {
 			return "", false, err
 		}
@@ -529,6 +529,23 @@ func (d *Director) countCmd(cmd, what string) (int, error) {
 		lastErr = err
 	}
 	return 0, fmt.Errorf("arena: count %s: %w", what, lastErr)
+}
+
+// zeroReads is how many reads in a row must find no mob before a fight counts
+// as empty.
+const zeroReads = 3
+
+// countMobs is countCmd for a count that ends a fight when it reaches zero. The
+// console cannot tie a log line to the command that caused it, so another
+// session's "No targets matched selector" can stand in the reply window and
+// read as an empty arena. A reading of zero is only believed when it repeats.
+func (d *Director) countMobs(cmd, what string) (int, error) {
+	n, err := d.countCmd(cmd, what)
+	for i := 1; i < zeroReads && err == nil && n == 0; i++ {
+		d.sleep(time.Second)
+		n, err = d.countCmd(cmd, what)
+	}
+	return n, err
 }
 
 // expired names the limit that has passed: the whole run or the current wave.
