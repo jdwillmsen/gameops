@@ -2,6 +2,7 @@ package telemetry
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -95,6 +96,17 @@ type track struct {
 	anchor      [3]float32
 	anchorKnown bool
 	stuck       bool
+	// reported is the finished tasks of the last recent list, and reportedAt
+	// the latest finish among all seen: the list is short, so an older task
+	// can slide back into it and must not be counted again. Neither is reset
+	// when a unit goes offline, for the same reason.
+	reported   map[string]bool
+	reportedAt time.Time
+	// recentSeeded is false until the first online poll, which only records
+	// what had already finished.
+	recentSeeded bool
+	// lost is a task reported as ended with no verdict.
+	lost string
 	// wear is, per watched slot, the bucket of each worn item seen there,
 	// see bucketOf; fine items are absent.
 	wear [len(wearSlots)]map[string]int
@@ -125,9 +137,10 @@ type track struct {
 }
 
 type recentTask struct {
-	ID     string `json:"id"`
-	State  string `json:"state"`
-	Reason string `json:"reason"`
+	ID       string `json:"id"`
+	Template string `json:"template"`
+	State    string `json:"state"`
+	Reason   string `json:"reason"`
 	// ReasonCode is absent from an older unit's list.
 	ReasonCode string    `json:"reason_code"`
 	Created    time.Time `json:"created"`
@@ -206,6 +219,9 @@ func (t *track) advance(o observation, now time.Time) []Event {
 		t.anchor, t.anchorKnown = o.pos, o.posKnown
 		t.lowHP = o.health != nil && *o.health <= lowHealth
 		t.lowFood = o.hunger != nil && *o.hunger <= lowHunger
+		if o.online {
+			t.finishedSince(o.recent, "", now)
+		}
 		return nil
 	}
 	if t.online != o.online {
@@ -248,10 +264,17 @@ func (t *track) advance(o observation, now time.Time) []Event {
 	out = append(out, t.observeFight(o.fight, now)...)
 	out = append(out, t.observeCorrections(o.corrections, now)...)
 
+	left := ""
 	if o.curID != t.taskID {
-		if t.taskID != "" {
-			out = append(out, finished(t.taskID, t.template, o.recent, now))
-		}
+		left = t.taskID
+	}
+	done := t.finishedSince(o.recent, left, now)
+	out = append(out, done...)
+	if left != "" && !t.reported[left] {
+		t.lost = left
+		out = append(out, finished(left, t.template, o.recent, now))
+	}
+	if o.curID != t.taskID {
 		if o.curID != "" {
 			addTask("task_started", "info", "started "+o.curTemplate, o.curID, o.curTemplate)
 		}
@@ -280,6 +303,39 @@ func (t *track) moved(o observation) bool {
 	}
 	dx, dy, dz := o.pos[0]-t.anchor[0], o.pos[1]-t.anchor[1], o.pos[2]-t.anchor[2]
 	return dx*dx+dy*dy+dz*dz > movedBlocks*movedBlocks
+}
+
+// finishedSince reports the tasks that finished since the last poll, oldest
+// first, including any that started and ended between two polls and so were
+// never seen as current. left is the task that stopped being current, which is
+// reported whatever its times say.
+func (t *track) finishedSince(recent []recentTask, left string, now time.Time) []Event {
+	var fresh []recentTask
+	seen := map[string]bool{}
+	mark := t.reportedAt
+	for _, r := range recent {
+		if r.State != "done" && r.State != "failed" && r.State != "cancelled" {
+			continue
+		}
+		seen[r.ID] = true
+		if r.Updated.After(mark) {
+			mark = r.Updated
+		}
+		if t.recentSeeded && !t.reported[r.ID] && r.ID != t.lost && (r.ID == left || !r.Updated.Before(t.reportedAt)) {
+			fresh = append(fresh, r)
+		}
+	}
+	t.reported, t.reportedAt, t.recentSeeded = seen, mark, true
+	slices.SortStableFunc(fresh, func(a, b recentTask) int { return a.Updated.Compare(b.Updated) })
+	out := make([]Event, 0, len(fresh))
+	for _, r := range fresh {
+		template := r.Template
+		if r.ID == left {
+			template = t.template
+		}
+		out = append(out, finished(r.ID, template, recent, now))
+	}
+	return out
 }
 
 // finished reads how a task that left "current" ended from the unit's recent
