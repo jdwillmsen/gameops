@@ -350,8 +350,9 @@ func terminal(state string) bool {
 // them is older, and is only back because the list made room. Order is used
 // rather than the unit's times, which its clock can move.
 //
-// A full list holding nothing seen before is reported as tasks_missed: more may
-// have come and gone between the two polls than it could hold.
+// A full list of finished tasks holding nothing seen before is reported as
+// tasks_missed: more may have come and gone between the two polls than it could
+// hold. One still listing unfinished work has lost no ended task to a newer one.
 func (t *track) finishedSince(recent []recentTask, left string, now time.Time) (out []Event) {
 	var fresh []recentTask
 	older := false
@@ -362,7 +363,8 @@ func (t *track) finishedSince(recent []recentTask, left string, now time.Time) (
 		}
 		older = older || known
 	}
-	if t.recentSeeded && !older && len(t.tasks.order) > 0 && len(recent) >= recentListSize {
+	if t.recentSeeded && !older && len(t.tasks.order) > 0 && len(recent) >= recentListSize &&
+		!slices.ContainsFunc(recent, func(r recentTask) bool { return !terminal(r.State) }) {
 		out = append(out, Event{At: now, Kind: "tasks_missed", Level: "warn", Text: "tasks ended faster than they could be read; some may not be recorded"})
 	}
 	// Oldest first into the memory too, so what it forgets is the oldest.

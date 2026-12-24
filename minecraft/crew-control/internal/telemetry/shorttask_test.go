@@ -149,3 +149,11 @@ func TestTasksEndedWithoutAVerdictAreNotReportedAgain(t *testing.T) {
 		t.Errorf("counted twice: %v", got)
 	}
 }
+
+func TestAFullListOfWaitingWorkIsNotReportedAsMissed(t *testing.T) {
+	var tr track
+	poll(&tr, 1000, "", ended("a", "done", 1000))
+	if got := poll(&tr, 1001, "", queuedTasks("q5", "q4", "q3", "q2", "q1")...); len(got) != 0 {
+		t.Errorf("got %v", got)
+	}
+}
