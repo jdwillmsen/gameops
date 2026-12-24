@@ -434,6 +434,15 @@ func validateTemplate(body []byte) error {
 			return errors.New("area with min and max is required")
 		}
 		return checkRepairArea(t.Area.Min, t.Area.Max)
+	case "come", "follow":
+		var t taskcontract.Player
+		if err := strict(&t); err != nil {
+			return err
+		}
+		return t.Check()
+	case "return_home":
+		var t taskcontract.ReturnHome
+		return strict(&t)
 	case "build_blueprint":
 		var t taskcontract.BuildBlueprint[point]
 		if err := strict(&t); err != nil {

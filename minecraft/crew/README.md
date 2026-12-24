@@ -1051,6 +1051,21 @@ a palette of block names, and a box whose report cannot fit fails with
 `observation too large`, so observe one layer or a smaller box instead. The
 observation goes only to the controller, never to the public task record.
 
+`come` and `follow` walk to a player by name, and `return_home` walks to the
+unit's `HOME_POS`.
+
+```json
+{"template": "follow", "player": "Alex", "max_distance": 32, "max_seconds": 120}
+```
+
+A unit knows a player only from its own entity view, so both fail as soon as
+the player leaves it, changes dimension or gets farther than `max_distance`
+(default 32, at most 64). `come` is done beside the player and fails after
+`max_seconds`; `follow` keeps beside them and is done when that time is up
+(default 120, at most 600). There is no line-of-sight check: a player behind a
+wall is still in view. A unit with no `HOME_POS` refuses `return_home`, which
+takes no place of its own.
+
 `build_blueprint` stamps an embedded blueprint (see Crew blueprints) the way a
 builder would: it walks within reach of each cell in build order, breaks a wrong
 block, and places the right one from the creative inventory. Only a unit whose
