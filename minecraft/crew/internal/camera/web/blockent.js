@@ -228,9 +228,10 @@ export function createBlockEntities(deps) {
     }
     const key = `banner|${e.base}|${e.ominous}|${e.patterns.map(p => p.code + p.colour).join()}`;
     const t = texture(key, () => paintBanner(e, rects), true);
-    // The back of a banner shows the same cloth.
-    const release = use(key, t, true), other = use(key, t, true);
-    return faces(at, { s: t, release }, { s: t, release: other });
+    // The back of a banner shows the same cloth; a wall banner has none, and a
+    // use taken for it would never be given back.
+    const side = () => ({ s: t, release: use(key, t, true) });
+    return faces(at, side(), at.back === undefined ? null : side());
   }
 
   // A head is the head bones of the mob it came from.
@@ -299,7 +300,10 @@ export function createBlockEntities(deps) {
   }
 
   function reset() {
+    const keys = new Set([...drawn.values()].filter(d => d.kind === HEAD).map(d => d.key));
     for (const id of [...drawn.keys()]) remove(id);
+    // The mesher draws the plain head again until the art is rebuilt.
+    for (const key of keys) art(key, []);
     for (const g of geos.values()) g?.dispose();
     geos.clear();
     headMat?.dispose();

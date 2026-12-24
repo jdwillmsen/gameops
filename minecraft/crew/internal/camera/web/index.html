@@ -700,6 +700,8 @@ function onMessage(ev) {
     case 1:
       if (u8[1] !== 3 && u8[1] !== 4) { status = 'unsupported wire version ' + u8[1]; wsConn.close(); break; }
       wide = u8[1] >= 4;
+      // The replay sends nothing for a sub-chunk that lost its block entities.
+      blockEnts.clear();
       // Ids belong to one server process, so a new connection starts empty.
       mats = [];
       post({ t: 'mats', replace: true, mats: [] });

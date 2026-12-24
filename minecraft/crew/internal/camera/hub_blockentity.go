@@ -3,6 +3,7 @@ package camera
 import (
 	"bytes"
 	"maps"
+	"math"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 )
@@ -12,13 +13,26 @@ import (
 // them with it.
 func (h *Hub) setSectionEntitiesLocked(key [3]int32, next map[uint16]blockEntity) {
 	old := h.blockEntities[key]
-	// Past the total cap a sub-chunk keeps only as many as there is room for.
-	room := maxBlockEntities - (h.blockEntityCount - len(old))
-	for cell := range next {
-		if len(next) <= room {
+	// A long walk fills the total cap, so the sub-chunks farthest from the
+	// unit make room for nearer ones.
+	for h.blockEntityCount-len(old)+len(next) > maxBlockEntities {
+		far, ok := h.fartherEntitiesLocked(key)
+		if !ok {
 			break
 		}
-		delete(next, cell)
+		h.setSectionEntitiesLocked(far, nil)
+	}
+	// With nothing farther to give up, the newcomers are what is left out.
+	room := maxBlockEntities - (h.blockEntityCount - len(old))
+	for _, held := range []bool{false, true} {
+		for cell := range next {
+			if len(next) <= room {
+				break
+			}
+			if (old[cell] != nil) == held {
+				delete(next, cell)
+			}
+		}
 	}
 	if maps.EqualFunc(old, next, func(a, b blockEntity) bool { return bytes.Equal(a, b) }) {
 		return
@@ -31,6 +45,36 @@ func (h *Hub) setSectionEntitiesLocked(key [3]int32, next map[uint16]blockEntity
 	}
 	m := encodeBlockEntities(key, next)
 	h.broadcastLocked(func(v *Viewer) bool { return v.noteEdit(key, m) })
+}
+
+// fartherEntitiesLocked is the sub-chunk with block entities farthest from the
+// unit, if one lies farther off than key does.
+func (h *Hub) fartherEntitiesLocked(key [3]int32) (far [3]int32, ok bool) {
+	if h.self == nil {
+		return far, false
+	}
+	snap := h.self.Snapshot()
+	if !snap.PositionKnown {
+		return far, false
+	}
+	var at [3]int64
+	for i, v := range snap.Position {
+		at[i] = int64(math.Floor(float64(v) / 16))
+	}
+	distance := func(k [3]int32) (d int64) {
+		for i := range k {
+			step := int64(k[i]) - at[i]
+			d += step * step
+		}
+		return d
+	}
+	best := distance(key)
+	for k := range h.blockEntities {
+		if d := distance(k); d > best {
+			far, best, ok = k, d, true
+		}
+	}
+	return far, ok
 }
 
 // blockActorData is a single block entity changing: a sign being written, a
