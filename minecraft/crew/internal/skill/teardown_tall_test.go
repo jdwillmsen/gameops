@@ -1,6 +1,7 @@
 package skill
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
@@ -46,6 +47,21 @@ func TestACreativeUnitTakesDownATallPillarCarryingNothing(t *testing.T) {
 func TestCleanupFetchesWhatItNeedsToClimbBack(t *testing.T) {
 	for name, height := range map[string]int32{"a tall pillar": 16, "after a death on a low one": 8} {
 		t.Run(name, func(t *testing.T) {
+			r, w, j := leftPillar(t, height)
+			r.chest[0] = slotStack{idNetherrack, 64, 502}
+			if err := j.SetSupply(0, chestPos); err != nil {
+				t.Fatal(err)
+			}
+			wantNoneLeft(t, r, w, j)
+		})
+	}
+}
+
+// Every height must come down from the ground, above all those just past what
+// a unit standing there can break.
+func TestCleanupTakesDownAPillarOfAnyHeight(t *testing.T) {
+	for height := int32(1); height <= pillarMax; height++ {
+		t.Run(fmt.Sprint(height), func(t *testing.T) {
 			r, w, j := leftPillar(t, height)
 			r.chest[0] = slotStack{idNetherrack, 64, 502}
 			if err := j.SetSupply(0, chestPos); err != nil {
