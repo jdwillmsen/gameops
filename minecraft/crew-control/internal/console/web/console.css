@@ -28,6 +28,7 @@ button[aria-pressed="true"] { background: var(--accent-bg); border-color: var(--
 input, select { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--border-strong); border-radius: 4px; padding: 3px 6px; min-width: 0; }
 .point input { width: 56px; }
 #player-form input { flex: 1; }
+#queue-form p { margin: 0; }
 button.danger { background: var(--danger-bg); border-color: var(--danger-border); }
 button:disabled { opacity: .5; cursor: default; }
 #panel ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }

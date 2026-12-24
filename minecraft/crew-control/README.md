@@ -518,7 +518,9 @@ footprint is the bound. Error messages never echo a coordinate.
 
 The unit's repair triage line arrives as the finished task's `reason`, and a
 stamp's `build` report stays on the unit's own task record; the controller
-forwards neither beyond what its events already carry. The role comes from the
+forwards neither beyond what its events already carry. The console's queue form
+offers the three blueprints a unit can place whole: `starter_hut`, `wall_gate`
+and `farm_plot`; the task API takes any library name. The role comes from the
 last status poll (`unit.role`), so a unit that has not yet been polled reads as
 unknown and is allowed.
 

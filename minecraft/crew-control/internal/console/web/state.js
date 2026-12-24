@@ -48,6 +48,9 @@ const XZ = [-500, 499], Y = [-64, 320], QTY = [1, 256];
 export const GATHER_ITEMS = ['cobblestone', 'oak_log'];
 export const FARM_CROPS = ['wheat', 'carrots', 'potatoes', 'beetroot'];
 const PLOT_SPAN = 64;
+// The library blueprints a unit can place whole; the others leave cells out.
+export const BLUEPRINTS = [['starter_hut', 'starter hut'], ['wall_gate', 'wall with a gate'], ['farm_plot', 'farm plot']];
+export const ROTATIONS = ['0', '90', '180', '270'];
 
 const whole = s => (/^-?\d+$/.test(String(s).trim()) ? Number(s) : NaN);
 const within = (n, [lo, hi]) => n >= lo && n <= hi;
@@ -92,7 +95,21 @@ function farmBody(form) {
   return { body };
 }
 
+// form: { blueprint, at, rotation, chest }; an all-blank chest is left out, for
+// a unit in creative mode.
+function buildBody(form) {
+  if (!BLUEPRINTS.some(([name]) => name === form.blueprint)) return { error: 'unknown blueprint' };
+  if (!ROTATIONS.includes(form.rotation)) return { error: 'unknown rotation' };
+  const at = readPoint(form.at);
+  if (at.error) return at;
+  const body = { template: 'build_blueprint', blueprint: form.blueprint, at: at.point, rotation: Number(form.rotation) };
+  if (Object.values(form.chest).every(v => String(v).trim() === '')) return { body };
+  const chest = readPoint(form.chest);
+  return chest.error ? chest : { body: { ...body, materials: chest.point } };
+}
+
 export function taskBody(form) {
+  if (form.template === 'build') return buildBody(form);
   if (form.template === 'farm') return farmBody(form);
   if (!GATHER_ITEMS.includes(form.item)) return { error: 'unknown item' };
   const qty = whole(form.qty);
