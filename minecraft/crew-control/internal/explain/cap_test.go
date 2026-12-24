@@ -2,8 +2,10 @@ package explain
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +13,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/anon"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/auth"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/events"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/unitlog"
 )
 
 // countingStore counts reads and, when endless, always claims another page.
@@ -127,5 +130,42 @@ func TestAnonymousToOnlyKeepsTheHourSpan(t *testing.T) {
 	code(mux, "/v1/units/u/explain?to=2026-10-23T06:30:50Z")
 	if st.queries != n {
 		t.Fatalf("queries = %d, want %d: same snapped window", st.queries, n)
+	}
+}
+
+// onePerPage makes the page cap bite after maxPages events.
+type onePerPage struct{ events.Store }
+
+func (s onePerPage) Query(ctx context.Context, q events.Query) (events.Page, error) {
+	q.Limit = 1
+	return s.Store.Query(ctx, q)
+}
+
+func TestPageCapDropsTheOldestEvents(t *testing.T) {
+	st := events.NewMemory()
+	var ev []events.Event
+	for i := range maxPages + 1 {
+		e := events.Event{Unit: "u", Kind: "filler", At: t0.Add(time.Duration(i) * time.Second)}
+		if i == 0 || i == maxPages {
+			e.Kind = unitlog.KindTaskFailed
+		}
+		ev = append(ev, e)
+	}
+	if err := st.Append(context.Background(), ev); err != nil {
+		t.Fatal(err)
+	}
+	mux, _ := serve(t, onePerPage{st}, true)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/units/u/explain", nil))
+	var res Result
+	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
+		t.Fatal(err)
+	}
+	seen := slices.Clone(res.Unexplained.Failures)
+	for _, f := range res.Findings {
+		seen = append(seen, f.Failures...)
+	}
+	if !res.Truncated || !slices.Equal(seen, []int64{maxPages + 1}) {
+		t.Fatalf("truncated %v, failures %v: want only the newest, %d", res.Truncated, seen, maxPages+1)
 	}
 }

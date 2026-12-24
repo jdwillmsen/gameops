@@ -90,6 +90,6 @@ test('the explanation is one list, and says when newer events were left out', ()
   const box = renderWhy({ total: 3, truncated: true, findings: [{ rule: 'r', sentence: 's', chain: [], count: 2 }], unexplained: { count: 1, sentence: 'u', failures: [] } });
   assert.equal(all(box, n => n.tag === 'ul').length, 1);
   assert.equal(all(box, n => n.tag === 'li').length, 2);
-  assert.match(box.textContent, /newest events are not counted/);
-  assert.doesNotMatch(renderWhy(answer('s')).textContent, /newest events/);
+  assert.match(box.textContent, /older history is left out/);
+  assert.doesNotMatch(renderWhy(answer('s')).textContent, /older history/);
 });
