@@ -32,6 +32,10 @@ export function countText(n) {
 export function renderWhy(result) {
   const box = h('div', { className: 'why' });
   const rows = whyRows(result);
+  if (result?.truncated) {
+    box.append(h('p', { className: 'why-truncated', textContent: 'This unit has more history than one answer reads, so its newest events are not counted.' }));
+  }
+  const list = h('ul', { className: 'why-list' });
   for (const r of rows) {
     const line = h('li', { className: `why-row why-${r.kind}` });
     line.append(h('span', { className: 'why-text', textContent: r.count ? `${r.sentence} (${countText(r.count)})` : r.sentence }));
@@ -40,7 +44,8 @@ export function renderWhy(result) {
       const label = r.kind === 'unexplained' ? 'events' : 'chain';
       line.append(h('div', { className: 'why-chain', textContent: `${label}: ${r.chain.map(id => `#${id}`).join(' → ')}` }));
     }
-    box.append(h('ul', { className: 'why-list' }, line));
+    list.append(line);
   }
+  box.append(list);
   return box;
 }
