@@ -28,6 +28,9 @@ const (
 
 	kindRegister = "register"
 	kindLogin    = "login"
+	kindRemove   = "remove"
+
+	maxRemoveCeremonies = 16
 )
 
 type ceremony struct {
@@ -36,6 +39,10 @@ type ceremony struct {
 	invite  string
 	session webauthn.SessionData
 	expires time.Time
+	// removal and by are what a removal ceremony was started for; the finish
+	// takes neither from the browser.
+	removal removal
+	by      session
 }
 
 // start stores c under a fresh random id and hands the id to the browser.
@@ -52,8 +59,11 @@ func (a *Auth) start(w http.ResponseWriter, r *http.Request, c *ceremony) {
 	}
 	a.prune(now)
 	limit := maxLoginCeremonies
-	if c.kind == kindRegister {
+	switch c.kind {
+	case kindRegister:
 		limit = maxRegisterCeremonies
+	case kindRemove:
+		limit = maxRemoveCeremonies
 	}
 	for {
 		count, oldest := 0, ""
@@ -273,6 +283,8 @@ func (a *Auth) registerFinish(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, ErrTooMany):
 			fail(w, http.StatusConflict, "passkey_limit")
+		case errors.Is(err, ErrInviterGone):
+			fail(w, http.StatusForbidden, codeInviteRefused)
 		case errors.Is(err, ErrDuplicate), errors.Is(err, ErrWrongHandle):
 			fail(w, http.StatusBadRequest, "passkey_refused")
 		default:

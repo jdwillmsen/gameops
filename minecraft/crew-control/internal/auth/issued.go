@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/logging"
@@ -88,13 +89,13 @@ func (iv *Invites) issuedBy(op, code string) string {
 	return iv.issued[op].ByKey
 }
 
-// Withdraw ends the unused invites made with a passkey.
-func (iv *Invites) Withdraw(byKey string) error {
+// Withdraw ends the unused invites made with any of these passkeys.
+func (iv *Invites) Withdraw(byKeys ...string) error {
 	iv.mu.Lock()
 	defer iv.mu.Unlock()
 	found := false
 	for op, in := range iv.issued {
-		if in.ByKey == byKey {
+		if slices.Contains(byKeys, in.ByKey) {
 			delete(iv.issued, op)
 			found = true
 		}

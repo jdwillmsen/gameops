@@ -3,6 +3,7 @@ import { inviteLink, readInviteForm } from '/static/enrol.js';
 import { resultIn, sentenceFor, xboxOffered } from '/static/signin-xbox.js';
 import { explain } from '/static/signin-messages.js';
 import { appearanceOperator } from '/static/kit/theme.js';
+import { confirmRemoval, renderList } from '/static/passkeys.js';
 
 // The invite is a credential: it leaves the address bar and history before
 // anything else runs.
@@ -104,11 +105,9 @@ async function register({ operator, invite }) {
   }));
 }
 
-async function login() {
-  const { publicKey } = await staged('begin', () => post('/auth/login/options'));
-  const cred = await staged('credential', () => navigator.credentials.get({ publicKey: requestOptions(publicKey) }));
+function assertionOf(cred) {
   const r = cred.response;
-  await staged('finish', () => post('/auth/login/finish', {
+  return {
     id: cred.id,
     rawId: enc(cred.rawId),
     type: cred.type,
@@ -118,7 +117,13 @@ async function login() {
       signature: enc(r.signature),
       userHandle: r.userHandle ? enc(r.userHandle) : '',
     },
-  }));
+  };
+}
+
+async function login() {
+  const { publicKey } = await staged('begin', () => post('/auth/login/options'));
+  const cred = await staged('credential', () => navigator.credentials.get({ publicKey: requestOptions(publicKey) }));
+  await staged('finish', () => post('/auth/login/finish', assertionOf(cred)));
 }
 
 if (!window.PublicKeyCredential) {
@@ -168,16 +173,93 @@ async function showSession() {
   $('invite-help').hidden = true;
   $('signout').hidden = false;
   offerInvites(op.id);
+  await showPasskeys();
 }
 
-async function offerInvites(self) {
+async function readPasskeys() {
+  const res = await fetch('/auth/passkeys', { cache: 'no-store' });
+  let data = null;
+  try { data = await res.json(); } catch { /* an error page has no body worth showing */ }
+  if (!res.ok) throw Object.assign(new Error(`refused ${res.status}`), { refused: true, status: res.status, code: data && data.error });
+  return data;
+}
+
+const tell = text => { $('passkey-msg').textContent = text; };
+
+async function showPasskeys() {
+  let data;
+  try {
+    data = await readPasskeys();
+  } catch {
+    $('passkeys').hidden = false;
+    tell('The passkeys could not be listed. Reload to try again.');
+    return null;
+  }
+  $('passkeys').hidden = false;
+  $('passkey-list').replaceChildren(...renderList(data.passkeys, data.blocked, removePasskey));
+  return data;
+}
+
+let removing = false;
+
+// The list is read again first, so what is confirmed is what is there now.
+async function removePasskey(name) {
+  if (removing) return;
+  removing = true;
+  tell('');
+  try {
+    const data = await showPasskeys();
+    if (!data) return;
+    const target = data.passkeys.find(p => p.name === name);
+    if (!target) {
+      tell('That passkey has already been removed.');
+      return;
+    }
+    if (data.blocked || target.leavesNone) return;
+    if (!await confirmRemoval(target, data.passkeys, data.check)) return;
+    await remove(target, data.check);
+  } finally {
+    removing = false;
+  }
+}
+
+async function remove(target, check) {
+  let sent = false;
+  try {
+    const { publicKey } = await post('/auth/passkeys/remove/options', { passkey: target.name, expect: target.removes });
+    let proof = {};
+    if (check === 'passkey') {
+      const cred = await navigator.credentials.get({ publicKey: requestOptions(publicKey) });
+      proof = assertionOf(cred);
+    }
+    sent = true;
+    const done = await post('/auth/passkeys/remove', proof);
+    if (done.signedOut) {
+      location.reload();
+      return;
+    }
+    await showPasskeys();
+    tell(done.removed.length === 1 ? 'Removed 1 passkey.' : `Removed ${done.removed.length} passkeys.`);
+    offerInvites(me);
+  } catch (err) {
+    const m = explain(err, 'remove');
+    await showPasskeys();
+    // A lost answer to the last request says nothing about what it did.
+    tell(sent && err.network ? `${m.text} Check the list to see whether it was removed.` : `${m.text} ${m.next}`);
+  }
+}
+
+let me = '';
+
+async function offerInvites(id) {
+  me = id;
   let data;
   try {
     const res = await fetch('/auth/invites', { cache: 'no-store' });
     if (!res.ok) return;
     data = await res.json();
   } catch { return; }
-  $('invite-for').replaceChildren(...data.operators.map(o => new Option(o.id === self ? 'Another device of mine' : o.name || o.id, o.id)));
+  $('invite-for').replaceChildren(...data.operators.map(o => new Option(o.id === me ? 'Another device of mine' : o.name || o.id, o.id)));
   $('invite-make').hidden = false;
   if (data.blocked) {
     const m = explain({ refused: true, code: data.blocked }, 'invite');

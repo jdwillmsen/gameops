@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"sync"
 	"time"
@@ -57,7 +58,9 @@ type fileStamp struct {
 // that a deleted passkey would keep its sessions until a restart.
 type Passkeys struct {
 	path string
-	now  func() time.Time
+	// lineagePath holds who invited whom, including passkeys since removed.
+	lineagePath string
+	now         func() time.Time
 
 	mu           sync.Mutex
 	stamp        fileStamp
@@ -65,11 +68,12 @@ type Passkeys struct {
 	byKey        map[string]*Passkey
 	handles      map[string][]byte // operator to user handle
 	onBroken     func()
+	onLineage    func(error)
 	loggedBroken bool
 }
 
 func loadPasskeys(path string, now func() time.Time) (*Passkeys, error) {
-	p := &Passkeys{path: path, now: now}
+	p := &Passkeys{path: path, lineagePath: filepath.Join(filepath.Dir(path), "passkey-lineage.json"), now: now}
 	if err := p.reload(); err != nil {
 		return nil, err
 	}
@@ -106,6 +110,7 @@ func (p *Passkeys) reload() error {
 		p.byKey[KeyOf(k.ID)] = &k
 		p.handles[k.Operator] = k.UserHandle
 	}
+	p.recall()
 	return nil
 }
 
@@ -181,11 +186,31 @@ func (p *Passkeys) Add(k Passkey) error {
 	if len(k.UserHandle) < 16 {
 		return ErrWrongHandle
 	}
+	// Asked here, under the lock that removals take, so a passkey removed
+	// while its invite was being used leaves nothing behind.
+	if _, held := p.byKey[k.InvitedBy]; k.InvitedBy != "" && !held {
+		return ErrInviterGone
+	}
+	// A removed passkey's id coming back would revive its sessions.
+	l, lerr := p.readLineage()
+	if _, known := l[key]; known {
+		return ErrDuplicate
+	}
+	if lerr == nil {
+		l.note(key, k.Operator, k.InvitedBy)
+		if err := p.writeLineage(l); err != nil {
+			return err
+		}
+	}
 	k.Created = p.now().UTC()
 	p.byKey[key] = &k
 	prev, hadHandle := p.handles[k.Operator]
 	p.handles[k.Operator] = k.UserHandle
 	if err := p.save(); err != nil {
+		if lerr == nil {
+			delete(l, key)
+			_ = p.writeLineage(l)
+		}
 		delete(p.byKey, key)
 		if hadHandle {
 			p.handles[k.Operator] = prev

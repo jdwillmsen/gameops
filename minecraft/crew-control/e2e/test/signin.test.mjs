@@ -18,7 +18,7 @@ const [upHost, upPort] = upstream.split(':');
 const ORIGIN = 'https://crew.test';
 const invite = readFileSync(path.join(work, 'invites', 'owner'), 'utf8').trim();
 
-let proxy, browser, session;
+let proxy, browser, session, passkey;
 const signedInCookies = () => {
   assert.ok(session, 'the sign-in test runs first');
   return session;
@@ -137,6 +137,7 @@ test('sign-in, reload, restart and sign-out', async () => {
     await reachConsole(page);
     assert.equal(await who(page), 'Owner', 'the saved passkey signs in again');
     session = await context.cookies();
+    [passkey] = (await cdp.send('WebAuthn.getCredentials', { authenticatorId })).credentials;
   } finally {
     await context.close();
   }
@@ -334,4 +335,90 @@ test('a signed-in operator invites another device', async () => {
   assert.equal(await who(second.page), 'Owner');
   await first.context.close();
   await second.context.close();
+});
+
+const shoot = async (page, name) => {
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: path.join(process.env.E2E_SHOTS, `${name}.png`), fullPage: true });
+};
+
+// Opens an invite link made on `from` in a new device and enrols it.
+async function inviteDevice(from) {
+  await from.goto(`${ORIGIN}/signin`);
+  await from.click('#invite-create');
+  await from.waitForSelector('#invite-made:not([hidden])');
+  const link = await from.inputValue('#invite-link');
+  const device = await newSession();
+  await device.page.goto(link);
+  await device.page.click('#register');
+  await reachConsole(device.page);
+  return device;
+}
+
+const passkeys = page => page.evaluate(async () => (await (await fetch('/auth/passkeys')).json()).passkeys);
+const names = async page => (await passkeys(page)).map(p => p.name);
+const mine = async page => (await passkeys(page)).find(p => p.current).name;
+
+test('a passkey is removed with everything enrolled from it, at phone and desktop width', async () => {
+  assert.ok(passkey, 'the sign-in test runs first');
+  const owner = await newSession();
+  const devices = [owner];
+  const errors = [];
+  owner.page.on('pageerror', e => errors.push(String(e)));
+  const listed = async () => {
+    await owner.page.goto(`${ORIGIN}/signin`);
+    await owner.page.waitForSelector('.passkey');
+    return owner.page.locator('.passkey');
+  };
+  try {
+    await owner.cdp.send('WebAuthn.addCredential', { authenticatorId: owner.authenticatorId, credential: passkey });
+    await owner.page.goto(`${ORIGIN}/signin`);
+    await owner.page.click('#login');
+    await reachConsole(owner.page);
+
+    // Earlier tests leave passkeys of their own behind.
+    const before = (await names(owner.page)).length;
+    const second = await inviteDevice(owner.page);
+    devices.push(second);
+    const middle = await mine(second.page);
+    const third = await inviteDevice(second.page);
+    devices.push(third);
+
+    const remove = () => owner.page.locator(`button[data-passkey="${middle}"]`).click();
+    assert.equal(await (await listed()).count(), before + 2);
+    for (const [width, height, name] of [[390, 844, 'phone'], [1280, 900, 'desktop']]) {
+      await owner.page.setViewportSize({ width, height });
+      assert.equal(await owner.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${name} scrolls sideways`);
+      const top = await owner.page.locator('#card').boundingBox();
+      assert.ok(top.y >= 0, `${name} cuts off the top of the page`);
+      await shoot(owner.page, `${name}-list`);
+      await remove();
+      await owner.page.waitForSelector('.palette.remove');
+      assert.equal(await owner.page.locator('.palette.remove li').count(), 2, 'the whole chain is shown');
+      await shoot(owner.page, `${name}-confirm`);
+      await owner.page.keyboard.press('Escape');
+      await owner.page.waitForSelector('.palette.remove', { state: 'detached' });
+    }
+    assert.equal(await (await listed()).count(), before + 2, 'cancelling removes nothing');
+
+    // The cookie is not enough: with the passkey refused, nothing goes.
+    await owner.cdp.send('WebAuthn.setUserVerified', { authenticatorId: owner.authenticatorId, isUserVerified: false });
+    await remove();
+    await owner.page.click('#remove-confirm');
+    await owner.page.waitForFunction(() => document.getElementById('passkey-msg').textContent !== '');
+    assert.match(await owner.page.textContent('#passkey-msg'), /^Nothing was removed/);
+    assert.equal(await owner.page.locator('.passkey').count(), before + 2);
+
+    await owner.cdp.send('WebAuthn.setUserVerified', { authenticatorId: owner.authenticatorId, isUserVerified: true });
+    await remove();
+    await owner.page.click('#remove-confirm');
+    await owner.page.waitForFunction(() => document.getElementById('passkey-msg').textContent === 'Removed 2 passkeys.');
+    assert.equal(await owner.page.locator('.passkey').count(), before);
+    await shoot(owner.page, 'desktop-removed');
+    for (const d of [second, third]) {
+      assert.equal(await d.page.evaluate(async () => (await fetch('/auth/me')).status), 401, 'its session ended');
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    for (const d of devices) await d.context.close();
+  }
 });

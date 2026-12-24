@@ -27,7 +27,7 @@ crew-control; it never calls them to command them.
 | `XBOX_CLIENT_ID` | unset | Application (client) ID, a GUID, of the Entra app registration |
 | `XBOX_CLIENT_SECRET_FILE` | unset | Path of the mounted Secret file holding the app's client secret (`XBOX_CLIENT_SECRET` holds it directly for a local run; not both). At least 16 characters, no whitespace |
 | `CREW_XBOX_ACCOUNTS` | unset | JSON list `[{"operator":"owner","xuid":"2535..."}]`, at most 16: which Xbox account (by XUID) is which operator. Every operator id must be in `CREW_OPERATORS`; an empty list with Xbox on stops the start |
-| `DATA_DIR` | `/data` | Persistent volume for `session.key`, `passkeys.json`, `invites-used.json` and `appearance.json` |
+| `DATA_DIR` | `/data` | Persistent volume for `session.key`, `passkeys.json`, `passkey-lineage.json`, `invites-used.json` and `appearance.json` |
 | `WORK_TOKEN` | unset | Shared bearer token for the unit work routes; unset leaves them out entirely (404) |
 | `PG_HOST`, `PG_PORT`, `PG_DATABASE`, `PG_USERNAME`, `PG_PASSWORD` | unset, `5432` | Postgres holding the queue (`minecraft.crew_work`, `minecraft.crew_work_event`), the world ledger (`minecraft.crew_place`, `minecraft.crew_stock`), jobs (`minecraft.crew_job`, `minecraft.crew_job_step`) and the unit event history (`minecraft.crew_event`), over `sslmode=require` |
 | `WORK_STORE` | unset | `memory` keeps the queue, ledger and jobs in memory when `PG_HOST` is unset; development only, it is lost on restart |
@@ -135,6 +135,7 @@ Not yet acted on: `server`, `level`, `world_db` (unit detail still reads `CREW_W
 - `GET /signin`: passkey sign-in; the **I have an invite** section takes an operator and invite code and enrols a passkey. `/signin#operator=<id>&invite=<code>` still works and prefills that form. The invite rides in the fragment so it never reaches a log, and is removed from the address bar on load. See [Signing in](#signing-in)
 - `GET /auth/methods`: `{"passkey":true,"xbox":<bool>}`, what the sign-in page offers. `GET /auth/xbox/start` and `GET /auth/xbox/callback`: the Xbox sign-in, only with it on; see [Signing in with Xbox](#signing-in-with-xbox)
 - `POST /auth/register/options`, `/auth/register/finish`, `/auth/login/options`, `/auth/login/finish`, `/auth/logout`, `/auth/report`; `GET /auth/me`. Only with sign-in on
+- `GET /auth/passkeys`: signed-in; every passkey with when it was made and last used, who invited it, and what removing it would take along. No key material. `POST /auth/passkeys/remove/options` (`{"passkey","expect":[...]}`) then `POST /auth/passkeys/remove`: removes it and every passkey enrolled from it, after a fresh use of the caller's own passkey (an Xbox sign-in instead has to be under ten minutes old); see `docs/runbooks/crew-console-passkeys.md`
 - `GET /v1/work/{unit}`: the unit's last 50 items, newest first
 - `POST /v1/work/bulk`: operator session and `X-Crew-Request`; recall or assign up to 16 units in one request, see [Bulk recall and assign](#bulk-recall-and-assign)
 - `POST /v1/work/{unit}/tasks` (a `gather_and_deposit`, `haul`, `goto`, `come`, `follow`, `return_home`, `repair_build`, `build_blueprint` or `farm` template, as in the crew Task API; `repair_build` and `build_blueprint` only for a unit whose reported role is `mender` or `builder` respectively, else 409, and a unit that has reported no role is let through; a `build_blueprint` may name a `materials` chest, checked to the same bounds as `at`), `/goto` (`{"x","y","z"}`, x and z −500..499, y −64..320), `/stop`, `/items/{id}/cancel`
@@ -584,8 +585,8 @@ unknown and is allowed.
 A session is the `__Host-crew_session` cookie, signed with `session.key` and
 valid for 12 hours. Every request re-checks that the operator is still in
 `CREW_OPERATORS` and its passkey is still in `passkeys.json`, so removing
-either signs it out. An operator holds at most 5 passkeys; remove one by
-deleting its entry from `passkeys.json`. If that file stops parsing, everyone
+either signs it out. An operator holds at most 5 passkeys; remove one on the
+sign-in page, which takes those enrolled from it too. If that file stops parsing, everyone
 is signed out and enrolment is refused until it parses again; it is never
 overwritten. An invite works once: a new device needs a new code in the
 invites Secret. A refused enrolment answers 403 `invite_used` for the
