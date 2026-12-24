@@ -112,14 +112,14 @@ type LayerView interface {
 	Refresh(dbDir, version string) error
 }
 
-// FloorReader reads the floors of the Nether under each of its levels.
-// chunks is how many chunks the count found, or -1.
 // ContainerView reads single containers from whichever snapshot it was last
 // given.
 type ContainerView interface {
 	Refresh(dbDir string, at time.Time) error
 }
 
+// FloorReader reads the floors of the Nether under each of its levels.
+// chunks is how many chunks the count found, or -1.
 type FloorReader interface {
 	Extract(ctx context.Context, dbDir string, at time.Time, chunks int) (layers.FloorStats, error)
 }
