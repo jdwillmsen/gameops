@@ -291,8 +291,8 @@ func Interactive(name string) bool {
 			return true
 		}
 	}
-	// A click on either changes its setting.
-	if strings.HasSuffix(name, "_repeater") || strings.HasSuffix(name, "_comparator") {
+	// A click on any of these changes its setting.
+	if strings.HasSuffix(name, "_repeater") || strings.HasSuffix(name, "_comparator") || strings.HasPrefix(name, "daylight_detector") {
 		return true
 	}
 	if strings.HasSuffix(name, "_bed") || strings.HasSuffix(name, "_anvil") {
@@ -301,7 +301,7 @@ func Interactive(name string) bool {
 	return name == "crafting_table" || name == "barrel" || name == "smoker" ||
 		name == "lever" || name == "bed" || name == "anvil" ||
 		name == "enchanting_table" || name == "hopper" || name == "dropper" ||
-		name == "dispenser" || name == "note_block" || name == "loom" ||
+		name == "dispenser" || name == "noteblock" || name == "loom" ||
 		name == "grindstone" || name == "stonecutter_block" || name == "cartography_table" ||
 		name == "smithing_table" || name == "brewing_stand" || name == "beacon" ||
 		name == "lectern" || name == "crafter"
