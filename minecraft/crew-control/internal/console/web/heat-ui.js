@@ -2,6 +2,7 @@ import { h } from './kit/dom.js';
 // The heatmap view: a top-down lab map with a density layer over it. Where
 // units stand is operator-only, so signed out this paints a sign-in state
 // and never asks for a grid. heat.js holds the logic; this file paints.
+import { stateView, errorText } from './kit/states.js';
 import {
   LEVELS, LAYERS, WINDOWS, layerOf, levelOf, legendSteps, boundsOf, fit, cellIndex, cellAt, hottest, summary, heatQuery,
 } from './heat.js';
@@ -45,9 +46,7 @@ export function initHeat(host) {
   }
 
   function paintAuth() {
-    showState(
-      h('h2', { textContent: 'Sign in to see the heatmap' }),
-      h('p', {}, 'Where units stand is operator-only. ', h('a', { href: '/signin', textContent: 'Sign in' }), '.'));
+    showState(stateView('signedOut', { what: 'see the heatmap' }));
   }
 
   async function load() {
@@ -63,7 +62,7 @@ export function initHeat(host) {
     if (r.status === 401) { paintAuth(); return; }
     if (!r.ok || !r.data) {
       if (grid) { root.classList.add('stale'); return; }
-      showState(h('h2', { textContent: 'Could not read the heatmap.' }), h('p', { textContent: (r.data && r.data.error) || `Failed (${r.status}).` }));
+      showState(stateView('error', { message: errorText('read the heatmap', r), retry: () => load() }));
       return;
     }
     root.classList.remove('stale');
@@ -176,7 +175,7 @@ export function initHeat(host) {
       mounted = true;
       grid = null;
       into.append(root);
-      showState(h('p', { textContent: 'Reading the heatmap...' }));
+      showState(stateView('loading'));
       load();
       timer = setInterval(() => { if (document.visibilityState === 'visible') load(); }, POLL_MS);
       addEventListener('resize', onResize);

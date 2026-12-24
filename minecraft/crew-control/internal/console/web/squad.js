@@ -1,6 +1,7 @@
 import { h } from './kit/dom.js';
 // The squad panel is a view: it shows the public snapshot and can open a
 // member's camera. Orders are issued from the operator panel, never here.
+import { stateView } from './kit/states.js';
 import { openStream } from './kit/stream.js';
 
 const ROLE_LABELS = { vanguard: 'Vanguard', striker: 'Striker', ranger: 'Ranger', mender: 'Mender', builder: 'Builder' };
@@ -29,6 +30,7 @@ export function initSquads(host) {
 
   let open = false;
   let data = { squads: [], battalions: [] };
+  let loaded = false;
   let source = null;
 
   const nameOf = unit => {
@@ -100,7 +102,8 @@ export function initSquads(host) {
     aside.hidden = !open;
     if (!open) return;
     const out = [h('h2', { textContent: 'Squads' })];
-    if (!data.squads.length) out.push(h('p', { className: 'empty', textContent: 'no squads yet' }));
+    if (!loaded) out.push(stateView('loading'));
+    else if (!data.squads.length) out.push(stateView('empty', { message: 'No squads yet.' }));
     for (const sq of data.squads) out.push(squadBox(sq));
     aside.replaceChildren(...out);
   }
@@ -113,6 +116,7 @@ export function initSquads(host) {
           const d = JSON.parse(ev.data) || {};
           data = { squads: d.squads || [], battalions: d.battalions || [] };
         } catch { return; }
+        loaded = true;
         render();
       },
     }, { min: 5000, max: 5000 });

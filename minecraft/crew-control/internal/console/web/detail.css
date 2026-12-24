@@ -20,7 +20,6 @@
 .dt-fresh.save { color: inherit; }
 .dt-fresh.pending, .dt-fresh.none, .dt-fresh.off, .dt-fresh.unknown, .dt-fresh.stale { color: var(--warn); }
 .dt-stale { margin: 3px 0 0; font-size: 12px; color: var(--warn); }
-.dt-loading { margin: 8px 2px; opacity: .7; }
 
 .dt-state { padding: 30px 8px; text-align: left; max-width: 720px; margin: 0 auto; }
 .dt-state h2 { color: var(--text); }

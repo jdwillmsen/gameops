@@ -536,5 +536,5 @@ test('a signed-out history read says to sign in, and a failed one says it failed
   assert.match(one(p.root(), 'dt-hist').textContent, /Sign in to see what this unit gained and lost/);
   p = scripted(ok(payload()));
   await p.mount();
-  assert.match(one(p.root(), 'dt-hist').textContent, /could not be read/);
+  assert.match(one(p.root(), 'dt-hist').textContent, /Could not read the inventory history/);
 });

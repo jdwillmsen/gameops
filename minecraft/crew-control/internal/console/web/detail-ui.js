@@ -5,6 +5,7 @@ import { h } from './kit/dom.js';
 // changes nothing repaints nothing, and a section that did change is remade
 // whole with the operator's place in it put back, so a poll never takes
 // focus, an open box or the inspect line away.
+import { stateView } from './kit/states.js';
 import {
   ARMOUR_NAMES, ARMOUR_CAPTIONS, freshness, effectLabel, effectTime, slotLabel, inventoryRows, armourSlots, iconLabel,
   chestState, nextSlot, iconStyle, iconRect, ageText, durability, contentsText, slotTitle,
@@ -101,22 +102,15 @@ export function initDetail(host) {
   }
 
   function paintNote(text) {
-    showState(h('div', { className: 'dt-state' }, h('h2', { textContent: text })));
+    showState(h('div', { className: 'dt-state' }, stateView('empty', { message: text })));
   }
 
   function paintAuth() {
-    showState(h('div', { className: 'dt-state' },
-      h('h2', { textContent: "Sign in to see a unit's inventory" }),
-      h('p', {}, 'Unit inventory and the ender chest are operator-only. ', h('a', { href: '/signin', textContent: 'Sign in' }), '.')));
+    showState(h('div', { className: 'dt-state' }, stateView('signedOut', { what: "see a unit's inventory" })));
   }
 
   function paintRetry(text) {
-    const retry = h('button', { type: 'button', textContent: 'Try again' });
-    retry.addEventListener('click', load);
-    showState(h('div', { className: 'dt-state' },
-      h('h2', { textContent: 'Could not read this unit.' }),
-      h('p', { textContent: text }),
-      retry));
+    showState(h('div', { className: 'dt-state' }, stateView('error', { message: `Could not read this unit. ${text}`, retry: load })));
   }
 
   // ---- paint ----
@@ -454,7 +448,7 @@ export function initDetail(host) {
         paintNote('No unit is picked.');
         return;
       }
-      root.replaceChildren(h('p', { className: 'dt-loading', textContent: `Reading ${unit}…` }));
+      root.replaceChildren(stateView('loading'));
       load();
       timer = setInterval(() => {
         if (document.visibilityState !== 'visible') return;

@@ -4,6 +4,7 @@ import { h } from './kit/dom.js';
 // paints it. Both views carry positions in their event details, so they are
 // for signed-in operators only and load nothing without a session.
 
+import { stateView } from './kit/states.js';
 import {
   buildLanes, colorFor, zoomRange, panRange, clampRange, ticks, cullBars, fetchWindow, jobRows, duration,
 } from './timeline.js';
@@ -121,7 +122,7 @@ export function initTimeline(host) {
     const to = range ? range[1] : Date.now();
     const r = range || [to - span, to];
     const units = host.order();
-    note.textContent = 'loading…';
+    note.textContent = 'Loading...';
     const t0 = performance.now();
     const res = await fetchWindow(host.api, units, r);
     if (my !== loading || !mounted) return;
@@ -164,7 +165,7 @@ export function initTimeline(host) {
     if (!host.operator()) {
       legend.replaceChildren();
       side.hidden = true;
-      body.replaceChildren(h('p', { className: 'tl-empty', textContent: 'Sign in as an operator to see the timeline.' }));
+      body.replaceChildren(h('div', { className: 'tl-empty' }, stateView('signedOut', { what: 'see the timeline' })));
       note.textContent = '';
       return;
     }
@@ -195,7 +196,7 @@ export function initTimeline(host) {
 
   function paintChart() {
     if (!fetched) {
-      body.replaceChildren(h('p', { className: 'tl-empty', textContent: 'loading…' }));
+      body.replaceChildren(h('div', { className: 'tl-empty' }, stateView('loading')));
       return;
     }
     setNote();
@@ -437,8 +438,11 @@ export function initTimeline(host) {
     legend.replaceChildren();
     if (!j || j.state !== 'ready') {
       note.textContent = '';
-      const text = !j ? 'No job selected.' : j.state === 'loading' ? 'loading…' : j.state === 'missing' ? 'Job not found.' : 'Could not load that job.';
-      body.replaceChildren(h('p', { className: 'tl-empty', textContent: text }));
+      const view = !j ? stateView('empty', { message: 'No job selected.' })
+        : j.state === 'loading' ? stateView('loading')
+          : j.state === 'missing' ? stateView('empty', { message: 'Job not found.' })
+            : stateView('error', { message: 'Could not load that job.', retry: loadJob });
+      body.replaceChildren(h('div', { className: 'tl-empty' }, view));
       return;
     }
     note.textContent = [j.failure ? `could not load some units (${j.failure.error})` : '', j.truncated ? 'busy units show only their newest events' : '', `${j.count} events`].filter(Boolean).join(' · ');

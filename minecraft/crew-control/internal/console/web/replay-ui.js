@@ -3,6 +3,7 @@ import { h } from './kit/dom.js';
 // the events of that window listed beside it. Where units stood is
 // operator-only, so signed out this paints a sign-in state and never asks for
 // a position. replay.js holds the logic; this file paints.
+import { stateView } from './kit/states.js';
 import {
   SPEEDS, WINDOWS, windowOf, buildTracks, phaseMarks, phaseAt, frameAt, trailOf, advance, boundsOf, fit, eventsUpTo, withMs, positionsQuery, eventsQuery,
   fetchAll, summary, clock, MAX_POSITION_PAGES, MAX_EVENT_PAGES, TRAIL_MS,
@@ -53,9 +54,7 @@ export function initReplay(host) {
   }
 
   function paintAuth() {
-    showState(
-      h('h2', { textContent: 'Sign in to replay' }),
-      h('p', {}, 'Where units stood is operator-only. ', h('a', { href: '/signin', textContent: 'Sign in' }), '.'));
+    showState(stateView('signedOut', { what: 'replay' }));
   }
 
   async function load() {
@@ -65,8 +64,8 @@ export function initReplay(host) {
     const until = ui && ui.end.value ? new Date(ui.end.value).getTime() : Date.now();
     const since = until - windowOf(sel.window).ms;
     const current = () => mounted && my === token;
-    if (!ui) showState(h('p', { textContent: 'Reading the recorded positions...' }));
-    else ui.sum.textContent = 'Reading the recorded positions...';
+    if (!ui) showState(stateView('loading'));
+    else ui.sum.textContent = 'Loading...';
     const [pos, evs, pl] = await Promise.all([
       fetchAll(host.api, cursor => positionsQuery({ since, until, cursor, limit: 5000 }), 'samples', MAX_POSITION_PAGES, current),
       fetchAll(host.api, cursor => eventsQuery({ since, until, cursor }), 'events', MAX_EVENT_PAGES, current),
@@ -76,8 +75,7 @@ export function initReplay(host) {
     if (pl && pl.ok && Array.isArray(pl.data)) places = pl.data;
     if (pos.status === 401 || evs.status === 401) { paintAuth(); return; }
     if (pos.error) {
-      showState(h('h2', { textContent: 'Could not read the replay.' }), h('p', { textContent: pos.error }),
-        action('Try again', () => load()));
+      showState(stateView('error', { message: `Could not read the replay. ${pos.error}`, retry: () => load() }));
       return;
     }
     const tracks = buildTracks(pos.rows);
@@ -277,7 +275,7 @@ export function initReplay(host) {
       mounted = true;
       data = null;
       into.append(root);
-      showState(h('p', { textContent: 'Reading the recorded positions...' }));
+      showState(stateView('loading'));
       load();
       addEventListener('resize', onResize);
     },

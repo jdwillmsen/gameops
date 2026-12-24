@@ -83,7 +83,7 @@ test('deep link: a job outside the feed is fetched by id, with a loading state, 
   const p = page({ feed: [job(B, {}, 'x-')], link: A, answer: async () => { await gate; return ok(job(A)); } });
   await p.mount();
   assert.deepEqual(p.calls, [`GET /v1/jobs/${A}`], 'the job is asked for by id');
-  assert.match(p.say().textContent, /loading that job/);
+  assert.match(p.say().textContent, /Loading\.\.\./);
   assert.equal(p.say().hidden, false);
   assert.deepEqual(p.nodes(), [], 'another job is not drawn under the linked id');
   assert.equal(p.title(), '', 'no other job title either');
@@ -101,7 +101,7 @@ test('deep link: a job outside the feed is fetched by id, with a loading state, 
 test('deep link: a 404 says the job was not found and is not asked for again', async () => {
   const p = page({ feed: [job(B, {}, 'x-')], link: A, answer: () => fail(404, 'no such job') });
   await p.mount();
-  assert.match(p.say().textContent, /job not found/);
+  assert.match(p.say().textContent, /Job not found/);
   assert.deepEqual(p.nodes(), []);
   assert.equal(timers.pending().length, 0, 'a refusal is final: no retry');
   p.feed([job(B, {}, 'x-')]);
@@ -118,7 +118,7 @@ test('deep link: a 503 or a dropped connection retries with growing delays, neve
   });
   await p.mount();
   assert.doesNotMatch(p.say().textContent, /not found/);
-  assert.match(p.say().textContent, /trying again/);
+  assert.match(p.say().textContent, /Trying again/);
   assert.equal(timers.pending().length, 1);
   assert.equal(await timers.fire(), 1000);
   assert.doesNotMatch(p.say().textContent, /not found/);
@@ -175,7 +175,7 @@ test('deep link: an answer that lands after the view moved on is ignored', async
 test('states: signed out says so and shows no jobs; an empty feed says there are none', async () => {
   const out = page({ feed: [job(B)], operator: null });
   await out.mount();
-  assert.equal(out.say().textContent, 'Sign in to see jobs.');
+  assert.equal(out.say().textContent, 'Sign in to see jobsSign in');
   assert.equal(out.say().hidden, false);
   assert.deepEqual(out.nodes(), []);
   assert.equal(out.rows().length, 0);
@@ -205,7 +205,7 @@ test('sign-out clears the fetched job, the refusal, a pending retry and the sele
   p.ui.onJobs();
   p.live.operator = null;
   p.ui.onOperator();
-  assert.equal(p.say().textContent, 'Sign in to see jobs.');
+  assert.equal(p.say().textContent, 'Sign in to see jobsSign in');
   assert.deepEqual(p.nodes(), []);
   assert.ok(p.side().hidden, 'the details are gone');
   assert.equal(p.rows().length, 0);
@@ -229,14 +229,14 @@ test('sign-out while a fetch is in flight drops the late answer', async () => {
   p.ui.onOperator();
   release();
   await settle();
-  assert.equal(p.say().textContent, 'Sign in to see jobs.');
+  assert.equal(p.say().textContent, 'Sign in to see jobsSign in');
   assert.deepEqual(p.nodes(), []);
 });
 
 test('a 401 on the fetch signs the view out', async () => {
   const p = page({ link: A, answer: () => fail(401) });
   await p.mount();
-  assert.equal(p.say().textContent, 'Sign in to see jobs.');
+  assert.equal(p.say().textContent, 'Sign in to see jobsSign in');
   assert.equal(p.live.operator, null);
 });
 
