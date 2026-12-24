@@ -194,6 +194,10 @@ func gauntlet(args []string, series bool) {
 	}
 	requireAlone(console, *crew)
 
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	// The first signal ends the run through its cleanup; a second one kills.
+	context.AfterFunc(ctx, stop)
 	units, _ := (*sf.damage).(arena.TotalsSource)
 	d := &arena.Director{
 		Console:       console,
@@ -213,6 +217,7 @@ func gauntlet(args []string, series bool) {
 		Kits:          *kits,
 		WarriorKits:   splitNames(*warriorKits),
 		Out:           os.Stderr,
+		Interrupt:     ctx,
 	}
 	record := func() (*arena.Director, *arena.Recorder) {
 		next := *d

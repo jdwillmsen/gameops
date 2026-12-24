@@ -1,6 +1,7 @@
 package arena
 
 import (
+	"context"
 	"errors"
 	"fmt"
 )
@@ -44,6 +45,9 @@ func RunSeries(runs int, director func() (*Director, error), report func(SeriesR
 			rec.Failed = "no complete death count from the units"
 		}
 		report(rec)
+		if errors.Is(err, context.Canceled) {
+			return fmt.Errorf("arena: series interrupted at run %d: %w", i, err)
+		}
 		if rec.Failed == "" {
 			inARow = 0
 			continue
