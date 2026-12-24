@@ -17,13 +17,8 @@ import (
 
 	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/logging"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/roster"
+	"github.com/jdwillmsen/gameops/minecraft/pkg/cameraroutes"
 )
-
-var cameraFiles = []string{
-	"ws", "mesher.js", "entities.js", "entities.png", "entities.json",
-	"atlas.png", "atlas.json", "items.png", "items.json", "sky.js", "stats",
-	"equip.js", "molang.js", "quality.js", "pack.png", "pack.json",
-}
 
 // Handler serves only the allow-listed GET routes under /units/{id}/, where
 // {id} is a unit's id or its in-game name.
@@ -81,7 +76,7 @@ func Handler(r roster.View, log *logging.Logger) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/units/{id}/camera", guard(r, rp))
 	mux.HandleFunc("/units/{id}/v1/state", guard(r, rp))
-	for _, f := range cameraFiles {
+	for _, f := range cameraroutes.Files {
 		mux.HandleFunc("/units/{id}/v1/camera/"+f, guard(r, rp))
 	}
 
