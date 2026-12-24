@@ -16,6 +16,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/logging"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/roster"
+	"github.com/jdwillmsen/gameops/minecraft/pkg/cameraroutes"
 )
 
 type fakeUnit struct {
@@ -64,14 +65,11 @@ func newProxy(t *testing.T, unitURL string) *httptest.Server {
 }
 
 func TestProxyAllowList(t *testing.T) {
-	files := []string{"ws", "mesher.js", "sky.js", "entities.js", "entities.png", "entities.json",
-		"atlas.png", "atlas.json", "items.png", "items.json", "stats",
-		"equip.js", "molang.js", "quality.js", "pack.png", "pack.json"}
 	paths := map[string]string{
 		"/units/crew-01/camera":   "/camera",
 		"/units/crew-01/v1/state": "/v1/state",
 	}
-	for _, f := range files {
+	for _, f := range cameraroutes.Files {
 		paths["/units/crew-01/v1/camera/"+f] = "/v1/camera/" + f
 	}
 	unit := newFakeUnit(t, nil)
