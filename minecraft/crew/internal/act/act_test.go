@@ -926,3 +926,39 @@ func TestTravelCountsTheGroundCoveredByItsOwnInputs(t *testing.T) {
 		t.Errorf("travel = %v, walked %v", got, want)
 	}
 }
+
+// The server ignores a jump sent on the first tick after one landed on a ledge,
+// and takes it on flat ground.
+func TestAHeldJumpWaitsATickAfterLandingOnALedge(t *testing.T) {
+	for name, c := range map[string]struct {
+		ledge bool
+		wait  int
+	}{"on a ledge": {true, 1}, "on flat ground": {false, 0}} {
+		t.Run(name, func(t *testing.T) {
+			w := flat()
+			w.extra = map[protocol.BlockPos]bool{}
+			if c.ledge {
+				for z := int32(1); z <= 30; z++ {
+					w.extra[protocol.BlockPos{0, 0, z}] = true
+				}
+			}
+			a, s := newAct(w, Pose{Feet: mgl32.Vec3{0.5, 0, 0}, OnGround: true})
+			landed := -1
+			for i := 0; i < 30; i++ {
+				if err := a.Tick(Input{Forward: 1, Jump: true}); err != nil {
+					t.Fatal(err)
+				}
+				if i > 0 && a.Pose().OnGround && landed < 0 {
+					landed = i
+				}
+				if landed >= 0 && hasFlag(s.inputs(t)[i], packet.InputFlagStartJumping) {
+					if got := i - landed - 1; got != c.wait {
+						t.Errorf("jumped %d ticks after the landing, want %d", got, c.wait)
+					}
+					return
+				}
+			}
+			t.Fatalf("no second jump; landed at %d", landed)
+		})
+	}
+}

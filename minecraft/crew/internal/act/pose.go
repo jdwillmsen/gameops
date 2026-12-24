@@ -32,6 +32,8 @@ const (
 	airSprintAccel  = airAccel * sprintScale
 
 	jumpVelocity = 0.42
+	// A landing this far above the takeoff is on a ledge, not the same ground.
+	ledgeRise    = 0.25
 	gravity      = 0.08
 	verticalDrag = 0.98
 
@@ -110,6 +112,12 @@ type Pose struct {
 	vy float32
 	// Set for a jump, so falling off an edge does not claim to be jumping.
 	jumped bool
+	// from is the height the last jump left the ground at, and settling holds
+	// the next jump back one tick after it landed higher: the server is not yet
+	// on the ledge it has just been told about, ignores a jump sent at once and
+	// pulls the unit back down.
+	from     float32
+	settling bool
 	// pushed says the unit walked into something on its last tick, which on
 	// a ladder is what makes it climb.
 	pushed bool
@@ -146,6 +154,7 @@ func (p Pose) Rise() float32 {
 type stepInfo struct {
 	delta    mgl32.Vec3
 	takeoff  bool
+	grounded bool // began the tick on the ground
 	airborne bool // began the tick off the ground after a jump
 	landed   bool
 	swimUp   bool // held the swim-up input in water
@@ -187,9 +196,11 @@ func (p Pose) advance(forward float32, jump, sprint bool, w Solid) (Pose, stepIn
 	dy := float32(0)
 	switch {
 	case p.OnGround:
+		info.grounded = true
 		v = p.Carry.Add(dir.Mul(walk * forward))
-		if jump {
+		if jump && !p.settling {
 			info.takeoff = true
+			p.from = p.Feet[1]
 			p.OnGround, p.jumped = false, true
 			dy = jumpVelocity
 			p.vy = (dy - gravity) * verticalDrag
@@ -213,9 +224,13 @@ func (p Pose) advance(forward float32, jump, sprint bool, w Solid) (Pose, stepIn
 	}
 
 	feet := p.Feet
+	if info.grounded {
+		p.settling = false
+	}
 	if !p.OnGround {
 		feet[1], dy, info.landed = moveY(w, feet, dy)
 		if info.landed {
+			p.settling = p.jumped && feet[1] > p.from+ledgeRise
 			p.OnGround, p.jumped, p.vy = true, false, 0
 		} else if dy > 0 && headBlocked(w, feet) {
 			p.vy = (0 - gravity) * verticalDrag

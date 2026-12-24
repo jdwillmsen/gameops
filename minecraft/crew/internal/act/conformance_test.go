@@ -543,10 +543,12 @@ func TestRandomWorldsMatchTheReference(t *testing.T) {
 			var v mgl32.Vec2
 			var dy float32
 			dir := forwardDir(p.Yaw)
-			standing := p.OnGround && !jump
+			// The model holds a jump back on the tick after a ledge landing.
+			jumps := jump && !p.settling
+			standing := p.OnGround && !jumps
 			if p.OnGround {
 				v = p.Carry.Add(dir.Mul(walkAccel * fwd))
-				if jump {
+				if jumps {
 					dy = jumpVelocity
 				}
 			} else {
@@ -567,7 +569,7 @@ func TestRandomWorldsMatchTheReference(t *testing.T) {
 			}
 			// A jump leaves the ground whatever the reference says of the
 			// landing, so only the other ticks compare the flag.
-			if !(jump && p.OnGround) && next.OnGround != wantGround {
+			if !(jumps && p.OnGround) && next.OnGround != wantGround {
 				t.Fatalf("seed %d tick %d: on ground = %v at %v, reference %v", seed, tick, next.OnGround, next.Feet, wantGround)
 			}
 			p = next
