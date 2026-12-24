@@ -1,0 +1,228 @@
+package skill
+
+import (
+	"fmt"
+	"math"
+	"strings"
+	"testing"
+
+	"github.com/sandertv/gophertunnel/minecraft/protocol"
+	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/world/shape"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/world/shape/blocktable"
+)
+
+const (
+	idWheat int32 = 900 + iota
+	idWheatSeeds
+)
+
+func init() {
+	itemTable = append(itemTable,
+		protocol.ItemEntry{Name: "minecraft:wheat", RuntimeID: int16(idWheat)},
+		protocol.ItemEntry{Name: "minecraft:wheat_seeds", RuntimeID: int16(idWheatSeeds)})
+}
+
+// farmSim is a flat world with a strip of farmland, and a server that drops
+// wheat from a broken crop and accepts seed sown on farmland.
+type farmSim struct {
+	r     *rig
+	w     statedWorld
+	seen  int
+	sown  []protocol.BlockPos
+	plant []packet.Packet
+	// breaking is the cell whose break was started and never aborted. The
+	// server holds it open, and destroys whatever turns up there.
+	breaking *protocol.BlockPos
+}
+
+var farmPlot = Area{Min: protocol.BlockPos{8, 1, 9}, Max: protocol.BlockPos{13, 1, 11}}
+
+func newFarmSim(t *testing.T) *farmSim {
+	t.Helper()
+	old := shape.Fallback
+	shape.Fallback = blocktable.Boxes
+	t.Cleanup(func() { shape.Fallback = old })
+	w := newStated(24)
+	for x := int32(0); x < 24; x++ {
+		for z := int32(0); z < 24; z++ {
+			w.put(x, -1, z, "dirt", nil)
+		}
+	}
+	for x := int32(8); x <= 13; x++ {
+		for z := int32(9); z <= 11; z++ {
+			w.put(x, 0, z, "farmland", nil)
+		}
+	}
+	r := rigOn(t, w, feetAt(3, 1, 10))
+	r.Actuator.ItemNames(itemTable)
+	f := &farmSim{r: r, w: w}
+	r.onWrite = func(pk packet.Packet) bool {
+		if in, ok := pk.(*packet.PlayerAuthInput); ok {
+			acts, _ := in.BlockActions.Value()
+			for _, a := range acts {
+				switch a.Action {
+				case protocol.PlayerActionStartBreak:
+					at := a.BlockPos
+					f.breaking = &at
+				case protocol.PlayerActionAbortBreak:
+					f.breaking = nil
+				}
+			}
+		}
+		tx, ok := pk.(*packet.InventoryTransaction)
+		if !ok {
+			return false
+		}
+		u, ok := tx.TransactionData.(*protocol.UseItemTransactionData)
+		if !ok || w.simWorld[u.BlockPosition] != "farmland" {
+			return false
+		}
+		f.plant = append(f.plant, pk)
+		return true
+	}
+	r.onTick = f.tick
+	return f
+}
+
+func (f *farmSim) crop(x, z int32, growth int32) {
+	f.w.put(x, 1, z, "wheat", map[string]any{"growth": growth})
+}
+
+func (f *farmSim) tick() {
+	for ; f.seen < len(f.r.cleared); f.seen++ {
+		c := f.r.cleared[f.seen]
+		at := centre(c)
+		at[1] = float32(c.Y())
+		f.r.drops = append(f.r.drops, drop{at: at, item: idWheat}, drop{at: at, item: idWheatSeeds})
+	}
+	for _, pk := range f.plant {
+		u := pk.(*packet.InventoryTransaction).TransactionData.(*protocol.UseItemTransactionData)
+		at := protocol.BlockPos{u.BlockPosition.X(), u.BlockPosition.Y() + 1, u.BlockPosition.Z()}
+		stack := &f.r.inv[u.HotBarSlot]
+		feet := f.r.Actuator.Pose().Feet
+		own := math.Abs(float64(feet.X()-float32(at.X())-0.5)) < 0.8 && math.Abs(float64(feet.Z()-float32(at.Z())-0.5)) < 0.8
+		if own || stack.item != idWheatSeeds || stack.count == 0 || f.w.simWorld[at] != "air" {
+			continue
+		}
+		f.crop(at.X(), at.Z(), 0)
+		f.sown = append(f.sown, at)
+		if f.breaking != nil && *f.breaking == at {
+			f.w.put(at.X(), at.Y(), at.Z(), "air", nil)
+		}
+		stack.count--
+		f.r.send(&packet.InventorySlot{WindowID: 0, Slot: uint32(u.HotBarSlot), NewItem: instance(*stack)})
+	}
+	f.plant = nil
+}
+
+func (f *farmSim) skill() Skill { return NewFarm(f.w, f.r.self, farmPlot) }
+
+func report(s Skill) string {
+	text, _ := s.(Reporter).Report()
+	return text
+}
+
+func TestFarmHarvestsOnlyRipeCropsInThePlotAndReplants(t *testing.T) {
+	f := newFarmSim(t)
+	f.crop(9, 10, 7)
+	f.crop(12, 11, 7)
+	f.crop(10, 10, 6) // still growing
+	f.w.put(14, 0, 10, "farmland", nil)
+	f.crop(14, 10, 7) // ripe, outside the plot
+	f.r.give(0, idWheatSeeds, 4)
+	s := f.skill()
+	if err := s.Ready(f.r.self()); err != nil {
+		t.Fatal(err)
+	}
+	st, err := f.r.run(s, 4000)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if len(f.r.cleared) != 2 || len(f.sown) != 2 {
+		t.Fatalf("broke %v, sowed %v, want the two ripe cells of the plot", f.r.cleared, f.sown)
+	}
+	for _, c := range []protocol.BlockPos{{10, 1, 10}, {14, 1, 10}} {
+		if f.w.simWorld[c] != "wheat" {
+			t.Errorf("%v was touched: %q", c, f.w.simWorld[c])
+		}
+	}
+	if got := f.r.have("wheat"); got != 2 {
+		t.Errorf("wheat = %d, want 2", got)
+	}
+	if got := report(s); got != "harvested 2, replanted 2" {
+		t.Errorf("report = %q", got)
+	}
+	if f.r.jumps != 0 {
+		t.Errorf("the unit jumped %d times on a farm", f.r.jumps)
+	}
+}
+
+func TestFarmResumedAfterTheCutStillReplants(t *testing.T) {
+	f := newFarmSim(t)
+	f.crop(9, 10, 7)
+	f.r.give(0, idWheatSeeds, 1)
+	s := f.skill()
+	for i := 0; s.(*Farm).phase != fmPickup; i++ {
+		if st, err := s.Step(t.Context(), f.r); st != Running || i > 2000 {
+			t.Fatalf("status %v, err %v", st, err)
+		}
+	}
+	s.(Resumer).Resume()
+	st, err := f.r.run(s, 4000)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if len(f.sown) != 1 {
+		t.Fatalf("sown %v, want the cut cell", f.sown)
+	}
+}
+
+func TestFarmRefusesAPlotItCouldDropInto(t *testing.T) {
+	f := newFarmSim(t)
+	f.crop(9, 10, 7)
+	f.w.put(7, 1, 10, "dirt", nil) // a ledge beside the plot
+	err := f.skill().Ready(f.r.self())
+	if err == nil || !strings.Contains(err.Error(), "raised edge") {
+		t.Fatalf("err = %v, want a raised edge", err)
+	}
+}
+
+func TestSoftStepDoesNotJumpBesideFarmland(t *testing.T) {
+	f := newFarmSim(t)
+	for _, c := range []struct {
+		x     float32
+		jumps int
+	}{{3, 1}, {7, 0}, {9, 0}} {
+		before := f.r.jumps
+		f.r.Actuator = act.New(f.r, 1, act.Pose{Feet: feetAt(c.x, 1, 10), OnGround: true}, path.NewSolid(f.w))
+		f.r.lastTick = 0
+		if err := (softStep{Actuator: f.r, world: f.w}).Tick(act.Input{Jump: true}); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.r.jumps - before; got != c.jumps {
+			t.Errorf("at x=%v: %d jumps, want %d", c.x, got, c.jumps)
+		}
+	}
+}
+
+func TestFarmStoreKeepsTheSeedReserve(t *testing.T) {
+	var sn belief.Snapshot
+	sn.Inventory = []belief.Item{
+		{Slot: 0, Name: "wheat", Count: 20}, {Slot: 1, Name: "wheat_seeds", Count: 40},
+		{Slot: 2, Name: "carrot", Count: 10}, {Slot: 3, Name: "iron_ingot", Count: 5},
+	}
+	s := &FarmStore{self: func() belief.Snapshot { return sn }}
+	var got []string
+	for _, d := range s.surplus(sn) {
+		dep := d.(*Deposit)
+		got = append(got, fmt.Sprintf("%s:%d", dep.item, dep.qty))
+	}
+	if want := "wheat:20 wheat_seeds:24"; strings.Join(got, " ") != want {
+		t.Errorf("deposits = %v, want %s", got, want)
+	}
+}
