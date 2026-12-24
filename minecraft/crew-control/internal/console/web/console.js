@@ -20,7 +20,7 @@ import { createKeys } from '/static/kit/keys.js';
 import { confirmDialog } from '/static/kit/confirm.js';
 import { appearanceOperator } from '/static/kit/theme.js';
 import { step } from '/static/fleet.js';
-import { MODES, parse, format, tileSrc, badge, nextMode, gotoBody, taskBody, startPoint, splitWork, describeItem, isTyping, canCancel, GATHER_ITEMS, PARALLEL_DEMO, stockBody, seenAgo, stepCount, jobCancellable, jobTitle, placeBody, renameBody, knownState } from '/static/state.js';
+import { MODES, parse, format, tileSrc, badge, nextMode, gotoBody, taskBody, startPoint, splitWork, describeItem, isTyping, canCancel, GATHER_ITEMS, FARM_CROPS, PARALLEL_DEMO, stockBody, seenAgo, stepCount, jobCancellable, jobTitle, placeBody, renameBody, knownState } from '/static/state.js';
 
 const statuses = new Map();
 let order = [];
@@ -537,26 +537,34 @@ function buildPanel() {
   });
 
   const kind = h('select', { id: 'template' },
-    ...[['gather:cobblestone', 'Gather cobblestone'], ['gather:oak_log', 'Chop oak_log'], ['haul:cobblestone', 'Haul cobblestone'], ['haul:oak_log', 'Haul oak_log']]
+    ...[['gather:cobblestone', 'Gather cobblestone'], ['gather:oak_log', 'Chop oak_log'], ['haul:cobblestone', 'Haul cobblestone'], ['haul:oak_log', 'Haul oak_log'], ['farm', 'Farm a plot']]
       .map(([value, textContent]) => h('option', { value, textContent })));
   kind.setAttribute('aria-label', 'Template');
   const qty = h('input', { type: 'number', step: '1', min: '1', max: '256', value: '8' });
   qty.setAttribute('aria-label', 'Quantity');
   const from = pointFields('From chest');
   const chest = pointFields('Chest');
+  const plotMin = pointFields('Plot from');
+  const plotMax = pointFields('Plot to');
+  const crop = h('select', {}, h('option', { value: '', textContent: 'leave bare' }), ...FARM_CROPS.map(c => h('option', { value: c, textContent: `sow ${c}` })));
+  const qtyRow = h('label', {}, 'Qty ', qty);
+  const cropRow = h('label', {}, 'Empty farmland ', crop);
   const syncKind = () => {
     const hauling = kind.value.startsWith('haul');
+    const farming = kind.value === 'farm';
     from.row.hidden = !hauling;
+    qtyRow.hidden = farming;
+    for (const row of [plotMin.row, plotMax.row, cropRow]) row.hidden = !farming;
     chest.row.firstChild.textContent = hauling ? 'To chest' : 'Chest';
   };
   kind.addEventListener('change', syncKind);
   syncKind();
-  const queue = h('form', { id: 'queue-form', noValidate: true }, kind, h('label', {}, 'Qty ', qty), from.row, chest.row,
+  const queue = h('form', { id: 'queue-form', noValidate: true }, kind, qtyRow, from.row, plotMin.row, plotMax.row, cropRow, chest.row,
     h('button', { type: 'submit', textContent: 'Queue' }));
   queue.addEventListener('submit', ev => {
     ev.preventDefault();
     const [template, item] = kind.value.split(':');
-    const b = taskBody({ template, item, qty: qty.value, chest: chest.read(), from: from.read() });
+    const b = taskBody({ template, item, qty: qty.value, chest: chest.read(), from: from.read(), crop: crop.value, min: plotMin.read(), max: plotMax.read() });
     if (b.error) { say(b.error); return; }
     act(queue.querySelector('[type=submit]'), () => send(unitPath('/tasks'), b.body, () => 'Queued.'));
   });

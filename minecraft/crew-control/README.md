@@ -54,7 +54,7 @@ crew-control; it never calls them to command them.
 - `POST /auth/register/options`, `/auth/register/finish`, `/auth/login/options`, `/auth/login/finish`, `/auth/logout`, `/auth/report`; `GET /auth/me`. Only with sign-in on
 - `GET /v1/work/{unit}`: the unit's last 50 items, newest first
 - `POST /v1/work/bulk`: operator session and `X-Crew-Request`; recall or assign up to 16 units in one request, see [Bulk recall and assign](#bulk-recall-and-assign)
-- `POST /v1/work/{unit}/tasks` (a `gather_and_deposit`, `haul`, `goto`, `come`, `follow`, `return_home`, `repair_build` or `build_blueprint` template, as in the crew Task API; the last two only for a unit whose reported role is `mender` or `builder` respectively, else 409, and a unit that has reported no role is let through; a `build_blueprint` may name a `materials` chest, checked to the same bounds as `at`), `/goto` (`{"x","y","z"}`, x and z −500..499, y −64..320), `/stop`, `/items/{id}/cancel`
+- `POST /v1/work/{unit}/tasks` (a `gather_and_deposit`, `haul`, `goto`, `come`, `follow`, `return_home`, `repair_build`, `build_blueprint` or `farm` template, as in the crew Task API; `repair_build` and `build_blueprint` only for a unit whose reported role is `mender` or `builder` respectively, else 409, and a unit that has reported no role is let through; a `build_blueprint` may name a `materials` chest, checked to the same bounds as `at`), `/goto` (`{"x","y","z"}`, x and z −500..499, y −64..320), `/stop`, `/items/{id}/cancel`
 - `POST /v1/jobs`: `{"kind":"plan","template":"parallel-demo"}` or `{"kind":"stock","place":"<id>","want":{"cobblestone":16}}`, 202 with the job, 422 when it cannot be planned; `GET /v1/jobs` (the last 50), `GET /v1/jobs/{id}`, `POST /v1/jobs/{id}/cancel` (409 while the scheduler holds it)
 - `GET /v1/places`: every place with its stock; `POST /v1/places` (`{"id","name","kind","box"}`, as in `CREW_PLACES`) adds or edits one, `POST /v1/places/delete` (`{"id"}`) removes one; seeded places answer 409. Chests units report get `chest-x-y-z` ids, which a request may only rename, never move or create. Moving a place or changing its kind, by request or by `CREW_PLACES`, drops its stock; a rename keeps it
 - `GET /v1/events?unit=&kind=&severity=&since=&until=&limit=&sort=asc|desc&cursor=<next>`: signed-in; the unit event history, newest first by default, every filter optional and exact, times RFC3339. Pages are keyset (`next` carries an `(at, id)` cursor, never an offset), at most 200 events each. Severity is ok, info, warn or crit; kinds are listed under Event history. Rows carry each unit's position, which is why the route is signed-in only
@@ -442,7 +442,7 @@ before that.
 
 `POST /v1/work/bulk` takes `{"units":[...],"confirm":N,"action":"recall","to":{x,y,z}}`
 or `{"action":"assign","task":{...}}` with a `gather_and_deposit`, `haul` or
-`goto`, `repair_build` or `build_blueprint` template as in the task API. A
+`goto`, `repair_build`, `build_blueprint` or `farm` template as in the task API. A
 unit whose reported role is known and does not take the template is refused in
 its own verdict and nothing is queued for it. Recall stops each unit (cancelling its
 queued work) and then queues a walk to the point; assign queues behind

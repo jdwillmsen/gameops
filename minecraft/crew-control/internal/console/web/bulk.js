@@ -9,7 +9,7 @@ export const ACTIONS = ['recall', 'assign'];
 
 const pointText = p => `${p.x} ${p.y} ${p.z}`;
 
-// form: { template: 'gather'|'haul', item, qty, chest, from } for assign,
+// form: { template: 'gather'|'haul'|'farm', item, qty, chest, from, min, max, crop } for assign,
 // { to } for recall; points are raw {x,y,z} strings from the inputs.
 export function buildRequest(action, units, form) {
   if (!units.length) return { error: 'select at least one unit' };
@@ -25,7 +25,9 @@ export function buildRequest(action, units, form) {
     const t = r.body;
     const what = t.template === 'haul'
       ? `Haul ${Object.entries(t.items).map(([k, v]) => `${v} ${k}`).join(', ')} from ${pointText(t.from[0])} to ${pointText(t.to)}`
-      : `Gather ${t.qty} ${t.item}, deposit at ${pointText(t.chest)}`;
+      : t.template === 'farm'
+        ? `Farm ${pointText(t.area.min)} to ${pointText(t.area.max)}, deposit at ${pointText(t.chest)}`
+        : `Gather ${t.qty} ${t.item}, deposit at ${pointText(t.chest)}`;
     return { body: { ...head, task: t }, what };
   }
   return { error: 'unknown action' };

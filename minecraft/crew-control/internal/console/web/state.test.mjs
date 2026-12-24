@@ -208,3 +208,19 @@ test('knownState passes only known states', () => {
   assert.equal(knownState('x y'), 'unknown');
   assert.equal(knownState(undefined), 'unknown');
 });
+
+test('farm body names the plot, the chest and only a chosen crop', () => {
+  const form = { template: 'farm', min: p(0, 64, 0), max: p(8, 64, 8), chest: p(-2, 64, -2), crop: '' };
+  const body = { template: 'farm', area: { min: { x: 0, y: 64, z: 0 }, max: { x: 8, y: 64, z: 8 } }, chest: { x: -2, y: 64, z: -2 } };
+  assert.deepEqual(taskBody(form), { body });
+  assert.deepEqual(taskBody({ ...form, crop: 'wheat' }), { body: { ...body, crop: 'wheat' } });
+  assert.equal(describeItem({ kind: 'task', body: { ...body, crop: 'wheat' } }), 'farm wheat');
+});
+
+test('a bad farm plot is refused', () => {
+  const form = { template: 'farm', min: p(0, 64, 0), max: p(8, 64, 8), chest: p(-2, 64, -2), crop: '' };
+  assert.match(taskBody({ ...form, min: p(9, 64, 0) }).error, /corner/);
+  assert.match(taskBody({ ...form, max: p(64, 64, 8) }).error, /at most 64/);
+  assert.match(taskBody({ ...form, chest: p('', 64, 0) }).error, /whole numbers/);
+  assert.match(taskBody({ ...form, crop: 'melon' }).error, /crop/);
+});
