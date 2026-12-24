@@ -67,7 +67,11 @@ type API struct {
 	// Held reports a unit that is to be handed no tasks, only commands. Nil
 	// holds nothing.
 	Held func(unit string) bool
+	// OnPoll receives the session and phase a unit put on a poll, both empty
+	// from a unit that sends neither.
+	OnPoll func(unit, session, phase string)
 
+	mux   *http.ServeMux
 	mu    sync.Mutex
 	waits map[string]chan struct{}
 }
@@ -77,6 +81,7 @@ func Routes(mux *http.ServeMux, s Store, units roster.View, token string, notify
 		notify = func(string) {}
 	}
 	a := &API{store: s, units: units, token: sha256.Sum256([]byte(token)), notify: notify, now: time.Now, waits: map[string]chan struct{}{}}
+	a.mux = mux
 	// With no token configured the routes do not exist, rather than existing
 	// to refuse; a deployment that lost its secret looks like one without
 	// the feature.
@@ -87,6 +92,15 @@ func Routes(mux *http.ServeMux, s Store, units roster.View, token string, notify
 	mux.HandleFunc("POST /v1/units/{id}/events", a.guard(a.event))
 	mux.HandleFunc("POST /v1/units/{id}/unit-events", a.guard(a.unitEvent))
 	return a
+}
+
+// HandleUnit mounts another route a unit calls, behind the same checks as the
+// work routes and, like them, only when a token is configured.
+func (a *API) HandleUnit(pattern string, h func(http.ResponseWriter, *http.Request, string)) {
+	if a.token == sha256.Sum256(nil) {
+		return
+	}
+	a.mux.HandleFunc(pattern, a.guard(h))
 }
 
 // Wake ends a waiting poll for unit so it can pick up new work.
@@ -165,6 +179,10 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, unit string) {
 	if !ok {
 		http.Error(w, "bad kinds", http.StatusBadRequest)
 		return
+	}
+	// On arrival, so that a poll held open counts from when the unit sent it.
+	if a.OnPoll != nil {
+		a.OnPoll(unit, r.Header.Get("X-Crew-Session"), r.Header.Get("X-Crew-Phase"))
 	}
 	timer := time.NewTimer(parseWait(r.URL.Query().Get("wait")))
 	defer timer.Stop()

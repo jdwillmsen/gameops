@@ -29,6 +29,9 @@ type transitionView struct {
 	To         State     `json:"to"`
 	ReasonCode string    `json:"reason_code,omitempty"`
 	SessionID  string    `json:"session_id,omitempty"`
+	// Unit is what the unit said of itself, without its player id, which is
+	// not for an anonymous reader.
+	Unit *Facts `json:"unit,omitempty"`
 }
 
 // API serves the lifecycle reads. They are public and carry no coordinate.
@@ -128,7 +131,13 @@ func (a *API) lifecycle(w http.ResponseWriter, r *http.Request) {
 	}{Transitions: []transitionView{}}
 	for _, e := range page.Events {
 		if c, ok := changeOf(e); ok {
-			out.Transitions = append(out.Transitions, transitionView{At: c.At, From: c.From, To: c.To, ReasonCode: c.Reason, SessionID: c.SessionID})
+			v := transitionView{At: c.At, From: c.From, To: c.To, ReasonCode: c.Reason, SessionID: c.SessionID}
+			if c.Facts != nil {
+				f := *c.Facts
+				f.PlayerID = ""
+				v.Unit = &f
+			}
+			out.Transitions = append(out.Transitions, v)
 		}
 	}
 	if page.Next != nil {

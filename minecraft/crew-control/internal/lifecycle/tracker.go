@@ -50,6 +50,8 @@ type Change struct {
 	// Parked says an offboarding unit has left the world.
 	Parked   bool
 	Attempts int
+	// Facts is what the unit said of itself for this session, if anything.
+	Facts *Facts
 }
 
 // Persisted reports whether the change is worth a history row. A unit moves
@@ -79,6 +81,26 @@ type Record struct {
 	// reached says this process has heard the unit at least once.
 	reached  bool
 	declared bool
+	// beatAt is the last heartbeat of a unit that says hello.
+	beatAt time.Time
+	// phase is the last one the unit reported.
+	phase Phase
+	// prevSession lets a request sent before a reconnect, and arriving after
+	// it, be told from another reconnect.
+	prevSession string
+	facts       *Facts
+}
+
+// Held reports a unit to be handed no tasks: one that failed, or one that says
+// for itself that it is not yet ready.
+func (r Record) Held() bool {
+	switch r.State {
+	case Failed:
+		return true
+	case Provisioning, Joining, Kitting:
+		return r.Hello
+	}
+	return false
 }
 
 // Exhausted reports whether a failed unit will not be retried.
@@ -120,7 +142,8 @@ func (t *Tracker) Restore(latest []Change, now time.Time) {
 		r := &Record{
 			Unit:  Unit{ID: c.Unit, Name: c.Name, World: c.World},
 			State: c.To, Reason: c.Reason, SessionID: c.SessionID, Since: c.At,
-			Hello: c.Hello, Parked: c.Parked, attempts: c.Attempts, seenAt: now, budgetFrom: now,
+			Hello: c.Hello, Parked: c.Parked, attempts: c.Attempts, seenAt: now, beatAt: now, budgetFrom: now,
+			facts: c.Facts,
 		}
 		if c.To == Failed {
 			r.failedFrom = c.From
@@ -150,7 +173,7 @@ func (t *Tracker) move(r *Record, to State, reason string, now time.Time) bool {
 		return false
 	}
 	c := Change{Unit: r.ID, Name: r.Name, World: r.World, From: r.State, To: to, Reason: reason,
-		SessionID: r.SessionID, At: now, Hello: r.Hello}
+		SessionID: r.SessionID, At: now, Hello: r.Hello, Facts: r.facts}
 	if to == Failed {
 		r.failedFrom = r.State
 		if limited(reason) {
@@ -190,6 +213,13 @@ func (t *Tracker) Tick(now time.Time, units []Unit, complete bool, readings map[
 		return
 	}
 	t.ticked = true
+	// The worlds some unit is standing in, which shows their server is up.
+	up := map[string]bool{}
+	for _, u := range units {
+		if readings[u.ID].InWorld {
+			up[u.World] = true
+		}
+	}
 	for _, r := range t.recs {
 		r.declared = false
 	}
@@ -209,7 +239,7 @@ func (t *Tracker) Tick(now time.Time, units []Unit, complete bool, readings map[
 		if r.State == none && !now.Before(t.adoptUntil) {
 			t.move(r, Requested, ReasonDeclared, now)
 		}
-		t.step(r, readings[u.ID], now)
+		t.step(r, readings[u.ID], up[u.World], now)
 	}
 	if !complete {
 		return
@@ -233,7 +263,7 @@ func (t *Tracker) Tick(now time.Time, units []Unit, complete bool, readings map[
 	}
 }
 
-func (t *Tracker) step(r *Record, in Reading, now time.Time) {
+func (t *Tracker) step(r *Record, in Reading, worldUp bool, now time.Time) {
 	if in.Reached {
 		r.seenAt, r.reached = now, true
 	}
@@ -242,7 +272,9 @@ func (t *Tracker) step(r *Record, in Reading, now time.Time) {
 	} else if r.worldSince.IsZero() {
 		r.worldSince = now
 	}
-	if in.SessionID != "" && in.SessionID != r.SessionID {
+	// A unit that says hello names its own session; a poll read before a
+	// reconnect would otherwise look like another one.
+	if !r.Hello && in.SessionID != "" && in.SessionID != r.SessionID {
 		reconnected := r.SessionID != ""
 		r.SessionID = in.SessionID
 		if reconnected && (r.State.InService() || r.State == Kitting) {
@@ -256,9 +288,28 @@ func (t *Tracker) step(r *Record, in Reading, now time.Time) {
 	switch r.State {
 	case Requested, Failed, Retired, none:
 	default:
-		if !r.Parked && !r.seenAt.IsZero() && now.Sub(r.seenAt) > LostAfter {
+		heard := r.seenAt
+		if r.Hello {
+			heard = r.beatAt
+		}
+		if !r.Parked && !heard.IsZero() && now.Sub(heard) > LostAfter {
 			t.move(r, Failed, ReasonHeartbeatLost, now)
 			return
+		}
+	}
+	// The budgets are for a unit that could be getting on. With nobody in its
+	// world the server is as likely to be down, and one that says it is parked
+	// is out on purpose.
+	if r.Hello {
+		switch r.State {
+		case Provisioning, Joining:
+			if !worldUp || r.phase == PhaseParked {
+				r.budgetFrom = now
+			}
+		case Kitting:
+			if !in.InWorld || r.phase == PhaseParked {
+				r.budgetFrom = now
+			}
 		}
 	}
 	settled := !r.Hello && !r.worldSince.IsZero() && now.Sub(r.worldSince) >= legacyGrace
@@ -306,7 +357,7 @@ func (t *Tracker) step(r *Record, in Reading, now time.Time) {
 		switch {
 		// Seeing the unit at work outweighs any retry budget, or an outage
 		// longer than the budget would leave the fleet failed for good.
-		case settled, in.Reached && (r.Reason == ReasonHeartbeatLost || r.Reason == ReasonPodUnreachable):
+		case settled, !r.Hello && in.Reached && (r.Reason == ReasonHeartbeatLost || r.Reason == ReasonPodUnreachable):
 			t.move(r, Provisioning, ReasonRetry, now)
 		case limited(r.Reason) && r.attempts < attemptsMax && !now.Before(r.retryAt):
 			to := r.failedFrom

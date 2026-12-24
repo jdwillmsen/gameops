@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -625,5 +626,32 @@ func TestBlocksForAnotherUnitsItemAreDropped(t *testing.T) {
 		`{"id":%q,"state":"done","progress":100,"blocks":{"min":{"x":0,"y":64,"z":0},"size":{"x":2,"y":1,"z":2},"palette":["air"],"cells":"BAA="}}`, other.ID), nil)
 	if resp.StatusCode != 404 || called {
 		t.Fatalf("status %d, hook called %v", resp.StatusCode, called)
+	}
+}
+
+func TestAMountedUnitRouteIsGuardedAndPollsAreReported(t *testing.T) {
+	r := newRig(t, NewMemory())
+	var got [][3]string
+	r.api.OnPoll = func(unit, session, phase string) { got = append(got, [3]string{unit, session, phase}) }
+	r.api.HandleUnit("POST /v1/units/{id}/hello", func(w http.ResponseWriter, _ *http.Request, _ string) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	for name, c := range map[string]struct {
+		unit string
+		hdr  map[string]string
+		want int
+	}{
+		"let in":       {"crew-01", nil, 204},
+		"wrong token":  {"crew-01", map[string]string{"Authorization": "Bearer nope"}, 401},
+		"xff":          {"crew-01", map[string]string{"X-Forwarded-For": "1.2.3.4"}, 404},
+		"unknown unit": {"crew-99", nil, 404},
+	} {
+		if resp := r.do(t, "POST", "/v1/units/"+c.unit+"/hello", "{}", c.hdr); resp.StatusCode != c.want {
+			t.Errorf("%s: status %d, want %d", name, resp.StatusCode, c.want)
+		}
+	}
+	r.do(t, "GET", "/v1/units/crew-01/work?wait=1s", "", map[string]string{"X-Crew-Session": "aaaaaaaaaaaa", "X-Crew-Phase": "ready"})
+	if want := [][3]string{{"crew-01", "aaaaaaaaaaaa", "ready"}}; !slices.Equal(got, want) {
+		t.Errorf("polls = %v", got)
 	}
 }
