@@ -1252,6 +1252,11 @@ redacted.
 | `unit_died` | the unit died with the task running | `unit died` | runner |
 | `unsafe_nearby` | the task stood down for a hostile mob or a stranger, or a mob broke in | `a hostile mob is nearby`, `the shelter was breached` | repair, shelter |
 | `movement_corrected` | the server keeps pulling the unit back | none: never a task's reason | crew-control's `rubberbanding` event, from `movement.corrections` |
+| `declared`, `retired`, `retry` | a unit was declared, retired, or a failed step restarted | none: never a task's reason | crew-control's `lifecycle` events |
+| `pod_unreachable`, `heartbeat_lost` | crew-control never heard the unit, or lost it | none | crew-control's `lifecycle` events |
+| `token_rejected`, `world_mismatch`, `declaration_mismatch`, `name_collision` | the unit is not who it was declared as | none | crew-control's `lifecycle` events |
+| `auth_failed`, `protocol_mismatch`, `spawn_timeout`, `join_failed` | the unit did not get into the world | none | crew-control's `lifecycle` events |
+| `operator_drain`, `declared_retire`, `drain_timeout`, `unit_draining`, `return_incomplete`, `release_incomplete` | a unit is being taken out of service | none | crew-control's `lifecycle` events |
 | `other` | anything not listed | `something nobody wrote a rule for` | the fallback |
 
 A reason that matches no rule is `other`; the rules are one table in

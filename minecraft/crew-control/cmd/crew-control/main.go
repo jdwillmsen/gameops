@@ -14,8 +14,10 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -40,6 +42,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/invhistory"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/jobs"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/ledger"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/lifecycle"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/metrics"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/promquery"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/proxy"
@@ -162,6 +165,12 @@ func main() {
 	}
 	alertEngine := alerts.NewEngine(alertCfg, time.Now())
 	alertEngine.Declared = func(id string) bool { return declaredIn(units.Snapshot(), id) }
+	life := lifecycle.New(func(c lifecycle.Change) { recorder.Add(lifecycle.Event(c), events.Hint{}) })
+	// A failed unit is handed no work, by its own poll or by the job scheduler.
+	held := func(id string) bool {
+		r, ok := life.Get(id)
+		return ok && r.State == lifecycle.Failed
+	}
 	inventory := invhistory.NewTracker()
 	gathered := gather.NewTracker()
 	heatmap := heat.New()
@@ -169,6 +178,7 @@ func main() {
 	poller.OnPoll = func(now time.Time, states []telemetry.UnitState) {
 		fleet.ObservePoll(now, states)
 		snap := poller.Snapshot()
+		tickLifecycle(now, life, units, poller)
 		alertEngine.Poll(now, snap, states)
 		ids := make([]string, len(states))
 		for i, s := range states {
@@ -189,7 +199,12 @@ func main() {
 			recorder.Add(bornEvent(b))
 		}
 	}
-	store.OnReady(poller.PublishAllWork)
+	storeReady := make(chan struct{})
+	var readyOnce sync.Once
+	store.OnReady(func() {
+		poller.PublishAllWork()
+		readyOnce.Do(func() { close(storeReady) })
+	})
 	workToken := os.Getenv("WORK_TOKEN")
 	if workToken == "" {
 		log.Warn("work_token_unset", logging.Fields{"effect": "unit work routes are not registered"})
@@ -218,6 +233,7 @@ func main() {
 				_, ok := operators.Operator(r)
 				return ok
 			}, func() map[string]bool { return onlineUnits(poller) })
+			api.Held = held
 			api.OnSeen = observeSeen(&world, log)
 			api.Role = unitRole(poller)
 			// Wired as a no-op: the builds jobs that compare an observation
@@ -275,6 +291,7 @@ func main() {
 	units.OnChange(release.Changed)
 	go release.Run(ctx, store, sched.Load)
 	go units.Run(ctx, registry.ReloadEvery)
+	go restoreLifecycle(ctx, storeReady, life, eventLog, units, log)
 
 	pollDone := make(chan struct{})
 	go func() { poller.Run(ctx); close(pollDone) }()
@@ -294,7 +311,7 @@ func main() {
 
 	storeDone := make(chan struct{})
 	go func() {
-		openStore(ctx, release, store, &world, &sched, eventLog, poller, places, dsn, os.Getenv("WORK_STORE") == "memory", log, fleet.PruneFinished, func(pool *pgxpool.Pool) {
+		openStore(ctx, release, store, &world, &sched, eventLog, poller, held, places, dsn, os.Getenv("WORK_STORE") == "memory", log, fleet.PruneFinished, func(pool *pgxpool.Pool) {
 			go alerts.Persist(ctx, alertEngine, alerts.NewPostgres(pool), log)
 			positions.SetPrimary(replay.NewPostgres(pool))
 			auditPool.Store(pool)
@@ -350,6 +367,63 @@ func recordGathering(now time.Time, ids []string, tracker *gather.Tracker, fleet
 		fleet.Gathered(id, g.ByClass)
 		if p := at[id]; p.Known && dimension.Name(p.Dim) == dimension.Overworld {
 			heatmap.AddYield(id, now, float64(p.X), float64(p.Z), g.Total())
+		}
+	}
+}
+
+// tickLifecycle hands the lifecycle what this tick's poll read of each unit.
+func tickLifecycle(now time.Time, life *lifecycle.Tracker, units *registry.Registry, poller *telemetry.Poller) {
+	snap := units.Snapshot()
+	var declared []lifecycle.Unit
+	for _, u := range snap.Roster.Units() {
+		declared = append(declared, lifecycle.Unit{ID: u.ID, Name: u.Name, World: u.World, Role: u.Role, Squad: u.Squad})
+	}
+	working := map[string]bool{}
+	for _, s := range poller.Snapshot() {
+		working[s.ID] = s.Task != nil
+	}
+	readings := make(map[string]lifecycle.Reading, len(declared))
+	for _, u := range declared {
+		if lv, ok := poller.Live(u.ID); ok && lv.Online {
+			readings[u.ID] = lifecycle.Reading{Reached: true, InWorld: lv.Spawned, Working: working[u.ID],
+				SessionID: events.CleanSession(lv.SessionID)}
+		}
+	}
+	life.Tick(now, declared, snap.Complete, readings)
+}
+
+// restoreLifecycle starts the lifecycle once its history can be read. It
+// waits out a database that is away, since starting without the history would
+// record every unit as new.
+func restoreLifecycle(ctx context.Context, ready <-chan struct{}, life *lifecycle.Tracker, history *events.Lazy, units *registry.Registry, log *logging.Logger) {
+	select {
+	case <-ctx.Done():
+		return
+	case <-ready:
+	}
+	warned := false
+	for {
+		var ids []string
+		for _, u := range units.Units() {
+			ids = append(ids, u.ID)
+		}
+		// One read a unit, each with the store's own time limit inside this.
+		attempt, cancel := context.WithTimeout(ctx, maxRetryWait)
+		latest, err := lifecycle.Latest(attempt, history.QueryPrimary, ids)
+		cancel()
+		if err == nil {
+			life.Restore(latest, time.Now())
+			log.Info("lifecycle_started", logging.Fields{"restored": len(latest)})
+			return
+		}
+		if !warned && ctx.Err() == nil {
+			warned = true
+			log.Warn("lifecycle_waiting", logging.Fields{"error": err.Error()})
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(maxRetryWait):
 		}
 	}
 }
@@ -456,7 +530,7 @@ func postgresDSN() (string, error) {
 // The memory store needs an explicit opt-in: a production deployment that
 // lost its PG_HOST would otherwise run on a queue that vanishes on restart,
 // and nothing would say so. Unconfigured behaves like a database that is down.
-func openStore(ctx context.Context, release *releaser, store *work.Lazy, world *atomic.Pointer[ledger.Ledger], sched *atomic.Pointer[jobs.Scheduler], eventLog *events.Lazy, poller *telemetry.Poller, places []ledger.Place, dsn string, memory bool, log *logging.Logger, observe prune.Observer, onPool ...func(*pgxpool.Pool)) {
+func openStore(ctx context.Context, release *releaser, store *work.Lazy, world *atomic.Pointer[ledger.Ledger], sched *atomic.Pointer[jobs.Scheduler], eventLog *events.Lazy, poller *telemetry.Poller, held func(string) bool, places []ledger.Place, dsn string, memory bool, log *logging.Logger, observe prune.Observer, onPool ...func(*pgxpool.Pool)) {
 	var (
 		backend work.Store
 		led     ledger.Ledger
@@ -525,7 +599,7 @@ func openStore(ctx context.Context, release *releaser, store *work.Lazy, world *
 	store.Set(backend)
 
 	units := func(ctx context.Context) ([]ledger.UnitStatus, error) {
-		return unitStatuses(ctx, poller.Snapshot(), backend)
+		return unitStatuses(ctx, withoutHeld(poller.Snapshot(), held), backend)
 	}
 	checks := jobs.DefaultChecks()
 	checks[jobs.KindStock] = jobs.StockCheck(led, units, time.Now)
@@ -702,6 +776,21 @@ func unitStatuses(ctx context.Context, snap []telemetry.Status, store work.Store
 		open[s.ID] = items
 	}
 	return ledger.Statuses(snap, open), nil
+}
+
+// withoutHeld reads a held unit as offline, so that no job step is given to it
+// and one already queued on it moves to another unit.
+func withoutHeld(snap []telemetry.Status, held func(string) bool) []telemetry.Status {
+	if held == nil {
+		return snap
+	}
+	out := slices.Clone(snap)
+	for i := range out {
+		if held(out[i].ID) {
+			out[i].Online = false
+		}
+	}
+	return out
 }
 
 // observeSeen records what a unit saw. It runs on the report request, so it

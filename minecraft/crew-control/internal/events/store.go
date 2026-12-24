@@ -212,6 +212,18 @@ func (l *Lazy) Query(ctx context.Context, q Query) (Page, error) {
 	return s.Query(ctx, q)
 }
 
+// QueryPrimary is Query without the memory fallback.
+func (l *Lazy) QueryPrimary(ctx context.Context, q Query) (Page, error) {
+	s, err := l.get()
+	if err != nil {
+		return Page{}, err
+	}
+	if fb, ok := s.(*Fallback); ok {
+		return fb.QueryPrimary(ctx, q)
+	}
+	return s.Query(ctx, q)
+}
+
 func (l *Lazy) Prune(ctx context.Context, before time.Time, sample int, dryRun bool) (PruneReport, error) {
 	s, err := l.get()
 	if err != nil {

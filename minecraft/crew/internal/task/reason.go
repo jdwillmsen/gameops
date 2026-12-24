@@ -38,6 +38,30 @@ const (
 	ReasonOther             = "other"
 )
 
+// The codes of a unit's lifecycle, which crew-control puts on a transition.
+// A unit sends the few that describe its own failure to come into service.
+const (
+	ReasonDeclared            = "declared"
+	ReasonPodUnreachable      = "pod_unreachable"
+	ReasonTokenRejected       = "token_rejected"
+	ReasonWorldMismatch       = "world_mismatch"
+	ReasonDeclarationMismatch = "declaration_mismatch"
+	ReasonAuthFailed          = "auth_failed"
+	ReasonProtocolMismatch    = "protocol_mismatch"
+	ReasonSpawnTimeout        = "spawn_timeout"
+	ReasonJoinFailed          = "join_failed"
+	ReasonNameCollision       = "name_collision"
+	ReasonHeartbeatLost       = "heartbeat_lost"
+	ReasonOperatorDrain       = "operator_drain"
+	ReasonDeclaredRetire      = "declared_retire"
+	ReasonDrainTimeout        = "drain_timeout"
+	ReasonUnitDraining        = "unit_draining"
+	ReasonReturnIncomplete    = "return_incomplete"
+	ReasonReleaseIncomplete   = "release_incomplete"
+	ReasonRetired             = "retired"
+	ReasonRetry               = "retry"
+)
+
 // ReasonCodes lists every code, for the docs test and for consumers that
 // validate what a unit sent.
 var ReasonCodes = []string{
@@ -46,6 +70,11 @@ var ReasonCodes = []string{
 	ReasonNoReachableTarget, ReasonTrapClimbFailed, ReasonInventoryDesync,
 	ReasonChunkNotLoaded, ReasonNoPath, ReasonPlacementFailed, ReasonNoProgress,
 	ReasonUnitDied, ReasonUnsafeNearby, ReasonMovementCorrected, ReasonOther,
+	ReasonDeclared, ReasonPodUnreachable, ReasonTokenRejected, ReasonWorldMismatch,
+	ReasonDeclarationMismatch, ReasonAuthFailed, ReasonProtocolMismatch, ReasonSpawnTimeout,
+	ReasonJoinFailed, ReasonNameCollision, ReasonHeartbeatLost, ReasonOperatorDrain,
+	ReasonDeclaredRetire, ReasonDrainTimeout, ReasonUnitDraining, ReasonReturnIncomplete,
+	ReasonReleaseIncomplete, ReasonRetired, ReasonRetry,
 }
 
 // reasonRule is one row of the mapping. Rows are tried in order and the first

@@ -64,6 +64,9 @@ type API struct {
 	// Role reports the role a unit last claimed, or "" when it has not
 	// reported a known one. Nil reads every unit as unknown.
 	Role func(unit string) string
+	// Held reports a unit that is to be handed no tasks, only commands. Nil
+	// holds nothing.
+	Held func(unit string) bool
 
 	mu    sync.Mutex
 	waits map[string]chan struct{}
@@ -167,7 +170,11 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, unit string) {
 	defer timer.Stop()
 	for {
 		woken := a.waiter(unit)
-		it, ok, due, err := a.store.Next(r.Context(), unit, kinds, a.now())
+		lane := kinds
+		if a.Held != nil && a.Held(unit) {
+			lane = "command"
+		}
+		it, ok, due, err := a.store.Next(r.Context(), unit, lane, a.now())
 		if err != nil {
 			storeError(w, r, err)
 			return
