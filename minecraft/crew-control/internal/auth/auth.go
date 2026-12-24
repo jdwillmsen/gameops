@@ -5,8 +5,10 @@
 package auth
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"mime"
 	"net/http"
 	"net/url"
@@ -220,6 +222,22 @@ func (a *Auth) Require(h http.Handler) http.Handler {
 			fail(w, http.StatusUnauthorized, "signed_out")
 			return
 		}
+		// The body arrives at the caller's pace, so a sign-out can land while
+		// it is read: take it in, then look at the session again. Anything
+		// past maxBody is left for the handler's own limit to refuse.
+		head, err := io.ReadAll(io.LimitReader(r.Body, maxBody))
+		if err != nil {
+			fail(w, http.StatusBadRequest, "bad_body")
+			return
+		}
+		if _, ok := a.Operator(r); !ok {
+			fail(w, http.StatusUnauthorized, "signed_out")
+			return
+		}
+		r.Body = struct {
+			io.Reader
+			io.Closer
+		}{io.MultiReader(bytes.NewReader(head), r.Body), r.Body}
 		h.ServeHTTP(w, r)
 	})
 }
