@@ -32,6 +32,11 @@ func TestTagCoversTheItemsTheServerLists(t *testing.T) {
 			misses: []string{"stone", "cobblestone_stairs", "deepslate"},
 		},
 		{
+			tag:    "stone_tool_materials",
+			covers: []string{"cobblestone", "blackstone", "cobbled_deepslate"},
+			misses: []string{"stone", "cobblestone_stairs", "deepslate"},
+		},
+		{
 			tag:    "coals",
 			covers: []string{"coal", "charcoal"},
 			misses: []string{"coal_block", "charcoal_block", "coal_ore"},
