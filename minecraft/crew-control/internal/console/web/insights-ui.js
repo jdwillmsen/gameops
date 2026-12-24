@@ -44,7 +44,10 @@ export function createInsightStrip() {
   const table = h('details', { className: 'ins-table' }, h('summary', { textContent: 'Capacity by task type' }));
   const rows = h('ul', { className: 'ins-rows' });
   root.append(tiles, table, rows);
-  const open = new Map(); // insight id -> the Why element once asked for
+  // Open Why panels. Ids restart with the server, so the key carries when the
+  // insight was first seen.
+  const open = new Map();
+  const keyOf = i => `${i.id} ${i.since} ${i.unit}`;
   let seq = 0;
 
   function paintCapacity(report) {
@@ -62,22 +65,30 @@ export function createInsightStrip() {
 
   function paintInsights(list) {
     const items = insightRows(list);
+    const shown = new Set(items.map(keyOf));
+    for (const key of open.keys()) if (!shown.has(key)) open.delete(key);
     if (!items.length) {
       rows.replaceChildren(h('li', { className: 'ins-none', textContent: 'No insights: nothing the rules flag right now.' }));
       return;
     }
     rows.replaceChildren(...items.map(i => {
-      const why = h('div', { className: 'ins-why', hidden: !open.has(i.id) });
-      if (open.has(i.id)) why.replaceChildren(open.get(i.id));
+      const key = keyOf(i);
+      const why = h('div', { className: 'ins-why', hidden: !open.has(key) });
+      if (open.has(key)) why.replaceChildren(open.get(key));
       const btn = h('button', { type: 'button', className: 'ins-ask', textContent: 'Why', hidden: !i.unit });
       btn.addEventListener('click', async () => {
-        if (!why.hidden) { why.hidden = true; open.delete(i.id); return; }
+        if (open.has(key)) { why.hidden = true; open.delete(key); return; }
+        const loading = stateView('loading');
+        open.set(key, loading);
         why.hidden = false;
-        why.replaceChildren(stateView('loading'));
+        why.replaceChildren(loading);
         const r = await explain(i.unit);
+        // Closed or pruned while the answer was on its way.
+        if (open.get(key) !== loading) return;
         const node = r ? renderWhy(r) : stateView('error', { message: 'Could not read the explanation.' });
-        open.set(i.id, node);
-        why.replaceChildren(node);
+        open.set(key, node);
+        // A refresh may have drawn the row again since.
+        if (loading.parentNode) loading.replaceWith(node);
       });
       return h('li', { className: `ins-row ins-${i.severity} ins-${i.state}` },
         h('span', { className: 'ins-badge', textContent: i.rule, title: i.ruleName }),

@@ -21,6 +21,7 @@
 .ins-why { margin: 4px 0 4px 12px; }
 .why-list { list-style: none; margin: 0 0 4px; padding: 0; }
 .why-row { padding: 3px 0; }
+.why-truncated { margin: 0 0 4px; color: var(--warn); }
 .why-unexplained .why-text { color: var(--warn); }
 .why-chain { opacity: .75; font-size: 11px; }
 .why-badge { font-size: 11px; padding: 0 5px; border: 1px solid var(--border-strong); border-radius: 3px; }
