@@ -418,8 +418,10 @@ test('a long tally is paged, can show every row, and finds one by name', async (
   await tick();
   const grid = killsOf(t);
   assert.ok(grid.textContent.includes('1 of 2') && !grid.textContent.includes('Mob N'));
+  control(grid, 'next').focus();
   control(grid, 'next').click();
   assert.ok(grid.textContent.includes('Mob N7'), grid.textContent);
+  assert.equal(t.doc.activeElement, control(grid, 'prev'), 'focus left the pager');
   const size = control(grid, 'size');
   size.value = '0';
   size.dispatchEvent({ type: 'change' });
