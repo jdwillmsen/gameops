@@ -260,3 +260,25 @@ test('the invite is single-use', async () => {
     await context.close();
   }
 });
+
+test('a signed-in operator invites another device', async () => {
+  const first = await newSession();
+  await first.context.addCookies(signedInCookies());
+  await first.page.goto(`${ORIGIN}/signin`);
+  await first.page.waitForSelector('#invite-make:not([hidden])');
+  assert.equal(await first.page.isVisible('#invite-help'), false);
+  await first.page.click('#invite-create');
+  await first.page.waitForSelector('#invite-made:not([hidden])');
+  // Never printed: the link is a credential until it is used.
+  const link = await first.page.inputValue('#invite-link');
+  assert.ok(link.startsWith(`${ORIGIN}/signin#operator=owner&invite=`), 'the link names the operator');
+
+  const second = await newSession();
+  await second.page.goto(link);
+  assert.equal(await second.page.isVisible('#invite-help'), true);
+  await second.page.click('#register');
+  await reachConsole(second.page);
+  assert.equal(await who(second.page), 'Owner');
+  await first.context.close();
+  await second.context.close();
+});

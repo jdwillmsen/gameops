@@ -22,6 +22,20 @@
       <button id="register" type="submit" disabled>Create passkey</button>
     </form>
   </details>
+  <p id="invite-help">No passkey yet? You need an invite. An operator who is signed in can make you a link on this page; for the first one, or if nobody can sign in, ask the owner.</p>
+  <section id="invite-make" aria-labelledby="invite-make-title" hidden>
+    <h2 id="invite-make-title">Invite a device or person</h2>
+    <form id="invite-new">
+      <label>Invite for <select id="invite-for"></select></label>
+      <button id="invite-create" type="submit">Create invite link</button>
+    </form>
+    <div id="invite-made" hidden>
+      <label>Invite link <input id="invite-link" readonly></label>
+      <button id="invite-copy" type="button">Copy link</button>
+      <p>Works once, for one hour. Anyone holding it can use it, so send it only to the person it is for.</p>
+    </div>
+    <p id="invite-msg" role="status"></p>
+  </section>
   <form id="login-xbox" action="/auth/xbox/start" method="get" hidden>
     <button type="submit">Sign in with Xbox</button>
   </form>

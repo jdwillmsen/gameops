@@ -28,7 +28,8 @@ const (
 type Config struct {
 	// Origin is PUBLIC_ORIGIN; its host is the WebAuthn RP ID.
 	Origin string
-	// DataDir holds session.key, passkeys.json and invites-used.json.
+	// DataDir holds session.key, passkeys.json, invites-used.json and
+	// invites-issued.json.
 	DataDir string
 	// Operators is the CREW_OPERATORS JSON.
 	Operators  string
@@ -104,6 +105,9 @@ func New(cfg Config) (*Auth, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := invites.loadIssued(filepath.Join(dir, "invites-issued.json")); err != nil {
+		return nil, err
+	}
 	wa, err := webauthn.New(&webauthn.Config{RPID: u.Host, RPDisplayName: "Crew console", RPOrigins: []string{cfg.Origin}})
 	if err != nil {
 		return nil, err
@@ -112,8 +116,10 @@ func New(cfg Config) (*Auth, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Auth{enabled: true, origin: cfg.Origin, rpID: u.Host, ops: ops, key: key, keys: keys, invites: invites, wa: wa,
-		now: now, log: cfg.Log, reports: &reportLimit{now: now}, xbox: login, revoked: loadRevocations(filepath.Join(dir, "signed-out.json"), now, cfg.Log), cer: map[string]*ceremony{}}, nil
+	a := &Auth{enabled: true, origin: cfg.Origin, rpID: u.Host, ops: ops, key: key, keys: keys, invites: invites, wa: wa,
+		now: now, log: cfg.Log, reports: &reportLimit{now: now}, xbox: login, revoked: loadRevocations(filepath.Join(dir, "signed-out.json"), now, cfg.Log), cer: map[string]*ceremony{}}
+	invites.stands = a.inviteStands
+	return a, nil
 }
 
 func lower(s string) string {
@@ -227,6 +233,8 @@ func (a *Auth) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("POST /auth/login/options", a.loginOptions)
 	mux.HandleFunc("POST /auth/login/finish", a.loginFinish)
 	mux.HandleFunc("POST /auth/logout", a.logout)
+	mux.HandleFunc("GET /auth/invites", a.inviteTargets)
+	mux.HandleFunc("POST /auth/invites", a.createInvite)
 	mux.HandleFunc("POST /auth/report", a.report)
 	mux.HandleFunc("GET /auth/me", a.me)
 	mux.HandleFunc("GET /auth/methods", a.methods)
