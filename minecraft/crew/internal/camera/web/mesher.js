@@ -76,6 +76,15 @@ const LEAVES = /_leaves$/;
 // top below the edge, a chest inset from every side, a bed knee-high, redstone
 // dust a decal. Boxes are in sixteenths so they read like the game's models.
 const inset = (x0, y0, z0, x1, y1, z1) => [[x0 / 16, y0 / 16, z0 / 16, x1 / 16, y1 / 16, z1 / 16]];
+// Four walls, side to side on x, over a floor: the hollow shape of a hopper's
+// bowl, a cauldron or a composter.
+const open = (wall, y0, y1) => [
+  ...inset(0, y0, 0, wall, y1, 16), ...inset(16 - wall, y0, 0, 16, y1, 16),
+  ...inset(wall, y0, 0, 16 - wall, y1, wall), ...inset(wall, y0, 16 - wall, 16 - wall, y1, 16),
+];
+// Block state is not on the wire, so an anvil faces one way and a hopper's
+// spout always points down.
+const ANVIL = [...inset(2, 0, 2, 14, 4, 14), ...inset(4, 4, 3, 12, 5, 13), ...inset(6, 5, 4, 10, 10, 12), ...inset(3, 10, 0, 13, 16, 16)];
 const SHAPED = {
   grass_path: inset(0, 0, 0, 16, 15, 16), dirt_path: inset(0, 0, 0, 16, 15, 16), farmland: inset(0, 0, 0, 16, 15, 16),
   soul_sand: inset(0, 0, 0, 16, 14, 16),
@@ -87,6 +96,15 @@ const SHAPED = {
   sculk_sensor: inset(0, 0, 0, 16, 8, 16), calibrated_sculk_sensor: inset(0, 0, 0, 16, 8, 16),
   cactus: inset(1, 0, 1, 15, 16, 15), decorated_pot: inset(1, 0, 1, 15, 16, 15),
   redstone_wire: inset(0, 0, 0, 16, 1, 16),
+  anvil: ANVIL, chipped_anvil: ANVIL, damaged_anvil: ANVIL,
+  hopper: [...open(2, 11, 16), ...inset(2, 10, 2, 14, 11, 14), ...inset(4, 4, 4, 12, 10, 12), ...inset(6, 0, 6, 10, 4, 10)],
+  cauldron: [...open(2, 3, 16), ...inset(2, 3, 2, 14, 4, 14),
+    ...inset(0, 0, 0, 4, 3, 4), ...inset(12, 0, 0, 16, 3, 4), ...inset(0, 0, 12, 4, 3, 16), ...inset(12, 0, 12, 16, 3, 16)],
+  composter: [...open(2, 0, 16), ...inset(2, 0, 2, 14, 2, 14)],
+  lectern: [...inset(0, 0, 0, 16, 2, 16), ...inset(4, 2, 4, 12, 12, 12), ...inset(0, 12, 0, 16, 16, 16)],
+  cake: inset(1, 0, 1, 15, 8, 15),
+  // Its textures are cut out, so the whole block reads as the open frame.
+  scaffolding: inset(0, 0, 0, 16, 16, 16),
 };
 const FIRE = /^(soul_)?fire$/;
 const WATER = /^(water|flowing_water)$/;
@@ -168,7 +186,9 @@ function info(id) {
   } else if (m && m.nonCube) shape = 'skip';
   let boxes = null;
   if (custom && shape !== 'skip') { shape = 'boxes'; boxes = custom; }
-  else if (shape === 'cube' && Object.hasOwn(SHAPED, base)) { shape = 'boxes'; boxes = SHAPED[base]; }
+  // Some of these the flat list marks as non-cube, which hid them while there
+  // was no shape to draw them in.
+  else if (blk?.model === 'cube' && Object.hasOwn(SHAPED, base)) { shape = 'boxes'; boxes = SHAPED[base]; }
   const trans = !!m && (m.alpha < 1 || BLENDED.test(base));
   const leaves = LEAVES.test(base);
   const opaque = shape === 'cube' && !trans && !leaves;
@@ -185,7 +205,8 @@ function info(id) {
     // slabs is a roof and a fence is not.
     dampen: shape === 'skip' ? 0 : opaque && !LAVA.test(base) ? 15
       : leaves || water || ICE.test(base) || LAVA.test(base) ? 1
-      : (shape === 'slab' || shape === 'stairs' || shape === 'boxes') && boxVolume(boxes || BOXES[shape]) >= .5 ? 15 : 0,
+      // Scaffolding fills its cell but light passes through it.
+      : (shape === 'slab' || shape === 'stairs' || shape === 'boxes') && base !== 'scaffolding' && boxVolume(boxes || BOXES[shape]) >= .5 ? 15 : 0,
     emit: EMIT[base] ?? (CANDLE.test(base) ? 3 : 0),
   };
   infoCache.set(id, r);

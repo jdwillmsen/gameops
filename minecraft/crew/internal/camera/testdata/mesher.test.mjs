@@ -65,6 +65,11 @@ const kinds = {
   fire: { model: 'cube', nonCube: true },
   soul_fire: { model: 'cube', nonCube: true },
   campfire: { model: 'cube', nonCube: true },
+  hopper: { model: 'cube', nonCube: true },
+  cauldron: { model: 'cube', nonCube: true },
+  scaffolding: { model: 'cube', nonCube: true },
+  composter: { model: 'cube' },
+  anvil: { model: 'cube' },
 };
 
 // A solid layer of one block at height y of a chunk.
@@ -330,4 +335,30 @@ test('a campfire stays hidden rather than drawn as a cube', async () => {
   const w = worker(['campfire'], kinds);
   w.set('0,0,0', (c, put) => put(5, 5, 5, 1));
   assert.equal(quads((await w.meshes()).get('0,0,0') || []), 0);
+});
+
+for (const name of ['hopper', 'cauldron', 'composter', 'anvil', 'scaffolding']) {
+  test(`${name} is drawn in its own shape inside its cell`, async () => {
+    const w = worker([name], kinds);
+    w.set('0,0,0', (c, put) => put(5, 5, 5, 1));
+    const parts = (await w.meshes()).get('0,0,0');
+    const n = quads(parts);
+    assert.ok(name === 'scaffolding' ? n === 6 : n > 6, `${n} quads`);
+    for (const p of parts) for (let a = 0; a < 3; a++) {
+      assert.ok(p.box[a] >= 5 && p.box[a + 3] <= 6, `leaves the cell: ${p.box}`);
+    }
+  });
+}
+
+test('an open-topped block has no lid', async () => {
+  const w = worker(['composter'], kinds);
+  w.set('0,0,0', (c, put) => put(5, 5, 5, 1));
+  const parts = (await w.meshes()).get('0,0,0');
+  // Upward quads at the top edge must leave the middle of the cell open.
+  for (const p of parts) for (let q = 0; q < p.p.length; q += 12) {
+    const v = [0, 1, 2, 3].map(k => [p.p[q + 3 * k], p.p[q + 3 * k + 1], p.p[q + 3 * k + 2]]);
+    if (!v.every(c => c[1] === 6)) continue;
+    const xs = v.map(c => c[0]), zs = v.map(c => c[2]);
+    assert.ok(!(Math.min(...xs) < 5.5 && Math.max(...xs) > 5.5 && Math.min(...zs) < 5.5 && Math.max(...zs) > 5.5), 'a face covers the opening');
+  }
 });

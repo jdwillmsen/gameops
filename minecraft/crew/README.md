@@ -1613,7 +1613,9 @@ the fringe coloured for that one climate; drawn raw it was a hole. Chests, beds,
 soul sand, the enchanting table, cacti and a few other blocks the table calls
 cubes are drawn at their real, smaller size, cave vines and eyeblossoms as
 crossed planes, and chains, lanterns, trip wire and the piston helper blocks
-are not drawn as cubes. `docs/research/2026-10-27-crew-camera-fidelity-audit.md`
+are not drawn as cubes. Hoppers, cauldrons, composters, anvils, lecterns, cakes
+and scaffolding have their own shapes, each in one pose: block state is not on
+the wire. `docs/research/2026-10-27-crew-camera-fidelity-audit.md`
 lists what still differs from the game. `loadtest/shots.mjs` screenshots a
 unit's camera, optionally with a locally built atlas and mesher served over the
 live scene, for before/after comparisons.
