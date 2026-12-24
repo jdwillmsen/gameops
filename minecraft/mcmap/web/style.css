@@ -1255,6 +1255,8 @@ kbd, .keys code {
 /* The hotbar is the backpack's fourth row, parted from it by a little. */
 .sheet.player .grids > .grid + .grid { margin-top: 3px; }
 .sheet.player .slot-said { margin-top: 0.3rem; }
+.sheet.player .unopened { padding: var(--row-gap); border: 1px dashed var(--rule); border-radius: var(--radius-m); }
+.sheet.player .note + .grids { margin-top: var(--row-gap); }
 /* The game's marks for health, hunger and absorption stand for the words
    beside them, and where the server has none the bar stands for both. */
 .sheet.player .marks { display: inline-flex; flex-wrap: wrap; }

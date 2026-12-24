@@ -826,6 +826,21 @@
     if (entry) examine(entry, false);
   });
 
+  // Who may look inside a container, and only one that is in the world now:
+  // what a day of the history marked may be gone.
+  const opening = () => (!drawn.day && app.containers && app.containers.allowed() ? app.containers : null);
+  const openable = (d) => () => {
+    const containers = opening();
+    if (containers) containers.open({ dimension: drawn.dimension, x: d.x, y: d.y, z: d.z, label: names.holder(d.k, d.c, d.t) });
+  };
+  // For anyone else the click is left to the map, as it always was.
+  layers.containers.on('click', (e) => {
+    if (!opening()) return;
+    L.DomEvent.stopPropagation(e);
+    const entry = held.containers.find((other) => other.marker === e.layer);
+    if (entry) openable(entry.data)();
+  });
+
   // Whether a marker's block is inside a box of blocks, edges included.
   const inside = (box, d) => d.x >= box.minX && d.x <= box.maxX && d.z >= box.minZ && d.z <= box.maxZ
     && (!Number.isFinite(box.minY) || !Number.isFinite(box.maxY) || (d.y >= box.minY && d.y <= box.maxY));
@@ -857,6 +872,12 @@
       return {
         beds: tally('beds'),
         containers: tally('containers'),
+        // Each container by itself, for those who may open one.
+        openable: opening() ? held.containers.filter((entry) => inside(box, entry.data)).map(({ data }) => ({
+          name: str(data.n) || names.holder(data.k, data.c, data.t),
+          what: `X ${data.x}, Y ${data.y}, Z ${data.z}`,
+          open: openable(data),
+        })) : [],
         mobs: held.mobs.filter((entry) => inside(box, entry.data)).map((entry) => ({
           name: str(entry.data.n) || names.entity(entry.data.k),
           what: names.kindOf(entry.data.k, entry.data.b),

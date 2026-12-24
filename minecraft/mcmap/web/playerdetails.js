@@ -67,6 +67,9 @@
   const GAME_MODES = { survival: 'Survival', creative: 'Creative', adventure: 'Adventure', spectator: 'Spectator', default: 'The world’s default' };
 
   let subject = null;
+  // What another script has put in the panel in a player's place, as
+  // { title, sub, draw(tools) }, or null while it is a player's.
+  let sheet = null;
   let ask = null;
   let timer = null;
   let said = null;
@@ -302,8 +305,8 @@
 
   function look(label, path, focusPos) {
     inside = path.length > 0 ? { label, path } : null;
-    if (!last) return;
-    show(last, true);
+    if (!sheet && !last) return;
+    redraw();
     const target = focusPos
       ? Array.from(view.body.querySelectorAll('button')).find((b) => b.dataset.pos === focusPos && !b.disabled)
       : view.body.querySelector('.nested-bar button');
@@ -754,6 +757,42 @@
     return [el('h4', '', 'Sessions'), el('p', 'note', `${since ? `Counting since ${since} (UTC)` : 'Counting since the map began'}. Time online is added as it passes, so a server restart loses at most a few seconds.`), sessions];
   }
 
+  // --- another script's sheet ----------------------------------------------
+
+  function drawSheet() {
+    const was = focused();
+    view.name.textContent = sheet.title;
+    view.sub.textContent = sheet.sub;
+    view.body.replaceChildren(...sheet.draw({ grids, ago, button, el }).filter(Boolean));
+    icons.paint(view.body);
+    refocus(was);
+  }
+
+  function redraw() {
+    if (sheet) drawSheet();
+    else if (last) show(last, true);
+  }
+
+  // Shows a sheet in the panel. The answer says whether it is still the one
+  // shown, and draws it again when it has more to say.
+  function present(next) {
+    leave();
+    sheet = next;
+    pickedPos = '';
+    inside = null;
+    note('');
+    view.body.replaceChildren();
+    if (!view.dialog.open) view.dialog.show();
+    document.body.classList.add('player-shown');
+    view.dialog.scrollTop = 0;
+    drawSheet();
+    return {
+      shown: () => sheet === next,
+      update: () => { if (sheet === next) drawSheet(); },
+      shut: () => { if (sheet === next) shut(); },
+    };
+  }
+
   // --- opening -----------------------------------------------------------
 
   function note(content) {
@@ -837,6 +876,7 @@
 
   function open(who) {
     if (!who || typeof who.id !== 'string' || !/^-?\d{1,20}$/.test(who.id)) return false;
+    sheet = null;
     subject = { id: who.id, name: text(who.name) };
     last = null;
     drawn = '';
@@ -865,23 +905,27 @@
     return true;
   }
 
-  function shut() {
+  // Lets go of whatever the panel was about.
+  function leave() {
     subject = null;
+    sheet = null;
+    last = null;
     if (ask) ask.abort();
     ask = null;
     clearInterval(timer);
     clearInterval(liveTimer);
+  }
+
+  function shut() {
+    leave();
     if (view.dialog.open) view.dialog.close();
   }
 
   view.close.addEventListener('click', shut);
   view.dialog.addEventListener('close', () => {
-    subject = null;
-    if (ask) ask.abort();
-    ask = null;
-    clearInterval(timer);
-    clearInterval(liveTimer);
-    document.body.classList.remove('player-shown');
+    // The close of an earlier showing may only be told after the next.
+    if (!view.dialog.open) leave();
+    if (!view.dialog.open) document.body.classList.remove('player-shown');
   });
   // A non-modal dialog is not shut by Escape on its own.
   view.dialog.addEventListener('keydown', (e) => {
@@ -896,8 +940,8 @@
   });
   // The names were written with the table there was then.
   document.addEventListener('mcmap:names', () => {
-    if (view.dialog.open && last) show(last, true);
+    if (view.dialog.open) redraw();
   });
 
-  app.playerDetails = { open, shut, isOpen: () => view.dialog.open === true };
+  app.playerDetails = { open, shut, present, isOpen: () => view.dialog.open === true };
 })();

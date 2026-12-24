@@ -1267,6 +1267,13 @@ block entities over 8 MiB or one block entity over 2 MiB is not decoded
 stacks are read out of boxes per half, two requests are read at once, and one
 that has not been answered in 5 seconds is given up.
 
+On the page, an admin opens one by choosing its mark, or from **Look inside**
+in a structure's sheet, and it is shown where a player's details are. The
+panel gives the age of the snapshot, or says it is unknown, and says which
+rows of a large chest nobody has opened rather than drawing them as empty.
+Anyone else is offered neither, and a day of the history offers neither, since
+only the last snapshot can be read.
+
 ## Structures
 
 Three layers, drawn so that none can be taken for another: what the world
