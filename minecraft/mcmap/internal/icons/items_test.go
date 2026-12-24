@@ -581,6 +581,30 @@ func TestAShieldAndAGrassBlockAreDrawnFromTheirModelsAndNotAFlatTexture(t *testi
 	}
 }
 
+func TestAFireworkStarAndAShelfMushroomArePictured(t *testing.T) {
+	src := itemSources{
+		ids:      []string{"firework_star", "shelf_mushroom"},
+		textures: map[string]bool{starTexture: true, shelfSheet: true},
+	}
+	recipes := src.recipes()
+	for _, id := range src.ids {
+		if r, ok := recipes[itemKey(id)]; !ok || r.check() != nil {
+			t.Errorf("%s is %+v", id, r)
+		}
+	}
+	// The star's body is all but invisible in the channel the game reads as
+	// its colour mask, and is still part of the picture.
+	body := image.NewNRGBA(image.Rect(0, 0, boxSide, boxSide))
+	body.SetNRGBA(1, 1, color.NRGBA{73, 73, 73, 4})
+	got, err := compose(recipes[itemKey("firework_star")].Layers, boxSide, boxSide, 1, map[string]*image.NRGBA{starTexture: body}, starTexture, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, empty := got.NRGBAAt(1, 1).A, got.NRGBAAt(0, 0).A; a != 255 || empty != 0 {
+		t.Errorf("the star's body has alpha %d and the air round it %d", a, empty)
+	}
+}
+
 func TestATextureKeptAsATGAIsHeldByItsPath(t *testing.T) {
 	src := itemSources{textures: map[string]bool{"textures/blocks/fern.tga": true, "textures/blocks/dirt": true}}
 	for path, want := range map[string]string{

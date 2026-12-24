@@ -339,6 +339,14 @@ func flatOrTinted(id, path string) Recipe {
 // atlas names it for the shield, which is a model, not a flat texture.
 const shieldSheet = "textures/entity/shield"
 
+// starTexture is the one item kept as a TGA: its fourth channel marks what
+// takes the star's colour, and is close to nothing over the whole body.
+const starTexture = "textures/items/fireworks_charge" + tgaSuffix
+
+// shelfSheet is the model texture of the shelf mushroom, which the blocks
+// file names no texture for.
+const shelfSheet = "textures/blocks/shelf_mushroom_small"
+
 // special is the picture of an item the game draws from a model or a tinted
 // cube, which no single flat texture is a picture of.
 func (src itemSources) special(id string) (Recipe, bool) {
@@ -352,6 +360,32 @@ func (src itemSources) special(id string) (Recipe, bool) {
 		return Recipe{
 			W: 12, H: 22, Main: [4]int{0, 0, 12, 22},
 			Layers: []Layer{{Texture: shieldSheet, Units: [2]int{64, 64}, Src: [4]int{1, 1, 12, 22}, Dst: [4]int{0, 0, 12, 22}}},
+		}, true
+	case "firework_star":
+		if !src.textures[starTexture] {
+			return Recipe{}, false
+		}
+		whole := [4]int{0, 0, boxSide, boxSide}
+		return Recipe{
+			W: boxSide, H: boxSide, Main: whole, Sparse: true,
+			Layers: []Layer{{Texture: starTexture, Units: [2]int{boxSide, boxSide}, Src: whole, Dst: whole, Opaque: true}},
+		}, true
+	case "shelf_mushroom":
+		if !src.textures[shelfSheet] {
+			return Recipe{}, false
+		}
+		// The cap from above over the front of it and of its underside,
+		// from a texture the model counts as 32 units a side.
+		face := func(s, d [4]int) Layer {
+			return Layer{Texture: shelfSheet, Units: [2]int{32, 32}, Src: s, Dst: d}
+		}
+		return Recipe{
+			W: 10, H: 10, Main: [4]int{0, 0, 10, 10},
+			Layers: []Layer{
+				face([4]int{0, 0, 10, 7}, [4]int{0, 0, 10, 7}),
+				face([4]int{10, 4, 10, 2}, [4]int{0, 7, 10, 2}),
+				face([4]int{10, 10, 6, 1}, [4]int{2, 9, 6, 1}),
+			},
 		}, true
 	case "grass_block":
 		// The side as the game draws it in a hand is a PNG with its fringe

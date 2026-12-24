@@ -138,6 +138,8 @@ type Layer struct {
 	Turn int  `json:"r,omitempty"`
 	// Skin marks the mob's own hide, as against what is laid over it.
 	Skin bool `json:"k,omitempty"`
+	// Opaque draws every pixel the texture has at all as solid.
+	Opaque bool `json:"o,omitempty"`
 	// Span, where it is given, is the layer's size in the picture's units
 	// and Centre its middle, neither of which need be whole: a box of a
 	// model seen from the side lies where its bones put it. Angle turns
@@ -803,7 +805,7 @@ func compose(layers []Layer, w, h, scale int, textures map[string]*image.NRGBA, 
 				u, v = v, 1-u
 			}
 			c := tex.NRGBAAt(l.Src[0]*k+min(int(u*float64(sw)), sw-1), l.Src[1]*k+min(int(v*float64(sh)), sh-1))
-			if l.Skin && l.Texture == base && (solid || tga) {
+			if l.Skin && l.Texture == base && (solid || tga) || l.Opaque && c.A != 0 {
 				c.A = 255
 			}
 			return multiplied(c, l.Tint)
