@@ -18,7 +18,7 @@ func TestStarterBuildsAreWhollyPlaceableByAUnit(t *testing.T) {
 		kinds := map[string]bool{}
 		for _, c := range BlueprintCells(bp, [3]int32{0, 64, 0}, 0) {
 			kinds[c.Block] = true
-			if clickDerivable(c.States) {
+			if blueprint.ClickDerivable(c.States) {
 				continue
 			}
 			if _, ok := tableRecipe(c); !ok {

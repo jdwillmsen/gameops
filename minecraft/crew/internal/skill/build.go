@@ -84,11 +84,6 @@ type StateWorld interface {
 	State(protocol.BlockPos) (name string, props map[string]any, known bool)
 }
 
-// clickStates are the states a placement gets from the click alone: a block
-// set on the top face of the one below it. Anything else (stair facing, log
-// axis, slab half) takes a recipe from the placement table.
-var clickStates = map[string]any{"torch_facing_direction": "top"}
-
 type buildStage int
 
 const (
@@ -295,7 +290,7 @@ func (b *Build) planCells(a Actuator) outcome {
 			bump(&b.rep.SkippedState, c.Block)
 		case blueprint.Unplaceable(c.Block) || items[blueprint.Item(c.Block)] == 0:
 			bump(&b.rep.SkippedItem, c.Block)
-		case !clickDerivable(c.States):
+		case !blueprint.ClickDerivable(c.States):
 			r, ok := tableRecipe(c)
 			if _, can := a.(blockClicker); !ok || !can {
 				bump(&b.rep.SkippedState, c.Block)
@@ -480,16 +475,6 @@ func bump(m *map[string]int, k string) {
 		*m = map[string]int{}
 	}
 	(*m)[k]++
-}
-
-// clickDerivable says every state the cell asks for is one the click gives.
-func clickDerivable(states map[string]any) bool {
-	for k, v := range states {
-		if want, ok := clickStates[k]; !ok || want != v {
-			return false
-		}
-	}
-	return true
 }
 
 // matches says the world already shows the cell's block, with its states

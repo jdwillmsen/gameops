@@ -137,7 +137,7 @@ func TestLoadNormalizesNumericStates(t *testing.T) {
 	doc := `{"name":"n","kind":"house","size":{"x":1,"y":2,"z":1},
 		"palette":[{"name":"stone"},{"name":"wooden_door","states":{"direction":2,"open_bit":false,"upper_block_bit":false}}],
 		"layers":["0","1"],"build_order":[{"x":0,"y":0,"z":0},{"x":0,"y":1,"z":0}],
-		"materials":[{"item":"stone","count":1},{"item":"wooden_door","count":1}]}`
+		"materials":[{"item":"stone","count":1}]}`
 	path := filepath.Join(t.TempDir(), "numeric.json")
 	if err := os.WriteFile(path, []byte(doc), 0600); err != nil {
 		t.Fatal(err)

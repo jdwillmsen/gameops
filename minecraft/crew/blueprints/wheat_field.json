@@ -41,24 +41,13 @@
   ],
   "materials": [
     {
-      "item": "farmland",
-      "count": 42
-    },
-    {
       "item": "oak_log",
       "count": 32
     },
     {
       "item": "torch",
       "count": 4
-    },
-    {
-      "item": "water_bucket",
-      "count": 7
-    },
-    {
-      "item": "wheat_seeds",
-      "count": 42
     }
+    
   ]
 }

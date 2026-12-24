@@ -46,27 +46,8 @@ type clickState struct {
 	waited  int
 }
 
-// tableRecipe is the click that gives a cell its states. A recipe that needs
-// the unit above or below the cell is not one this skill can follow, and the
-// second half of a two-part block is placed by the first.
-func tableRecipe(c BuildCell) (place.Recipe, bool) {
-	for _, half := range []string{"upper_block_bit", "head_piece_bit"} {
-		if v, ok := c.States[half]; ok && !sameState(v, false) {
-			return place.Recipe{}, false
-		}
-	}
-	r, ok := place.Lookup(c.Block, c.States)
-	if !ok || r.Stand != "" {
-		return place.Recipe{}, false
-	}
-	if _, known := faces[r.Support]; !known {
-		return place.Recipe{}, false
-	}
-	if _, known := faces[r.Face]; !known {
-		return place.Recipe{}, false
-	}
-	return r, true
-}
+// tableRecipe is the click that gives a cell its states.
+func tableRecipe(c BuildCell) (place.Recipe, bool) { return blueprint.Recipe(c.Block, c.States) }
 
 // besides is the click, for each side a cell can be built against, in the
 // order tried.
