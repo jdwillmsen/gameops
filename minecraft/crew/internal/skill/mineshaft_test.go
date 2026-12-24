@@ -602,6 +602,21 @@ func TestShaftTrappedUnderALowRoofSaysItHasNoHeadroom(t *testing.T) {
 	}
 }
 
+// A unit knocked off the middle of its cell stands partly under a neighbouring
+// ledge, which stops the jump though its own column is open.
+func TestShaftTrappedBesideAnOverhangCentresBeforeItJumps(t *testing.T) {
+	w := pitWorld()
+	w.fill("air", 6, -2, 5, 6, -1, 5)
+	feet := feetAt(5, -2, 5)
+	feet[0] += 0.45
+	r := withPickaxe(newRig(t, w, feet))
+	r.give(3, idCobblestone, 8)
+	st, err := r.run(newShaft(t, w, r, shaftSpec(2, 0, 0), nil), 8000)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+}
+
 func TestHotbarToolPicksTheBestMaterialNotTheFirstSlot(t *testing.T) {
 	inv := []belief.Item{
 		{Slot: 0, Name: "wooden_pickaxe", Count: 1},
