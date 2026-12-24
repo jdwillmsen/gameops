@@ -65,9 +65,11 @@ units:
     retire: false
 ```
 
-The file is read every 5 s. A file with any fault, including an unknown key, a repeated unit id or name, no units, or anything marking the FWB world (`fwb` as a kind, or inside a world's id, name, level, server host or save path, or a unit's url), is refused whole: the last good declaration stays in force, `registry_invalid` is logged once per fault and `crew_registry_valid` reads 0. At most 8 worlds and 26 units.
+The file is read every 5 s, and a change applies once two reads in a row agree, so that a file caught half written cannot drop units. A file with any fault, including an unknown key, a repeated unit id or name, no units, or anything marking the FWB world (`fwb` as a kind, or inside a world's id, name, level, server host or save path, or a unit's url, which `CREW_UNITS` is checked for too), is refused whole: the last good declaration stays in force, `registry_invalid` is logged once per fault and `crew_registry_valid` reads 0. At most 8 worlds and 26 units.
 
-A unit added or removed takes effect without a restart, and the others keep their state. A removed unit's fleet series go, its firing alerts resolve and its unfinished work fails, so a job moves the step elsewhere.
+The FWB check reads names and hostnames only. It cannot see where an IP address or a unit's own `MC_HOST` points, so it does not prove where a unit plays.
+
+A unit added or removed takes effect without a restart, and the others keep their state. A removed unit's fleet series go, its firing alerts resolve and its unfinished work fails, so a job moves the step elsewhere. A unit moved to another world has its unfinished work failed too. The release is retried until the store takes it, and at start the work of any unit the file no longer lists is failed; a move made while the service is down is not noticed.
 
 Not yet acted on: `server`, `level`, `world_db` (unit detail still reads `CREW_WORLD_DB`), `kit_rev`, `retire` and `operators`. `visibility: operators` hides a world from anonymous `GET /v1/worlds` only; other public routes still show its units. `places` seed the ledger only when `CREW_PLACES` is unset and there is one world, and only at start.
 

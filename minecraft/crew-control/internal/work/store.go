@@ -111,6 +111,8 @@ type Store interface {
 	Recent(ctx context.Context, unit string, n int) ([]Item, error)
 	// Open returns the unit's items that are not finished, newest first.
 	Open(ctx context.Context, unit string) ([]Item, error)
+	// OpenUnits returns every unit that has unfinished items.
+	OpenUnits(ctx context.Context) ([]string, error)
 	Prune(ctx context.Context, before time.Time) (int, error)
 }
 
@@ -294,6 +296,14 @@ func (l *Lazy) Open(ctx context.Context, unit string) ([]Item, error) {
 		return nil, err
 	}
 	return s.Open(ctx, unit)
+}
+
+func (l *Lazy) OpenUnits(ctx context.Context) ([]string, error) {
+	s, err := l.get()
+	if err != nil {
+		return nil, err
+	}
+	return s.OpenUnits(ctx)
 }
 
 func (l *Lazy) Prune(ctx context.Context, before time.Time) (int, error) {

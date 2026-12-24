@@ -493,6 +493,18 @@ func (p *Postgres) Open(ctx context.Context, unit string) ([]Item, error) {
 	return items, p.wrap(err)
 }
 
+func (p *Postgres) OpenUnits(ctx context.Context) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
+	rows, err := p.pool.Query(ctx,
+		`SELECT DISTINCT unit FROM `+workTable+` WHERE state NOT IN ('done', 'failed', 'cancelled')`)
+	if err != nil {
+		return nil, p.wrap(err)
+	}
+	units, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	return units, p.wrap(err)
+}
+
 // Prune relies on the event table's ON DELETE CASCADE to drop the trail.
 func (p *Postgres) Prune(ctx context.Context, before time.Time) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)

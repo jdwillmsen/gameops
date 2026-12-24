@@ -17,7 +17,7 @@ test('worlds and templates come only from the closed vocabularies', () => {
   assert.equal(worldOf({}), DEFAULT_WORLD);
   assert.equal(worldOf({ world: '' }), DEFAULT_WORLD);
   assert.equal(worldOf({ world: 'fwb' }), 'fwb');
-  for (const bad of ['Fwb', '<b>x</b>', 'a'.repeat(17), 7, 'a b']) assert.equal(worldOf({ world: bad }), 'other', String(bad));
+  for (const bad of ['Fwb', '<b>x</b>', 'a'.repeat(25), 7, 'a b']) assert.equal(worldOf({ world: bad }), 'other', String(bad));
   assert.equal(templateOf('haul'), 'haul');
   assert.equal(templateOf('Steve at 1 2 3'), 'other');
   assert.equal(templateOf(undefined), 'other');

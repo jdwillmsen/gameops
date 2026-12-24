@@ -135,11 +135,45 @@ func TestOpenFallsBackToUnits(t *testing.T) {
 	}
 	write(t, missing, good)
 	r.Reload()
+	r.Reload()
 	if !r.Valid() || !r.Has("crew-01") || r.Has("crew-09") {
 		t.Fatal("the file did not take over once it was good")
 	}
 	if _, err := Open(filepath.Join(t.TempDir(), "absent.yaml"), "", log); err == nil {
 		t.Error("no file and no units should not start")
+	}
+}
+
+func TestReloadWaitsForASecondRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "registry.yaml")
+	write(t, path, good)
+	r, err := Open(path, "", logging.New("error"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Cut at a unit boundary, as a half-written file can be: it parses.
+	write(t, path, good[:strings.Index(good, "  - {id: crew-02")])
+	r.Reload()
+	if !r.Has("crew-02") {
+		t.Fatal("one read of a short file dropped a unit")
+	}
+	write(t, path, good)
+	r.Reload()
+	write(t, path, good[:strings.Index(good, "  - {id: crew-02")])
+	r.Reload()
+	if !r.Has("crew-02") {
+		t.Fatal("two reads that were not in a row counted as agreeing")
+	}
+	r.Reload()
+	if r.Has("crew-02") {
+		t.Fatal("a change read twice was not adopted")
+	}
+}
+
+func TestUnitsValueRefusesAnFWBAddress(t *testing.T) {
+	raw := `[{"id":"crew-09","name":"Iron","url":"http://crew.minecraft-fwb.svc:8080"}]`
+	if _, err := Open("", raw, logging.New("error")); err == nil {
+		t.Error("CREW_UNITS put a unit on fwb")
 	}
 }
 

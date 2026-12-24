@@ -71,7 +71,7 @@ test('the world panel is on the Add menu, reads the filter, and is JSON-safe in 
   const c = ctx();
   const m = PANELS['world-compare'].query(c);
   assert.equal(m.state, 'ready');
-  assert.deepEqual(m.worlds.map(w => w.world), ['lab'], 'units from a server that names no world are in the lab');
+  assert.deepEqual(m.worlds.map(w => w.world), ['crew-lab'], 'units from a server that names no world are in the lab');
   assert.equal(m.worlds[0].online, 3);
   assert.ok(m.worlds[0].cells.every(x => x.delta === null), 'a lone world has no median to differ from');
   assert.deepEqual(m.chart.categories, ['other'], 'a finished task with no template is counted as other');
