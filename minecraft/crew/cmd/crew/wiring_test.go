@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -580,4 +581,52 @@ func TestArriveLeavesTheNetherUnfinished(t *testing.T) {
 	if len(w.sent) != 0 {
 		t.Errorf("sent %d packets for the Nether, want none", len(w.sent))
 	}
+}
+
+type tally struct{ done, outOfReach atomic.Int32 }
+
+func (c *tally) TaskDone()       { c.done.Add(1) }
+func (c *tally) TaskOutOfReach() { c.outOfReach.Add(1) }
+
+type ends struct{ err error }
+
+func (ends) Name() string                { return "ends" }
+func (ends) Ready(belief.Snapshot) error { return nil }
+func (e ends) Step(context.Context, skill.Actuator) (skill.Status, error) {
+	if e.err != nil {
+		return skill.Failed, e.err
+	}
+	return skill.Done, nil
+}
+
+func TestUnitRunnerReportsHowTasksEnd(t *testing.T) {
+	tracker := belief.New(time.Now)
+	tracker.Spawn(7, mgl32.Vec3{0, 32768, 0}, 0, 0, 0)
+	outcomes := []error{nil, errors.New("cannot reach the block"), errors.New("no axe in inventory")}
+	var next int
+	var count tally
+	runner := newUnitRunner(func(task.Template) ([]skill.Skill, error) {
+		next++
+		return []skill.Skill{ends{outcomes[next-1]}}, nil
+	}, tracker.Snapshot, time.Minute, nopLog{}, &count)
+	u := newUnit(7, tracker, blocks.New(noNames{}, 4), nil, runner, nil, &recordingConn{})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go runner.Run(ctx)
+	u.apply(&packet.Respawn{State: packet.RespawnStateReadyToSpawn, Position: mgl32.Vec3{4, 101.62, 5}})
+
+	for range outcomes {
+		if _, err := runner.Submit(task.Template{Template: "gather_and_deposit"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitFor(t, func() bool {
+		for _, x := range runner.List() {
+			if x.State != task.Done && x.State != task.Failed {
+				return false
+			}
+		}
+		return true
+	})
+	waitFor(t, func() bool { return count.done.Load() == 1 && count.outOfReach.Load() == 1 })
 }
