@@ -195,6 +195,11 @@ var dirs = [8][2]int32{{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1
 // the unit can step, or a jump or drop. Each is found by walking the unit's
 // footprint across and noting where it ends.
 func neighbours(v *view, at *node) []move {
+	return append(walks(v, at), leaps(v, at)...)
+}
+
+// walks are the moves that keep the unit on its feet or a ladder.
+func walks(v *view, at *node) []move {
 	type sweep struct {
 		y  float32
 		ok bool
@@ -224,8 +229,7 @@ func neighbours(v *view, at *node) []move {
 		}
 		out = append(out, move{to, y, cost})
 	}
-	out = append(append(out, climbs(v, at)...), descents(v, at)...)
-	return append(out, leaps(v, at)...)
+	return append(append(out, climbs(v, at)...), descents(v, at)...)
 }
 
 // dirIndex is the position of an orthogonal step in dirs.

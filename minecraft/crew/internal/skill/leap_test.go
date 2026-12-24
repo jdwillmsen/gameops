@@ -1,10 +1,15 @@
 package skill
 
 import (
+	"context"
+	"strings"
 	"testing"
 
 	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
 )
 
 // columns builds two-wide columns, one gap apart, along z over a floor, their
@@ -15,6 +20,10 @@ func columns(heights ...int32) simWorld {
 	for i, h := range heights {
 		z := int32(3 * i)
 		w.fill("dirt", 3, 1, z, 4, h, z+1)
+	}
+	// Stairs up to the first, so a miss has a way back.
+	for i := int32(1); i < heights[0]; i++ {
+		w.fill("dirt", 4+i, 1, 0, 4+i, heights[0]-i, 0)
 	}
 	return w
 }
@@ -52,6 +61,8 @@ func TestNavigateTurnsACornerIntoALeap(t *testing.T) {
 	w.fill("dirt", 3, 1, 0, 3, 3, 4)
 	w.fill("dirt", 4, 1, 4, 6, 3, 4)
 	w.fill("dirt", 8, 1, 4, 10, 3, 4)
+	w.fill("dirt", 2, 1, 0, 2, 2, 0)
+	w.fill("dirt", 1, 1, 0, 1, 1, 0)
 	for _, z := range []float32{0, 3, 4} {
 		r := newRig(t, w, feetAt(3, 4, z))
 		goal := protocol.BlockPos{10, 4, 4}
@@ -67,6 +78,8 @@ func platforms(width int32) simWorld {
 	w.fill("air", 0, 1, 0, 23, 16, 23)
 	w.fill("dirt", 10-width/2, 1, 2, 10+width/2, 3, 6)
 	w.fill("dirt", 10-width/2, 1, 8, 10+width/2, 3, 12)
+	w.fill("dirt", 11+width/2, 1, 2, 11+width/2, 2, 2)
+	w.fill("dirt", 12+width/2, 1, 2, 12+width/2, 1, 2)
 	return w
 }
 
@@ -101,5 +114,83 @@ func TestNavigateLeapsAlongANarrowLedgeFromAnywhereOnIt(t *testing.T) {
 				t.Errorf("from (%v, %v): status %v, err %v, lowest %v, at %v", x, z, st, err, lowest, r.Pose().Feet)
 			}
 		}
+	}
+}
+
+// stepCourse is the drops course's jump steps: six columns, each a block higher
+// than the last and a gap from it.
+func stepCourse() simWorld {
+	w := flatWorld(24)
+	w.fill("air", 0, 1, 0, 23, 16, 23)
+	for k := int32(0); k < 6; k++ {
+		w.fill("stone", 3+3*k, 1, 10, 4+3*k, 1+k, 12)
+	}
+	return w
+}
+
+// A retreat that turns the unit round in mid-air, then hands it back, must
+// never leave it where it cannot finish.
+func TestARetreatOutOfALeapNeverStrandsTheUnit(t *testing.T) {
+	trench := func() simWorld {
+		w := flatWorld(24)
+		w.fill("air", 0, 1, 0, 23, 16, 23)
+		w.fill("dirt", 0, 1, 2, 23, 3, 6)
+		w.fill("dirt", 0, 1, 8, 23, 3, 12)
+		// Steps out of the trench, lower than the ledges so none bridges it.
+		w.fill("dirt", 16, 1, 7, 16, 1, 7)
+		w.fill("dirt", 17, 1, 7, 17, 2, 7)
+		return w
+	}
+	for _, tc := range []struct {
+		name  string
+		w     func() simWorld
+		start mgl32.Vec3
+		goal  protocol.BlockPos
+	}{
+		{"trench with stairs", trench, feetAt(10, 4, 3), protocol.BlockPos{10, 4, 10}},
+		{"step course", stepCourse, feetAt(1, 1, 11), protocol.BlockPos{12, 5, 11}},
+	} {
+		for n := 1; n <= 44; n++ {
+			r := newRig(t, tc.w(), tc.start)
+			nav := NewNavigate(r.world, r.self, tc.goal, 0.8).(*Navigate)
+			ticks := 0
+			var run func() (Status, error)
+			r.onTick = func() { ticks++ }
+			run = func() (Status, error) {
+				for i := 0; i < 1500; i++ {
+					if ticks == n {
+						for range 10 {
+							if err := r.Tick(act.Input{Yaw: 180, Forward: 1}); err != nil {
+								return Failed, err
+							}
+						}
+						nav.Resume()
+					}
+					if st, err := nav.Step(context.Background(), r); st != Running {
+						return st, err
+					}
+				}
+				return Running, nil
+			}
+			if st, err := run(); st != Done {
+				t.Errorf("%s, retreat at tick %d: status %v, err %v, at %v", tc.name, n, st, err, r.Pose().Feet)
+			}
+		}
+	}
+}
+
+// A jump that cannot be made, though it looks as if it can, ends the walk with
+// a reason rather than being tried until the falls add up.
+func TestANavigatorGivesUpAJumpItKeepsMissing(t *testing.T) {
+	w := stepCourse()
+	// Only the body knows of the block over the second gap.
+	body := stepCourse()
+	body.fill("stone", 8, 5, 10, 8, 5, 12)
+	feet := feetAt(1, 1, 11)
+	r := newRig(t, w, feet)
+	r.Actuator = act.New(r, 1, act.Pose{Feet: feet, OnGround: true}, path.NewSolid(body))
+	st, err := r.run(NewNavigate(w, r.self, protocol.BlockPos{9, 4, 11}, 0.8), 3000)
+	if st != Failed || err == nil || !strings.Contains(err.Error(), "missed a jump 3 times") {
+		t.Errorf("status %v, err %v, at %v", st, err, r.Pose().Feet)
 	}
 }

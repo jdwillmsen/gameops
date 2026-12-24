@@ -1,0 +1,105 @@
+package path
+
+import (
+	"testing"
+
+	"github.com/sandertv/gophertunnel/minecraft/protocol"
+)
+
+// open is air over a floor whose surface is at y 1.
+func open(size int32) world {
+	w := flat(size)
+	for x := int32(0); x < size; x++ {
+		for y := int32(1); y <= 10; y++ {
+			for z := int32(0); z < size; z++ {
+				w[protocol.BlockPos{x, y, z}] = "air"
+			}
+		}
+	}
+	return w
+}
+
+func (w world) box(name string, x0, y0, z0, x1, y1, z1 int32) {
+	for x := x0; x <= x1; x++ {
+		for y := y0; y <= y1; y++ {
+			for z := z0; z <= z1; z++ {
+				w[protocol.BlockPos{x, y, z}] = name
+			}
+		}
+	}
+}
+
+// stepCourse is the drops course's jump steps: six columns, each a block higher
+// than the last and a gap from it.
+func stepCourse() world {
+	w := open(24)
+	for k := int32(0); k < 6; k++ {
+		w.box("stone", 3+3*k, 1, 10, 4+3*k, 1+k, 12)
+	}
+	return w
+}
+
+// trench is two ledges three high the width of the world, a gap apart.
+func trench() world {
+	w := open(24)
+	w.box("stone", 0, 1, 0, 23, 3, 9)
+	w.box("stone", 0, 1, 11, 23, 3, 23)
+	return w
+}
+
+func TestLeapsUpTheStepCourseStopAtTheFallLimit(t *testing.T) {
+	w := stepCourse()
+	for k := int32(0); k < 6; k++ {
+		plan, err := Find(w, protocol.BlockPos{1, 1, 11}, protocol.BlockPos{3 + 3*k, 2 + k, 11}, 0)
+		if want := k < 4; (err == nil) != want {
+			t.Errorf("drops-step-%d: plan %v, err %v", k+1, plan, err)
+		}
+	}
+}
+
+func TestALeapOverATrenchNeedsAWayBackOut(t *testing.T) {
+	from, to := protocol.BlockPos{5, 4, 9}, protocol.BlockPos{5, 4, 11}
+	if plan, err := Find(trench(), from, to, 0); err == nil {
+		t.Errorf("closed trench: planned %v", plan)
+	}
+	w := trench()
+	// Steps in the trench, up to the near ledge.
+	for i := int32(0); i < 3; i++ {
+		w.box("stone", 8+i, 1, 10, 8+i, 1+i, 10)
+	}
+	if plan, err := Find(w, from, to, 0); err != nil || len(plan) != 1 {
+		t.Errorf("with a staircase: plan %v, err %v", plan, err)
+	}
+}
+
+// Two floors whose only way out is a jump that drops a miss onto the other
+// must not make each other safe.
+func TestFloorsThatOnlyVouchForEachOtherAreNoWayOut(t *testing.T) {
+	var (
+		from, to = protocol.BlockPos{0, 4, 0}, protocol.BlockPos{2, 4, 0}
+		a, b     = protocol.BlockPos{0, 1, 5}, protocol.BlockPos{2, 1, 5}
+	)
+	jumpOut := func(missOnto protocol.BlockPos) *wayCell {
+		return &wayCell{leaps: []leap{{move: move{pos: from}, misses: []protocol.BlockPos{missOnto}}}}
+	}
+	cells := map[protocol.BlockPos]*wayCell{a: jumpOut(b), b: jumpOut(a)}
+	if leadBack(cells, []protocol.BlockPos{a}, from, to) {
+		t.Error("two floors vouched for each other")
+	}
+	// A miss that comes back to where the jump was taken is only a retry.
+	cells = map[protocol.BlockPos]*wayCell{a: jumpOut(a)}
+	if !leadBack(cells, []protocol.BlockPos{a}, from, to) {
+		t.Error("a retry counted as a trap")
+	}
+}
+
+func BenchmarkStepCourse(b *testing.B) {
+	w := stepCourse()
+	for k := int32(0); k < 6; k++ {
+		b.Run(string(rune('1'+k)), func(b *testing.B) {
+			for b.Loop() {
+				_, _ = Find(w, protocol.BlockPos{1, 1, 11}, protocol.BlockPos{3 + 3*k, 2 + k, 11}, 0)
+			}
+		})
+	}
+}

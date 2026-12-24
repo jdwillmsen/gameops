@@ -32,6 +32,9 @@ func TestALeapIsPlannedOnlyWhereAMissIsHarmless(t *testing.T) {
 		w := ledges()
 		w[protocol.BlockPos{4, 1, 3}] = "dirt"
 		w[protocol.BlockPos{4, 1, 5}] = "dirt"
+		// Steps back up beside it.
+		w[protocol.BlockPos{5, 1, 3}] = "dirt"
+		w[protocol.BlockPos{5, 1, 2}], w[protocol.BlockPos{5, 2, 2}] = "dirt", "dirt"
 		return w
 	}
 	plan, err := Find(safe(), from, to, 0)

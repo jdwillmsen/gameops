@@ -13,15 +13,34 @@ const (
 	// jumpHead is how far above the takeoff the body reaches at the top of a
 	// jump.
 	jumpHead = 1.25 + bodyH
-	// openGround is how many cells a unit that missed must be able to walk
-	// among, fewer being a hole it cannot get out of.
-	openGround = 16
+	// backSearch bounds the cells looked through for a way back from a miss. A
+	// way not found within it counts as no way at all.
+	backSearch = 512
 )
+
+// leap is a jump the unit could try, and the floors a miss would leave it on.
+type leap struct {
+	move   move
+	misses []protocol.BlockPos
+}
 
 // leaps are the running jumps over a gap one cell wide, straight ahead, onto a
 // ledge level with the unit or one block up. One is offered only where the
-// gap cannot simply be walked and missing it does no harm.
+// gap cannot simply be walked, missing it does no harm, and there is a way
+// back from wherever a miss lands.
 func leaps(v *view, at *node) []move {
+	var out []move
+	for _, l := range v.candidates(at) {
+		if v.recoverable(at.pos, l) {
+			out = append(out, l.move)
+		}
+	}
+	return out
+}
+
+// candidates are the leaps from at that the body can make, whatever a miss
+// would lead to.
+func (v *view) candidates(at *node) []leap {
 	// A unit off towards a corner of its cell would take off askew.
 	if abs32(at.x-centre(at.pos.X())) > 0.25 && abs32(at.z-centre(at.pos.Z())) > 0.25 {
 		return nil
@@ -29,7 +48,7 @@ func leaps(v *view, at *node) []move {
 	if v.badTakeoff(at) {
 		return nil
 	}
-	var out []move
+	var out []leap
 	for _, d := range dirs[:4] {
 		gx, gz := at.pos.X()+d[0], at.pos.Z()+d[1]
 		gap := v.gather(1, centre(gx), centre(gz), centre(gx), centre(gz), floor32(at.y)-1, floor32(at.y))
@@ -54,10 +73,25 @@ func leaps(v *view, at *node) []move {
 			}
 			clear = clearIn(bs, at.x+(x1-at.x)*f, at.z+(z1-at.z)*f, feet, at.y+jumpHead)
 		}
+		if !clear {
+			continue
+		}
 		// A jump that falls short drops into the gap, and one that carries
 		// too far goes on past the ledge.
-		if clear && v.harmlessFall(gx, gz, at.y) && v.wayOut(gx, gz, at.y) && v.harmlessFall(lx+d[0], lz+d[1], y) {
-			out = append(out, move{to, y, leapCost})
+		l := leap{move: move{to, y, leapCost}}
+		safe := true
+		for _, miss := range [...]struct {
+			x, z int32
+			y    float32
+		}{{gx, gz, at.y}, {lx + d[0], lz + d[1], y}} {
+			floor, falls, ok := v.missFloor(miss.x, miss.z, miss.y)
+			safe = safe && ok
+			if falls {
+				l.misses = append(l.misses, floor)
+			}
+		}
+		if safe {
+			out = append(out, l)
 		}
 	}
 	return out
@@ -98,38 +132,124 @@ func (v *view) badTakeoff(at *node) bool {
 	return false
 }
 
-// wayOut reports whether a unit that dropped down the gap from feet height y
-// could walk away from where it lands.
-func (v *view) wayOut(x, z int32, y float32) bool {
-	start, ok := protocol.BlockPos{}, false
-	for cy := floor32(y + slack); cy >= floor32(y)-maxDrop && !ok; cy-- {
-		start = protocol.BlockPos{x, cy, z}
-		_, ok = v.footing(start)
+// wayCell is one cell of the ground searched for a way back.
+type wayCell struct {
+	walks []protocol.BlockPos
+	leaps []leap
+}
+
+// recoverable reports whether every floor a miss of l can land on leads back to
+// where it was taken or to the ledge it is bound for, walking or by leaps whose
+// own misses do too.
+func (v *view) recoverable(from protocol.BlockPos, l leap) bool {
+	if len(l.misses) == 0 {
+		return true
 	}
-	if !ok {
-		return false
+	key := [2]protocol.BlockPos{from, l.move.pos}
+	if known, done := v.ways[key]; done {
+		return known
 	}
-	seen := map[protocol.BlockPos]bool{start: true}
-	todo := []protocol.BlockPos{start}
-	for len(todo) > 0 && len(seen) < openGround {
-		c := todo[0]
-		todo = todo[1:]
-		cy, _ := v.footing(c)
-		for _, d := range dirs[:4] {
-			tx, tz := c.X()+d[0], c.Z()+d[1]
-			cx, cz := centre(c.X()), centre(c.Z())
-			end, _, ok := edge(v.around(cx, cz, cy, tx, tz), cx, cz, cy, tx, tz)
-			if !ok {
-				continue
-			}
-			to := protocol.BlockPos{tx, floor32(end + slack), tz}
-			if _, stands := v.footing(to); stands && !seen[to] {
-				seen[to] = true
-				todo = append(todo, to)
-			}
+	cells := map[protocol.BlockPos]*wayCell{}
+	seen := map[protocol.BlockPos]bool{from: true, l.move.pos: true}
+	var todo []protocol.BlockPos
+	add := func(c protocol.BlockPos) {
+		if !seen[c] {
+			seen[c] = true
+			todo = append(todo, c)
 		}
 	}
-	return len(seen) >= openGround
+	for _, c := range l.misses {
+		add(c)
+	}
+	found := false
+	for i := 0; i < len(todo) && i < backSearch && !found; i++ {
+		c := todo[i]
+		y, ok := v.footing(c)
+		if !ok {
+			continue
+		}
+		n := &node{pos: c, y: y, x: centre(c.X()), z: centre(c.Z())}
+		cell := &wayCell{leaps: v.candidates(n)}
+		for _, m := range walks(v, n) {
+			cell.walks = append(cell.walks, m.pos)
+			add(m.pos)
+		}
+		for _, next := range cell.leaps {
+			add(next.move.pos)
+			for _, miss := range next.misses {
+				add(miss)
+			}
+		}
+		cells[c] = cell
+		// Checked as the search widens, so a short way back costs little.
+		if (i+1)%32 == 0 || i+1 >= len(todo) || i+1 == backSearch {
+			found = leadBack(cells, l.misses, from, l.move.pos)
+		}
+	}
+	if v.ways == nil {
+		v.ways = map[[2]protocol.BlockPos]bool{}
+	}
+	v.ways[key] = found
+	return found
+}
+
+// leadBack reports whether each of floors reaches from or to among cells. A
+// leap on the way counts only once every floor it can miss onto gets back to
+// its takeoff, to try again, or to from or to, by walks and by leaps already
+// counted: so no two leaps ever vouch for each other.
+func leadBack(cells map[protocol.BlockPos]*wayCell, floors []protocol.BlockPos, from, to protocol.BlockPos) bool {
+	// into is each move counted so far, by where it arrives.
+	into := map[protocol.BlockPos][]protocol.BlockPos{}
+	type jump struct {
+		from protocol.BlockPos
+		leap leap
+	}
+	var waiting []jump
+	for c, cell := range cells {
+		for _, next := range cell.walks {
+			into[next] = append(into[next], c)
+		}
+		for _, l := range cell.leaps {
+			waiting = append(waiting, jump{c, l})
+		}
+	}
+	allReach := func(floors []protocol.BlockPos, goals ...protocol.BlockPos) bool {
+		reach := map[protocol.BlockPos]bool{}
+		for _, g := range goals {
+			reach[g] = true
+		}
+		for i := 0; i < len(goals); i++ {
+			for _, c := range into[goals[i]] {
+				if !reach[c] {
+					reach[c] = true
+					goals = append(goals, c)
+				}
+			}
+		}
+		for _, c := range floors {
+			if !reach[c] {
+				return false
+			}
+		}
+		return true
+	}
+	for {
+		if allReach(floors, from, to) {
+			return true
+		}
+		left := waiting[:0]
+		for _, j := range waiting {
+			if allReach(j.leap.misses, j.from, from, to) {
+				into[j.leap.move.pos] = append(into[j.leap.move.pos], j.from)
+			} else {
+				left = append(left, j)
+			}
+		}
+		if len(left) == len(waiting) {
+			return false
+		}
+		waiting = left
+	}
 }
 
 // under is the cell whose footing holds the unit at n: its own, or for one
@@ -164,25 +284,38 @@ func (v *view) ledge(x, z int32, y float32) (protocol.BlockPos, float32, bool) {
 	return protocol.BlockPos{}, 0, false
 }
 
-// harmlessFall reports whether a unit dropping down a column from feet height
-// y comes to rest, unhurt, on something that does not burn it. A wall there
-// stops it just as well. An unknown block is no promise of either.
-func (v *view) harmlessFall(x, z int32, y float32) bool {
+// missFloor follows a unit dropping down a column from feet height y. ok says
+// it comes to no harm; falls that it ends up below y, on floor. A wall or level
+// ground there stops it where it is. An unknown block is no promise of either.
+func (v *view) missFloor(x, z int32, y float32) (floor protocol.BlockPos, falls, ok bool) {
 	for cy := floor32(y + slack); cy >= floor32(y)-maxDrop-1; cy-- {
 		c := protocol.BlockPos{x, cy, z}
 		name, known := v.b.Block(c)
 		// Water breaks a fall but strands the unit, which cannot plan its way
 		// out of it.
 		if !known || Harmful(name) || Water(name) {
-			return false
+			return floor, false, false
 		}
+		top, found := float32(0), false
 		for _, b := range v.cell(c).boxes {
-			if touching(b, centre(x), centre(z)) {
-				return y-b.hi[1] <= maxDrop+slack
+			if touching(b, centre(x), centre(z)) && (!found || b.hi[1] > top) {
+				top, found = b.hi[1], true
 			}
 		}
+		if !found {
+			continue
+		}
+		switch {
+		case y-top > maxDrop+slack:
+			return floor, false, false
+		case top >= y-slack:
+			return floor, false, true
+		}
+		floor = protocol.BlockPos{x, floor32(top + slack), z}
+		_, stands := v.footing(floor)
+		return floor, true, stands
 	}
-	return false
+	return floor, false, false
 }
 
 func abs32(f float32) float32 {

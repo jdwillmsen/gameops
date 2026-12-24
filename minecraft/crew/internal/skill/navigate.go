@@ -41,9 +41,10 @@ const (
 	levelSlack = 0.3
 	// What a grounded unit rises onto without a jump; a jump is only worth
 	// starting for a waypoint further up.
-	stepUp      = 0.6
-	maxNoGain   = 3
-	gainEpsilon = 0.25
+	stepUp        = 0.6
+	maxNoGain     = 3
+	maxLeapMisses = 3
+	gainEpsilon   = 0.25
 )
 
 // navigator walks a planned path. Mine and deposit embed one to get to their
@@ -73,6 +74,10 @@ type navigator struct {
 	// flight is the cell a leap under way is bound for. It outlives the plan:
 	// replanning over a gap would plan from the bottom of it.
 	flight *protocol.BlockPos
+	// flightY is the height the leap was taken from, and misses counts those
+	// that came down below it.
+	flightY float32
+	misses  int
 }
 
 func newNavigator(world path.Blocks, goal protocol.BlockPos, within float64) *navigator {
@@ -94,9 +99,18 @@ func (n *navigator) step(a Actuator) (Status, error) {
 	if n.distance(p) <= n.within {
 		return Done, nil
 	}
-	if p.OnGround {
+	if p.OnGround && n.flight != nil {
+		missed := p.Feet.Y() < n.flightY-levelSlack
 		n.flight = nil
-	} else if n.flight != nil && (n.plan == nil || n.onWaypt >= n.patience()) && n.held < holdTicks {
+		if missed {
+			// Each miss can hurt, so a walk gives up well before that adds up.
+			if n.misses++; n.misses >= maxLeapMisses {
+				return Failed, fmt.Errorf("missed a jump %d times", n.misses)
+			}
+			n.plan = nil
+		}
+	}
+	if !p.OnGround && n.flight != nil && (n.plan == nil || n.onWaypt >= n.patience()) && n.held < holdTicks {
 		n.held++
 		c := centre(*n.flight)
 		return n.tick(a, act.Input{Forward: 1, Yaw: float32(math.Atan2(-float64(c.X()-p.Feet.X()), float64(c.Z()-p.Feet.Z())) * 180 / math.Pi)})
@@ -168,8 +182,11 @@ func (n *navigator) step(a Actuator) (Status, error) {
 	}
 	if leap(n.from, wp) {
 		in.Jump = p.OnGround && dist <= leapReach && dist >= leapPast
-		if in.Jump || !p.OnGround {
-			n.flight = &wp
+		switch {
+		case in.Jump:
+			n.flight, n.flightY = &wp, p.Feet.Y()
+		case !p.OnGround && n.flight == nil:
+			n.flight, n.flightY = &wp, n.fromY
 		}
 	} else {
 		in.Jump = p.OnGround && dist <= jumpReach && n.level(wp)-float64(p.Feet.Y()) > stepUp && n.needsJump(wp)
