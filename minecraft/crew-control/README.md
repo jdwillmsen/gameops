@@ -263,8 +263,9 @@ next request.
 
 **Failures.** Every refusal carries a code (`invite_refused`, `login_refused`,
 `ceremony_expired`, `passkey_limit`, `passkey_refused`, `slow_down`,
-`bad_body`, `bad_request`, `json_required`, `internal`) and the page turns it,
-or the browser's own rejection (`NotAllowedError`, `SecurityError`, ...), into
+`bad_body`, `bad_request`, `json_required`, `invite_used`, `internal`) and the
+page turns it, or the browser's own rejection (`NotAllowedError`,
+`SecurityError`, ...), into
 a message and a next step: retry, ask the owner for an invite, or reload.
 A login the server refuses is always the same 401 `login_refused`, whatever
 the reason, so a stranger learns nothing; the reason is in the log as

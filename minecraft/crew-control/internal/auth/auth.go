@@ -113,7 +113,7 @@ func New(cfg Config) (*Auth, error) {
 		return nil, err
 	}
 	return &Auth{enabled: true, origin: cfg.Origin, rpID: u.Host, ops: ops, key: key, keys: keys, invites: invites, wa: wa,
-		now: now, log: cfg.Log, reports: &reportLimit{now: now}, xbox: login, revoked: loadRevocations(filepath.Join(dir, "signed-out.json"), now), cer: map[string]*ceremony{}}, nil
+		now: now, log: cfg.Log, reports: &reportLimit{now: now}, xbox: login, revoked: loadRevocations(filepath.Join(dir, "signed-out.json"), now, cfg.Log), cer: map[string]*ceremony{}}, nil
 }
 
 func lower(s string) string {
