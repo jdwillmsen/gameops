@@ -228,12 +228,18 @@ test('the appearance choice follows the signed-in operator', async () => {
     assert.equal((await stored()).colors.bg, '#101820');
     await shot('custom');
     await pick('Text', '#303030');
-    assert.match(await page.textContent('.appearance .ap-bad'), /^Not saved: .* needs 4\.5:1\.$/);
+    assert.match(await page.textContent('.appearance .ap-bad'), /^Not saved yet: .* needs 4\.5:1\. /);
     assert.notEqual((await stored()).colors.text, '#303030');
     await shot('refused');
+    // The refused pick stays, so the rest of a light theme can follow it.
+    await pick('Background', '#faf7f0');
+    await pick('Panels', '#ffffff');
+    await pick('Text', '#1a1a1a');
+    await page.waitForFunction(() => document.documentElement.getAttribute('data-theme') === 'light');
+    assert.deepEqual((await stored()).colors, { bg: '#faf7f0', surface: '#ffffff', text: '#1a1a1a' });
     await page.evaluate(() => localStorage.clear());
     await page.reload();
-    await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--bg') === '#101820');
+    await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--bg') === '#faf7f0');
     assert.deepEqual(errors, []);
   } finally {
     await context.close();
