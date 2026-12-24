@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 	"github.com/sandertv/gophertunnel/minecraft/nbt"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
@@ -293,5 +295,28 @@ func TestBlockEntitiesAreCapped(t *testing.T) {
 	h.Reset()
 	if h.blockEntityCount != 0 || len(h.blockEntities) != 0 {
 		t.Errorf("%d held after a reset", h.blockEntityCount)
+	}
+}
+
+// A legacy chunk carries the block entities of its whole column after the
+// biomes and the border byte.
+func TestLegacyChunkSendsItsBlockEntities(t *testing.T) {
+	chunk := terrainChunk(t, 0, 0)
+	chunk.RawPayload = append(chunk.RawPayload, trailer(t,
+		at(3, 0, 0, signData("low")), at(4, 70, 0, signData("high")), at(40, 0, 0, signData("next door")))...)
+	h := New(Options{Decoder: NewNetworkDecoder(nil), Self: belief.New(time.Now), MaxViewers: 1, QueueLimit: 1 << 16, Tick: time.Hour})
+	h.Apply(chunk, nil)
+	if h.decodeFailures.Load() != 0 {
+		t.Fatalf("%d decode failures", h.decodeFailures.Load())
+	}
+	low, high := h.blockEntities[[3]int32{0, 0, 0}], h.blockEntities[[3]int32{0, 4, 0}]
+	if h.blockEntityCount != 2 || len(low) != 1 || len(high) != 1 || !bytes.Contains(high[6<<8|4], []byte("high")) {
+		t.Fatalf("held %d: low %d, high %d", h.blockEntityCount, len(low), len(high))
+	}
+
+	// Sent again without them, the column holds none.
+	h.Apply(terrainChunk(t, 0, 0), nil)
+	if h.blockEntityCount != 0 {
+		t.Fatalf("%d still held", h.blockEntityCount)
 	}
 }

@@ -1,6 +1,7 @@
 package subchunk
 
 import (
+	"bytes"
 	"errors"
 	"testing"
 )
@@ -79,5 +80,16 @@ func BenchmarkTopBiomesFullColumn(b *testing.B) {
 		if _, err := TopBiomes(payload); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+func TestBlockEntityDataFollowsTheBiomesAndBorderBlocks(t *testing.T) {
+	payload := []byte{1, 2, 0x7f<<1 | 1, 2, 9, 9, 0xaa}
+	got, err := BlockEntityData(payload)
+	if err != nil || !bytes.Equal(got, []byte{0xaa}) {
+		t.Fatalf("got %x, %v", got, err)
+	}
+	if _, err := BlockEntityData([]byte{1, 2}); !errors.Is(err, ErrMalformed) {
+		t.Fatalf("a payload with no border byte: %v", err)
 	}
 }
