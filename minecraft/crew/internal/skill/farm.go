@@ -77,18 +77,29 @@ type Farm struct {
 	cutting bool
 	open    bool
 	// sowing is the second pass, over farmland standing empty.
-	sowing  bool
-	left    int
+	sowing bool
+	left   int
+	// sowAs is the crop the task names for empty cells, and was what each
+	// cell this run broke had been growing.
+	sowAs   string
+	was     map[protocol.BlockPos]string
 	lastErr error
 }
 
+// IsCrop says whether a farm can grow the block of that name.
+func IsCrop(name string) bool {
+	_, ok := cropSeeds[name]
+	return ok
+}
+
 // NewFarm farms the crops in the plot, whose y range holds the crop cells.
-func NewFarm(world path.Blocks, self func() belief.Snapshot, plot Area, opts ...Option) Skill {
+// Cells already empty are sown with sowAs, and left alone when it is "".
+func NewFarm(world path.Blocks, self func() belief.Snapshot, plot Area, sowAs string, opts ...Option) Skill {
 	var o options
 	for _, f := range opts {
 		f(&o)
 	}
-	return &Farm{world: world, self: self, plot: plot, log: o.log, opts: opts}
+	return &Farm{world: world, self: self, plot: plot, sowAs: sowAs, was: map[protocol.BlockPos]string{}, log: o.log, opts: opts}
 }
 
 func (f *Farm) Name() string { return "farm" }
@@ -288,66 +299,30 @@ func (f *Farm) bare(c protocol.BlockPos) bool {
 	return known && name == "air" && f.farmland(below(c))
 }
 
-// sowable is the crop to sow in an empty cell, if the unit carries its seed.
+// sowable is the crop to sow in an empty cell, if it is known and the unit
+// carries its seed. What the cell grew is known when this run cut it, or else
+// when the task named it. It is never read from the neighbours, which in a
+// field of several crops may be another strip.
 func (f *Farm) sowable(c protocol.BlockPos) (string, bool) {
 	if !f.bare(c) {
 		return "", false
 	}
-	snap := f.self()
-	crop := f.cropFor(c, snap)
-	if crop == "" || (!snap.Creative && count(snap, cropSeeds[crop]) < 1) {
+	crop := f.was[c]
+	if crop == "" {
+		crop = f.sowAs
+	}
+	why := ""
+	if snap := f.self(); crop == "" {
+		why = "its crop is unknown; name one in the task"
+	} else if !snap.Creative && count(snap, cropSeeds[crop]) < 1 {
+		why = "no seed for it"
+	}
+	if why != "" {
 		f.crop = crop
-		f.leftBare("no seed for it")
+		f.leftBare(why)
 		return "", false
 	}
 	return crop, true
-}
-
-// cropFor reads what belongs in an empty cell from the plot around it: the
-// crop of a row or column through the cell that holds only one kind, else the
-// nearest crop. A plot with none takes the only kind of seed the unit carries.
-func (f *Farm) cropFor(c protocol.BlockPos, snap belief.Snapshot) string {
-	var line [2]struct {
-		crop  string
-		n     int
-		mixed bool
-	}
-	nearest, best := "", int32(math.MaxInt32)
-	for _, o := range f.cells {
-		name, known := f.world.Block(o)
-		if _, crop := cropSeeds[name]; !known || !crop || o.Y() != c.Y() {
-			continue
-		}
-		dx, dz := o.X()-c.X(), o.Z()-c.Z()
-		if d := max(dx, -dx) + max(dz, -dz); d < best {
-			nearest, best = name, d
-		}
-		for i, on := range [2]bool{dz == 0, dx == 0} {
-			if l := &line[i]; on {
-				l.mixed = l.mixed || (l.crop != "" && l.crop != name)
-				l.crop, l.n = name, l.n+1
-			}
-		}
-	}
-	row, col := line[0], line[1]
-	switch {
-	case row.n > 0 && !row.mixed && (col.mixed || row.n >= col.n):
-		return row.crop
-	case col.n > 0 && !col.mixed:
-		return col.crop
-	case nearest != "":
-		return nearest
-	}
-	var carried []string
-	for crop, seed := range cropSeeds {
-		if count(snap, seed) > 0 {
-			carried = append(carried, crop)
-		}
-	}
-	if len(carried) == 1 {
-		return carried[0]
-	}
-	return ""
 }
 
 func (f *Farm) walk(a Actuator) outcome {
@@ -398,6 +373,7 @@ func (f *Farm) cut(a Actuator) outcome {
 	if f.waited == 0 {
 		in.Break = &act.BreakAction{Pos: f.cell, Face: faceToward(f.cell, eyeOf(p.Feet)), Phase: act.BreakStart}
 		f.cutting, f.open = true, true
+		f.was[f.cell] = f.crop
 	} else if f.waited > breakTicks {
 		f.lastErr, f.phase, f.cutting = errors.New("a crop did not break"), fmNext, false
 		if err := f.abort(a); err != nil {

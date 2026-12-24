@@ -767,3 +767,18 @@ func TestExploreFailureHasAReasonCode(t *testing.T) {
 		t.Errorf("code = %s", got)
 	}
 }
+
+func TestFarmTakesOnlyACropItCanGrow(t *testing.T) {
+	body := func(crop string) []byte {
+		return []byte(`{"template":"farm","area":{"min":{"x":10,"y":-60,"z":10},"max":{"x":16,"y":-60,"z":14}},"chest":{"x":7,"y":-60,"z":12}` + crop + `}`)
+	}
+	if got, err := ParseTemplate(body(`,"crop":"carrots"`)); err != nil || got.Crop != "carrots" {
+		t.Errorf("named crop = %q, %v", got.Crop, err)
+	}
+	if _, err := ParseTemplate(body("")); err != nil {
+		t.Errorf("no crop: %v", err)
+	}
+	if _, err := ParseTemplate(body(`,"crop":"melon"`)); err == nil {
+		t.Error("melon was accepted")
+	}
+}
