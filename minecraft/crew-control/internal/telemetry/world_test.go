@@ -47,7 +47,10 @@ func TestStatusPositionAndStateCarryTheRosterWorldAndAClosedDimension(t *testing
 	}
 
 	// The public status names the dimension and nothing about where in it.
-	raw, _ := json.Marshal(p.Snapshot()[0])
+	status := p.Snapshot()[0]
+	// The poll time's digits can spell the coordinate by chance.
+	status.Seen = time.Time{}
+	raw, _ := json.Marshal(status)
 	if !strings.Contains(string(raw), `"world":"fwb"`) || !strings.Contains(string(raw), `"dim":"nether"`) || strings.Contains(string(raw), "12.5") {
 		t.Errorf("status json = %s", raw)
 	}
