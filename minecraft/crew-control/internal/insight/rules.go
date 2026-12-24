@@ -215,10 +215,50 @@ const storeLag = 5 * time.Second
 
 const sigmaFloorRate = 0.1
 
+// currentJob is the template of the latest task the unit has touched, or empty
+// when none of its events names one. es must be oldest first.
+func currentJob(es []unitlog.Event, now time.Time) string {
+	job := ""
+	for _, e := range es {
+		if e.Template != "" && !e.At.After(now) {
+			job = e.Template
+		}
+	}
+	return job
+}
+
+// onJob marks which of the n whole minutes ending at end are samples of job:
+// those the unit both began and finished on it. A minute with no task belongs
+// to the one before, so a unit that stops is still sampled, while a minute it
+// changes job in is only part of a minute's work. Before the first named task
+// the job is unknown and counts. es must be oldest first.
+func onJob(es []unitlog.Event, end time.Time, n int, job string) []bool {
+	start := end.Add(-time.Duration(n) * time.Minute)
+	out := make([]bool, n)
+	last, i := "", 0
+	for m := range out {
+		from := start.Add(time.Duration(m) * time.Minute)
+		for ; i < len(es) && es[i].At.Before(from); i++ {
+			if es[i].Template != "" {
+				last = es[i].Template
+			}
+		}
+		began := last
+		for ; i < len(es) && es[i].At.Before(from.Add(time.Minute)); i++ {
+			if es[i].Template != "" {
+				last = es[i].Template
+			}
+		}
+		out[m] = (began == "" || began == job) && (last == "" || last == job)
+	}
+	return out
+}
+
 // Throughput is R2: an EWMA control chart on the unit's own completions per
-// minute, against its own recent past. It reports only a drop, and gives no
-// verdict until the unit has MinSamples minutes of history. es must be one
-// unit's events.
+// minute, against its own recent past on the same job: a haul and a mine shaft
+// differ in rate by design. It reports only a drop, and gives no verdict until
+// the unit has MinSamples minutes of history on its current job. es must be one
+// unit's events, oldest first.
 func Throughput(cfg Config, now time.Time, unit string, es []unitlog.Event) *Finding {
 	end := now.Add(-storeLag).Truncate(time.Minute)
 	recentStart := end.Add(-time.Duration(cfg.RecentMinutes) * time.Minute)
@@ -240,7 +280,15 @@ func Throughput(cfg Config, now time.Time, unit string, es []unitlog.Event) *Fin
 	if skip > len(base) {
 		skip = len(base)
 	}
-	base = base[skip:]
+	job := currentJob(es, now)
+	baseOn := onJob(es, recentStart, cfg.BaselineMinutes, job)
+	var samples []float64
+	for i := skip; i < len(base); i++ {
+		if baseOn[i] {
+			samples = append(samples, base[i])
+		}
+	}
+	base = samples
 	if len(base) < cfg.MinSamples {
 		return nil
 	}
@@ -249,11 +297,14 @@ func Throughput(cfg Config, now time.Time, unit string, es []unitlog.Event) *Fin
 	// drop of one task a minute; at low rates the absolute floor is larger.
 	sigma := math.Max(madScale*mad(base, med), math.Max(cfg.SigmaFloor, sigmaFloorRate*med))
 	z := med
-	rec := perMinute(es, end, cfg.RecentMinutes)
-	for _, x := range rec {
-		z = cfg.Lambda*x + (1-cfg.Lambda)*z
+	recOn := onJob(es, end, cfg.RecentMinutes, job)
+	t := 0.0
+	for i, x := range perMinute(es, end, cfg.RecentMinutes) {
+		if recOn[i] {
+			z = cfg.Lambda*x + (1-cfg.Lambda)*z
+			t++
+		}
 	}
-	t := float64(len(rec))
 	sigmaZ := sigma * math.Sqrt(cfg.Lambda/(2-cfg.Lambda)*(1-math.Pow(1-cfg.Lambda, 2*t)))
 	if z >= med-cfg.K*sigmaZ {
 		return nil

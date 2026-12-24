@@ -261,3 +261,99 @@ func TestThroughputCountsRollUps(t *testing.T) {
 		t.Fatalf("a hauler with recent hauls raised %+v", f)
 	}
 }
+
+// work emits perMin completions of one template every minute from..to, as the
+// store holds them: one roll-up a minute for hauls, else a start and a finish.
+func (g *gen) work(unit, template string, from, to time.Time, perMin int) []unitlog.Event {
+	var out []unitlog.Event
+	for m := from; m.Before(to); m = m.Add(time.Minute) {
+		if template == "haul" {
+			e := g.ev(unit, m.Add(time.Second), unitlog.KindTaskRollup, "")
+			e.Template, e.Count = template, perMin
+			out = append(out, e)
+			continue
+		}
+		for i := range perMin {
+			s := g.ev(unit, m.Add(time.Duration(2*i+1)*time.Second), unitlog.KindTaskStarted, "")
+			d := g.ev(unit, m.Add(time.Duration(2*i+2)*time.Second), unitlog.KindTaskDone, "")
+			s.Template, d.Template = template, template
+			out = append(out, s, d)
+		}
+	}
+	return out
+}
+
+// raisedDuring ticks Throughput from..to and returns when it first warned,
+// seeing at each tick only what had happened by then.
+func raisedDuring(es []unitlog.Event, from, to time.Time) (time.Time, bool) {
+	for now := from; !now.After(to); now = now.Add(Tick) {
+		n := 0
+		for n < len(es) && !es[n].At.After(now) {
+			n++
+		}
+		if Throughput(DefaultConfig(), now, "u", es[:n]) != nil {
+			return now, true
+		}
+	}
+	return time.Time{}, false
+}
+
+func TestThroughputChangeOfJob(t *testing.T) {
+	m := func(n int) time.Time { return t0.Add(time.Duration(n) * time.Minute) }
+	cases := []struct {
+		name string
+		mk   func(g *gen) []unitlog.Event
+	}{
+		{"hauling to a job of one task a minute", func(g *gen) []unitlog.Event {
+			return append(g.work("u", "haul", m(0), m(30), 25), g.work("u", "mine_shaft", m(30), m(60), 1)...)
+		}},
+		{"hauling to one task that outlasts the window", func(g *gen) []unitlog.Event {
+			s := g.ev("u", m(30).Add(time.Second), unitlog.KindTaskStarted, "")
+			s.Template = "mine_shaft"
+			return append(g.work("u", "haul", m(0), m(30), 25), s)
+		}},
+		{"a slow spell and back to hauling", func(g *gen) []unitlog.Event {
+			es := append(g.work("u", "haul", m(0), m(30), 25), g.work("u", "mine_shaft", m(30), m(38), 1)...)
+			// Hauling resumes late in a minute, so that minute is a partial one.
+			back := g.work("u", "haul", m(38).Add(50*time.Second), m(39), 3)
+			return append(append(es, back...), g.work("u", "haul", m(39), m(60), 25)...)
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if at, ok := raisedDuring(c.mk(&gen{}), m(25), m(60)); ok {
+				t.Fatalf("warned at %v", at.Sub(t0))
+			}
+		})
+	}
+}
+
+func TestThroughputDropOnTheSameJob(t *testing.T) {
+	m := func(n int) time.Time { return t0.Add(time.Duration(n) * time.Minute) }
+	cases := []struct {
+		name string
+		mk   func(g *gen) []unitlog.Event
+	}{
+		{"hauling slows", func(g *gen) []unitlog.Event {
+			return append(g.work("u", "haul", m(0), m(30), 25), g.work("u", "haul", m(30), m(40), 2)...)
+		}},
+		{"hauling stops", func(g *gen) []unitlog.Event {
+			return g.work("u", "haul", m(0), m(30), 25)
+		}},
+		{"a new job stops once it has a baseline of its own", func(g *gen) []unitlog.Event {
+			return append(g.work("u", "haul", m(0), m(15), 25), g.work("u", "mine_shaft", m(15), m(30), 4)...)
+		}},
+		{"a haul that never finishes", func(g *gen) []unitlog.Event {
+			s := g.ev("u", m(30).Add(time.Second), unitlog.KindTaskStarted, "")
+			s.Template = "haul"
+			return append(g.work("u", "haul", m(0), m(30), 25), s)
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if _, ok := raisedDuring(c.mk(&gen{}), m(25), m(40)); !ok {
+				t.Fatal("never warned")
+			}
+		})
+	}
+}
