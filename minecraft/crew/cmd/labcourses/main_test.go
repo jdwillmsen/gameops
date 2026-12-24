@@ -138,14 +138,25 @@ func mustScan(t *testing.T, cmd string, fields []string, dst ...*int) {
 // The fields and the hub must not overlap each other, and every field must
 // stay inside the flat square: outside it is natural terrain.
 func TestFieldsDoNotOverlap(t *testing.T) {
+	g, w := groundsGrid.bounds(), worksGrid.bounds()
+	c, tr := courseGrid.bounds(), treesGrid.bounds()
 	boxes := map[string]box{
-		"hub":     {-61, -519, 51, -323},
-		"grounds": groundsGrid.bounds(),
-		"courses": courseGrid.bounds(),
-		"trees":   treesGrid.bounds(),
-		"works":   worksGrid.bounds(),
-		"arena":   arenaBounds,
-		"gallery": galleryBounds,
+		// lab/colosseum replaces this whole box; lab/parallel-layout.sh the
+		// one at the origin.
+		"colosseum": {-420, -864, -181, -653},
+		"parallel":  {-12, -12, 12, 12},
+		// The paths each field's areas add beside its own grid.
+		"grounds path": {128, -448, g.x0 - 1, -392},
+		"courses path": {c.x1 + 1, -448, -141, -392},
+		"trees path":   {tr.x1 + 1, -448, c.x0 - 1, -392},
+		"works path":   {worksPathX, w.z1 + 1, worksPathX + 4, g.z0 - 1},
+		"hub":          {-61, -519, 51, -323},
+		"grounds":      groundsGrid.bounds(),
+		"courses":      courseGrid.bounds(),
+		"trees":        treesGrid.bounds(),
+		"works":        worksGrid.bounds(),
+		"arena":        arenaBounds,
+		"gallery":      galleryBounds,
 	}
 	square := box{-500, -900, 499, 99}
 	for a, r := range boxes {

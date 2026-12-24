@@ -3,7 +3,9 @@
 # pass or fail line per check. Exits non-zero when any check fails.
 #
 # usage: redstone-check.sh [--plan <file>] <lab> [name-glob]
-#   <lab> is the compose service of the local lab, or k8s:<namespace>/<pod>.
+#   <lab> is the local lab's compose service (lab), or the crew lab's or the
+#   proving grounds' server pod. The checks write blocks and empty containers,
+#   so every other server is refused.
 #
 # Build the field first with `courses.sh <lab> gallery`. --plan feeds prebuilt
 # `labcourses gallery-checks` output, for hosts with no Go toolchain.
@@ -20,6 +22,15 @@ glob=${2:-*}
 here=$(cd "$(dirname "$0")" && pwd)
 # Seconds a circuit has to reach its expected state.
 timeout=${CHECK_TIMEOUT_S:-30}
+
+case $lab in
+  lab | k8s:jdwillmsen-prd/jdwillmsen-crew-lab-prd-minecraft-bedrock-0 | \
+    k8s:jdwillmsen-prd/jdwillmsen-proving-grounds-prd-minecraft-bedrock-0) ;;
+  *)
+    echo "redstone-check.sh: refusing $lab: only the crew lab and proving grounds" >&2
+    exit 2
+    ;;
+esac
 
 if [[ $lab == k8s:*/* ]]; then
   target=${lab#k8s:}
@@ -63,6 +74,50 @@ else
   (cd "$here/../../.." && go run ./minecraft/crew/cmd/labcourses gallery-checks) >"$plan"
 fi
 
+areas=()
+requires=()
+while read -r kind rest; do
+  case $kind in
+    area) areas+=("$rest") ;;
+    require) requires+=("$rest") ;;
+  esac
+done <"$plan"
+if ((${#areas[@]} == 0 || ${#requires[@]} == 0)); then
+  echo "redstone-check.sh: the plan names no area or required blocks; regenerate it" >&2
+  exit 2
+fi
+
+cleanup() {
+  for i in "${!areas[@]}"; do cmd tickingarea remove "crew-redstone-$i" || true; done
+  rm -f "$plan"
+}
+trap cleanup EXIT
+
+# Nothing ticks, or even answers, in chunks no player is near.
+for i in "${!areas[@]}"; do
+  read -r x0 z0 x1 z1 <<<"${areas[$i]}"
+  cmd tickingarea add "$x0" 0 "$z0" "$x1" 0 "$z1" "crew-redstone-$i"
+done
+for a in "${areas[@]}"; do
+  read -r x0 z0 x1 z1 <<<"$a"
+  for corner in "$x0 $z0" "$x1 $z0" "$x0 $z1" "$x1 $z1"; do
+    read -r x z <<<"$corner"
+    deadline=$((SECONDS + timeout * 4))
+    until holds "testforblock $x 319 $z air"; do
+      if ((SECONDS >= deadline)); then
+        echo "redstone-check.sh: chunks at $x,$z never loaded" >&2
+        exit 1
+      fi
+    done
+  done
+done
+for r in "${requires[@]}"; do
+  if ! holds "$r"; then
+    echo "redstone-check.sh: the gallery is not there ($r failed); build it with courses.sh first" >&2
+    exit 1
+  fi
+done
+
 failed=0
 ran=0
 name=
@@ -105,6 +160,7 @@ run_check() {
 
 while read -r kind rest; do
   case $kind in
+    area | require) ;;
     check)
       run_check </dev/null
       name=$rest expect='' loads=() resets=()
