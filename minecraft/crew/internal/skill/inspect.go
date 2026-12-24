@@ -34,6 +34,8 @@ type Inspect struct {
 	// walk goes to a cell beside the chest; the chest's own cell cannot be
 	// walked to. It is made when the walk starts, from where the unit stands.
 	walk Skill
+	// reach counts the waits for the ground round the chest to load.
+	reach chestApproach
 
 	phase   inspectPhase
 	opened  bool
@@ -58,7 +60,7 @@ func (i *Inspect) Seen() (ChestSeen, bool) { return i.seen, i.hasSeen }
 // Resume walks again: a fight may have moved the unit, and Stop shut the window.
 func (i *Inspect) Resume() {
 	i.phase, i.opened, i.waited = iWalk, false, 0
-	i.walk = nil
+	i.walk, i.reach = nil, chestApproach{}
 }
 
 // Stop shuts the chest when the skill is abandoned.
@@ -105,6 +107,10 @@ func (i *Inspect) Step(ctx context.Context, a Actuator) (Status, error) {
 			}
 			stand, ok := standCell(i.world, i.chest, p)
 			if !ok {
+				if i.reach.retries < chestRetries && groundUnseen(i.world, i.chest) {
+					i.reach.pause()
+					return i.idle(a)
+				}
 				return i.fail(a, errors.New("no standing spot within reach of the chest"))
 			}
 			// Arriving within this of the stand cell keeps the chest inside

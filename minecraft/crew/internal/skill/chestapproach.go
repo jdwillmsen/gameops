@@ -14,6 +14,8 @@ const (
 	// chestProbes bounds how many standing cells one attempt plans a path to
 	// before concluding the chest cannot be walked to right now.
 	chestProbes = 8
+	// standSpan is how far from the chest a standing cell is looked for.
+	standSpan = 3
 	// chestRetries is how many times a visit waits and looks again when no
 	// standing cell near the chest can be walked to. A chunk beside the chest
 	// may simply not have streamed in yet.
@@ -57,10 +59,9 @@ func standCandidates(world ChestWorld, chest protocol.BlockPos, p act.Pose) []pr
 		d float32
 	}
 	var cs []scored
-	const span = 3
-	for dx := int32(-span); dx <= span; dx++ {
-		for dy := int32(-span); dy <= span; dy++ {
-			for dz := int32(-span); dz <= span; dz++ {
+	for dx := int32(-standSpan); dx <= standSpan; dx++ {
+		for dy := int32(-standSpan); dy <= standSpan; dy++ {
+			for dz := int32(-standSpan); dz <= standSpan; dz++ {
 				c := protocol.BlockPos{chest.X() + dx, chest.Y() + dy, chest.Z() + dz}
 				if c == chest {
 					continue
@@ -84,6 +85,21 @@ func standCandidates(world ChestWorld, chest protocol.BlockPos, p act.Pose) []pr
 	return out
 }
 
+// groundUnseen says some cell round the chest has not arrived from the server,
+// so an empty list of standing cells does not yet mean there is none.
+func groundUnseen(world ChestWorld, chest protocol.BlockPos) bool {
+	for dx := int32(-standSpan); dx <= standSpan; dx++ {
+		for dy := int32(-standSpan); dy <= standSpan; dy++ {
+			for dz := int32(-standSpan); dz <= standSpan; dz++ {
+				if _, known := world.Block(protocol.BlockPos{chest.X() + dx, chest.Y() + dy, chest.Z() + dz}); !known {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // pick chooses the standing cell for one attempt. A cell an earlier walk
 // failed on is not offered again until the next retry.
 func (c *chestApproach) pick(world ChestWorld, chest protocol.BlockPos, p act.Pose) (*navigator, approachResult) {
@@ -92,6 +108,9 @@ func (c *chestApproach) pick(world ChestWorld, chest protocol.BlockPos, p act.Po
 	}
 	cands := standCandidates(world, chest, p)
 	if len(cands) == 0 {
+		if c.retries < chestRetries && groundUnseen(world, chest) {
+			return nil, approachWait
+		}
 		return nil, approachNone
 	}
 	probed := 0
