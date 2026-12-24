@@ -84,12 +84,19 @@ on NetherNet and RakNet.
 
 The kit is settled when there is no kit chest, the unit lacks nothing, or what
 it lacks cannot be had: the chest had no more, it is out of reach, or the hotbar
-is full. A visit that failed, with the chest still in reach, is not settled. A
-unit kept from checking for two minutes (a task, a fight, the night) is `ready`
-anyway, unless its last visit failed. `WORK_PLAN` starts nothing until
-the unit is `ready`, and pauses again from a lost session until the next
-`ready`. A crew-control without these routes, or one that refuses the hello,
-holds nothing back.
+is full. A unit kept from checking for two minutes (a task, a fight, the night)
+is `ready` anyway, unless its last visit failed.
+
+A failed visit keeps a unit that has never been in service `kitting`. One that
+has (in this process, or as the hello's `was_ready` says) goes back to work
+after the two minutes, reporting the failure so that crew-control shows it
+degraded and alerts, until a later visit succeeds. Warriors and units with
+`KIT_GEAR` stay `kitting` instead: the chest is what arms the first and the only
+source of the second's tools.
+
+`WORK_PLAN` starts nothing until the unit is `ready`, and pauses again from a
+lost session until the next `ready`. A crew-control without these routes, or one
+that refuses the hello, holds nothing back.
 
 ## NetherNet servers
 

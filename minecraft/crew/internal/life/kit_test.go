@@ -516,3 +516,26 @@ func TestTheKitIsSettledOnceNothingMoreIsToBeHad(t *testing.T) {
 		t.Error("a unit with no kit has nothing to wait for")
 	}
 }
+
+func TestAFailedVisitIsNamedUntilOneSucceeds(t *testing.T) {
+	r, _ := kitRig(t)
+	broken := true
+	r.l.makeKit = func(bool, int) skill.Skill {
+		v := &visit{r: r, ticks: 3}
+		if broken {
+			v.failure = skill.ErrChestNotOpened
+		} else {
+			v.stock = func() { r.give(0, idStoneSwrd, 1); r.give(1, idBread, 6) }
+		}
+		return v
+	}
+	r.run(kitSettleTicks + 30)
+	if r.l.KitFailure() == "" || r.l.KitSettled() {
+		t.Fatalf("failure = %q, settled = %v", r.l.KitFailure(), r.l.KitSettled())
+	}
+	broken = false
+	r.run(kitMaxBackoff)
+	if r.l.KitFailure() != "" || !r.l.KitSettled() {
+		t.Fatalf("after the retry: failure = %q", r.l.KitFailure())
+	}
+}
