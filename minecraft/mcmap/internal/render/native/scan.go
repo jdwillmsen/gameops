@@ -127,6 +127,8 @@ type tileState struct {
 	Signature string `json:"s"`
 	// Drawn is whether there was anything on it, and so a file.
 	Drawn bool `json:"d"`
+	// Written is when that file was written, in nanoseconds.
+	Written int64 `json:"w,omitempty"`
 }
 
 type drawnState struct {
@@ -191,24 +193,28 @@ func key(at image.Point) string { return fmt.Sprintf("%d,%d", at.X, at.Y) }
 var pngEnd = []byte{0, 0, 0, 0, 'I', 'E', 'N', 'D', 0xae, 0x42, 0x60, 0x82}
 
 // whole is whether a tile's file is there from start to end, told from its
-// last bytes: decoding every tile that is reused would cost more than the
-// drawing saved. A file that cannot be opened or read to tell is an error.
-func whole(path string) (bool, error) {
+// last bytes, and when it was written: decoding every tile that is reused
+// would cost more than the drawing saved. A file that cannot be opened or
+// read to tell is an error.
+func whole(path string) (written int64, ok bool, err error) {
 	f, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
+		return 0, false, nil
 	}
 	if err != nil {
-		return false, err
+		return 0, false, err
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil || info.Size() < int64(len(pngEnd)) {
-		return false, err
+		return 0, false, err
 	}
 	end := make([]byte, len(pngEnd))
 	if _, err := f.ReadAt(end, info.Size()-int64(len(end))); err != nil {
-		return false, err
+		return 0, false, err
 	}
-	return bytes.Equal(end, pngEnd), nil
+	if !bytes.Equal(end, pngEnd) {
+		return 0, false, nil
+	}
+	return info.ModTime().UnixNano(), true, nil
 }
