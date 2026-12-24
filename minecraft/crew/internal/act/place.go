@@ -12,6 +12,7 @@ import (
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/inventory"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/world/shape"
 )
 
@@ -528,6 +529,17 @@ func (a *Actuator) stowDest(keep int32) (victim, empty int, ok bool) {
 	return 0, 0, false
 }
 
+// toolLocked says the item is a tool, which is a stack of one and never takes
+// another on top.
+func (a *Actuator) toolLocked(id int32) bool {
+	for name, nid := range a.itemIDs {
+		if nid == id {
+			return inventory.ToolKind(name) != ""
+		}
+	}
+	return false
+}
+
 // hotbarDest is where a stack of n of the item lands: the first empty hotbar
 // slot, else a partial stack of the same item with room.
 func (a *Actuator) hotbarDest(id int32, n int) (slot int, dst int32, ok bool) {
@@ -535,6 +547,9 @@ func (a *Actuator) hotbarDest(id int32, n int) (slot int, dst int32, ok bool) {
 		if a.inv[s].Stack.Count == 0 {
 			return s, 0, true
 		}
+	}
+	if a.toolLocked(id) {
+		return 0, 0, false
 	}
 	for s := 0; s < hotbarSlots; s++ {
 		if t := a.inv[s]; t.Stack.NetworkID == id && int(t.Stack.Count)+n <= stackLimit {

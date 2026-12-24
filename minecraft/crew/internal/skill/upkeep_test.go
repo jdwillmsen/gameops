@@ -328,3 +328,110 @@ func TestUpkeepFellsByHandUntilItCanMakeAnAxe(t *testing.T) {
 		t.Errorf("oak_log = %d, want 8", got)
 	}
 }
+
+// Hold moves a stack up to the hotbar, stowing one first when it is full.
+func (s *shop) Hold(item string, n int) error {
+	id := upkeepIDs[item]
+	from := -1
+	held := 0
+	for i := range s.inv {
+		if s.inv[i].item != id || s.inv[i].count == 0 {
+			continue
+		}
+		if i < hotbarSlots {
+			held += s.inv[i].count
+		} else if from < 0 {
+			from = i
+		}
+	}
+	if held >= n || from < 0 {
+		return nil
+	}
+	to := -1
+	for i := 0; i < hotbarSlots; i++ {
+		if s.inv[i].count == 0 {
+			to = i
+			break
+		}
+	}
+	if to < 0 {
+		for i := hotbarSlots - 1; i >= 0; i-- {
+			if s.inv[i].item != id {
+				to = i
+				break
+			}
+		}
+		for i := hotbarSlots; i < len(s.inv); i++ {
+			if s.inv[i].count == 0 {
+				s.inv[i], s.inv[to] = s.inv[to], slotStack{}
+				s.tell(i)
+				s.tell(to)
+				return act.ErrItemMoving
+			}
+		}
+		return fmt.Errorf("no hotbar slot free")
+	}
+	s.inv[to], s.inv[from] = s.inv[from], slotStack{}
+	s.tell(from)
+	s.tell(to)
+	return act.ErrItemMoving
+}
+
+func TestUpkeepBringsANewPickaxeUpToAFullHotbar(t *testing.T) {
+	s := newShop(newRig(t, toolWorld(), feetAt(2, 1, 2)))
+	s.tool(0, idStonePick, 6)
+	for i := 1; i < hotbarSlots; i++ {
+		s.nextID++
+		s.inv[i] = slotStack{idStick, 1, s.nextID}
+		s.tell(i)
+	}
+	s.stockChest(26, idOakLog, 8)
+
+	st, err := s.run(t, s.miner(16), 8000, nil)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v: %s", st, err, s.events())
+	}
+	made := 0
+	for _, c := range s.crafted {
+		if strings.HasSuffix(c, "_pickaxe") {
+			made++
+		}
+	}
+	if made != 1 {
+		t.Errorf("made %d pickaxes, want 1: %s", made, s.events())
+	}
+}
+
+func TestUpkeepDoesNotCountWhatItTakesFromTheChestAsGathered(t *testing.T) {
+	s := newShop(newRig(t, toolWorld(), feetAt(2, 1, 2)))
+	s.stockChest(3, idCobblestone, 3)
+	s.stockChest(26, idOakLog, 8)
+	up := s.miner(8)
+	p := up.(Progresser)
+
+	most := 0
+	st, err := s.run(t, up, 6000, func() bool {
+		if s.breaks == 0 {
+			most = max(most, p.Progress())
+		}
+		return false
+	})
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v: %s", st, err, s.events())
+	}
+	if most != 0 {
+		t.Errorf("progress = %d before a block was broken", most)
+	}
+}
+
+func TestAnAxeBreakingWithoutUpkeepLeavesTheUnitFellingByHand(t *testing.T) {
+	w := flatWorld(20)
+	w.fill("oak_log", 9, 1, 9, 11, 2, 11)
+	s := newShop(newRig(t, w, feetAt(2, 1, 2)))
+	s.tool(0, idWoodenAxe, 2)
+
+	st, err := s.run(t, NewMineBlock(w, s.self, "oak_log", "oak_log", "axe", 6, 0), 6000, nil)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+}

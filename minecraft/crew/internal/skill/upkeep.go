@@ -33,7 +33,8 @@ const (
 	// this often: a minute.
 	upkeepRecheckTicks = 1200
 	// Failures in a row after which even the short retry waits the long one.
-	upkeepTries = 3
+	upkeepTries  = 3
+	needsPickaxe = "needs a tool: no pickaxe, and could not make or fetch one"
 	// How far from the deposit chest a standing crafting table is used.
 	tableSearch = 6
 	tableStand  = 2.5
@@ -77,7 +78,18 @@ type toolUser interface {
 	gathered() int
 }
 
-func (m *Mine) atRest() bool { return m.phase != mPickup && !m.hold }
+func (m *Mine) atRest() bool {
+	if m.hold || m.phase == mPickup {
+		return false
+	}
+	// A block just gone still has its drop to collect.
+	if m.phase == mBreak && m.breakStarted {
+		if name, known := m.world.Block(m.target); known && name != m.block {
+			return false
+		}
+	}
+	return true
+}
 
 func (m *Mine) rebase(n int) {
 	if m.started {
@@ -121,6 +133,13 @@ type ToolUpkeep struct {
 
 	chain  Skill
 	before int
+	// bringing is a move to the hotbar under way, and holdWait the ticks
+	// before another is tried after one that failed.
+	bringing bool
+	holdWait int
+	// frozen is the progress reported while the inventory holds what a
+	// replacement took out to spend.
+	frozen int
 	// craftWait and visitWait are the ticks before the next replacement from
 	// what is carried, and before the next look in the chest.
 	craftWait, visitWait int
@@ -137,13 +156,15 @@ func NewToolUpkeep(world ChestWorld, self func() belief.Snapshot, chest protocol
 	if !ok || (kind != "pickaxe" && kind != "axe") {
 		return inner
 	}
-	if kind == "axe" {
-		switch s := inner.(type) {
-		case *Mine:
-			s.bare = true
-		case *Fell:
-			s.mine.bare = true
-		}
+	var mine *Mine
+	switch s := inner.(type) {
+	case *Mine:
+		mine = s
+	case *Fell:
+		mine = s.mine
+	}
+	if mine != nil {
+		mine.upkept, mine.bare = true, kind == "axe"
 	}
 	var o options
 	for _, f := range opts {
@@ -157,7 +178,12 @@ func (u *ToolUpkeep) Name() string { return u.inner.Name() }
 // Ready does not ask for the tool: getting one is part of the work.
 func (u *ToolUpkeep) Ready(s belief.Snapshot) error { return overworld(s) }
 
-func (u *ToolUpkeep) Progress() int { return u.inner.gathered() }
+func (u *ToolUpkeep) Progress() int {
+	if u.chain != nil || u.bringing {
+		return u.frozen
+	}
+	return u.inner.gathered()
+}
 
 func (u *ToolUpkeep) Waiting() (string, bool) { return u.waiting, u.waiting != "" }
 
@@ -180,6 +206,9 @@ func (u *ToolUpkeep) Stop(a Actuator) {
 }
 
 func (u *ToolUpkeep) Resume() {
+	// Whatever interrupted may have changed the hotbar; the move is judged
+	// afresh.
+	u.bringing = false
 	if u.chain == nil {
 		u.inner.Resume()
 		return
@@ -192,7 +221,7 @@ func (u *ToolUpkeep) Resume() {
 func (u *ToolUpkeep) state(s belief.Snapshot) toolState {
 	best := toolNone
 	for _, it := range s.Inventory {
-		if it.Slot >= hotbarSlots || it.Count < 1 || inventory.ToolKind(it.Name) != u.kind {
+		if it.Count < 1 || inventory.ToolKind(it.Name) != u.kind {
 			continue
 		}
 		if it.DurabilityPct == nil || *it.DurabilityPct > wornPct {
@@ -201,6 +230,56 @@ func (u *ToolUpkeep) state(s belief.Snapshot) toolState {
 		best = toolWorn
 	}
 	return best
+}
+
+// stowed names a tool with wear to spare that is in the main inventory when the
+// hotbar has none, and how many of that item the hotbar must hold to have it.
+func (u *ToolUpkeep) stowed(s belief.Snapshot) (string, int, bool) {
+	name := ""
+	for _, it := range s.Inventory {
+		if it.Count < 1 || inventory.ToolKind(it.Name) != u.kind || it.DurabilityPct != nil && *it.DurabilityPct <= wornPct {
+			continue
+		}
+		if it.Slot < hotbarSlots {
+			return "", 0, false
+		}
+		name = it.Name
+	}
+	n := 1
+	for _, it := range s.Inventory {
+		if it.Slot < hotbarSlots && it.Name == name {
+			n += it.Count
+		}
+	}
+	return name, n, name != ""
+}
+
+// bringUp moves the tool onto the hotbar, standing still until it arrives.
+func (u *ToolUpkeep) bringUp(a Actuator, h holder, name string, n int) (Status, error) {
+	if !u.bringing {
+		u.frozen = u.inner.gathered()
+		u.inner.Stop(a)
+		u.bringing = true
+	}
+	before := a.Ticks()
+	err := h.Hold(name, n)
+	if !errors.Is(err, act.ErrItemMoving) {
+		u.bringing = false
+		u.inner.Resume()
+		// Asked again only after a rest, in case the unit's own view of the
+		// hotbar is slower than the server's answer or the move failed.
+		u.holdWait = upkeepRetryTicks
+		if err != nil {
+			u.emit("tool_replace_failed", map[string]any{"tool": u.kind, "error": err.Error()})
+		}
+	}
+	if a.Ticks() == before {
+		p := a.Pose()
+		if err := a.Tick(act.Input{Yaw: p.Yaw, Pitch: p.Pitch}); err != nil {
+			return Failed, err
+		}
+	}
+	return Running, nil
 }
 
 func (u *ToolUpkeep) emit(event string, fields map[string]any) {
@@ -216,6 +295,7 @@ func (u *ToolUpkeep) Step(ctx context.Context, a Actuator) (Status, error) {
 	}
 	u.craftWait = max(u.craftWait-1, 0)
 	u.visitWait = max(u.visitWait-1, 0)
+	u.holdWait = max(u.holdWait-1, 0)
 	if u.chain != nil {
 		st, err := u.chain.Step(ctx, a)
 		if st != Running {
@@ -225,10 +305,22 @@ func (u *ToolUpkeep) Step(ctx context.Context, a Actuator) (Status, error) {
 	}
 	s := u.self()
 	state := u.state(s)
-	if state == toolGood {
+	// A worn tool still digs, so the unit is not waiting.
+	if state != toolNone {
 		u.waiting = ""
-	} else if u.inner.atRest() {
+	}
+	if h, ok := a.(holder); ok && state == toolGood && (u.bringing || u.holdWait == 0 && u.inner.atRest()) {
+		if name, n, ok := u.stowed(s); ok {
+			return u.bringUp(a, h, name, n)
+		}
+		if u.bringing {
+			u.bringing = false
+			u.inner.Resume()
+		}
+	}
+	if state != toolGood && u.inner.atRest() {
 		if chain := u.replacement(s); chain != nil {
+			u.frozen = u.inner.gathered()
 			u.inner.Stop(a)
 			u.chain, u.before = chain, count(s, u.item)
 			u.emit("tool_replacing", map[string]any{"tool": u.kind, "worn": state == toolWorn})
@@ -236,7 +328,7 @@ func (u *ToolUpkeep) Step(ctx context.Context, a Actuator) (Status, error) {
 		}
 		if state == toolNone && u.kind == "pickaxe" {
 			if u.waiting == "" {
-				u.waiting = "needs a tool: no pickaxe, and nothing to make one from"
+				u.waiting = needsPickaxe
 				u.emit("tool_needed", map[string]any{"tool": u.kind})
 			}
 			p := a.Pose()
@@ -272,7 +364,7 @@ func (u *ToolUpkeep) endChain(st Status, err error) {
 	}
 	// Said once per spell: the recheck would otherwise log it every minute.
 	if !(short && u.short) {
-		reason := "the new tool did not reach the hotbar"
+		reason := "no new tool came of it"
 		if err != nil {
 			reason = err.Error()
 		}
@@ -309,12 +401,11 @@ func (u *ToolUpkeep) fetch(s belief.Snapshot) Skill {
 	}
 	logs := names(woodKinds, "log")
 	planks := names(woodKinds, "planks")
-	opts := append(slices.Clone(u.opts), IntoHotbar(),
+	opts := append(slices.Clone(u.opts),
 		OneOf(1, names(toolTiers, u.kind)...),
 		// Enough for a table, sticks and a wooden head.
 		OneOf(max(3-countAny(s, logs), 0), logs...),
-		OneOf(max(9-countAny(s, planks), 0), planks...),
-		Anywhere(append(append([]string{stickItem, cobbleItem}, logs...), planks...)...))
+		OneOf(max(9-countAny(s, planks), 0), planks...))
 	return NewWithdrawChest(u.world, u.self, u.chest, want, opts...)
 }
 
