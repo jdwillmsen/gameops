@@ -376,3 +376,8 @@ body.kiosk #bar, body.kiosk #side, body.kiosk #dock, body.kiosk #statusbar { dis
 .palette.appearance h2 { margin: 0; font-size: 14px; }
 .ap-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .ap-note { margin: 0; color: var(--muted); }
+.ap-row[hidden] { display: none; }
+.ap-bad { margin: 0; color: var(--crit); }
+.ap-bad:empty { display: none; }
+/* The palette stretches its text box across the dialog; a swatch is not one. */
+.ap-row input[type="color"] { width: 64px; height: 28px; padding: 2px; border: 1px solid var(--border-strong); border-radius: 4px; background: var(--control); cursor: pointer; }

@@ -7,9 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"sync"
 )
 
@@ -21,11 +24,20 @@ type Settings struct {
 	Size     string `json:"size"`
 	Motion   string `json:"motion"`
 	Patterns string `json:"patterns"`
+	// Colors are the custom theme's, kept under any theme.
+	Colors *Colors `json:"colors,omitempty"`
+}
+
+// Colors are a custom theme's own, as #rrggbb.
+type Colors struct {
+	BG      string `json:"bg"`
+	Surface string `json:"surface"`
+	Text    string `json:"text"`
 }
 
 // choices lists what each setting may be, its default first.
 var choices = struct{ theme, accent, size, motion, patterns []string }{
-	theme:    []string{"system", "dark", "light", "contrast"},
+	theme:    []string{"system", "dark", "light", "contrast", "custom"},
 	accent:   []string{"blue", "green", "amber", "violet", "pink"},
 	size:     []string{"default", "small", "large"},
 	motion:   []string{"system", "reduce"},
@@ -35,7 +47,43 @@ var choices = struct{ theme, accent, size, motion, patterns []string }{
 func (s Settings) valid() bool {
 	return slices.Contains(choices.theme, s.Theme) && slices.Contains(choices.accent, s.Accent) &&
 		slices.Contains(choices.size, s.Size) && slices.Contains(choices.motion, s.Motion) &&
-		slices.Contains(choices.patterns, s.Patterns)
+		slices.Contains(choices.patterns, s.Patterns) &&
+		(s.Colors == nil && s.Theme != "custom" || s.Colors.readable())
+}
+
+// minContrast is WCAG AA for text.
+const minContrast = 4.5
+
+var hexColour = regexp.MustCompile(`^#[0-9a-f]{6}$`)
+
+// readable repeats the check the console makes before saving, for the colours
+// the operator names; the console also checks them against its own.
+func (c *Colors) readable() bool {
+	if c == nil || !hexColour.MatchString(c.BG) || !hexColour.MatchString(c.Surface) || !hexColour.MatchString(c.Text) {
+		return false
+	}
+	return contrast(c.Text, c.BG) >= minContrast && contrast(c.Text, c.Surface) >= minContrast
+}
+
+func contrast(a, b string) float64 {
+	x, y := luminance(a), luminance(b)
+	return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+}
+
+// luminance is the WCAG relative luminance of a #rrggbb colour.
+func luminance(hex string) float64 {
+	n, _ := strconv.ParseUint(hex[1:], 16, 32)
+	sum := 0.0
+	for i, weight := range []float64{0.2126, 0.7152, 0.0722} {
+		v := float64(n>>(16-8*i)&0xff) / 255
+		if v <= 0.03928 {
+			v /= 12.92
+		} else {
+			v = math.Pow((v+0.055)/1.055, 2.4)
+		}
+		sum += weight * v
+	}
+	return sum
 }
 
 // Store is one JSON file of settings by operator id. Operators are a handful,

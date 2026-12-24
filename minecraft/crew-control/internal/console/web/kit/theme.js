@@ -3,14 +3,18 @@ import './theme-boot.js';
 import { h } from './dom.js';
 import { openDialog } from './dialog.js';
 import { createThemeSync } from './theme-sync.js';
+import { PAIRS, problems, problemText } from './contrast.js';
 
 export const themeColor = (name, fallback) => (typeof getComputedStyle === 'function' && document.documentElement
   ? getComputedStyle(document.documentElement).getPropertyValue(name).trim() : '') || fallback;
 
+// An input of type color takes six digits only.
+const hex6 = c => (/^#[0-9a-f]{3}$/i.test(c) ? `#${[...c.slice(1)].map(d => d + d).join('')}` : c).toLowerCase();
+
 export const isLight = () => typeof document !== 'undefined' && document.documentElement?.getAttribute('data-theme') === 'light';
 
 const LABELS = {
-  theme: ['Theme', { system: 'Follow the system', dark: 'Dark', light: 'Light', contrast: 'High contrast' }],
+  theme: ['Theme', { system: 'Follow the system', dark: 'Dark', light: 'Light', contrast: 'High contrast', custom: 'Custom colours' }],
   accent: ['Accent colour', { blue: 'Blue', green: 'Green', amber: 'Amber', violet: 'Violet', pink: 'Pink' }],
   size: ['Size', { default: 'Default', small: 'Compact', large: 'Large' }],
   motion: ['Motion', { system: 'Follow the system', reduce: 'Reduced' }],
@@ -76,19 +80,47 @@ function themeSync() {
 // The page says who is signed in, or null, whenever it finds out.
 export const appearanceOperator = id => themeSync().setOperator(id);
 
+const COLOURS = { bg: 'Background', surface: 'Panels', text: 'Text' };
+
+// Judged on the page itself, where the tokens a custom theme does not name
+// have their real values.
+function unreadable(settings) {
+  paint(settings);
+  const names = new Set(PAIRS.flatMap(([fg, bg]) => [fg, bg]));
+  return problems(Object.fromEntries([...names].map(n => [n, themeColor(`--${n}`, '')])));
+}
+
 export function openAppearance(storage = globalThis.localStorage) {
   const { CHOICES, read, write } = globalThis.crewTheme;
   const settings = read(storage);
   const selects = {};
+  const inputs = {};
+  let refused = '';
+
+  // Saves a choice, unless it is a custom one that could not be read.
+  const choose = next => {
+    const bad = next.theme === 'custom' ? unreadable(next) : [];
+    if (bad.length) {
+      refused = `Not saved: ${problemText(bad[0])}.`;
+      paint(read(storage));
+    } else {
+      refused = '';
+      write(storage, next);
+      paint(next);
+      themeSync().changed();
+    }
+    redraw?.();
+  };
+  // Where a first custom theme starts: the colours on screen now.
+  const current = () => Object.fromEntries(Object.keys(COLOURS).map(k => [k, hex6(themeColor(`--${k}`, '#000000'))]));
   const rows = Object.entries(LABELS).map(([key, [label, names]]) => {
     const select = h('select', {
       'aria-label': label,
       on: {
         change: ev => {
           const next = { ...read(storage), [key]: ev.target.value };
-          write(storage, next);
-          paint(next);
-          themeSync().changed();
+          if (next.theme === 'custom') next.colors ||= current();
+          choose(next);
         },
       },
     }, ...CHOICES[key].map(v => h('option', { value: v, text: names[v] })));
@@ -96,11 +128,24 @@ export function openAppearance(storage = globalThis.localStorage) {
     selects[key] = select;
     return h('label', { class: 'ap-row' }, h('span', { text: label }), select);
   });
+  const colourRows = Object.entries(COLOURS).map(([key, label]) => {
+    inputs[key] = h('input', {
+      type: 'color',
+      'aria-label': `${label} colour`,
+      on: { change: ev => choose({ ...read(storage), theme: 'custom', colors: { ...(read(storage).colors || current()), [key]: ev.target.value } }) },
+    });
+    return h('label', { class: 'ap-row' }, h('span', { text: label }), inputs[key]);
+  });
+  const problem = h('p', { class: 'ap-bad', role: 'alert' });
   const note = h('p', { class: 'ap-note', role: 'status' });
   const again = h('button', { type: 'button', text: 'Try again', on: { click: () => state.retry?.() } });
   redraw = () => {
     const now = read(storage);
     for (const [key, select] of Object.entries(selects)) select.value = now[key];
+    const custom = now.theme === 'custom';
+    for (const row of colourRows) row.hidden = !custom;
+    if (custom) for (const [key, input] of Object.entries(inputs)) input.value = now.colors[key];
+    problem.textContent = refused;
     note.textContent = state.kind === 'error' ? `${state.text} Your choice is kept in this browser.` : NOTES[state.kind];
     again.hidden = !state.retry;
   };
@@ -110,7 +155,7 @@ export function openAppearance(storage = globalThis.localStorage) {
     label: 'Appearance',
     onClose: () => { redraw = null; },
     class: 'appearance',
-    content: [h('h2', { text: 'Appearance' }), ...rows, note, again,
+    content: [h('h2', { text: 'Appearance' }), rows[0], ...colourRows, ...rows.slice(1), problem, note, again,
       h('button', { type: 'button', text: 'Close', on: { click: () => dialog.close() } })],
   });
   return dialog;
