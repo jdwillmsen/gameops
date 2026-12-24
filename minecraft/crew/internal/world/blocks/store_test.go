@@ -350,3 +350,19 @@ func TestLevelChunkAsksForTheDimensionsOwnHeight(t *testing.T) {
 		t.Errorf("request = %+v", req)
 	}
 }
+
+func TestStoreKeepsNoNetherBlocks(t *testing.T) {
+	s := New(names, 64)
+	s.Apply(&packet.ChangeDimension{Dimension: packet.DimensionNether}, &sink{})
+	w := &sink{}
+	s.Apply(&packet.LevelChunk{Dimension: packet.DimensionNether, SubChunkLimit: protocol.Option(int32(4))}, w)
+	p := subChunkPacket(0, 4, 0, uniformPayload(stoneHash))
+	p.Dimension = packet.DimensionNether
+	s.Apply(p, w)
+	if len(w.sent) != 0 {
+		t.Errorf("asked for Nether sub-chunks: %d packets", len(w.sent))
+	}
+	if _, known := s.Block(protocol.BlockPos{0, 64, 0}); known {
+		t.Error("a Nether block was kept")
+	}
+}

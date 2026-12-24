@@ -61,8 +61,12 @@ func newUnit(runtimeID uint64, tracker *belief.Tracker, world *blocks.Store, hub
 
 // arrive tells the server the unit has finished loading the dimension it was
 // moved to. Until then the server holds it behind a loading screen, as at
-// spawn, and drops every action.
+// spawn, and drops every action. The Nether is left unfinished on purpose: the
+// unit cannot see its blocks, so it must stay unable to act there.
 func arrive(w packetWriter, runtimeID uint64, cd *packet.ChangeDimension) error {
+	if cd.Dimension == packet.DimensionNether {
+		return nil
+	}
 	for _, pk := range []packet.Packet{
 		&packet.ServerBoundLoadingScreen{Type: packet.LoadingScreenTypeStart, LoadingScreenID: cd.LoadingScreenID},
 		&packet.PlayerAction{EntityRuntimeID: runtimeID, ActionType: protocol.PlayerActionDimensionChangeDone},

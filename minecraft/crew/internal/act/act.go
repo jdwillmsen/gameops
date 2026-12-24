@@ -460,6 +460,11 @@ func (a *Actuator) Apply(pk packet.Packet) {
 		a.pose.sprinting, a.pose.sprintHalt = false, false
 		a.pose.gliding, a.pose.boost = false, 0
 	case *packet.ChangeDimension:
+		a.pose.sprinting, a.pose.sprintHalt = false, false
+		a.pose.gliding, a.pose.boost = false, 0
+		if p.Dimension == packet.DimensionNether {
+			return
+		}
 		// The server sends no move of its own for a dimension change, and the
 		// old pose names a place in the dimension just left.
 		a.pose = Pose{

@@ -553,3 +553,15 @@ func (w *recordingWriter) WritePacket(pk packet.Packet) error {
 	w.sent = append(w.sent, pk)
 	return nil
 }
+
+// A unit cannot see Nether blocks, so the server must go on holding it behind
+// the loading screen, where it drops every action.
+func TestArriveLeavesTheNetherUnfinished(t *testing.T) {
+	w := &recordingWriter{}
+	if err := arrive(w, 7, &packet.ChangeDimension{Dimension: packet.DimensionNether}); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.sent) != 0 {
+		t.Errorf("sent %d packets for the Nether, want none", len(w.sent))
+	}
+}
