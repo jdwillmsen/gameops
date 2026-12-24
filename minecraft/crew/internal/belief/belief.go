@@ -53,7 +53,10 @@ type Snapshot struct {
 	HeldSlot  int  `json:"held_slot"`
 	HeldKnown bool `json:"held_known"`
 	// Window 0 only, non-empty slots in slot order.
-	Inventory []Item `json:"inventory"`
+	// InventoryPending holds until the server has sent the inventory after a
+	// spawn, while an empty Inventory says nothing about what is carried.
+	InventoryPending bool   `json:"-"`
+	Inventory        []Item `json:"inventory"`
 	// Effects are what the server has put on the unit and not taken
 	// back; the save holds none of them, so an empty list means none.
 	Effects []Effect `json:"effects"`
@@ -106,6 +109,7 @@ type Tracker struct {
 	// uniqueKnown, since 0 is not reserved.
 	selfUnique  int64
 	uniqueKnown bool
+	spawnedAt   time.Time
 
 	// opened maps stack IDs seen in the open container's window to their
 	// stack, data included; nil until a container opens.
@@ -113,12 +117,17 @@ type Tracker struct {
 	opened map[int32]protocol.ItemStack
 }
 
+// inventoryWait bounds how long a spawn's inventory is waited for, so a
+// server that never sends one cannot hold the unit's work for good.
+const inventoryWait = 5 * time.Second
+
 func New(now func() time.Time) *Tracker { return &Tracker{now: now} }
 
 func (t *Tracker) Spawn(runtimeID uint64, pos mgl32.Vec3, yaw, pitch float32, dimension int32) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.self = runtimeID
+	t.spawnedAt = t.now()
 	t.inv = [inventorySize]stackRef{}
 	t.armour = [armourSlots]stackRef{}
 	t.env = envState{}
@@ -126,7 +135,7 @@ func (t *Tracker) Spawn(runtimeID uint64, pos mgl32.Vec3, yaw, pitch float32, di
 	t.effects = nil
 	t.uniqueID = ""
 	t.selfUnique, t.uniqueKnown = 0, false
-	t.s = Snapshot{Spawned: true, Dimension: dimension, Position: pos, Yaw: yaw, Pitch: pitch, UpdatedAt: t.now()}
+	t.s = Snapshot{Spawned: true, InventoryPending: true, Dimension: dimension, Position: pos, Yaw: yaw, Pitch: pitch, UpdatedAt: t.now()}
 }
 
 // SetUniqueID records the id the server gave the unit's player in its game
@@ -353,5 +362,6 @@ func (t *Tracker) Snapshot() Snapshot {
 	s.Env = t.envLocked()
 	s.Effects = t.effectsLocked()
 	s.UniqueID = t.uniqueID
+	s.InventoryPending = s.InventoryPending && t.now().Sub(t.spawnedAt) < inventoryWait
 	return s
 }
