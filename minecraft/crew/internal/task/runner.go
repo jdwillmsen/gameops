@@ -512,6 +512,11 @@ func (r *Runner) work(ctx context.Context) (skill.Actuator, uint64) {
 		st  skill.Status
 		err error
 	)
+	// A unit taken off its task mid-jump lands it before the skill looks
+	// around: the task stays resuming until then.
+	if needReady && resume && skill.FlyOn(a) {
+		return a, before
+	}
 	if rs, ok := sk.(skill.Resumer); needReady && resume && ok {
 		rs.Resume()
 		st, err = sk.Step(ctx, a)
