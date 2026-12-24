@@ -17,6 +17,9 @@ const kitCheckTries = 3
 // a warrior alone while its inventory is emptied and refilled.
 const kitPackHold = 30
 
+// kitHoldRenew renews a hold halfway through its countdown.
+const kitHoldRenew = kitPackHold * time.Second
+
 type kitPiece struct{ item, slot string }
 
 // enchantmentsNote goes out with every kitted run: the check reads item types
