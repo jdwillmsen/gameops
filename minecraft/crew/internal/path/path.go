@@ -130,7 +130,7 @@ func find(v *view, from protocol.BlockPos, x, y, z float32, to protocol.BlockPos
 	if from == to {
 		return nil, nil
 	}
-	to, _ = v.landing(to)
+	to = v.target(to)
 	if _, ok := v.footing(to); !ok {
 		return nil, ErrNoPath
 	}
@@ -266,11 +266,51 @@ func (v *view) landing(c protocol.BlockPos) (protocol.BlockPos, float32) {
 	return c, y
 }
 
-// Landing is the cell a unit asked to stand in c ends up in: c itself, or the
-// floor it would fall to when c hangs over a drop. A cell with nothing to
-// stand on within reach comes back unchanged, with the height it was given.
+// target is the cell a path to c should end in. It differs from landing, which
+// places a unit that is already somewhere: a goal is never taken through a block
+// to whatever lies under it, so one with nowhere to stand stays as asked, to be
+// found unreachable.
+func (v *view) target(c protocol.BlockPos) protocol.BlockPos {
+	for d := int32(0); d <= maxDrop; d++ {
+		below := protocol.BlockPos{c.X(), c.Y() - d, c.Z()}
+		if _, ok := v.footing(below); ok {
+			return below
+		}
+		if v.stopsAFall(below) {
+			break
+		}
+	}
+	return c
+}
+
+// stopsAFall reports whether a unit falling down c's column is held by c.
+func (v *view) stopsAFall(c protocol.BlockPos) bool {
+	cell := v.cell(c)
+	x, z := centre(c.X()), centre(c.Z())
+	for _, b := range cell.boxes {
+		if cell.known && !b.water && touching(b, x, z) {
+			return true
+		}
+	}
+	return false
+}
+
+// Landing is the cell a unit asked to stand in c ends up in: c itself, the floor
+// it would fall to when c hangs over a drop, or the top of the block c holds.
+// Otherwise c comes back unchanged. The height is where the unit's feet rest.
 func Landing(b Blocks, c protocol.BlockPos) (protocol.BlockPos, float32) {
-	return newView(b).landing(c)
+	v := newView(b)
+	to := v.target(c)
+	if y, ok := v.footing(to); ok {
+		return to, y
+	}
+	if on := (protocol.BlockPos{c.X(), c.Y() + 1, c.Z()}); v.stopsAFall(c) {
+		if y, ok := v.footing(on); ok {
+			return on, y
+		}
+	}
+	_, y := v.landing(c)
+	return to, y
 }
 
 // NeedsJump reports whether the move between two adjacent cells of a plan
