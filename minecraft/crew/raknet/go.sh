@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Runs a go subcommand against the repo's go.mod with the versions in ./pins
 # laid over it, so this variant follows every other dependency bump by itself.
+# go-raknet is built from a patched copy: without go-raknet-wrap.patch a
+# connection stops acknowledging once a 24-bit packet counter starts again at
+# zero, and the server buffers for it until it runs out of memory.
 # usage: go.sh <subcommand> [flags] [packages]
 set -euo pipefail
 
@@ -38,6 +41,17 @@ for pin in "${pins[@]}"; do
     exit 1
   fi
 done
+
+raknet=github.com/sandertv/go-raknet
+go mod download "$raknet"
+cp -R "$(go list -m -f '{{.Dir}}' "$raknet")" "$work/go-raknet"
+# The module cache is read-only, which would also stop the cleanup above.
+chmod -R u+w "$work/go-raknet"
+# Without the ceiling a temp dir inside some repository would make git apply
+# skip every file and still succeed.
+GIT_CEILING_DIRECTORIES="$work" git -C "$work/go-raknet" apply "$here/go-raknet-wrap.patch"
+cp "$here/testdata/wrap_test.go" "$work/go-raknet/"
+go mod edit -replace="$raknet=$work/go-raknet" "$work/pinned.mod"
 
 # The image exists to speak this protocol, whatever version number carries it.
 protocol=2225

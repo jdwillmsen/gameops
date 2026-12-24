@@ -1,0 +1,91 @@
+diff --git a/acknowledge.go b/acknowledge.go
+index fd6ca25..ba1b1ef 100644
+--- a/acknowledge.go
++++ b/acknowledge.go
+@@ -54,7 +54,8 @@ func (ack *acknowledgement) write(buf *bytes.Buffer, mtu uint16) int {
+ 			firstPacketInRange, lastPacketInRange = pk, pk
+ 			continue
+ 		}
+-		if pk == lastPacketInRange+1 {
++		// A range must not run over the top of the wire number.
++		if pk == lastPacketInRange+1 && pk&0xffffff != 0 {
+ 			// Packet is still part of the current range, as it's sequenced
+ 			// properly with the last packet. Set the last packet in range to
+ 			// the packet and continue to the next packet.
+@@ -108,6 +109,9 @@ func (ack *acknowledgement) read(b []byte) error {
+ 				return io.ErrUnexpectedEOF
+ 			}
+ 			start, end := loadUint24(b[offset+1:]), loadUint24(b[offset+4:])
++			if end < start {
++				end += 1 << 24
++			}
+ 			if uint24(len(ack.packets))+end-start > maxAcknowledgementPackets {
+ 				return errMaxAcknowledgement
+ 			}
+diff --git a/binary.go b/binary.go
+index 7e61464..c6ce14f 100644
+--- a/binary.go
++++ b/binary.go
+@@ -16,6 +16,21 @@ func (u *uint24) Inc() (old uint24) {
+ 	return ret
+ }
+ 
++// unwrap returns the value nearest to ref whose low 24 bits are wire. Counters
++// are kept unwrapped internally so that they can be compared and used as keys
++// after the number on the wire starts again at zero.
++func unwrap(wire, ref uint24) uint24 {
++	const span = 1 << 24
++	diff := (wire - ref) & (span - 1)
++	if diff < span/2 {
++		return ref + diff
++	}
++	if behind := span - diff; behind <= ref {
++		return ref - behind
++	}
++	return wire
++}
++
+ // readUint24 reads 3 bytes from the buffer passed and combines it into a
+ // uint24. If there were no 3 bytes to read, an error is returned.
+ func readUint24(buf *bytes.Buffer) (uint24, error) {
+diff --git a/conn.go b/conn.go
+index 9d7152d..648420f 100644
+--- a/conn.go
++++ b/conn.go
+@@ -431,7 +431,7 @@ func (conn *Conn) receiveDatagram(b []byte) error {
+ 	if len(b) < 3 {
+ 		return fmt.Errorf("read datagram: %w", io.ErrUnexpectedEOF)
+ 	}
+-	seq := loadUint24(b)
++	seq := unwrap(loadUint24(b), conn.win.highest)
+ 	if !conn.win.add(seq) {
+ 		// Datagram was already received, this might happen if a packet took a
+ 		// long time to arrive, and we already sent a NACK for it. This is
+@@ -489,7 +489,7 @@ func (conn *Conn) receivePacket(packet *packet) error {
+ 		// If it isn't a reliable ordered packet, handle it immediately.
+ 		return conn.handlePacket(packet.content)
+ 	}
+-	if !conn.packetQueue.put(packet.orderIndex, packet.content) {
++	if !conn.packetQueue.put(unwrap(packet.orderIndex, conn.packetQueue.lowest), packet.content) {
+ 		// An ordered packet arrived twice.
+ 		return nil
+ 	}
+@@ -622,7 +622,7 @@ func (conn *Conn) handleACK(b []byte) error {
+ 	}
+ 	for _, sequenceNumber := range ack.packets {
+ 		// Take out all stored packets from the recovery queue.
+-		if p, ok := conn.retransmission.acknowledge(sequenceNumber); ok {
++		if p, ok := conn.retransmission.acknowledge(unwrap(sequenceNumber, conn.seq)); ok {
+ 			// Clear the packet and return it to the pool so that it may be
+ 			// re-used.
+ 			p.content = p.content[:0]
+@@ -642,6 +642,9 @@ func (conn *Conn) handleNACK(b []byte) error {
+ 	if err := nack.read(b); err != nil {
+ 		return fmt.Errorf("read NACK: %w", err)
+ 	}
++	for i, sequenceNumber := range nack.packets {
++		nack.packets[i] = unwrap(sequenceNumber, conn.seq)
++	}
+ 	return conn.resend(nack.packets)
+ }
+ 

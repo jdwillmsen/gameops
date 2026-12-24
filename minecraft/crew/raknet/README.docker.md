@@ -32,6 +32,12 @@ The same as `minecraft-crew`.
 minecraft/crew/raknet/go.sh test ./minecraft/crew/...
 ```
 
+`go.sh` also builds `go-raknet` from a copy patched with `go-raknet-wrap.patch`.
+The library numbers packets with 24 bits and stops working when a counter starts
+again at zero, about 42 hours into a busy connection. `testdata/wrap_test.go` is
+copied into the library to test that. Delete the patch, the test and the step
+once a released `go-raknet` handles the wrap.
+
 If a dependency bump needs a newer library than a pin allows, CI fails here.
 Pin that dependency back too, or delete this directory once no server is left
 on 1.26.60.
