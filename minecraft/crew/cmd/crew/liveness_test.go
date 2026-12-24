@@ -32,14 +32,11 @@ func get(t *testing.T, url string) (int, error) {
 	return resp.StatusCode, nil
 }
 
-// The kubelet restarts a unit whose /healthz does not answer within the
-// liveness window, so a slow start of anything the unit needs from the
-// network (sign-in, the control plane) must not hold the status server back.
-func TestStatusServerAnswersWhileStartupIsStuckOnTheNetwork(t *testing.T) {
-	t.Setenv("MC_HOST", "example.invalid")
-	t.Setenv("MC_USERNAME", "crew")
-	t.Setenv("CONTROL_URL", "http://crew-control.invalid:8080")
-	t.Setenv("CONTROL_TOKEN", "t")
+// startStuckAtSignIn runs a unit whose sign-in never returns and waits for its
+// /healthz. ok is false when run gave up first: it binds its own status port,
+// so another process can take a free one before it does.
+func startStuckAtSignIn(t *testing.T) (cfg config.Config, stuck <-chan struct{}, ok bool) {
+	t.Helper()
 	t.Setenv("STATUS_ADDR", freeAddr(t))
 	cfg, err := config.Load()
 	if err != nil {
@@ -47,14 +44,40 @@ func TestStatusServerAnswersWhileStartupIsStuckOnTheNetwork(t *testing.T) {
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	stuck := make(chan struct{})
+	reached := make(chan struct{})
 	open := func(ctx context.Context, _ config.Config) (oauth2.TokenSource, error) {
-		close(stuck)
+		close(reached)
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
-	done := make(chan int)
+	done := make(chan int, 1)
 	go func() { done <- run(ctx, cancel, cfg, open, logging.New("")) }()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		code, err := get(t, "http://"+cfg.StatusAddr+"/healthz")
+		if err == nil {
+			if code != http.StatusOK {
+				t.Fatalf("healthz = %d, want 200", code)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			select {
+			case <-reached:
+				t.Fatalf("healthz never answered while sign-in was stuck: %v", err)
+			default:
+				t.Fatalf("healthz never answered: %v", err)
+			}
+		}
+		select {
+		case code := <-done:
+			t.Logf("run exited %d before healthz answered", code)
+			return cfg, reached, false
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+
 	t.Cleanup(func() {
 		start := time.Now()
 		cancel()
@@ -70,25 +93,24 @@ func TestStatusServerAnswersWhileStartupIsStuckOnTheNetwork(t *testing.T) {
 			t.Error("run did not return after cancel")
 		}
 	})
+	return cfg, reached, true
+}
 
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		code, err := get(t, "http://"+cfg.StatusAddr+"/healthz")
-		if err == nil {
-			if code != http.StatusOK {
-				t.Fatalf("healthz = %d, want 200", code)
-			}
-			break
+// The kubelet restarts a unit whose /healthz does not answer within the
+// liveness window, so a slow start of anything the unit needs from the
+// network (sign-in, the control plane) must not hold the status server back.
+func TestStatusServerAnswersWhileStartupIsStuckOnTheNetwork(t *testing.T) {
+	t.Setenv("MC_HOST", "example.invalid")
+	t.Setenv("MC_USERNAME", "crew")
+	t.Setenv("CONTROL_URL", "http://crew-control.invalid:8080")
+	t.Setenv("CONTROL_TOKEN", "t")
+
+	cfg, stuck, ok := startStuckAtSignIn(t)
+	for attempt := 1; !ok; attempt++ {
+		if attempt == 3 {
+			t.Fatalf("run exited before healthz answered, %d times", attempt)
 		}
-		if time.Now().After(deadline) {
-			select {
-			case <-stuck:
-				t.Fatalf("healthz never answered while sign-in was stuck: %v", err)
-			default:
-				t.Fatalf("healthz never answered: %v", err)
-			}
-		}
-		time.Sleep(20 * time.Millisecond)
+		cfg, stuck, ok = startStuckAtSignIn(t)
 	}
 
 	select {

@@ -47,14 +47,9 @@ func (l rawListener) Accept() (net.Conn, error) {
 // of closed network connection" on the read; the reason has to reach the log
 // through the library's logger.
 func TestAnUndecodableBatchIsNamedByTheLibraryLog(t *testing.T) {
-	probe, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("reserve port: %v", err)
-	}
-	hostport := probe.Addr().String()
-	_ = probe.Close()
+	signaling, hostport := loopbackSignaling(t)
 	network := rawNetherNet{
-		NetherNet: minecraft.NetherNet{ListenConfig: nethernet.ListenConfig{AllowAnonymous: true}},
+		NetherNet: minecraft.NetherNet{Signaling: signaling, ListenConfig: nethernet.ListenConfig{AllowAnonymous: true}},
 		accepted:  make(chan net.Conn, 1),
 	}
 	listener, err := minecraft.ListenConfig{AuthenticationDisabled: true}.ListenNetwork(network, hostport)
