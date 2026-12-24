@@ -2,8 +2,10 @@ package life
 
 import (
 	"context"
+	"math"
 
 	"github.com/go-gl/mathgl/mgl32"
+	"github.com/sandertv/gophertunnel/minecraft/protocol"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
@@ -22,8 +24,17 @@ const (
 	// eye, a swing is taken. The server lands a hit out to about 6.4 blocks;
 	// the margin covers the unit's pose being a tick behind its body.
 	perchStrike = 6.0
-	// perchStand is how near the perch's cell an approach walks to.
-	perchStand = 3.0
+	// perchStand is how near the chosen cell an approach walks to, and
+	// perchAim how far inside the strike that cell must be to allow for it.
+	perchStand = 0.5
+	perchAim   = perchStrike - perchStand
+	// perchSearch and perchDepth bound the ground searched round a perch: the
+	// dragon sits on a pillar, several blocks above what a unit can stand on.
+	perchSearch = 6
+	perchDepth  = 8
+	// perchClimb is how far above the unit a cell may be, which rules out the
+	// pillar's own top.
+	perchClimb = 3
 )
 
 // perched says the boss has stood still long enough to be on its perch.
@@ -75,7 +86,7 @@ func (l *Life) perchApproach(ctx context.Context, a skill.Actuator, p act.Pose, 
 	}
 	cell := cellOf(e.Pos)
 	if b.walk == nil || (l.tick-b.walkAt >= chaseEvery && b.walkGoal != cell) {
-		goal, ok := l.standNear(cell)
+		goal, ok := l.strikeCell(p, e)
 		if !ok {
 			b.walkRetry = l.tick + regroupRetry
 			return l.stillFacing(a, p, e)
@@ -91,4 +102,29 @@ func (l *Life) perchApproach(ctx context.Context, a skill.Actuator, p act.Pose, 
 	}
 	b.walk = nil
 	return l.stillFacing(a, p, e)
+}
+
+// strikeCell is the nearest ground to the unit from which a perched boss is in
+// reach of a swing.
+func (l *Life) strikeCell(p act.Pose, e belief.Entity) (protocol.BlockPos, bool) {
+	at := cellOf(e.Pos)
+	top := min(at.Y(), cellOf(p.Feet).Y()+perchClimb)
+	var best protocol.BlockPos
+	nearest := math.MaxFloat64
+	for dx := int32(-perchSearch); dx <= perchSearch; dx++ {
+		for dz := int32(-perchSearch); dz <= perchSearch; dz++ {
+			for y := top; y >= at.Y()-perchDepth; y-- {
+				c := protocol.BlockPos{at.X() + dx, y, at.Z() + dz}
+				if !safeStand(l.world, c) {
+					continue
+				}
+				stand := mgl32.Vec3{float32(c.X()) + 0.5, float32(y), float32(c.Z()) + 0.5}
+				if d := horizontal(p.Feet, stand); d < nearest && eyeToOrigin(act.Pose{Feet: stand}, e) <= perchAim {
+					best, nearest = c, d
+				}
+				break
+			}
+		}
+	}
+	return best, nearest < math.MaxFloat64
 }

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/go-gl/mathgl/mgl32"
+	"github.com/sandertv/gophertunnel/minecraft/protocol"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
@@ -124,6 +125,22 @@ func TestWarriorsWalkUpToAPerchedDragonOutOfReach(t *testing.T) {
 				t.Errorf("swung from %.1f blocks off the dragon's origin, want within %.1f", d, perchStrike)
 			}
 		})
+	}
+}
+
+// The End's perch is over a pillar, well above the ground a unit stands on.
+func TestWarriorsReachADragonPerchedOverAPillar(t *testing.T) {
+	perch := arena.Add(mgl32.Vec3{0, 4.5, 0})
+	for _, from := range []float32{4, 9, 20} {
+		r := newDragonWarrior(t, "vanguard", arena.Sub(mgl32.Vec3{from, 0, 0}), perch)
+		c := cellOf(arena)
+		for dy := int32(0); dy < 4; dy++ {
+			r.w.over[protocol.BlockPos{c.X(), c.Y() + dy, c.Z()}] = "minecraft:bedrock"
+		}
+		r.run(perchStill + 200)
+		if len(r.out.attacks()) == 0 {
+			t.Errorf("from %.0f blocks: no swings; ended %.1f from the origin", from, eyeToOrigin(r.a.Pose(), belief.Entity{Pos: perch}))
+		}
 	}
 }
 
