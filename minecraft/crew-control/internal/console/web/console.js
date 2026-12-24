@@ -447,7 +447,8 @@ function renderSession() {
       }
       setOperator(null);
     });
-    box.replaceChildren(h('span', { className: 'who', textContent: operator.name || operator.id }), out, fail);
+    box.replaceChildren(h('span', { className: 'who', textContent: operator.name || operator.id }),
+      h('a', { href: '/signin', textContent: 'Invite', title: 'Make a sign-in invite for a device or person' }), out, fail);
   } else if (authAvailable) {
     box.replaceChildren(
       h('span', { className: 'who view-only', textContent: 'View only', title: 'Commands need a signed-in operator' }),

@@ -1,0 +1,146 @@
+package auth
+
+import (
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jdwillmsen/gameops/minecraft/pkg/xbox/xboxtest"
+)
+
+func enrolled(t *testing.T, e *env, op, code string) (*client, *softKey) {
+	t.Helper()
+	c, k := e.client(), newSoftKey(t)
+	mustOK(t, c.enrol(k, op, code), "enrol "+op)
+	return c, k
+}
+
+func makeInvite(t *testing.T, c *client, op string) string {
+	t.Helper()
+	rec := c.post("/auth/invites", map[string]string{"operator": op})
+	mustOK(t, rec, "invite "+op)
+	var out struct{ Operator, Invite string }
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || out.Operator != op || len(out.Invite) < 32 {
+		t.Fatalf("invite reply: %s", rec.Body)
+	}
+	return out.Invite
+}
+
+func refusedWith(t *testing.T, code int, want string, got int, body string) {
+	t.Helper()
+	if got != code || !strings.Contains(body, want) {
+		t.Fatalf("got %d %s, want %d %s", got, body, code, want)
+	}
+}
+
+func TestIssuedInviteEnrolsAnotherDeviceOnce(t *testing.T) {
+	e := newEnv(t)
+	c, _ := enrolled(t, e, "owner", "owner-code-0001")
+	code := makeInvite(t, c, "owner")
+
+	stored, err := os.ReadFile(filepath.Join(e.data, "invites-issued.json"))
+	if err != nil || strings.Contains(string(stored), code) {
+		t.Fatalf("only the digest may be stored: %v %s", err, stored)
+	}
+	mustOK(t, e.client().enrol(newSoftKey(t), "owner", code), "second device")
+	rec := e.client().enrol(newSoftKey(t), "owner", code)
+	refusedWith(t, http.StatusForbidden, codeInviteUsed, rec.Code, rec.Body.String())
+}
+
+func TestIssuedInviteSurvivesARestartAndExpires(t *testing.T) {
+	e := newEnv(t)
+	c, _ := enrolled(t, e, "owner", "owner-code-0001")
+	code := makeInvite(t, c, "josh")
+	e.build(opJSON)
+	mustOK(t, e.client().post("/auth/register/options", map[string]string{"operator": "josh", "invite": code}), "after restart")
+	e.clk.advance(issuedTTL)
+	rec := e.client().enrol(newSoftKey(t), "josh", code)
+	refusedWith(t, http.StatusForbidden, codeInviteRefused, rec.Code, rec.Body.String())
+}
+
+func TestIssuedInviteIsOnlyForItsOperatorAndOnlyTheLatest(t *testing.T) {
+	e := newEnv(t)
+	c, _ := enrolled(t, e, "owner", "owner-code-0001")
+	first := makeInvite(t, c, "owner")
+	second := makeInvite(t, c, "owner")
+	for name, req := range map[string][2]string{"replaced": {"owner", first}, "other operator": {"josh", second}} {
+		rec := e.client().enrol(newSoftKey(t), req[0], req[1])
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("%s: %d %s", name, rec.Code, rec.Body)
+		}
+	}
+}
+
+func TestNobodyIsInvitedIntoAnAccountAlreadyInUse(t *testing.T) {
+	e := newEnv(t)
+	c, _ := enrolled(t, e, "owner", "owner-code-0001")
+	early := makeInvite(t, c, "josh")
+	enrolled(t, e, "josh", "josh-code-0002")
+
+	rec := c.post("/auth/invites", map[string]string{"operator": "josh"})
+	refusedWith(t, http.StatusForbidden, codeInviteForbidden, rec.Code, rec.Body.String())
+	rec = e.client().enrol(newSoftKey(t), "josh", early)
+	refusedWith(t, http.StatusForbidden, codeInviteRefused, rec.Code, rec.Body.String())
+	list := c.do(http.MethodGet, "/auth/invites", nil, false)
+	if got := strings.TrimSpace(list.Body.String()); got != `{"blocked":"","operators":[{"id":"owner","name":"Owner"}]}` {
+		t.Fatalf("targets: %s", got)
+	}
+}
+
+func TestRemovingThePasskeyWithdrawsItsInvites(t *testing.T) {
+	e := newEnv(t)
+	c, _ := enrolled(t, e, "owner", "owner-code-0001")
+	code := makeInvite(t, c, "owner")
+	if err := os.WriteFile(filepath.Join(e.data, "passkeys.json"), []byte("[]"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec := e.client().enrol(newSoftKey(t), "owner", code)
+	refusedWith(t, http.StatusForbidden, codeInviteRefused, rec.Code, rec.Body.String())
+}
+
+func TestInvitesNeedAFreshSignedInPost(t *testing.T) {
+	e := newEnv(t)
+	body := map[string]string{"operator": "owner"}
+	rec := e.client().post("/auth/invites", body)
+	refusedWith(t, http.StatusUnauthorized, "signed_out", rec.Code, rec.Body.String())
+
+	c, k := enrolled(t, e, "owner", "owner-code-0001")
+	raw, _ := json.Marshal(body)
+	if rec := c.do(http.MethodPost, "/auth/invites", raw, false); rec.Code != http.StatusForbidden {
+		t.Fatalf("without the request header: %d %s", rec.Code, rec.Body)
+	}
+
+	// Renewing the session is not signing in again.
+	e.clk.advance(sessionTTL - time.Hour)
+	mustOK(t, c.me(), "renew")
+	rec = c.post("/auth/invites", body)
+	refusedWith(t, http.StatusForbidden, codeReauthRequired, rec.Code, rec.Body.String())
+	mustOK(t, c.login(k, c.handle()), "sign in again")
+	makeInvite(t, c, "owner")
+}
+
+// An Xbox sign-in can be withdrawn by the account list; a passkey made from
+// it could not.
+func TestAnXboxSessionMakesNoInvites(t *testing.T) {
+	x := newXboxEnv(t, accounts)
+	c := x.client()
+	x.signIn(c, xboxtest.Account{XUID: ownerXUID, Gamertag: "O"})
+	rec := c.post("/auth/invites", map[string]string{"operator": "owner"})
+	refusedWith(t, http.StatusForbidden, codePasskeyRequired, rec.Code, rec.Body.String())
+}
+
+// Someone who signs in with Xbox holds no passkey, and their account is in
+// use all the same.
+func TestNobodyIsInvitedIntoAnXboxAccount(t *testing.T) {
+	x := newXboxEnv(t, accounts)
+	c := x.client()
+	x.invite("owner", "owner-code-0001")
+	mustOK(t, c.enrol(newSoftKey(t), "owner", "owner-code-0001"), "enrol")
+	rec := c.post("/auth/invites", map[string]string{"operator": "josh"})
+	refusedWith(t, http.StatusForbidden, codeInviteForbidden, rec.Code, rec.Body.String())
+	makeInvite(t, c, "owner")
+}

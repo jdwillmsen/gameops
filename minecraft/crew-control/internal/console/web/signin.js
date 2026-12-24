@@ -1,5 +1,5 @@
 import { signinParams } from '/static/state.js';
-import { readInviteForm } from '/static/enrol.js';
+import { inviteLink, readInviteForm } from '/static/enrol.js';
 import { resultIn, sentenceFor, xboxOffered } from '/static/signin-xbox.js';
 import { explain } from '/static/signin-messages.js';
 import { appearanceOperator } from '/static/kit/theme.js';
@@ -165,8 +165,51 @@ async function showSession() {
   $('login').hidden = true;
   $('login-xbox').hidden = true;
   $('enrol').hidden = true;
+  $('invite-help').hidden = true;
   $('signout').hidden = false;
+  offerInvites(op.id);
 }
+
+async function offerInvites(self) {
+  let data;
+  try {
+    const res = await fetch('/auth/invites', { cache: 'no-store' });
+    if (!res.ok) return;
+    data = await res.json();
+  } catch { return; }
+  $('invite-for').replaceChildren(...data.operators.map(o => new Option(o.id === self ? 'Another device of mine' : o.name || o.id, o.id)));
+  $('invite-make').hidden = false;
+  if (data.blocked) {
+    const m = explain({ refused: true, code: data.blocked }, 'invite');
+    $('invite-msg').textContent = `${m.text} ${m.next}`;
+    $('invite-create').disabled = true;
+  }
+}
+
+$('invite-new').addEventListener('submit', async event => {
+  event.preventDefault();
+  $('invite-create').disabled = true;
+  $('invite-msg').textContent = '';
+  $('invite-made').hidden = true;
+  try {
+    const made = await post('/auth/invites', { operator: $('invite-for').value });
+    $('invite-link').value = inviteLink(location.origin, made.operator, made.invite);
+    $('invite-made').hidden = false;
+  } catch (err) {
+    const m = explain(err, 'invite');
+    $('invite-msg').textContent = `${m.text} ${m.next}`;
+  }
+  $('invite-create').disabled = false;
+});
+$('invite-copy').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText($('invite-link').value);
+    $('invite-msg').textContent = 'Copied.';
+  } catch {
+    $('invite-link').select();
+    $('invite-msg').textContent = 'Copy the selected link by hand.';
+  }
+});
 $('signout').addEventListener('click', async () => {
   $('signout').disabled = true;
   try {

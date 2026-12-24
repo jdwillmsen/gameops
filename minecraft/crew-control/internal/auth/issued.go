@@ -1,0 +1,176 @@
+package auth
+
+import (
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"os"
+	"time"
+
+	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/logging"
+)
+
+const (
+	issuedTTL = time.Hour
+	// A session lasts for days, and an invite turns it into a passkey that
+	// outlives it, so only someone who has just signed in may make one.
+	issueFreshFor = 10 * time.Minute
+)
+
+const (
+	codeReauthRequired  = "reauth_required"
+	codePasskeyRequired = "passkey_required"
+	codeInviteForbidden = "invite_forbidden"
+)
+
+// issued is an invite a signed-in operator made. Only its digest is kept.
+type issued struct {
+	Hash    string `json:"hash"`
+	Expires int64  `json:"expires"`
+	// By and ByKey name who made it, so that removing that passkey also
+	// withdraws what it handed out.
+	By    string `json:"by"`
+	ByKey string `json:"byKey"`
+}
+
+func (iv *Invites) loadIssued(path string) error {
+	iv.issuedPath, iv.issued = path, map[string]issued{}
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, &iv.issued)
+}
+
+// issuedMatches reports whether code is the unexpired invite made for op by
+// someone who could still make it. Called with the lock held.
+func (iv *Invites) issuedMatches(op, code string) bool {
+	in, ok := iv.issued[op]
+	if !ok || code == "" || iv.now().Unix() >= in.Expires {
+		return false
+	}
+	got := sha256.Sum256([]byte(code))
+	want, err := hex.DecodeString(in.Hash)
+	if err != nil || subtle.ConstantTimeCompare(want, got[:]) != 1 {
+		return false
+	}
+	return iv.stands != nil && iv.stands(op, in)
+}
+
+// Issue makes a fresh invite for op, replacing any earlier one made for them.
+func (iv *Invites) Issue(op, by, byKey string) (code string, expires time.Time, err error) {
+	code = b64.EncodeToString(randomBytes(24))
+	expires = iv.now().Add(issuedTTL)
+
+	iv.mu.Lock()
+	defer iv.mu.Unlock()
+	next := map[string]issued{}
+	for k, v := range iv.issued {
+		if iv.now().Unix() < v.Expires {
+			next[k] = v
+		}
+	}
+	next[op] = issued{Hash: codeHash(code), Expires: expires.Unix(), By: by, ByKey: byKey}
+	raw, err := json.Marshal(next)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	if err := writeAtomic(iv.issuedPath, raw); err != nil {
+		return "", time.Time{}, err
+	}
+	iv.issued = next
+	return code, expires, nil
+}
+
+// mayInvite says whether by may make an invite for op: always for another
+// device of their own, and for someone else only while that operator has no
+// way to sign in, so that nobody can add one to an account already in use.
+func (a *Auth) mayInvite(by, op string) bool {
+	return by == op || (len(a.keys.Existing(op)) == 0 && !a.xbox.lists(op))
+}
+
+// inviteStands is asked again when the invite is used, since its maker may
+// have been removed, or the person enrolled some other way, in between.
+func (a *Auth) inviteStands(op string, in issued) bool {
+	_, listed := a.operator(in.By)
+	return listed && a.keys.Active(in.By, in.ByKey) && a.mayInvite(in.By, op)
+}
+
+// inviter is the session of a request that may make invites, or the code
+// saying why it may not.
+func (a *Auth) inviter(r *http.Request) (session, int, string) {
+	if _, ok := a.Operator(r); !ok {
+		return session{}, http.StatusUnauthorized, "signed_out"
+	}
+	s, _ := a.verify(r)
+	if s.Via != "" {
+		return s, http.StatusForbidden, codePasskeyRequired
+	}
+	if a.now().Sub(time.Unix(s.started(), 0)) > issueFreshFor {
+		return s, http.StatusForbidden, codeReauthRequired
+	}
+	return s, http.StatusOK, ""
+}
+
+// inviteTargets lists who the signed-in operator may invite, and whether
+// this sign-in can do it now.
+func (a *Auth) inviteTargets(w http.ResponseWriter, r *http.Request) {
+	s, status, code := a.inviter(r)
+	if status == http.StatusUnauthorized {
+		fail(w, status, code)
+		return
+	}
+	targets := []Operator{}
+	for _, o := range a.ops {
+		if a.mayInvite(s.Op, o.ID) {
+			targets = append(targets, o)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"operators": targets, "blocked": code})
+}
+
+func (a *Auth) createInvite(w http.ResponseWriter, r *http.Request) {
+	if !stateChanging(r) {
+		rejectStateChanging(w, r)
+		return
+	}
+	s, status, code := a.inviter(r)
+	if code != "" {
+		fail(w, status, code)
+		return
+	}
+	raw, ok := readBody(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Operator string `json:"operator"`
+	}
+	if json.Unmarshal(raw, &req) != nil {
+		fail(w, http.StatusBadRequest, "bad_body")
+		return
+	}
+	op, listed := a.operator(req.Operator)
+	if !listed || !a.mayInvite(s.Op, op.ID) {
+		fail(w, http.StatusForbidden, codeInviteForbidden)
+		return
+	}
+	if len(a.keys.Existing(op.ID)) >= maxPasskeys {
+		fail(w, http.StatusConflict, "passkey_limit")
+		return
+	}
+	invite, expires, err := a.invites.Issue(op.ID, s.Op, s.Key)
+	if err != nil {
+		a.event("invite_issue_failed", logging.Fields{"operator": s.Op})
+		fail(w, http.StatusInternalServerError, "internal")
+		return
+	}
+	a.event("invite_issued", logging.Fields{"operator": s.Op, "for": op.ID})
+	writeJSON(w, http.StatusOK, map[string]any{"operator": op.ID, "invite": invite, "expires": expires.Unix()})
+}

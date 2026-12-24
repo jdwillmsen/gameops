@@ -12,6 +12,11 @@ export function enrolRefusal(code, status) {
   return status === 429 ? MESSAGES.slow_down : null;
 }
 
+// The invite rides in the fragment, which browsers do not send to a server.
+export function inviteLink(origin, operator, invite) {
+  return `${origin}/signin#${new URLSearchParams({ operator, invite })}`;
+}
+
 // Operator ids are stored lower case; a phone keyboard capitalises the first
 // letter, which should not cost anyone an invite.
 export function readInviteForm(operator, invite) {

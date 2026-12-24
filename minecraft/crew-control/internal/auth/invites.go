@@ -19,8 +19,9 @@ const (
 	maxInviteBytes    = 256
 )
 
-// Invites checks one-time codes against a mounted Secret directory. A
-// missing or empty directory is not an error: it means nobody can enrol.
+// Invites checks one-time codes against a mounted Secret directory and
+// against the ones signed-in operators have made. A missing or empty
+// directory is not an error.
 type Invites struct {
 	dir  string
 	path string
@@ -29,6 +30,11 @@ type Invites struct {
 	mu    sync.Mutex
 	used  map[string]bool // hex SHA-256 of codes already spent
 	fails []time.Time
+
+	issuedPath string
+	issued     map[string]issued // by the operator invited
+	// stands reports whether an issued invite's maker may still have made it.
+	stands func(op string, in issued) bool
 }
 
 func loadInvites(dir, usedPath string, now func() time.Time) (*Invites, error) {
@@ -55,11 +61,17 @@ func codeHash(code string) string {
 	return hex.EncodeToString(s[:])
 }
 
-// matches reports whether code is the operator's current invite, spent or
-// not. It compares digests, so the lengths are equal and the comparison is
+// matches reports whether code is a current invite for the operator, spent
+// or not.
+func (iv *Invites) matches(op, code string) bool {
+	secret := iv.secretMatches(op, code)
+	return iv.issuedMatches(op, code) || secret
+}
+
+// secretMatches checks the mounted Secret. It compares digests, so the lengths are equal and the comparison is
 // constant time whatever the guess; a missing file compares against zeros
 // so that it costs the same as a wrong code.
-func (iv *Invites) matches(op, code string) bool {
+func (iv *Invites) secretMatches(op, code string) bool {
 	var want [sha256.Size]byte
 	have := false
 	if iv.dir != "" && operatorID.MatchString(op) {

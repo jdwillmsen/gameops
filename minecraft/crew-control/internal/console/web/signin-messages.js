@@ -12,6 +12,10 @@ const BY_CODE = {
   bad_body: ['The sign-in request was malformed.', 'Reload the page and try again.'],
   bad_request: ['The sign-in request was refused.', 'Reload the page and try again.'],
   json_required: ['The sign-in request was refused.', 'Reload the page and try again.'],
+  reauth_required: ['You signed in too long ago to make an invite.', 'Sign out, sign in with your passkey, and make it within ten minutes.'],
+  passkey_required: ['Invites need a passkey sign-in.', 'Sign out, then sign in with your passkey.'],
+  invite_forbidden: ['You cannot make an invite for that operator.', 'They can already sign in; ask the owner about recovery.'],
+  signed_out: ['You are signed out.', 'Sign in and try again.'],
   internal: ['The server hit an error.', 'Try again in a moment; if it keeps happening, tell the owner.'],
 };
 

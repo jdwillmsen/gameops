@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -206,6 +207,11 @@ func (x *xboxLogin) operatorFor(xuid string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// lists is whether any account signs in as op; a nil login lists none.
+func (x *xboxLogin) lists(op string) bool {
+	return x != nil && slices.ContainsFunc(x.accounts, func(a XboxAccount) bool { return a.Operator == op })
 }
 
 // xboxKey names an account in a session without carrying its XUID.

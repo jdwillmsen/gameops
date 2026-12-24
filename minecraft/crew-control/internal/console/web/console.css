@@ -40,6 +40,9 @@ body.signin { align-items: center; justify-content: center; }
 #card { display: flex; flex-direction: column; gap: 12px; max-width: 360px; padding: 24px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; }
 #card h1 { margin: 0; font-size: 20px; }
 #card p { margin: 0; }
+#card h2 { margin: 0 0 8px; font-size: 16px; }
+#invite-make[hidden], #invite-made[hidden] { display: none; }
+#invite-new, #invite-made { display: flex; flex-direction: column; gap: 8px; }
 #jobs { width: 340px; flex: none; overflow-y: auto; padding: 10px; background: var(--surface); border-left: 1px solid var(--border); }
 #jobs-root { display: flex; flex-direction: column; gap: 10px; }
 #jobs h2, #jobs h3 { margin: 0; font-size: 14px; }
@@ -261,7 +264,7 @@ body.kiosk #bar, body.kiosk #side, body.kiosk #dock, body.kiosk #statusbar { dis
 @media (max-width: 720px) { #squad { width: auto; max-height: 50%; border-left: 0; border-top: 1px solid var(--border); } }
 #enrol summary { cursor: pointer; }
 #invite-form { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
-#invite-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+#invite-form label, #invite-new label, #invite-made label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 
 /* ---- themes (kit/theme-boot.js sets the attributes) ---- */
 :root[data-theme="light"] {
