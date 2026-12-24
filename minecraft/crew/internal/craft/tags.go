@@ -19,6 +19,7 @@ var itemTags = map[Tag]func(name string) bool{
 	"wooden_slabs":             woodSlab,
 	"stone_crafting_materials": isOneOf("cobblestone", "blackstone", "cobbled_deepslate"),
 	"coals":                    isOneOf("coal", "charcoal"),
+	"stone_tool_materials":     isOneOf("cobblestone", "blackstone", "cobbled_deepslate"),
 }
 
 // woods are the wood types whose slabs the wooden_slabs tag covers.
