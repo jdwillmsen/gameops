@@ -1523,6 +1523,15 @@ once, bottom-up — and is validated the same way. `materials` is checked
 against the blocks (air is omitted and a two-part door counts once). Sizes
 are limited to 48 blocks per axis and the compact palette to 64 entries.
 
+The library:
+
+| Kind | Blueprints |
+|---|---|
+| farm | `animal_pen`, `carrot_field`, `farm_plot`, `pumpkin_melon`, `sugar_cane`, `wheat_field` |
+| house | `cottage`, `longhouse`, `small_house`, `starter_hut`, `two_storey_house`, `villa_garden`, `watchtower` |
+| infrastructure | `bridge`, `lighthouse`, `road_lamps`, `wall_gate` |
+| redstone | `auto_crop_farm`, `auto_smelter`, `hidden_staircase`, `item_sorter`, `lamp_clock`, `piston_door`, `redstone_sample` |
+
 For example, the sample redstone check uses this shape:
 
 ```json
