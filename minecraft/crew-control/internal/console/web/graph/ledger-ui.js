@@ -48,7 +48,6 @@ export function initLedgerGraph(host, { now = Date.now, refreshMs = REFRESH_MS }
   const modes = h('span', { className: 'lv-modes', role: 'group', 'aria-label': 'Layout' }, auto, map);
   const empty = h('div', { className: 'dg-empty', role: 'status' });
   const root = h('section', { className: 'dg-view cc-root' });
-  root.setAttribute('data-theme', 'dark');
   root.setAttribute('aria-label', 'World ledger');
   root.append(h('div', { className: 'jv-main lv' },
     h('header', { className: 'jv-head' }, title, modes, refresh, status), edgeKey, comp.root, empty));
