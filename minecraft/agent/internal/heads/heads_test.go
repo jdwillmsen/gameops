@@ -331,6 +331,56 @@ func TestAnAvatarWearsAPersonaSkinsColours(t *testing.T) {
 	avatarOf(t, alexXUID, skin.Tints{}, got[alexXUID].Head)
 }
 
+// personaSkin is a character-creator skin as real clients send one: an empty
+// head in the body model, and a face model drawn from the face animation.
+func personaSkin(faceAlpha byte) Skin {
+	quad := func(v0, v1 float64) string {
+		return fmt.Sprintf(`"poly_mesh":{"normalized_uvs":true,"normals":[[0,0,-1]],`+
+			`"uvs":[[0.25,%[1]g],[0.5,%[1]g],[0.5,%[2]g],[0.25,%[2]g]],"polys":[[[0,0,0],[0,0,1],[0,0,2],[0,0,3]]]}`, v0, v1)
+	}
+	geometry := fmt.Sprintf(`{"format_version":"1.14.0","minecraft:geometry":[`+
+		`{"description":{"identifier":"geometry.persona_x","texture_width":64,"texture_height":128},"bones":[{"name":"head"}]},`+
+		`{"description":{"identifier":"geometry.animated_face_x","texture_width":32,"texture_height":64},`+
+		`"bones":[{"name":"head",%s},{"name":"hat",%s}]}]}`, quad(0.75, 0.875), quad(0.5, 0.625))
+	face := &Image{Width: 32, Height: 64, Data: make([]byte, 32*64*4)}
+	for y := 8; y < 16; y++ {
+		for x := 8; x < 16; x++ {
+			copy(face.Data[(y*32+x)*4:], []byte{200, 10, 10, faceAlpha})
+		}
+	}
+	return Skin{
+		Width: 64, Height: 128, Data: make([]byte, 64*128*4), Persona: true,
+		ResourcePatch: []byte(`{"geometry":{"default":"geometry.persona_x","animated_face":"geometry.animated_face_x"}}`),
+		Geometry:      []byte(geometry), Face: face,
+	}
+}
+
+func TestACharacterCreatorSkinIsGivenTheHeadOfItsFaceAnimation(t *testing.T) {
+	// A 1x1 skin image is what some clients send beside a face of full size.
+	small := personaSkin(255)
+	small.Width, small.Height, small.Data = 1, 1, make([]byte, 4)
+	w, m := start(t, time.Hour)
+	w.Begin()
+	w.List([]Entry{
+		{UUID: steveUUID, XUID: steveXUID, Name: "Steve", Skin: personaSkin(255)},
+		{UUID: alexUUID, XUID: alexXUID, Name: "Alex", Skin: small},
+	})
+	got := m.next(t)
+	want := color.NRGBA{200, 10, 10, 255}
+	for _, xuid := range []string{steveXUID, alexXUID} {
+		if c := faceOf(t, got[xuid].Head); c != want {
+			t.Errorf("%s: head is %v, want %v", xuid, c, want)
+		}
+	}
+}
+
+func TestAFaceThatIsNotSolidIsDrawnAsAnAvatar(t *testing.T) {
+	w, m := start(t, time.Hour)
+	w.Begin()
+	w.List([]Entry{{UUID: steveUUID, XUID: steveXUID, Name: "Steve", Skin: personaSkin(0)}})
+	avatarOf(t, steveXUID, skin.Tints{}, m.next(t)[steveXUID].Head)
+}
+
 // What is logged of a skin is cut to a length and to kinds, and can always
 // be written, whatever the skin claimed.
 func TestWhatIsLoggedOfASkinIsBoundedAndCarriesNoIdentifier(t *testing.T) {

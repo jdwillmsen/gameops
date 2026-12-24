@@ -1502,7 +1502,7 @@ small PNG, to `PUT /internal/v1/heads` on the map's internal listener, with
 the same `MAP_URL` and `MAP_TOKEN` that `!map` uses. Nothing new is
 configured, and an agent without `MAP_URL` reports nothing.
 
-A skin is another player's input, and a head is taken from one in two ways.
+A skin is another player's input, and a head is taken from one in three ways.
 
 - **A classic skin**: an image of a classic size (64x32, 64x64, 128x128 or
   256x256) whose byte length is exactly what that size implies, drawn on the
@@ -1517,11 +1517,17 @@ A skin is another player's input, and a head is taken from one in two ways.
   bone, or a second one on the head, is the layer over it. A face over 32
   pixels a side is made smaller, which is the most the map takes.
 
+- **A persona skin's face**: its body model has an empty head bone, and the
+  head is drawn by the model the patch names `animated_face`, a mesh mapped
+  onto the face animation image. The north-facing polygon of its `head` bone
+  is the face and that of its `hat` bone the layer over it. A face with
+  transparent pixels is not used.
+
 The geometry is read within limits: 1 MiB, 16 levels of nesting, 65,536
 arrays and objects, 16 models, 512 bones, 64 cubes on a bone, and every
 coordinate a whole number that lands inside the real image. A head that is
-turned, mirrored, not square, under 8 pixels, built of polygons rather than
-a cube, or drawn from another image than the skin's is not guessed at.
+turned, mirrored, not square, under 8 pixels, or laid out in any way but the
+three above is not guessed at.
 
 No player is left without a head. One whose skin gave none is drawn as a
 generated badge: a small symmetric pattern worked out from their XUID, so
@@ -1531,7 +1537,7 @@ badge is drawn in that colour on the hair colour.
 
 Every skin is logged once as `player_head` with its size, whether it is a
 persona skin, its model (identifiers cut out), which `head` it was given
-(`real`, `geometry` or `generated`) and, for a generated one, why the skin
+(`real`, `geometry`, `face` or `generated`) and, for a generated one, why the skin
 gave none in `skipped` (`persona` and `geometry` for a skin that brought no
 model, `image`, or the reason the model was refused, such as `head_empty`,
 `head_mesh` or `head_uv`). A skin that is not classic is also logged as
