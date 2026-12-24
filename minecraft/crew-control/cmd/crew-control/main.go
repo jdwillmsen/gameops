@@ -40,6 +40,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/jobs"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/ledger"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/metrics"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/promquery"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/proxy"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/prune"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/replay"
@@ -220,6 +221,7 @@ func main() {
 			invhistory.NewAPI(eventLog, units.Has).Mount(mux, operators)
 			capacity.NewAPI(eventLog).Mount(mux, operators)
 			insight.NewAPI(insights).Mount(mux, operators)
+			promquery.New(os.Getenv("PROMETHEUS_URL"), units.Has, log).MountOperator(mux, operators)
 			ledger.NewAPI(func() ledger.Ledger {
 				if l := world.Load(); l != nil {
 					return *l

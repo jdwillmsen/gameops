@@ -61,6 +61,7 @@ crew-control; it never calls them to command them.
 - `GET /v1/explorer/events`, `GET /v1/explorer/tail`, `GET /v1/explorer/views`, `POST /v1/explorer/views`, `POST /v1/explorer/views/delete`: signed-in; the event explorer (see [Event explorer](#event-explorer))
 - `GET /v1/insights`: the rule insights, firing first, each with rule id, unit (or `fleet`), severity, state, first-seen time and a sentence; signed-in sessions also get the evidence event ids. Held in memory, so a restart starts them afresh. See [Insights](#insights-explanations-and-capacity)
 - `GET /v1/units/{id}/explain?from=&to=`: rule-derived causes of the unit's failed tasks in the window (RFC3339, default the last hour); event ids and sentences only, no positions, so it is not signed-in only. Each call scans the event log, so anonymous callers get at most a 1 h window, bounds snapped to whole minutes, and a 10 s shared cache; signed-in operators get up to 24 h, uncached. `truncated` is true when the history was longer than one answer reads and the newest events are missing
+- `GET /v1/metrics/query?metric=&range=&step=&unit=`: a metric's history from Prometheus, signed-in only; see [Metric history](#metric-history)
 - `GET /v1/capacity?window=`: Little's-law load per task type over a trailing window (`1m` to `24h`, default `1h`; anonymous callers `1h` at most in whole minutes, with the same 10 s cache and `truncated` flag as explain); no positions
 - `GET /v1/units/{id}/work?wait=25s[&kinds=command]`, `POST /v1/units/{id}/events`: unit-facing, `Authorization: Bearer <WORK_TOKEN>`, cluster-only
 - `POST /v1/units/{id}/unit-events`: unit-facing like the route above; a unit's own account of `kit_failed` or `session_error` (`kind`, `at`, `reason_code`, `reason`, `session_id`, `crew_version`, `attempt`), validated and stored in the event history, where a later failed task on that unit within 30 minutes links to it as its cause. Deaths and respawns are not posted: the poller already records them. 204 on success, 400 for a refused event
@@ -1001,6 +1002,28 @@ the units' own.
 | `crew_event_store_diverted_events_total` | counter | none | Events written to memory instead of Postgres |
 | `crew_event_store_replayed_events_total` | counter | none | Diverted events written back after Postgres returned |
 | `crew_event_store_lost_events_total` | counter | none | Diverted events dropped: past the memory bound, or rejected by the database |
+
+### Metric history
+
+`GET /v1/metrics/query` reads the series above back from the cluster's
+Prometheus, at `PROMETHEUS_URL` (unset: 503). The caller names a metric from a
+fixed list and never sends PromQL.
+
+| `metric` | Value | Series by |
+| --- | --- | --- |
+| `throughput` | tasks done per minute | unit |
+| `success_rate` | done / (done + failed), 0 to 1; no point while neither happened | unit |
+| `failures` | failed tasks in the window | reason |
+| `idle_time` | share of the window spent idle, 0 to 1 | unit |
+| `items_gathered` | items gained in the window | unit |
+| `deaths` | deaths in the window | unit |
+| `units_online` | units online | one series |
+
+`range` is `15m` to `168h` (default `24h`), `step` at least `1m` and at most
+500 points (default chosen to fit), and `unit` filters the per-unit metrics.
+The window is the larger of the step and 5 minutes. It answers
+`{metric, step_s, series: [{labels, points: [[unix_ms, value]]}]}`. Travel
+distance and items crafted are not measured yet.
 
 Label values are closed sets, never a raw string a unit sent:
 
