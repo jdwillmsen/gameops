@@ -214,7 +214,8 @@ func neighbours(v *view, at *node) []move {
 		}
 		out = append(out, move{to, y, cost})
 	}
-	return append(append(out, climbs(v, at)...), descents(v, at)...)
+	out = append(append(out, climbs(v, at)...), descents(v, at)...)
+	return append(out, leaps(v, at)...)
 }
 
 // dirIndex is the position of an orthogonal step in dirs.
