@@ -587,3 +587,20 @@ func TestUnderAttackFollowsTheStatusFlag(t *testing.T) {
 		t.Fatal("an offline unit must not stay under attack")
 	}
 }
+
+func TestAUnitOffTheRosterStopsFiring(t *testing.T) {
+	start := time.Unix(1000, 0)
+	cfg, err := ParseConfig("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := NewEngine(cfg, start)
+	e.Poll(start.Add(time.Hour), []telemetry.Status{{ID: "crew-01", Name: "Agate"}}, nil)
+	if l := e.List(); len(l) != 1 || l[0].State != StateFiring {
+		t.Fatalf("setup = %+v", l)
+	}
+	e.Poll(start.Add(time.Hour+time.Second), nil, nil)
+	if l := e.List(); len(l) != 1 || l[0].State != StateResolved {
+		t.Fatalf("after removal = %+v", l)
+	}
+}

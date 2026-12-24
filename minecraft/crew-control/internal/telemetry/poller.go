@@ -174,6 +174,9 @@ type stateResponse struct {
 }
 
 type Poller struct {
+	roster roster.View
+	// units and every per-unit slice beside it are replaced together, under
+	// mu and only by the poll loop.
 	units   []roster.Unit
 	client  *http.Client
 	every   time.Duration
@@ -215,9 +218,10 @@ type Poller struct {
 	jsubs     map[chan struct{}]struct{}
 }
 
-func NewPoller(r roster.Roster, client *http.Client, every time.Duration) *Poller {
+func NewPoller(r roster.View, client *http.Client, every time.Duration) *Poller {
 	units := r.Units()
 	p := &Poller{
+		roster:     r,
 		units:      units,
 		client:     client,
 		every:      every,
@@ -263,7 +267,69 @@ type result struct {
 	err error
 }
 
+// sameUnit ignores what a change of declaration can alter without changing
+// anything the poller holds or shows.
+func sameUnit(a, b roster.Unit) bool {
+	return a.ID == b.ID && a.Name == b.Name && a.World == b.World && a.URL.String() == b.URL.String()
+}
+
+// reconcile follows the roster: units it added start fresh, units it removed
+// are forgotten, and every unit it kept carries its state across.
+func (p *Poller) reconcile() {
+	units := p.roster.Units()
+	if slices.EqualFunc(units, p.units, sameUnit) {
+		return
+	}
+	p.mu.Lock()
+	old := make(map[string]int, len(p.units))
+	for i, u := range p.units {
+		old[u.ID] = i
+	}
+	statuses := make([]Status, len(units))
+	failures := make([]int, len(units))
+	tracks := make([]track, len(units))
+	positions := make([]Position, len(units))
+	lives := make([]Live, len(units))
+	caches := make(map[string]*feedCache, len(units))
+	var added []string
+	for i, u := range units {
+		j, known := old[u.ID]
+		if known && p.units[j].World == u.World {
+			statuses[i], failures[i], tracks[i] = p.statuses[j], p.failures[j], p.tracks[j]
+			positions[i], lives[i], caches[u.ID] = p.positions[j], p.lives[j], p.workCaches[u.ID]
+			statuses[i].Name = u.Name
+			continue
+		}
+		statuses[i] = Status{ID: u.ID, Name: u.Name, World: u.World}
+		positions[i] = Position{ID: u.ID, World: u.World}
+		lives[i] = Live{ID: u.ID}
+		caches[u.ID] = &feedCache{}
+		added = append(added, u.ID)
+	}
+	p.units, p.statuses, p.failures, p.tracks = units, statuses, failures, tracks
+	p.positions, p.lives, p.workCaches = positions, lives, caches
+	p.shared = nil
+	p.publishLocked()
+	p.mu.Unlock()
+	// Open streams hold no work history for a unit they have not seen.
+	for _, id := range added {
+		p.PublishWork(id)
+	}
+}
+
+// unitIDs is the units being polled, for readers outside the poll loop.
+func (p *Poller) unitIDs() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	ids := make([]string, len(p.units))
+	for i, u := range p.units {
+		ids[i] = u.ID
+	}
+	return ids
+}
+
 func (p *Poller) tick(ctx context.Context) {
+	p.reconcile()
 	results := make([]result, len(p.units))
 	var wg sync.WaitGroup
 	for i := range p.units {

@@ -375,7 +375,7 @@ func TestHandlerServesPrometheusText(t *testing.T) {
 	}
 	for _, want := range []string{
 		"# HELP crew_fleet_tasks_finished_total",
-		`crew_fleet_tasks_finished_total{outcome="done",template="haul",unit="crew-01",world="lab"} 1`,
+		`crew_fleet_tasks_finished_total{outcome="done",template="haul",unit="crew-01",world="crew-lab"} 1`,
 		"# TYPE crew_fleet_task_duration_seconds histogram",
 	} {
 		if !strings.Contains(body, want) {
@@ -626,7 +626,7 @@ func TestEveryFleetSeriesCarriesItsUnitsWorld(t *testing.T) {
 		{Event: telemetry.Event{Unit: "crew-03", Kind: "died", DayPhase: "night"}},
 	})
 	f.ObservePoll(time.Unix(1, 0), []telemetry.UnitState{
-		{ID: "crew-01", World: "lab", State: "working"}, {ID: "crew-02", State: "idle"}, {ID: "crew-03", State: "offline"},
+		{ID: "crew-01", World: "crew-lab", State: "working"}, {ID: "crew-02", State: "idle"}, {ID: "crew-03", State: "offline"},
 	})
 	for name, mf := range families(t, f) {
 		if strings.HasPrefix(name, "crew_event_store_") {
@@ -634,7 +634,7 @@ func TestEveryFleetSeriesCarriesItsUnitsWorld(t *testing.T) {
 		}
 		for _, m := range mf.GetMetric() {
 			l := labelsOf(m)
-			if l["world"] != "lab" && l["world"] != "fwb" {
+			if l["world"] != "crew-lab" && l["world"] != "fwb" {
 				t.Errorf("%s%v has no roster world", name, l)
 			}
 			if u, ok := l["unit"]; ok && (u == "crew-03") != (l["world"] == "fwb") {
@@ -648,16 +648,16 @@ func TestEveryFleetSeriesCarriesItsUnitsWorld(t *testing.T) {
 		want float64
 	}{
 		{"crew_fleet_tasks_finished_total", map[string]string{"world": "fwb", "unit": "crew-03", "template": "gather_and_deposit", "outcome": "done"}, 1},
-		{"crew_fleet_tasks_finished_total", map[string]string{"world": "lab", "unit": "crew-01", "template": "gather_and_deposit", "outcome": "done"}, 1},
+		{"crew_fleet_tasks_finished_total", map[string]string{"world": "crew-lab", "unit": "crew-01", "template": "gather_and_deposit", "outcome": "done"}, 1},
 		{"crew_fleet_task_failures_total", map[string]string{"world": "fwb", "template": "mine_shaft", "reason": "missing_item"}, 1},
-		{"crew_fleet_task_failures_total", map[string]string{"world": "lab", "template": "mine_shaft", "reason": "missing_item"}, 0},
+		{"crew_fleet_task_failures_total", map[string]string{"world": "crew-lab", "template": "mine_shaft", "reason": "missing_item"}, 0},
 		{"crew_fleet_deaths_by_day_phase_total", map[string]string{"world": "fwb", "phase": "night"}, 1},
 		{"crew_fleet_unit_deaths_total", map[string]string{"world": "fwb", "unit": "crew-03"}, 1},
 		{"crew_fleet_unit_stuck_total", map[string]string{"world": "fwb", "unit": "crew-03"}, 1},
-		{"crew_fleet_units", map[string]string{"world": "lab", "state": "working"}, 1},
-		{"crew_fleet_units", map[string]string{"world": "lab", "state": "idle"}, 1},
+		{"crew_fleet_units", map[string]string{"world": "crew-lab", "state": "working"}, 1},
+		{"crew_fleet_units", map[string]string{"world": "crew-lab", "state": "idle"}, 1},
 		{"crew_fleet_units", map[string]string{"world": "fwb", "state": "offline"}, 1},
-		{"crew_fleet_units_online", map[string]string{"world": "lab"}, 2},
+		{"crew_fleet_units_online", map[string]string{"world": "crew-lab"}, 2},
 		{"crew_fleet_units_online", map[string]string{"world": "fwb"}, 0},
 	} {
 		if got := value(t, f, c.name, c.l); got != c.want {
@@ -708,7 +708,7 @@ func TestDroppedPositionSamplesAreCountedByWorldDimensionAndStore(t *testing.T) 
 		l    map[string]string
 		want float64
 	}{
-		{map[string]string{"world": "lab", "dim": "nether", "store": "heat"}, 2},
+		{map[string]string{"world": "crew-lab", "dim": "nether", "store": "heat"}, 2},
 		{map[string]string{"world": "fwb", "dim": "end", "store": "replay"}, 1},
 		{map[string]string{"world": "fwb", "dim": "other", "store": "replay"}, 1},
 	} {
@@ -770,7 +770,7 @@ func TestCorrectionCounterExistsForEveryUnitAndIgnoresStrangers(t *testing.T) {
 	f := worldsFleet()
 	name := "crew_fleet_unit_corrections_total"
 	fam := families(t, f)
-	for unit, world := range map[string]string{"crew-01": "lab", "crew-02": "lab", "crew-03": "fwb"} {
+	for unit, world := range map[string]string{"crew-01": "crew-lab", "crew-02": "crew-lab", "crew-03": "fwb"} {
 		if find(fam[name], map[string]string{"world": world, "unit": unit}) == nil {
 			t.Errorf("%s{%s,%s} is not exported from start", name, world, unit)
 		}
@@ -797,12 +797,12 @@ func TestGatheredItemsAreCountedByWorldUnitAndClass(t *testing.T) {
 		l    map[string]string
 		want float64
 	}{
-		{map[string]string{"world": "lab", "unit": "crew-01", "class": "wood"}, 5},
-		{map[string]string{"world": "lab", "unit": "crew-01", "class": "stone"}, 2},
+		{map[string]string{"world": "crew-lab", "unit": "crew-01", "class": "wood"}, 5},
+		{map[string]string{"world": "crew-lab", "unit": "crew-01", "class": "stone"}, 2},
 		{map[string]string{"world": "fwb", "unit": "crew-03", "class": "ore"}, 3},
-		{map[string]string{"world": "lab", "unit": "crew-02", "class": "other"}, 5},
-		{map[string]string{"world": "lab", "unit": "crew-02", "class": "dirt"}, 0},
-		{map[string]string{"world": "lab", "unit": "crew-02", "class": "crop"}, 0},
+		{map[string]string{"world": "crew-lab", "unit": "crew-02", "class": "other"}, 5},
+		{map[string]string{"world": "crew-lab", "unit": "crew-02", "class": "dirt"}, 0},
+		{map[string]string{"world": "crew-lab", "unit": "crew-02", "class": "crop"}, 0},
 	} {
 		if got := value(t, f, name, c.l); got != c.want {
 			t.Errorf("%s%v = %v, want %v", name, c.l, got, c.want)
@@ -815,5 +815,22 @@ func TestGatheredItemsAreCountedByWorldUnitAndClass(t *testing.T) {
 	// Every class exists from the start for every unit, so rate() sees the first pickup.
 	if want := 3 * len(gather.Classes); len(fam.Metric) != want {
 		t.Errorf("%d gathered series, want %d (3 units x %d classes)", len(fam.Metric), want, len(gather.Classes))
+	}
+}
+
+func TestSetRosterAddsAndRemovesSeries(t *testing.T) {
+	f := New([]string{"crew-01", "crew-02"})
+	f.ObservePoll(time.Unix(1, 0), []telemetry.UnitState{{ID: "crew-01", State: "idle"}, {ID: "crew-02", State: "idle"}})
+	f.SetRoster([]roster.Unit{{ID: "crew-02", World: roster.DefaultWorld}, {ID: "crew-03", World: roster.DefaultWorld}})
+	rec := httptest.NewRecorder()
+	f.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	body := rec.Body.String()
+	if strings.Contains(body, `unit="crew-01"`) {
+		t.Error("a removed unit still has series")
+	}
+	for _, id := range []string{"crew-02", "crew-03"} {
+		if !strings.Contains(body, `unit="`+id+`"`) {
+			t.Errorf("%s has no series", id)
+		}
 	}
 }

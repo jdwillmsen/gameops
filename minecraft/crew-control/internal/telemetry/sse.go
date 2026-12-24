@@ -104,11 +104,11 @@ func (p *Poller) stream(w http.ResponseWriter, r *http.Request, authed func(*htt
 	if signedIn {
 		// The panel renders history from work events alone, so a new stream
 		// needs one per unit rather than waiting for the next change.
-		for _, u := range p.units {
+		for _, id := range p.unitIDs() {
 			if !stillSignedIn() {
 				break
 			}
-			if !p.writeWork(w, rc, r, u.ID) {
+			if !p.writeWork(w, rc, r, id) {
 				return
 			}
 		}

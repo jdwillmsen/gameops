@@ -16,7 +16,8 @@ crew-control; it never calls them to command them.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `CREW_UNITS` | required | JSON list `[{"id":"crew-01","name":"Agate","url":"http://crew-01:8080"}]`, 1 to 26 units; an optional `"player"` per unit names its id in the world save when the unit has not reported its own (see [Unit detail](#unit-detail)); an optional `"world"` slug (lowercase letters, digits and dashes, at most 16, default `lab`) names the world the unit plays in and is the `world` label on every fleet series |
+| `CREW_UNITS` | required unless `CREW_REGISTRY_FILE` is set | JSON list `[{"id":"crew-01","name":"Agate","url":"http://crew-01:8080"}]`, 1 to 26 units; an optional `"player"` per unit names its id in the world save when the unit has not reported its own (see [Unit detail](#unit-detail)); an optional `"world"` slug (lowercase letters, digits and dashes, at most 24, default `crew-lab`) names the world the unit plays in and is the `world` label on every fleet series |
+| `CREW_REGISTRY_FILE` | unset | YAML or JSON file declaring worlds and units, re-read while running; see [Unit registry](#unit-registry). When set it replaces `CREW_UNITS`, which then only stands in if the file is refused at start |
 | `LISTEN_ADDR` | `0.0.0.0:8080` | Listen address |
 | `LOG_LEVEL` | `info` | Log level |
 | `PUBLIC_ORIGIN` | unset | `https://host`, lower case, no port or path; its host is the WebAuthn RP ID. Unset, or no operators, turns sign-in off |
@@ -37,7 +38,42 @@ crew-control; it never calls them to command them.
 | `HEAT_SAMPLE` | `2s` | How often each unit's position is sampled into the heatmap; under `1s` or unparseable falls back to the default |
 | `CREW_WORLD_EVERY` | `5s` | Least time between reads of the world save; the detail answer is cached to match |
 
+## Unit registry
+
+```yaml
+worlds:
+  - id: crew-lab               # ^[a-z][a-z0-9-]{1,23}$, never reused
+    name: Crew lab             # 1 to 40 characters
+    kind: lab                  # lab only; fwb is refused
+    server: {host: bedrock.example.svc.cluster.local, port: 31136}
+    level: crew-lab
+    world_db: /world/worlds/crew-lab/db
+    kit_rev: "3"
+    places: []                 # the CREW_PLACES shape
+    return_place: store        # one of places, when places are given
+    visibility: public         # public (default) or operators
+    operators: [owner]
+units:
+  - id: crew-01
+    name: Agate
+    world: crew-lab            # must be declared above
+    url: http://crew-01:8080
+    player: "-1234"            # optional, as in CREW_UNITS
+    role: miner                # optional
+    squad: lab-alpha           # optional
+    squad_role: striker        # optional
+    retire: false
+```
+
+The file is read every 5 s. A file with any fault, including an unknown key, a repeated unit id or name, or a world of kind `fwb`, is refused whole: the last good declaration stays in force, `registry_invalid` is logged once per fault and `crew_registry_valid` reads 0. At most 8 worlds and 26 units.
+
+A unit added or removed takes effect without a restart, and the others keep their state. A removed unit's fleet series go and its firing alerts resolve.
+
+Not yet acted on: `server`, `level`, `world_db` (unit detail still reads `CREW_WORLD_DB`), `kit_rev`, `retire` and `operators`. `visibility: operators` hides a world from anonymous `GET /v1/worlds` only; other public routes still show its units. `places` seed the ledger only when `CREW_PLACES` is unset and there is one world, and only at start.
+
 ## Routes
+
+- `GET /v1/worlds`: `[{"id","name","kind","units":{"total","online"}}]`, anonymous; `visibility: operators` worlds only for a signed-in operator. No server address or place
 
 - `GET /`: the console, one focused unit, a wall of every unit, the fleet overview (`?view=fleet`), a unit's inventory and ender chest (`?unit=<id>&view=detail`) the job graph (`?view=jobs&job=<id>`) the world ledger (`?view=ledger`) or the timeline (`?view=timeline`, with `&job=<id>` for one job); `GET /static/{file}` its assets, `/static/charts/{file}` the chart library and `/static/graph/{file}` the job graph; `GET /camera` redirects to `/`
 - `GET /v1/units/stream`: server-sent `units` events from a once-a-second poll of each unit's `/v1/state`, sent on connect, on change and every 15 s; each unit's `effects` there are closed effect names only (the units' 36, else `other`), and its `day_phase` (dawn, day, dusk, night) and `raining` are there too, which the wall tiles show as chips; this stream's status leaves the biome out and the detail route gives it to signed-in operators as `env`, but that is curation of this stream only, see the state route below; at most 64 clients, then 503. Also an `events` backlog on connect and a `log` event per new fleet event (death, offline, low health or hunger, task started, done, failed, ended with an unknown outcome, stuck); the `events` backlog replaces the console feed on each connect; the last 200 are kept in memory. Signed-in streams also get `positions`, every 2 s when something moved, and a `jobs` event with the newest 20 jobs whenever one changes
@@ -947,7 +983,7 @@ world has online every 5 s and divides by the unit-hours in the window, so a
 bigger world is not a busier one. A world with under about a minute of watched
 unit-time shows `-` for a rate rather than a noisy one. Like every dashboard
 panel, the window is what this page has watched. A unit with no `world` is in
-`lab`, and a world or task type outside the closed lists (a slug shape for the
+`crew-lab`, and a world or task type outside the closed lists (a slug shape for the
 world, the crew's task templates) is shown as `other`. The panel shows loading
 (no snapshot yet), empty and error states in the kit's wording, and a live
 region announces the unit counts and where each world's done rate sits, never
@@ -1030,7 +1066,7 @@ distance and items crafted are not measured yet.
 Label values are closed sets, never a raw string a unit sent:
 
 - `unit`: the roster. Events from any other id are dropped.
-- `world`: the roster's world slugs (`lab` unless a unit says otherwise). It comes from the unit's roster entry, never from the unit's own report. A unit is in one world, so the label does not multiply any series that already carries `unit`.
+- `world`: the roster's world slugs (`crew-lab` unless a unit says otherwise). It comes from the unit's roster entry, never from the unit's own report. A unit is in one world, so the label does not multiply any series that already carries `unit`.
 - `class`: `wood`, `stone`, `ore`, `dirt`, `crop`, `food`, `other` (see [Gathered items](#gathered-items)).
 - `dim`: `nether`, `end` or `other`, from the unit's dimension id; ids other than 0, 1 and 2 are `other`.
 - `state`: `working`, `idle`, `stuck`, `dead`, `offline`. Offline wins, then dead, then stuck, then working, else idle.

@@ -94,7 +94,7 @@ type body struct {
 // Handler serves the unit detail route. saves may be nil, which answers
 // every unit's save with state "off" rather than refusing: the view still
 // shows what the live poll holds.
-func Handler(units roster.Roster, live func(string) (telemetry.Live, bool), saves Source, g Gate) http.Handler {
+func Handler(units roster.View, live func(string) (telemetry.Live, bool), saves Source, g Gate) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// ServeMux would answer an unclean path with a redirect; refuse
 		// it, as the unit proxy does, so no spelling of a path becomes a

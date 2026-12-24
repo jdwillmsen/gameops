@@ -166,13 +166,13 @@ func TestParseDefaultsAUnitsWorldToTheLab(t *testing.T) {
 			t.Errorf("%s world = %q, want %q", id, u.World, want)
 		}
 	}
-	if got := r.Worlds(); len(got) != 2 || got[0] != "lab" || got[1] != "fwb" {
-		t.Errorf("Worlds = %v, want [lab fwb] in first-seen order", got)
+	if got := r.Worlds(); len(got) != 2 || got[0] != DefaultWorld || got[1] != "fwb" {
+		t.Errorf("Worlds = %v, want [crew-lab fwb] in first-seen order", got)
 	}
 }
 
 func TestParseRejectsAWorldThatIsNotASlug(t *testing.T) {
-	for _, bad := range []string{"Lab", "1lab", "la b", `la"b`, "lab\n", "a-very-long-world-name", "é"} {
+	for _, bad := range []string{"Lab", "1lab", "la b", `la"b`, "lab\n", "a-very-much-too-long-world-name", "é"} {
 		raw := fmt.Sprintf(`[{"id":"crew-01","name":"A","url":"http://h:1","world":%q}]`, bad)
 		if _, err := Parse(raw); err == nil {
 			t.Errorf("world %q was accepted", bad)

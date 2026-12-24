@@ -762,9 +762,9 @@ func TestGatheringBecomesPerClassCountsAndAYieldHeatCellOnlyWhileGatheringInTheO
 
 	body := scrape(t, fleet)
 	for _, want := range []string{
-		`crew_fleet_gathered_items_total{class="wood",unit="crew-01",world="lab"} 4`,
-		`crew_fleet_gathered_items_total{class="stone",unit="crew-01",world="lab"} 1`,
-		`crew_fleet_gathered_items_total{class="wood",unit="crew-02",world="lab"} 0`,
+		`crew_fleet_gathered_items_total{class="wood",unit="crew-01",world="crew-lab"} 4`,
+		`crew_fleet_gathered_items_total{class="stone",unit="crew-01",world="crew-lab"} 1`,
+		`crew_fleet_gathered_items_total{class="wood",unit="crew-02",world="crew-lab"} 0`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("metrics lack %q", want)
