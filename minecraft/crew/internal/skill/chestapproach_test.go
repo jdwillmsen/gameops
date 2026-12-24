@@ -119,6 +119,49 @@ func TestDepositGivesUpOnAChestItCannotGetTo(t *testing.T) {
 	}
 }
 
+// unloadedRoundChest takes every cell near the chest but its own out of the
+// world, as when only the chest's chunk has arrived, and returns a restore.
+func unloadedRoundChest(w simWorld) func() {
+	held := simWorld{}
+	for p, name := range w {
+		if p != chestPos && max(p.X()-chestPos.X(), chestPos.X()-p.X()) <= 3 && max(p.Z()-chestPos.Z(), chestPos.Z()-p.Z()) <= 3 {
+			held[p] = name
+			delete(w, p)
+		}
+	}
+	return func() {
+		for p, name := range held {
+			w[p] = name
+		}
+	}
+}
+
+func TestWithdrawWaitsForTheGroundRoundTheChestToLoad(t *testing.T) {
+	r, w := walledRig(t, true)
+	load := unloadedRoundChest(w)
+	r.onTick = func() {
+		if r.ticks == 70 {
+			load()
+		}
+	}
+	st, err := r.run(newWithdraw(t, r, w), 4000)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+}
+
+func TestWithdrawGivesUpWhenTheGroundRoundTheChestNeverLoads(t *testing.T) {
+	r, w := walledRig(t, true)
+	unloadedRoundChest(w)
+	st, err := r.run(newWithdraw(t, r, w), 4000)
+	if st != Failed || err == nil || !strings.Contains(err.Error(), "no standing spot") {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if r.ticks < chestRetries*chestRetryTicks || r.ticks > chestRetries*(chestRetryTicks+5)+200 {
+		t.Errorf("gave up after %d ticks, want a bounded wait", r.ticks)
+	}
+}
+
 // A unit that cannot send is a dead connection, not an unreachable chest.
 func TestWithdrawDoesNotRetryAWriteFailure(t *testing.T) {
 	r, w := walledRig(t, true)
@@ -130,3 +173,17 @@ func TestWithdrawDoesNotRetryAWriteFailure(t *testing.T) {
 }
 
 var _ = protocol.BlockPos{}
+
+func TestInspectWaitsForTheGroundRoundTheChestToLoad(t *testing.T) {
+	r, w := walledRig(t, true)
+	load := unloadedRoundChest(w)
+	r.onTick = func() {
+		if r.ticks == 70 {
+			load()
+		}
+	}
+	st, err := r.run(NewInspect(w, r.self, chestPos), 4000)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+}
