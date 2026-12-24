@@ -7,6 +7,7 @@ import (
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 )
 
@@ -153,6 +154,11 @@ func (f *furnaceSim) request(req protocol.ItemStackRequest) {
 			return
 		case src.id != v.Source.StackNetworkID || src.count < n:
 			f.reply(req.RequestID, 49)
+			return
+		case dstIdx == 1 && f.burn > 0:
+			// The real server: a lit furnace has burnt the stack the unit
+			// quotes before the unit hears of it.
+			f.reply(req.RequestID, 50)
 			return
 		case dst.count > 0 && dst.item != src.item:
 			f.reply(req.RequestID, 1)
@@ -619,5 +625,102 @@ func TestSmeltWithKeptSticksReadyNamesNoFuel(t *testing.T) {
 	}
 	if err := s.Ready(r.self()); err == nil || err.Error() != "no fuel in inventory" {
 		t.Errorf("Ready = %v, want no fuel in inventory", err)
+	}
+}
+
+func TestSmeltLoadsFromSplitStacks(t *testing.T) {
+	r, w, _ := smeltRig(t)
+	r.give(0, idRawIron, 8)
+	r.give(1, idRawIron, 8)
+	r.give(2, idCoal, 1)
+	r.give(3, idCoal, 1)
+	st, err := r.run(newSmelt(t, w, r, "raw_iron", 16, nil), 8000)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if got := r.have("iron_ingot"); got != 16 {
+		t.Errorf("iron ingots = %d, want 16", got)
+	}
+}
+
+// interruptWhen steps the smelt until cond holds, stops it as a fight would, lets
+// the furnace burn for idle ticks and resumes.
+func interruptWhen(t *testing.T, r *rig, s Skill, cond func() bool, idle int) {
+	t.Helper()
+	for i := 0; !cond(); i++ {
+		if i > 2000 {
+			t.Fatal("never reached the interrupt point")
+		}
+		if st, err := s.Step(t.Context(), r); st != Running {
+			t.Fatalf("status %v, err %v", st, err)
+		}
+	}
+	s.(Stopper).Stop(r)
+	for range idle {
+		if err := r.Tick(act.Input{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.(Resumer).Resume()
+}
+
+func TestSmeltResumesPartWayThroughSplitFuel(t *testing.T) {
+	r, w, _ := smeltRig(t)
+	r.give(0, idRawIron, 16)
+	r.give(1, idCoal, 1)
+	r.give(2, idCoal, 1)
+	s := newSmelt(t, w, r, "raw_iron", 16, nil)
+	interruptWhen(t, r, s, func() bool { return r.have("coal") == 1 }, 20)
+	st, err := r.run(s, 8000)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if got := r.have("iron_ingot"); got != 16 {
+		t.Errorf("iron ingots = %d, want 16", got)
+	}
+}
+
+func TestSmeltResumeDoesNotReloadWhatAlreadyCooked(t *testing.T) {
+	r, w, f := smeltRig(t)
+	r.give(0, idRawIron, 16)
+	r.give(1, idCoal, 2)
+	s := newSmelt(t, w, r, "raw_iron", 8, nil)
+	interruptWhen(t, r, s, func() bool { return f.burn > 0 && s.(*Smelt).phase == smLoad }, 3*cookTicks)
+	if f.cooked == 0 {
+		t.Fatal("nothing cooked while the unit was away")
+	}
+	st, err := r.run(s, 8000)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if got := r.have("raw_iron"); got != 8 {
+		t.Errorf("raw iron left = %d, want 8: only the 8 asked for go in", got)
+	}
+}
+
+func TestSmeltResumedBeforeItStartedStillPlacesTheFurnace(t *testing.T) {
+	r, w, _ := smeltRig(t)
+	w[furnacePos] = "air"
+	r.give(0, idRawIron, 1)
+	r.give(1, idCoal, 1)
+	r.give(2, idFurnaceItem, 1)
+	extraBlocks["furnace"] = idFurnaceItem
+	defer delete(extraBlocks, "furnace")
+	s := newSmelt(t, w, r, "raw_iron", 1, nil)
+	s.(Resumer).Resume()
+	st, err := r.run(s, 4000)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+}
+
+func TestFuelForSkipsMoreThanTheSlotHolds(t *testing.T) {
+	var s belief.Snapshot
+	s.Inventory = []belief.Item{
+		{Slot: 0, Name: "stick", Count: 64},
+		{Slot: 1, Name: "stick", Count: 64},
+	}
+	if name, n, ok := FuelFor(s, "raw_iron", 64); ok {
+		t.Errorf("FuelFor = %d %s, want none: the fuel slot holds 64", n, name)
 	}
 }
