@@ -43,6 +43,18 @@ used = {int(n) for n in re.findall(r"pen: (\d+)", waves)}
 have = {p["id"] for p in layout["pens"]}
 assert used - {0} <= have, f"default wave book uses pens the layout lacks: {sorted(used - {0} - have)}"
 
+# a repair can only hold a floor whose support the plan also states
+top = {}
+for line in open(f"{work}/build.cmds"):
+    m = pat.match(line)
+    x0, y0, z0, x1, y1, z1 = map(int, m.groups()[:6])
+    for x in range(x0, x1 + 1):
+        for y in range(max(y0, 62), min(y1, 63) + 1):
+            for z in range(z0, z1 + 1):
+                top[x, y, z] = m.group(7)
+loose = [k for k, b in top.items() if k[1] == 63 and b in ("sand", "red_sand") and top.get((k[0], 62, k[2])) is None]
+assert not loose, f"{len(loose)} floor sand cells rest on nothing the plan states, first {loose[0]}"
+
 areas = [l.split() for l in open(f"{work}/plan.txt") if l.startswith("# area")]
 assert len(areas) == 4
 for _, _, x0, z0, x1, z1 in areas:

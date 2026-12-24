@@ -150,6 +150,9 @@ def surface():
     ground = REL == -1
     # sand floor with rings and a medallion
     arena = ground & (dd < 0)
+    # Sand falls, so what holds it up is part of the plan: without it a repair
+    # cannot fill a crater, only drop sand into it.
+    put((REL >= -3) & (REL <= -2) & (dd < 0), DIRT)
     put(arena, SAND)
     put(arena & (dd >= -1.5), SMOOTH)
     for a, b, m in ((-10.5, -9.5, RSAND), (-18.5, -17.5, RSAND), (-26.5, -25.5, SMOOTH), (-34.5, -33.5, RSAND)):
