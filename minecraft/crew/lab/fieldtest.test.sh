@@ -71,8 +71,8 @@ code=0; "$script" --reset moon --confirm-overwrite k8s:x >/dev/null 2>&1 || code
 code=0; "$script" k8s:x '*' 0 >/dev/null 2>&1 || code=$?
 ((code == 2)) || fail "zero timeout exits $code, want 2"
 [[ $("$script" --list 'pad-1*') == "pad-13" ]] || fail "--list glob"
-# A whole run against stand-ins for kubectl and curl: two idle units, one of them
-# standing outside the lab square. The case must go to the other one.
+# A whole run against stand-ins for kubectl and curl: a warrior, a unit
+# standing outside the lab square and one inside it, which must get the case.
 stub=$(mktemp -d)
 trap 'rm -rf "$stub"' EXIT
 cat >"$stub/kubectl" <<'STUB'
@@ -83,15 +83,17 @@ case "$*" in
   *"get pod "*) echo server ;;
   *"get deploy"*)
     printf '{"items":['
-    for u in 1 2; do
-      printf '{"metadata":{"name":"crew-0%s"},"spec":{"template":{"spec":{"containers":[{"env":[{"name":"MC_USERNAME","value":"U%s"}]}]}}}}' "$u" "$u"
-      [[ $u == 1 ]] && printf ,
+    for u in 1 2 3; do
+      role=miner
+      [[ $u == 1 ]] && role=warrior
+      printf '{"metadata":{"name":"crew-0%s"},"spec":{"template":{"spec":{"containers":[{"env":[{"name":"MC_USERNAME","value":"U%s"},{"name":"CREW_UNIT_ROLE","value":"%s"}]}]}}}}' "$u" "$u" "$role"
+      [[ $u == 3 ]] || printf ,
     done
     echo ']}' ;;
   *port-forward*) exec sleep 60 ;;
   *send-command*) a="$*"; echo "${a##*name=}" >"$STUB/asked" ;;
   *logs*)
-    z=0; [[ $(<"$STUB/asked") == U1* ]] && z=-750
+    z=0; [[ $(<"$STUB/asked") == U2* ]] && z=-750
     printf 'Target data: [\n{"position":{"x":-277,"y":65.62,"z":%s}}\n]\n' "$([[ $z == 0 ]] && echo -437 || echo $z)" ;;
 esac
 STUB
@@ -107,7 +109,8 @@ esac
 STUB
 chmod +x "$stub/kubectl" "$stub/curl"
 out=$(STUB=$stub PATH="$stub:$PATH" "$script" k8s:x pad-13 5 2>&1) || true
-grep -q 'crew-01 stands outside the lab square' <<<"$out" || fail "a unit outside the lab was kept: $out"
-grep -q '^pad-13 crew-02 ' <<<"$out" || fail "the case did not move to the other unit: $out"
+grep -q 'crew-02 stands outside the lab square' <<<"$out" || fail "a unit outside the lab was kept: $out"
+grep -q '^pad-13 crew-03 ' <<<"$out" || fail "the case did not move to the other unit: $out"
+grep -q 'crew-01' <<<"$out" && fail "a warrior was used: $out"
 
 echo ok

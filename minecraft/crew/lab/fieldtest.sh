@@ -16,6 +16,8 @@
 # selected case passed, 1 otherwise, 2 for bad arguments. Reasons contain no
 # spaces.
 #
+# Warriors are left out unless --units names them: one breaks off a task to
+# fight, so its result says nothing about the field.
 # Only idle units are used (nothing queued or running, and nobody else has
 # touched them for FIELDTEST_QUIET_S seconds, default 120), one case at a time per
 # unit; a unit that turns out busy is dropped and its case goes to another.
@@ -443,13 +445,18 @@ fi
 # crew-NN deployments and the in-game name each logs in as.
 mapfile -t found < <(kubectl -n "$ns" get deploy -o json | jq -r '
   .items[] | select(.metadata.name | test("^crew-[0-9]+$"))
-  | [.metadata.name, (.spec.template.spec.containers[0].env // [] | map(select(.name == "MC_USERNAME") | .value) | first // "")]
+  | (.spec.template.spec.containers[0].env // [] | map({(.name): (.value // "")}) | add // {}) as $e
+  | [.metadata.name, $e.MC_USERNAME // "", $e.CREW_UNIT_ROLE // ""]
   | @tsv')
 candidates=()
 for line in "${found[@]}"; do
-  IFS=$'\t' read -r unit uname <<<"$line"
+  IFS=$'\t' read -r unit uname role <<<"$line"
   [[ -n $uname ]] || continue
-  if [[ -n $only_units && ,$only_units, != *,"$unit",* ]]; then continue; fi
+  if [[ -n $only_units ]]; then
+    [[ ,$only_units, == *,"$unit",* ]] || continue
+  elif [[ $role == warrior ]]; then
+    continue
+  fi
   name_of[$unit]=$uname
   candidates+=("$unit")
 done
