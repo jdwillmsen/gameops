@@ -252,6 +252,7 @@ func (a *Auth) registerFinish(w http.ResponseWriter, r *http.Request) {
 	// The invite is spent before the passkey is stored, atomically, so two
 	// ceremonies on one code cannot both enrol; it is given back if the
 	// passkey then cannot be stored.
+	invitedBy := a.invites.issuedBy(op.ID, cer.invite)
 	spent, err := a.invites.Spend(op.ID, cer.invite)
 	if err != nil {
 		a.event("enrol_failed", logging.Fields{"operator": op.ID, "stage": "invite_store"})
@@ -264,7 +265,7 @@ func (a *Auth) registerFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	k := Passkey{
-		ID: cred.ID, PublicKey: cred.PublicKey, UserHandle: cer.session.UserID, Operator: op.ID,
+		InvitedBy: invitedBy, ID: cred.ID, PublicKey: cred.PublicKey, UserHandle: cer.session.UserID, Operator: op.ID,
 		SignCount: cred.Authenticator.SignCount, BackupEligible: cred.Flags.BackupEligible, BackupState: cred.Flags.BackupState,
 	}
 	if err := a.keys.Add(k); err != nil {
@@ -281,7 +282,11 @@ func (a *Auth) registerFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.issue(w, op.ID, KeyOf(k.ID))
-	a.event("operator_enrolled", logging.Fields{"operator": op.ID})
+	enrolled := logging.Fields{"operator": op.ID, "key": KeyOf(k.ID)}
+	if invitedBy != "" {
+		enrolled["invitedBy"] = invitedBy
+	}
+	a.event("operator_enrolled", enrolled)
 	writeJSON(w, http.StatusOK, map[string]Operator{"operator": op})
 }
 

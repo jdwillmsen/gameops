@@ -55,6 +55,8 @@ type Auth struct {
 	xbox    *xboxLogin
 	revoked *revocations
 
+	issueLimit *bucket
+
 	cmu sync.Mutex
 	cer map[string]*ceremony
 }
@@ -105,9 +107,7 @@ func New(cfg Config) (*Auth, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := invites.loadIssued(filepath.Join(dir, "invites-issued.json")); err != nil {
-		return nil, err
-	}
+	invites.loadIssued(filepath.Join(dir, "invites-issued.json"), cfg.Log)
 	wa, err := webauthn.New(&webauthn.Config{RPID: u.Host, RPDisplayName: "Crew console", RPOrigins: []string{cfg.Origin}})
 	if err != nil {
 		return nil, err
@@ -117,7 +117,8 @@ func New(cfg Config) (*Auth, error) {
 		return nil, err
 	}
 	a := &Auth{enabled: true, origin: cfg.Origin, rpID: u.Host, ops: ops, key: key, keys: keys, invites: invites, wa: wa,
-		now: now, log: cfg.Log, reports: &reportLimit{now: now}, xbox: login, revoked: loadRevocations(filepath.Join(dir, "signed-out.json"), now, cfg.Log), cer: map[string]*ceremony{}}
+		now: now, log: cfg.Log, reports: &reportLimit{now: now}, xbox: login, revoked: loadRevocations(filepath.Join(dir, "signed-out.json"), now, cfg.Log), cer: map[string]*ceremony{},
+		issueLimit: &bucket{burst: issueBurst, refill: issueRefill}}
 	invites.stands = a.inviteStands
 	return a, nil
 }
@@ -264,6 +265,9 @@ func (a *Auth) logout(w http.ResponseWriter, r *http.Request) {
 		// Every renewed copy of this sign-in carries a later Exp, so the
 		// revocation must last to the sign-in's absolute limit.
 		a.revoked.add(s.Sid, time.Unix(s.started(), 0).Add(sessionMax).Unix())
+		if err := a.invites.Withdraw(s.Key); err != nil {
+			a.event("invite_withdraw_failed", logging.Fields{"operator": s.Op})
+		}
 	}
 	clearCookie(w, SessionCookie)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})

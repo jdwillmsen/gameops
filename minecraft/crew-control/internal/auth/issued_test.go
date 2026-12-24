@@ -144,3 +144,51 @@ func TestNobodyIsInvitedIntoAnXboxAccount(t *testing.T) {
 	refusedWith(t, http.StatusForbidden, codeInviteForbidden, rec.Code, rec.Body.String())
 	makeInvite(t, c, "owner")
 }
+
+func TestInvitesAreRateLimited(t *testing.T) {
+	e := newEnv(t)
+	c, _ := enrolled(t, e, "owner", "owner-code-0001")
+	for range issueBurst {
+		makeInvite(t, c, "owner")
+	}
+	rec := c.post("/auth/invites", map[string]string{"operator": "owner"})
+	refusedWith(t, http.StatusTooManyRequests, "slow_down", rec.Code, rec.Body.String())
+	e.clk.advance(issueRefill)
+	makeInvite(t, c, "owner")
+}
+
+func TestAnUnreadableIssuedFileDoesNotStopTheConsole(t *testing.T) {
+	e := newEnv(t)
+	if err := os.WriteFile(filepath.Join(e.data, "invites-issued.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.build(opJSON)
+	c, _ := enrolled(t, e, "owner", "owner-code-0001")
+	mustOK(t, e.client().enrol(newSoftKey(t), "owner", makeInvite(t, c, "owner")), "enrol")
+}
+
+func TestSigningOutWithdrawsUnusedInvites(t *testing.T) {
+	e := newEnv(t)
+	c, _ := enrolled(t, e, "owner", "owner-code-0001")
+	code := makeInvite(t, c, "owner")
+	mustOK(t, c.post("/auth/logout", map[string]string{}), "sign out")
+	rec := e.client().enrol(newSoftKey(t), "owner", code)
+	refusedWith(t, http.StatusForbidden, codeInviteRefused, rec.Code, rec.Body.String())
+}
+
+func TestPasskeysRecordWhichOneInvitedThem(t *testing.T) {
+	e := newEnv(t)
+	c, _ := enrolled(t, e, "owner", "owner-code-0001")
+	mustOK(t, e.client().enrol(newSoftKey(t), "owner", makeInvite(t, c, "owner")), "second device")
+	raw, err := os.ReadFile(filepath.Join(e.data, "passkeys.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list []Passkey
+	if err := json.Unmarshal(raw, &list); err != nil || len(list) != 2 {
+		t.Fatalf("passkeys.json: %v %s", err, raw)
+	}
+	if list[0].InvitedBy != "" || list[0].Name != KeyOf(list[0].ID) || list[1].InvitedBy != list[0].Name {
+		t.Fatalf("the second should name the first: %s", raw)
+	}
+}

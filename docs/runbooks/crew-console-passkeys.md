@@ -18,7 +18,10 @@ device, or send it to that person only.
   else only while they hold no passkey and have no Xbox account listed.
 - The person must already be listed in `CREW_OPERATORS`. Adding an operator is
   a deployment change.
-- Removing the passkey that made an invite withdraws the invite.
+- Signing out, or removing the passkey that made it, withdraws an invite that
+  has not been used.
+- Xbox sign-in being switched off hides which operators use it: while it is
+  off, an operator who only ever used Xbox counts as having no way in.
 
 ## The first passkey
 
@@ -28,8 +31,8 @@ operator's code from the invites Secret, in their own terminal:
 
 ## Lost passkey
 
-1. **You still have another device that is signed in.** Make an invite for
-   yourself and enrol the new device.
+1. **You have another device with a passkey.** Sign out and in again on it,
+   make an invite for yourself and enrol the new device.
 2. **You do not, and you have not used your Secret code.** The owner prints it
    with `~/crew-invite-link.sh`.
 3. **Otherwise** the owner removes your old entries (next section), after which
@@ -39,12 +42,27 @@ operator's code from the invites Secret, in their own terminal:
 
 ## Remove a lost or stolen passkey
 
-Its sessions end at the next request, and so do invites it made. In the
-crew-control pod, `passkeys.json` in `DATA_DIR` (`/data`) holds one entry per
-passkey with `operator`, `created` and `lastUsed`. Delete the lost one and
-keep the file valid JSON: if it stops parsing, everyone is signed out and
-nobody can enrol until it is fixed. An operator holds at most five.
+In the crew-control pod, `passkeys.json` in `DATA_DIR` (`/data`) holds one
+entry per passkey with `operator`, `created` and `lastUsed`. A removed entry's
+sessions end at the next request. Keep the file valid JSON: if it stops
+parsing, everyone is signed out and nobody can enrol until it is fixed. An
+operator holds at most five.
 
-The log events `invite_issued` (`operator` made it, `for` whom) and
-`operator_enrolled` show who was let in. An invite or enrolment
-you do not recognise means a passkey to remove.
+**Removing one entry is not enough after a theft, or when removing an
+operator.** A passkey can invite more passkeys, and removing it does not
+remove those already enrolled. Whoever held it may have others that stay
+signed in.
+
+Each entry has a `name`, and one enrolled from an invite made in the console
+has `invitedBy`, the name of the passkey that made it.
+
+1. Note the `name` of the lost entry and delete it.
+2. Delete every entry whose `invitedBy` is that name, whichever operator it is
+   for, then every entry invited by those, until none is left. Keep one only if
+   its holder recognises it.
+3. When removing an operator, take them out of `CREW_OPERATORS`, then do
+   steps 1 and 2 for each of their entries.
+
+The log events `invite_issued` and `operator_enrolled` carry the same names.
+An entry without `invitedBy` came from the invites Secret, or was made before
+names were recorded.

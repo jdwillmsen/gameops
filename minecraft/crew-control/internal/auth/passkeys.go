@@ -25,15 +25,19 @@ var (
 )
 
 type Passkey struct {
-	ID             []byte    `json:"id"`
-	PublicKey      []byte    `json:"publicKey"`
-	UserHandle     []byte    `json:"userHandle"`
-	Operator       string    `json:"operator"`
-	SignCount      uint32    `json:"signCount"`
-	BackupEligible bool      `json:"backupEligible"`
-	BackupState    bool      `json:"backupState"`
-	Created        time.Time `json:"created"`
-	LastUsed       time.Time `json:"lastUsed"`
+	ID             []byte `json:"id"`
+	PublicKey      []byte `json:"publicKey"`
+	UserHandle     []byte `json:"userHandle"`
+	Operator       string `json:"operator"`
+	SignCount      uint32 `json:"signCount"`
+	BackupEligible bool   `json:"backupEligible"`
+	BackupState    bool   `json:"backupState"`
+	// Name and InvitedBy let whoever edits the file follow a stolen passkey to
+	// the ones enrolled from its invites.
+	Name      string    `json:"name"`
+	InvitedBy string    `json:"invitedBy,omitempty"`
+	Created   time.Time `json:"created"`
+	LastUsed  time.Time `json:"lastUsed"`
 }
 
 // KeyOf names a credential in a session without carrying its id.
@@ -237,7 +241,9 @@ func (p *Passkeys) Use(id []byte, signCount uint32, backupEligible, backupState 
 func (p *Passkeys) save() error {
 	list := make([]Passkey, 0, len(p.byKey))
 	for _, k := range p.byKey {
-		list = append(list, *k)
+		entry := *k
+		entry.Name = KeyOf(entry.ID)
+		list = append(list, entry)
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].Created.Before(list[j].Created) })
 	raw, err := json.Marshal(list)

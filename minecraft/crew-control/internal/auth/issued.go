@@ -18,6 +18,9 @@ const (
 	// A session lasts for days, and an invite turns it into a passkey that
 	// outlives it, so only someone who has just signed in may make one.
 	issueFreshFor = 10 * time.Minute
+	// Each invite costs a synced write, and nobody needs many.
+	issueBurst  = 5
+	issueRefill = time.Minute
 )
 
 const (
@@ -36,16 +39,23 @@ type issued struct {
 	ByKey string `json:"byKey"`
 }
 
-func (iv *Invites) loadIssued(path string) error {
+// loadIssued starts empty when the file is missing or unreadable: refusing to
+// start would take the console down over invites that last an hour.
+func (iv *Invites) loadIssued(path string, log *logging.Logger) {
 	iv.issuedPath, iv.issued = path, map[string]issued{}
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		return
+	}
+	if err == nil {
+		err = json.Unmarshal(raw, &iv.issued)
 	}
 	if err != nil {
-		return err
+		iv.issued = map[string]issued{}
+		if log != nil {
+			log.Warn("invites_issued_unreadable", logging.Fields{"error": err.Error()})
+		}
 	}
-	return json.Unmarshal(raw, &iv.issued)
 }
 
 // issuedMatches reports whether code is the unexpired invite made for op by
@@ -61,6 +71,37 @@ func (iv *Invites) issuedMatches(op, code string) bool {
 		return false
 	}
 	return iv.stands != nil && iv.stands(op, in)
+}
+
+// issuedBy is the passkey that made code, if it is an issued invite for op.
+func (iv *Invites) issuedBy(op, code string) string {
+	iv.mu.Lock()
+	defer iv.mu.Unlock()
+	if !iv.issuedMatches(op, code) {
+		return ""
+	}
+	return iv.issued[op].ByKey
+}
+
+// Withdraw ends the unused invites made with a passkey.
+func (iv *Invites) Withdraw(byKey string) error {
+	iv.mu.Lock()
+	defer iv.mu.Unlock()
+	found := false
+	for op, in := range iv.issued {
+		if in.ByKey == byKey {
+			delete(iv.issued, op)
+			found = true
+		}
+	}
+	if !found {
+		return nil
+	}
+	raw, err := json.Marshal(iv.issued)
+	if err != nil {
+		return err
+	}
+	return writeAtomic(iv.issuedPath, raw)
 }
 
 // Issue makes a fresh invite for op, replacing any earlier one made for them.
@@ -165,12 +206,16 @@ func (a *Auth) createInvite(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, "passkey_limit")
 		return
 	}
+	if !a.issueLimit.Allow(a.now()) {
+		fail(w, http.StatusTooManyRequests, "slow_down")
+		return
+	}
 	invite, expires, err := a.invites.Issue(op.ID, s.Op, s.Key)
 	if err != nil {
 		a.event("invite_issue_failed", logging.Fields{"operator": s.Op})
 		fail(w, http.StatusInternalServerError, "internal")
 		return
 	}
-	a.event("invite_issued", logging.Fields{"operator": s.Op, "for": op.ID})
+	a.event("invite_issued", logging.Fields{"operator": s.Op, "key": s.Key, "for": op.ID})
 	writeJSON(w, http.StatusOK, map[string]any{"operator": op.ID, "invite": invite, "expires": expires.Unix()})
 }
