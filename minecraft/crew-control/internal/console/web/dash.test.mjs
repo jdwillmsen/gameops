@@ -1,12 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  addPanel, removePanel, movePanel, resizePanel, normalizeLayout, snapWidth, snapRows, stepWidth,
+  addPanel, removePanel, movePanel, resizePanel, normalizeLayout, snapWidth, snapRows, stepWidth, editEscape,
   loadStore, persist, saveNamed, deleteNamed, cleanName, STORE_KEY, MAX_PANELS, MAX_SAVED, WIDTHS,
 } from './dash.js';
 
 const known = new Set(['a', 'b', 'c']);
 const L = (...types) => ({ panels: types.map((type, i) => ({ id: `p${i + 1}`, type, w: 4, h: 2 })) });
+
+test('edit Escape resets chart zoom before leaving edit mode', () => {
+  const calls = [];
+  assert.equal(editEscape(true, () => calls.push('reset'), () => calls.push('leave')), true);
+  assert.deepEqual(calls, ['reset']);
+  assert.equal(editEscape(false, () => calls.push('reset'), () => calls.push('leave')), true);
+  assert.deepEqual(calls, ['reset', 'leave']);
+});
 
 test('snapWidth lands on the grid', () => {
   assert.equal(snapWidth(5), 4);

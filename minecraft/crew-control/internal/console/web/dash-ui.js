@@ -5,7 +5,7 @@ import { h } from './kit/dom.js';
 // or not the screen is open, so the windows are full when it is first shown.
 import { createDashData, pickUnits } from './dash-data.js';
 import { PANELS, PANEL_TYPES, defaultLayout } from './dash-panels.js';
-import { addPanel, removePanel, movePanel, resizePanel, stepWidth, snapRows, MAX_ROWS, MAX_PANELS, MAX_SAVED, NAME_MAX, loadStore, persist, saveNamed, deleteNamed, normalizeLayout } from './dash.js';
+import { addPanel, removePanel, movePanel, resizePanel, stepWidth, snapRows, editEscape, MAX_ROWS, MAX_PANELS, MAX_SAVED, NAME_MAX, loadStore, persist, saveNamed, deleteNamed, normalizeLayout } from './dash.js';
 
 const MIN = 60_000;
 const WINDOWS = [
@@ -342,9 +342,11 @@ export function initDashboard(host = {}) {
     },
     key(ev) {
       if (mounted && editing && ev.key === 'Escape') {
-        setEditing(false);
-        editBtn.focus();
-        return true;
+        const zoomed = [...cells.values()].find(c => c.inst.zoomed?.());
+        return editEscape(!!zoomed, () => zoomed.inst.key(ev), () => {
+          setEditing(false);
+          editBtn.focus();
+        });
       }
       return false;
     },

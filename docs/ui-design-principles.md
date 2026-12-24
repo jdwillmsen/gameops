@@ -85,7 +85,7 @@ Headless Chrome against a local crew-control with mock units: a Tab walk of the 
 
 | Item | Result |
 |---|---|
-| Tab order, traps, focus return | Fixed: camera frames on the wall and the pinned tile are out of the Tab order, closing Alerts with its close button, or Jobs or Squads with Escape, returns focus to the toggle, and the focused camera shows a ring. Two gaps open, below |
+| Tab order, traps, focus return | Fixed: camera frames on the wall and the pinned tile are out of the Tab order, closing Alerts with its close button or Jobs or Squads with Escape, Shift-J or Shift-S returns focus to the toggle when focus was inside, and the focused camera shows a ring |
 | Real controls | Fixed: an event feed row was clickable only; its unit name is now a button |
 | Names | Fixed: charts, sparklines and the radar had none |
 | `aria-sort`, `aria-pressed` | No gap |
@@ -94,13 +94,10 @@ Headless Chrome against a local crew-control with mock units: a Tab walk of the 
 | Contrast | Fixed: job graph chips, dashboard table heads and empty notes, and the fleet table's unit column |
 | Live updates | No gap; the states were unified in #444 |
 | Letter keys | *Read*: `onKey` returns early while typing or with a modifier held |
-| Reduced motion | *Read*: chart transitions stop on `prefers-reduced-motion`. Replay moves its dots only after Play is pressed, and does not check the setting |
+| Reduced motion | Fixed: chart transitions stop on `prefers-reduced-motion`; Replay advances between recorded positions without interpolating while the setting is enabled, including when it changes during playback |
 
 Open:
 
-- Shift-J and Shift-S close Jobs and Squads without returning focus when it was inside the panel.
-- Escape in a text field or select inside Jobs or Squads does not close the panel, because `onKey` returns early while typing.
-- In dashboard edit mode, one Escape both resets a zoomed line chart and leaves edit mode.
 - Not walked: the sign-in page (`signin.html`), and what was added after the audit: the custom theme and the farm form.
 
 ## Shared kit

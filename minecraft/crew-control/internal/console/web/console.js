@@ -1,7 +1,7 @@
 import { h } from '/static/kit/dom.js';
 import { initOps } from '/static/ops.js';
 import { initSquads } from '/static/squad.js';
-import { panelToClose } from '/static/panels.js';
+import { closePanel as closeOpenPanel } from '/static/panels.js';
 import { ringFrame } from '/static/frame-ring.js';
 import { initAlerts } from '/static/alerts-ui.js';
 import { initOverview } from '/static/overview-ui.js';
@@ -259,10 +259,9 @@ for (const [view, ui] of [['jobs', () => jobGraph], ['ledger', () => ledgerGraph
 
 function onKey(ev) {
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') { ops.key(ev); return; }
+  if (ev.key === 'Escape' && !ev.ctrlKey && !ev.metaKey && !ev.altKey && closePanel(ev, true)) return;
   if (isTyping(ev.target)) return;
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
-  // A panel the keyboard is in closes before the view behind it reacts.
-  if (ev.key === 'Escape' && closePanel(ev, true)) return;
   if (overview.key(ev) || dash.key(ev) || replay.key(ev)) return;
   // 1-9 and 0 reach the first ten units; [ and ] step through all of them.
   if (/^[0-9]$/.test(ev.key)) pickUnit(order[(Number(ev.key) + 9) % 10]);
@@ -282,8 +281,14 @@ function onKey(ev) {
   else if (ev.key === 'h') toggleHeat();
   else if (ev.key === 'y') toggleReplay();
   // Shift+J, because plain j and k step through units.
-  else if (ev.key === 'J' && operator) setJobsOpen(!jobsOpen);
-  else if (ev.key === 'S') setSquadOpen(!squadOpen);
+  else if (ev.key === 'J' && operator) {
+    if (jobsOpen) closePanel(ev, false, 'jobs');
+    else setJobsOpen(true);
+  }
+  else if (ev.key === 'S') {
+    if (squadOpen) closePanel(ev, false, 'squads');
+    else setSquadOpen(true);
+  }
   else if (ev.key === 'A') alertsUI.toggle();
   else if (ev.key === 'D') director.toggle();
   else if (ev.key === 'Escape' && viewEscapes.handle(ev)) return;
@@ -779,16 +784,11 @@ $('squad-toggle').addEventListener('click', () => setSquadOpen(!squadOpen));
 
 // An open overlay keeps Escape for itself.
 function closePanel(ev, insideOnly) {
-  if (document.getElementById('overlay') || ev.defaultPrevented) return false;
-  const panel = panelToClose([
-    { el: $('jobs'), toggle: $('jobs-toggle'), close: () => setJobsOpen(false) },
-    { el: $('squad'), toggle: $('squad-toggle'), close: () => setSquadOpen(false) },
-  ], ev.target, insideOnly);
-  if (!panel) return false;
-  const held = panel.el.contains(document.activeElement);
-  panel.close();
-  if (held) panel.toggle.focus();
-  return true;
+  if (document.getElementById('overlay')) return false;
+  return closeOpenPanel(ev, [
+    { id: 'jobs', el: $('jobs'), toggle: $('jobs-toggle'), close: () => setJobsOpen(false) },
+    { id: 'squads', el: $('squad'), toggle: $('squad-toggle'), close: () => setSquadOpen(false) },
+  ], document.activeElement, insideOnly);
 }
 
 // ---- jobs and places ----
