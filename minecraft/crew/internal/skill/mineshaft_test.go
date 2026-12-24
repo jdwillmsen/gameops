@@ -738,6 +738,16 @@ func TestShaftWillNotBuildOutOverADropItCannotTrust(t *testing.T) {
 			openCave(w, -7)
 			w.fill("lava", 13, -7, 9, 14, -7, 11)
 		}, "lava"},
+		"lava only under the step itself": {func(w simWorld) {
+			openCave(w, -7)
+			w[protocol.BlockPos{12, -7, 10}] = "lava"
+		}, "lava"},
+		"lava under vines and webs": {func(w simWorld) {
+			openCave(w, -7)
+			w.fill("cave_vines", 12, -4, 9, 14, -4, 11)
+			w.fill("web", 12, -5, 9, 14, -5, 11)
+			w.fill("lava", 12, -7, 9, 14, -7, 11)
+		}, "lava"},
 		"lava falling through the cave": {func(w simWorld) {
 			openCave(w, -7)
 			w[protocol.BlockPos{13, -6, 10}] = "flowing_lava"

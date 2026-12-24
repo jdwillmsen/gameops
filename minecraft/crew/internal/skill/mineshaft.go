@@ -38,8 +38,8 @@ const (
 	// ground at the entrance to load: both lag a join or a respawn by seconds.
 	armWait = 600
 	// Cells the unit looks down for the bottom of a drop before building over
-	// it. A fall this long kills whatever it ends on, so refusing a deeper one
-	// loses no stair worth walking.
+	// it. An unseen bottom is refused, and a bound this far past a fatal fall
+	// onto rock costs few caves worth crossing.
 	maxDropScan = 64
 )
 
@@ -772,12 +772,25 @@ func (m *MineShaft) fall(c protocol.BlockPos) string {
 			return "unknown"
 		case liquidKind(name) == "lava":
 			return "lava"
-		case !path.Passable(name):
+		case !path.Passable(name) && !fallsThrough(name):
 			return ""
 		}
 		c = up(c, -1)
 	}
 	return "deep"
+}
+
+// fallsThrough names blocks a path never enters, or counts as solid, that will
+// not stop a body falling into them.
+func fallsThrough(name string) bool {
+	switch name {
+	case "web", "ladder", "fire", "soul_fire", "hanging_roots", "spore_blossom",
+		"cave_vines", "cave_vines_body_with_berries", "cave_vines_head_with_berries",
+		"weeping_vines", "twisting_vines", "sculk_vein", "brown_mushroom", "red_mushroom",
+		"pointed_dripstone":
+		return true
+	}
+	return false
 }
 
 // bridgeBlocks are the blocks a unit may spend on a missing floor, best
