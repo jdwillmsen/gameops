@@ -255,6 +255,13 @@ func main() {
 	go func() {
 		r := insight.NewRunner(eventLog, insights)
 		r.Worlds = func() map[string]string { return worldsOf(units) }
+		r.Online = func() map[string]bool {
+			out := map[string]bool{}
+			for _, s := range poller.Snapshot() {
+				out[s.ID] = s.Online
+			}
+			return out
+		}
 		r.Run(ctx)
 		close(insightDone)
 	}()

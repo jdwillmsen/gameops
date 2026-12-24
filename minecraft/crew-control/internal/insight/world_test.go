@@ -176,7 +176,7 @@ func TestOnlineTimeIsReadFromConnectionEvents(t *testing.T) {
 		"online before the window, offline in it":    {[]unitlog.Event{ev(-10*time.Minute, unitlog.KindOnline), ev(15*time.Minute, unitlog.KindOffline)}, 0.25},
 		"offline before the window and still":        {[]unitlog.Event{ev(-10*time.Minute, unitlog.KindOffline)}, 0},
 	} {
-		if got := onlineHours(c.es, start, end); got < c.want-1e-9 || got > c.want+1e-9 {
+		if got := onlineHours(c.es, start, end, true); got < c.want-1e-9 || got > c.want+1e-9 {
 			t.Errorf("%s: %v hours, want %v", name, got, c.want)
 		}
 	}
@@ -217,5 +217,22 @@ func TestTheTrackerKeepsOneInsightPerWorldAndHidesNumbersFromTheSentence(t *test
 	}
 	if len(resolved) != 1 || resolved[0] != "b" {
 		t.Errorf("resolved = %v, want only b", resolved)
+	}
+}
+
+func TestAUnitOfflineAllWindowHasNoExposure(t *testing.T) {
+	now := time.Date(2026, 10, 23, 12, 0, 0, 0, time.UTC)
+	if got := onlineHours(nil, now.Add(-time.Hour), now, false); got != 0 {
+		t.Fatalf("hours = %v, want 0", got)
+	}
+	in := Input{Now: now, Worlds: map[string]string{"a": "one", "b": "two", "c": "gone"},
+		Online: map[string]bool{"c": false}}
+	for _, u := range []string{"a", "b"} {
+		for i := range 20 {
+			in.Events = append(in.Events, unitlog.Event{Unit: u, Kind: unitlog.KindTaskDone, Template: "goto", At: now.Add(-time.Duration(i+1) * time.Minute)})
+		}
+	}
+	if got := WorldDivergence(DefaultConfig(), in); len(got) != 0 {
+		t.Fatalf("findings = %+v, want none for a world that was away", got)
 	}
 }

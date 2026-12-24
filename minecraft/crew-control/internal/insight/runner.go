@@ -31,6 +31,8 @@ type Runner struct {
 	Now     func() time.Time
 	// Worlds, when set, maps each rostered unit to its world.
 	Worlds func() map[string]string
+	// Online, when set, says which units are connected now.
+	Online func() map[string]bool
 	// open is the last tick's running tasks, kept because a task can outlast
 	// the lookback and R3 must not lose it when it is most overdue.
 	open []OpenTask
@@ -68,6 +70,9 @@ func (r *Runner) Once(ctx context.Context) {
 	in := Input{Now: now, Events: evs, Open: open}
 	if r.Worlds != nil {
 		in.Worlds = r.Worlds()
+	}
+	if r.Online != nil {
+		in.Online = r.Online()
 	}
 	fs := Evaluate(r.Cfg, in, history)
 	r.Tracker.Apply(now, fs)
