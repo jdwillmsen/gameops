@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/df-mc/go-nethernet"
+	"github.com/df-mc/go-nethernet/endpoint"
 	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/logging"
 	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/presence"
 	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/skin"
@@ -37,19 +37,24 @@ type netherNetWorld struct {
 	left    chan string
 }
 
+// loopbackSignaling serves NetherNet signaling on a port the kernel picks and
+// the server holds from then on. A port reserved, released and bound again can
+// be taken by another process in between.
+func loopbackSignaling(t *testing.T) (*endpoint.Handler, string) {
+	t.Helper()
+	signaling, err := endpoint.Serve("127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("serve signaling: %v", err)
+	}
+	t.Cleanup(func() { _ = signaling.Close() })
+	return signaling, signaling.Addr().String()
+}
+
 func startNetherNetWorld(t *testing.T, firstSpawnDelay time.Duration) *netherNetWorld {
 	t.Helper()
-	// The signaling server binds its own socket, so a port is reserved first
-	// and handed over: the URL clients dial has to be known up front.
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("reserve port: %v", err)
-	}
-	hostport := l.Addr().String()
-	_ = l.Close()
-
+	signaling, hostport := loopbackSignaling(t)
 	listener, err := minecraft.ListenConfig{AuthenticationDisabled: true}.ListenNetwork(
-		minecraft.NetherNet{ListenConfig: nethernet.ListenConfig{AllowAnonymous: true}}, hostport)
+		minecraft.NetherNet{Signaling: signaling, ListenConfig: nethernet.ListenConfig{AllowAnonymous: true}}, hostport)
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
