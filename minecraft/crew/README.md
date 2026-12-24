@@ -1511,7 +1511,7 @@ paths:
 | `grounds` | x 150..293, z -500..-357 | tree grove (9 woods), ore quarry, liquids and hazards / chests and workstations, beacon plaza with a block gallery, redstone / farm, animal pens, pathfinding course |
 | `courses` | x -294..-151, z -500..-357 | drops 1-4, trenches 1-4, jump steps, gaps / pit, low ceilings, water pool, lava behind glass / slabs, stairs, fences, ladders, doors, thin blocks; pads 1-12 (16x16) and 13-15 (38x38) |
 | `trees` | x -444..-301, z -500..-357 (west of `courses`) | nine fixed oaks, numbered 1-9 by difficulty, natural trees of 16 species, two-by-two giants / dense oak wood, terraces with fixed oaks, mangrove swamp / sapling nursery, lumber yard with deposit chests, huge nether fungi |
-| `works` | x 150..293, z -700..-557 (north of `grounds`) | powered rail loop with a minecart, boat ring with a blue ice lane, fenced arena with armoured dummies / iron doors worked by buttons and levers and a trapdoor hatch, five climbs to a landing (bubble column, ladder, scaffolding, vines, spiral stair) and a magma column down, trench bridges 3/2/1 wide and stepping stones / 30-block surface lanes, clutter, a roofed tunnel maze |
+| `works` | x 150..293, z -200..-57 (south of `grounds`) | powered rail loop with a minecart, boat ring with a blue ice lane, fenced arena with armoured dummies / iron doors worked by buttons and levers and a trapdoor hatch, five climbs to a landing (bubble column, ladder, scaffolding, vines, spiral stair) and a magma column down, trench bridges 3/2/1 wide and stepping stones / 30-block surface lanes, clutter, a roofed tunnel maze |
 
 A unit's gather `area` can be one cell: the grove, the quarry and the chest
 rows are the work yards. The fixed oaks in `trees` are the same blocks on
@@ -1531,6 +1531,10 @@ the generator, for hosts without Go. A `k8s:` target needs `--confirm-overwrite`
 ```
 minecraft/crew/lab/courses.sh --confirm-overwrite k8s:<namespace>/<lab-server-pod> courses
 ```
+
+`works` sits inside x and z -500..499, outside which a unit refuses to walk,
+and more than 200 blocks from the hub, within which the unit kit pulls a
+working unit back to its yard.
 
 `signs` places the hub's labels: a credit for the hub's author at spawn, a
 direction label inside each east and west gate, and a name at each field's

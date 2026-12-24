@@ -11,7 +11,7 @@ in_field() {
   local x=$1 z=$2
   if ((x >= -444 && x <= -301)); then ((z >= -500 && z <= -357))
   elif ((x >= -294 && x <= -151)); then ((z >= -500 && z <= -357))
-  elif ((x >= 150 && x <= 293)); then ((z >= -700 && z <= -357))
+  elif ((x >= 150 && x <= 293)); then ((z >= -500 && z <= -357 || z >= -200 && z <= -57))
   else return 1; fi
 }
 
@@ -24,7 +24,14 @@ for n in "${case_names[@]}"; do
   [[ ${case_expect[$n]} == "done" || ${case_expect[$n]} == failed ]] || fail "$n: expect must be done or failed"
   body=$(task_body "${case_task[$n]}")
   jq -e . >/dev/null <<<"$body" || fail "$n: task is not JSON"
+  # A unit refuses a goto outside the lab square, so no case may ask for one.
+  if [[ -n $(goto_target "${case_task[$n]}") ]]; then
+    read -r x _ z <<<"$(goto_target "${case_task[$n]}")"
+    inside_lab "$x" "$z" || fail "$n: $x,$z is outside the lab square"
+  fi
   if [[ -n ${case_pre[$n]} ]]; then
+    read -r x _ z <<<"${case_pre[$n]}"
+    inside_lab "$x" "$z" || fail "$n: $x,$z is outside the lab square"
     [[ ${case_pre[$n]} =~ ^-?[0-9]+\ -?[0-9]+\ -?[0-9]+$ ]] || fail "$n: pre must be 'x y z'"
   fi
   # Every coordinate must be inside one of the four fields.
@@ -44,14 +51,26 @@ done
 [[ -z $(select_cases 'nothing-*') ]] || fail "unmatched glob should select nothing"
 
 [[ $(nearest_road_z grounds -300) == -360 && $(nearest_road_z courses -430) == -452 && $(nearest_road_z trees -600) == -498 ]] || fail "nearest_road_z south"
-[[ $(nearest_road_z works -690) == -698 && $(nearest_road_z works -600) == -606 && $(nearest_road_z works -550) == -560 ]] || fail "nearest_road_z works"
+[[ $(nearest_road_z works -190) == -198 && $(nearest_road_z works -100) == -106 && $(nearest_road_z works -50) == -60 ]] || fail "nearest_road_z works"
 [[ $(side_of -420 -480) == trees && $(side_of -200 -480) == courses && $(side_of 0 -480) == hub &&
-   $(side_of 220 -480) == grounds && $(side_of 220 -640) == works ]] || fail "side_of"
+   $(side_of 220 -480) == grounds && $(side_of 220 -140) == works ]] || fail "side_of"
 [[ -z $(route 220 -470 230 -480) ]] || fail "a destination in reach needs no route"
 [[ $(route 300 -493 -277 -437 | tr '\n' ';') == "300 -498;152 -498;152 -438;-154 -438;-154 -452;-277 -452;" ]] || fail "east to west route: $(route 300 -493 -277 -437 | tr '\n' ';')"
 [[ $(route 0 -400 221 -460 | tr '\n' ';') == "0 -438;152 -438;152 -452;221 -452;" ]] || fail "hub to grounds route"
 [[ $(route -277 -437 -420 -480 | tr '\n' ';') == "-277 -452;-291 -452;-291 -438;-303 -438;-303 -498;-420 -498;" ]] || fail "courses to trees route: $(route -277 -437 -420 -480 | tr '\n' ';')"
-[[ $(route 220 -460 253 -640 | tr '\n' ';') == "220 -452;199 -452;199 -560;199 -652;253 -652;" ]] || fail "grounds to works route: $(route 220 -460 253 -640 | tr '\n' ';')"
+[[ $(route 220 -460 253 -140 | tr '\n' ';') == "220 -452;201 -452;201 -198;201 -152;253 -152;" ]] || fail "grounds to works route: $(route 220 -460 253 -140 | tr '\n' ';')"
+
+# The unit kit pulls a working unit home from within 200 blocks of the hub, so
+# no leg of a walk from a yard to works may come that close.
+for dest in "253 -140" "211 -142" "161 -142"; do
+  read -r dx dz <<<"$dest"
+  route 305 -494 "$dx" "$dz" | awk -v px=305 -v pz=-494 '{
+    for (k = 0; k <= 100; k++) {
+      x = px + ($1 - px) * k / 100; z = pz + ($2 - pz) * k / 100
+      if (x * x + (z + 400) * (z + 400) <= 200 * 200) exit 1
+    }
+    px = $1; pz = $2 }' || fail "the route from a yard to $dest passes the hub"
+done
 
 others='pod/a-minecraft-fwb-prd-minecraft-bedrock-0
 pod/a-proving-grounds-prd-minecraft-bedrock-0'
@@ -151,9 +170,6 @@ run notool pad-13
 grep -q '^pad-13 crew-97 skip no_axe_in_inventory' <<<"$out" || fail "a missing tool is not a skip: $out"
 grep -q '^summary pass=0 fail=0 skip=1 ' <<<"$out" || fail "skip not counted apart: $out"
 ((code == 3)) || fail "a run with only skips exits $code, want 3"
-
-run running gate-door
-grep -q '^gate-door crew-97 skip outside_the_lab_square' <<<"$out" || fail "a case outside the square was run: $out"
 
 for signal in TERM INT; do
   rm -f "$stub"/{forward,console,cancelled,submitted}
