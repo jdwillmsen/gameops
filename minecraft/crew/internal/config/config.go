@@ -86,6 +86,10 @@ type Config struct {
 	// set or neither.
 	ControlURL   *url.URL
 	ControlToken string
+	// KitRev is the revision of the kit pack the unit was deployed with, and
+	// World the slug of the world it is meant to be on. Both are optional and
+	// only reported to the controller.
+	KitRev, World string
 
 	// IdleWander lets a unit with no task look about and take short walks.
 	IdleWander bool
@@ -468,6 +472,8 @@ func Load() (Config, error) {
 		InvKeepFiller: invKeepFiller,
 		InvSpareTools: invSpareTools,
 
+		KitRev:       strings.TrimSpace(os.Getenv("CREW_KIT_REV")),
+		World:        strings.TrimSpace(os.Getenv("CREW_WORLD")),
 		SkinRole:     strings.ToLower(strings.TrimSpace(os.Getenv("CREW_UNIT_ROLE"))),
 		SkinTheme:    skinTheme,
 		SkinDir:      strings.TrimSpace(os.Getenv("SKIN_DIR")),

@@ -240,11 +240,22 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 		log.Error("config_invalid", logging.Fields{"error": "WORK_PLAN: " + err.Error()})
 		return exit(1)
 	}
+	var lc *control.Lifecycle
+	var planner *task.Planner
 	if plan != nil && !cfg.Idle() {
-		go task.NewPlanner(runner, plan).Run(ctx)
+		planner = task.NewPlanner(runner, plan)
 	}
 	if cfg.ControlURL != nil && !cfg.Idle() {
-		go control.New(cfg.ControlURL, cfg.UnitID, cfg.ControlToken, runner, logAdapter{log}).Run(ctx)
+		lc = control.NewLifecycle(identityOf(cfg))
+		client := control.New(cfg.ControlURL, cfg.UnitID, cfg.ControlToken, runner, logAdapter{log})
+		client.Report(lc, lf.KitSettled)
+		if planner != nil {
+			planner.Gate = lc.PlanAllowed
+		}
+		go client.Run(ctx)
+	}
+	if planner != nil {
+		go planner.Run(ctx)
 	}
 	auth, err := resolveAuth(ctx, cfg, open)
 	if err != nil {
@@ -272,7 +283,7 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 		},
 		gate,
 		func(ctx context.Context, spawned func()) error {
-			return session(ctx, cfg, auth, tracker, world, hub, runner, journal, lf, idle, beginSession, spawned, log)
+			return session(ctx, cfg, auth, tracker, world, hub, runner, journal, lf, idle, beginSession, spawned, lc, log)
 		},
 		tracker.Reset,
 		logAdapter{log},
@@ -375,7 +386,7 @@ func scaffoldOptions(opts []statusapi.Option, journal *scaffold.Journal, tracker
 	}))
 }
 
-func session(ctx context.Context, cfg config.Config, auth authn, tracker *belief.Tracker, world *blocks.Store, hub *camera.Hub, runner *task.Runner, journal *scaffold.Journal, lf *life.Life, idle *afk.Reflex, beginSession func(ctx context.Context, addr string), spawned func(), log *logging.Logger) error {
+func session(ctx context.Context, cfg config.Config, auth authn, tracker *belief.Tracker, world *blocks.Store, hub *camera.Hub, runner *task.Runner, journal *scaffold.Journal, lf *life.Life, idle *afk.Reflex, beginSession func(ctx context.Context, addr string), spawned func(), lc *control.Lifecycle, log *logging.Logger) error {
 	unitSkin := unitSkinFor(cfg, log)
 	addr := cfg.Address()
 
@@ -429,6 +440,10 @@ func session(ctx context.Context, cfg config.Config, auth authn, tracker *belief
 	}
 	log.Info("spawned", spawnedFields(conn.IdentityData().XUID, cfg.ViewDistance))
 	spawned()
+	if lc != nil {
+		lc.Spawned(factsOf(cfg, gd.BaseGameVersion, conn.Proto().ID(), gd.EntityUniqueID))
+		defer lc.Left()
+	}
 
 	if err := conn.WritePacket(&packet.RequestChunkRadius{ChunkRadius: int32(cfg.ViewDistance), MaxChunkRadius: cfg.ViewDistance}); err != nil {
 		return fmt.Errorf("request chunk radius: %w", err)

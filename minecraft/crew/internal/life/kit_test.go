@@ -484,3 +484,35 @@ func TestAMealWaitsForAVisitInProgress(t *testing.T) {
 		t.Error("started eating with a chest open")
 	}
 }
+
+func TestTheKitIsSettledOnceNothingMoreIsToBeHad(t *testing.T) {
+	r, _ := kitRig(t)
+	r.run(kitSettleTicks - 5)
+	if r.l.KitSettled() {
+		t.Fatal("settled before the visit")
+	}
+	r.run(60)
+	if !r.l.KitSettled() {
+		t.Fatal("not settled after restocking")
+	}
+
+	r, _ = kitRig(t)
+	r.l.makeKit = func(bool, int) skill.Skill { return &visit{r: r, ticks: 3} }
+	r.run(kitSettleTicks + 30)
+	if !r.l.KitSettled() {
+		t.Error("an empty kit holds the unit back for good")
+	}
+
+	r, _ = kitRig(t)
+	r.l.makeKit = func(bool, int) skill.Skill { return &visit{r: r, ticks: 3, failure: skill.ErrChestNotOpened} }
+	r.run(kitSettleTicks + 30)
+	if r.l.KitSettled() {
+		t.Error("a failed visit reads as settled")
+	}
+
+	bare := newRig(t, defaults, start)
+	bare.run(5)
+	if !bare.l.KitSettled() {
+		t.Error("a unit with no kit has nothing to wait for")
+	}
+}

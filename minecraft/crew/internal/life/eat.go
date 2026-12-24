@@ -72,6 +72,7 @@ type eatState struct {
 func (l *Life) Tending(s belief.Snapshot, working bool) bool {
 	l.working = working
 	l.inv.next = invNone
+	l.kitSettled.Store(l.kitSettledNow(s))
 	if l.eat.active {
 		return true
 	}

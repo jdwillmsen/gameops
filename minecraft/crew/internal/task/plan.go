@@ -54,6 +54,9 @@ type Planner struct {
 	r    *Runner
 	plan []Template
 	now  func() time.Time
+	// Gate, when set, holds the plan back from starting a task until it
+	// reports true. Set it before Run.
+	Gate func() bool
 
 	next  int
 	ours  string
@@ -110,7 +113,7 @@ func (p *Planner) Step() {
 		p.retry = p.now().Add(planPause)
 		p.ours = ""
 	}
-	if busy || p.now().Before(p.retry) {
+	if busy || p.now().Before(p.retry) || p.Gate != nil && !p.Gate() {
 		return
 	}
 	t, err := p.r.Submit(p.plan[p.next])

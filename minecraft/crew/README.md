@@ -17,6 +17,7 @@ standing rules: `docs/specs/2026-10-14-crew-design.md`.
 | `STATUS_ADDR` | `127.0.0.1:8080` | Status API and camera listen address |
 | `TASKS_TOKEN` | unset | Bearer token for the task endpoints; unset leaves them out entirely (404) |
 | `CONTROL_URL`, `CONTROL_TOKEN` | unset | crew-control's base URL and its `WORK_TOKEN`; set both or neither. When set, the unit long-polls crew-control for tasks, stop and per-task `cancel_task` commands and reports their progress, with the contents of the last chest the task closed (dropped and resent once without them if crew-control answers 400 or 413). Unset, it takes tasks only from the Task API |
+| `CREW_KIT_REV`, `CREW_WORLD` | unset | The revision of the kit pack the unit was deployed with, and the slug of its world. Both are only reported in the [hello](#registering-with-crew-control); crew-control refuses a world that is not the one it declares the unit on |
 | `TASK_TIMEOUT_S` | `900` | Longest a task may run before it fails with `timed out` (30 to 3600) |
 | `IDLE_WANDER` | `true` | A unit with no task looks about and takes short walks. `false` leaves it standing, though it still sends an input every tick |
 | `DNS_EVICT_DIR` | unset | Off when unset. A size-limited `emptyDir` (e.g. `sizeLimit: 1Mi`) used for nothing else. If no name lookup has been answered for 5 minutes since the process started, the unit overfills it so the kubelet evicts the pod and its controller makes a new one. The startup probe must allow more than 5 minutes |
@@ -70,6 +71,22 @@ standing rules: `docs/specs/2026-10-14-crew-design.md`.
 | `CAMERA_MAX_VIEWERS` | `4` | Concurrent camera viewers (1 to 64) |
 | `CAMERA_PACK_DIR` | unset | A resource pack's directory (the one holding `entity/`, `models/`, `render_controllers/`, `animations/` and `textures/`) whose own entities, such as `gameops:tiger`, the camera draws as their real models, textures by variant and animations included, instead of stand-in boxes. Read once at start; nothing is downloaded |
 | `CAMERA_ATLAS_DIR` | `/data/atlas` | Where the built texture atlas is cached; put it on the data volume. Units can share one directory: the first builds, the rest wait for it. The resource pack it is built from is fetched into `/tmp` and removed after the build |
+
+## Registering with crew-control
+
+With `CONTROL_URL` set, a unit that is in the world says hello
+(`POST /v1/units/{id}/hello`): its name, `CREW_UNIT_ROLE`, `CREW_SQUAD`, build,
+`CREW_KIT_REV`, the server's version and protocol, its player id and what the
+build can do. It reports `kitting` until its kit is settled and then `ready`,
+and puts its phase and session id on every work poll as a heartbeat. The same
+on NetherNet and RakNet.
+
+The kit is settled when there is no kit chest, the unit lacks nothing, or what
+it lacks cannot be had: the chest had no more, it is out of reach, or the hotbar
+is full. A visit that failed is not settled. `WORK_PLAN` starts nothing until
+the unit is `ready`, and pauses again from a lost session until the next
+`ready`. A crew-control without these routes, or one that refuses the hello,
+holds nothing back.
 
 ## NetherNet servers
 
