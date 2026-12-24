@@ -45,4 +45,5 @@ test('assign farm names the plot and the chest', () => {
   const r = buildRequest('assign', ['a'], { template: 'farm', min: pt, max: pt, chest: pt, crop: '' });
   assert.equal(r.body.task.template, 'farm');
   assert.equal(r.what, 'Farm 10 64 -20 to 10 64 -20, deposit at 10 64 -20');
+  assert.match(buildRequest('assign', ['a'], { template: 'farm', min: pt, max: pt, chest: pt, crop: 'potatoes' }).what, /sow potatoes/);
 });
