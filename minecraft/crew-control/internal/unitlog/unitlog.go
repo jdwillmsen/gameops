@@ -82,6 +82,8 @@ var templates = map[string]bool{
 	"gather_and_deposit": true, "haul": true, "withdraw": true, "deposit": true, "mine_shaft": true,
 	"goto": true, "inspect": true, "observe_blocks": true, "place_block": true, "craft": true,
 	"repair_build": true, "build_blueprint": true, "remove_scaffold": true, "come": true, "follow": true, "return_home": true, "use_bed": true, "shelter": true,
+	"plant_trees": true, "farm": true, "bootstrap": true, "mine_ore": true, "smelt": true, "iron_age": true, "enchanting_table": true,
+	"interact_entity": true, "attack_entity": true, "equip_item": true,
 }
 
 // safeReason keeps a reason code only if it is in the closed catalogue, so a

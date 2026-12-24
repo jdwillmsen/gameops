@@ -4,7 +4,7 @@
 // signed out and shows no position, item or player name.
 
 // The task templates the units know; anything else reads as "other".
-export const TEMPLATES = ['gather_and_deposit', 'haul', 'withdraw', 'deposit', 'mine_shaft', 'goto', 'inspect', 'observe_blocks', 'place_block', 'craft', 'repair_build', 'build_blueprint'];
+export const TEMPLATES = ['gather_and_deposit', 'haul', 'withdraw', 'deposit', 'mine_shaft', 'goto', 'inspect', 'observe_blocks', 'place_block', 'craft', 'repair_build', 'build_blueprint', 'remove_scaffold', 'come', 'follow', 'return_home', 'plant_trees', 'use_bed', 'shelter', 'farm', 'bootstrap', 'mine_ore', 'smelt', 'iron_age', 'enchanting_table', 'interact_entity', 'attack_entity', 'equip_item'];
 export const WORLD_RE = /^[a-z][a-z0-9-]{0,15}$/;
 export const DEFAULT_WORLD = 'lab';
 // Fewer watched unit-hours than this and a per-hour rate is noise, so it is

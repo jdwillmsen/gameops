@@ -78,6 +78,7 @@ var Templates = []string{
 	"gather_and_deposit", "haul", "withdraw", "deposit", "mine_shaft",
 	"goto", "inspect", "observe_blocks", "place_block", "craft",
 	"repair_build", "build_blueprint", "remove_scaffold", "come", "follow", "return_home", "plant_trees", "use_bed", "shelter",
+	"farm", "bootstrap", "mine_ore", "smelt", "iron_age", "enchanting_table", "interact_entity", "attack_entity", "equip_item",
 }
 
 // Template maps a reported template onto the closed set.
