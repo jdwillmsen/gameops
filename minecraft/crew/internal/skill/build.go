@@ -13,6 +13,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/blueprint"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/place"
 )
 
 const (
@@ -74,9 +75,8 @@ type StateWorld interface {
 }
 
 // clickStates are the states a placement gets from the click alone: a block
-// set on the top face of the one below it. Anything else (stair facing, door
-// hinge, repeater direction) comes from the unit's look and cannot be asked
-// for by item name.
+// set on the top face of the one below it. Anything else (stair facing, log
+// axis, slab half) takes a recipe from the placement table.
 var clickStates = map[string]any{"torch_facing_direction": "top"}
 
 type buildStage int
@@ -116,6 +116,9 @@ type Build struct {
 	skipAfter   bool
 	place       Skill
 	verifyState bool
+	// recipes holds the cells placed by a table recipe, by cell index.
+	recipes map[int]place.Recipe
+	click   clickState
 }
 
 // NewBuild stamps spec's cells.
@@ -214,10 +217,21 @@ func (b *Build) planCells(a Actuator) outcome {
 		switch {
 		case b.matches(c):
 			b.rep.AlreadyCorrect++
-		case !clickDerivable(c.States) || (len(c.States) > 0 && !canRead):
+		case len(c.States) > 0 && !canRead:
 			bump(&b.rep.SkippedState, c.Block)
 		case items[c.Block] == 0:
 			bump(&b.rep.SkippedItem, c.Block)
+		case !clickDerivable(c.States):
+			r, ok := tableRecipe(c)
+			if _, can := a.(blockClicker); !ok || !can {
+				bump(&b.rep.SkippedState, c.Block)
+				continue
+			}
+			if b.recipes == nil {
+				b.recipes = map[int]place.Recipe{}
+			}
+			b.recipes[i] = r
+			b.queue = append(b.queue, i)
 		default:
 			b.queue = append(b.queue, i)
 		}
@@ -340,6 +354,7 @@ func (b *Build) pick() outcome {
 	b.cur, b.queue = b.queue[0], b.queue[1:]
 	b.nav, b.cb, b.place = nil, cellBreak{}, nil
 	b.clears, b.approached, b.skipAfter, b.verifyState = 0, false, false, false
+	b.click = clickState{}
 	b.stage = bsRead
 	return next
 }
@@ -461,6 +476,9 @@ func bodyIn(feet mgl32.Vec3, at protocol.BlockPos) bool {
 
 func (b *Build) placeCell(a Actuator) outcome {
 	c := b.cell()
+	if r, ok := b.recipes[b.cur]; ok {
+		return b.clickCell(a, c, r)
+	}
 	if b.place == nil {
 		b.place = NewPlaceBlock(b.world, b.self, c.Pos, c.Block, WithLogger(b.log))
 	}
@@ -474,9 +492,13 @@ func (b *Build) placeCell(a Actuator) outcome {
 		}
 		return outcome{st: Failed, err: fmt.Errorf("placing %s: %w", c.Block, err)}
 	}
-	// The name matched; the states the click was meant to give are read
-	// back too, and a block that came out otherwise is taken away again
-	// rather than left standing wrong.
+	return b.verify(c)
+}
+
+// verify counts a block now standing in its cell. The name matched; the states
+// the click was meant to give are read back too, and a block that came out
+// otherwise is taken away again rather than left standing wrong.
+func (b *Build) verify(c BuildCell) outcome {
 	if len(c.States) > 0 && !b.matches(c) {
 		b.skipAfter, b.approached = true, true
 		b.cb = cellBreak{pos: c.Pos, name: c.Block}

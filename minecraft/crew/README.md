@@ -1068,12 +1068,15 @@ holds its block is left alone, so running a stamp again places nothing. Air
 cells are not cleared. `qty` is the blocks to stamp and `progress` those the
 world shows right.
 
-Placement takes its facing from where the unit clicks, so a block whose states
-cannot be asked for by item name (stairs, doors, repeaters, wall torches) is
-never placed: it is left out and counted under `skipped_state` in the task
-record's `build`, by block name. The exceptions are blocks a click on the top
-face decides: a standing torch is placed only where the
-world can read the state back, and is broken again if it came out otherwise.
+A block asked for in a particular state (stair facing, log axis, slab half) is
+placed with the click the placement table recorded for it (`internal/place`,
+built against server 1.26.60.6): the unit faces and sneaks as recorded, clicks
+that face of that neighbour, and reads the state back, breaking the block again
+if it came out otherwise. It is left out and counted under `skipped_state` in the
+task record's `build`, by block name, when the table has no click for the state,
+the click needs the unit above or below the cell, the neighbour to click is
+never there, the block is the second half of a two-part one, or the world cannot
+read states back.
 A block with no item of its own name is counted under `skipped_item`. `build`
 also holds `total`, `placed`, `already_correct`, `cleared` and, for a `dry_run`,
 `to_place`; it names blocks and counts, never cells. The report is on the task
