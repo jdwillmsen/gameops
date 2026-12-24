@@ -61,7 +61,9 @@ type Block struct {
 	East  Face   `json:"east"`
 	West  Face   `json:"west"`
 	Tint  string `json:"tint"`
-	Model string `json:"model"`
+	// Stages are a crop's pictures from sown to ripe.
+	Stages []Face `json:"stages,omitempty"`
+	Model  string `json:"model"`
 	// Material is the class used to group colour fallbacks.
 	Material string `json:"material"`
 	// Color is the average block colour as #rrggbb, for distant or untextured drawing.
@@ -78,9 +80,14 @@ const (
 // tableVersion invalidates cached builds when the table layout changes.
 const tableVersion = 2
 
+// tableRevision counts additions an older table can be served without: it is
+// rebuilt, and kept to fall back on if that fails. 1 added crop growth stages.
+const tableRevision = 1
+
 // Table is the serialisable lookup the camera loads alongside the atlas PNG.
 type Table struct {
 	Version  int `json:"version"`
+	Revision int `json:"revision,omitempty"`
 	TileSize int `json:"tile_size"`
 	Width    int `json:"width"`
 	Height   int `json:"height"`
@@ -131,7 +138,7 @@ type Atlas struct {
 // makes. One that does not is still served, and rebuilt when the pack can be
 // fetched.
 func (a *Atlas) Complete() bool {
-	return a.itemsErr == nil && ((a.entitiesErr == nil && !a.entitiesOld) || a.entitiesFailed)
+	return a.table.Revision >= tableRevision && a.itemsErr == nil && ((a.entitiesErr == nil && !a.entitiesOld) || a.entitiesFailed)
 }
 
 // PNG returns the encoded atlas image.

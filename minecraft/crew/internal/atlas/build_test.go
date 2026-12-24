@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"reflect"
 	"slices"
 	"testing"
 )
@@ -125,7 +126,7 @@ func TestBuildGrassUsesFirstVariationAndTintsTopOnly(t *testing.T) {
 		t.Errorf("side overlay = %q", g.North.Overlay)
 	}
 	alias := block(t, a, "minecraft:grass_block")
-	if alias != g {
+	if !reflect.DeepEqual(alias, g) {
 		t.Error("grass_block should alias the legacy grass entry")
 	}
 }

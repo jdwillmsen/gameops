@@ -271,6 +271,21 @@ function brewingStand(state, blk) {
 }
 const FITTINGS = { lever, bell, grindstone, brewing_stand: brewingStand };
 
+// A crop is four planes in a #, sunk as far as the block under it is short:
+// farmland by a sixteenth, soul sand by two. Wheat and nether wart have a
+// picture per stage; the root crops share four over their eight growth values.
+const CROP = /^(wheat|carrots|potatoes|beetroot|nether_wart)$/;
+const ROOT_STAGE = [0, 0, 1, 1, 2, 2, 2, 3];
+function crop(base, state, blk) {
+  const n = parseInt(state, 10) || 0;
+  const stage = base === 'wheat' || base === 'nether_wart' ? n : ROOT_STAGE[n] || 0;
+  const face = blk.stages?.[stage] || blk.down;
+  const lo = base === 'nether_wart' ? -2 / 16 : -1 / 16, hi = lo + 1;
+  return [.25, .75].flatMap(a => [
+    [[a, lo, 0], [a, lo, 1], [a, hi, 1], [a, hi, 0]],
+    [[0, lo, a], [1, lo, a], [1, hi, a], [0, hi, a]],
+  ]).map(p => ({ face, p, st: WHOLE_ST, both: true }));
+}
 // A lily pad lies on the water. The pack's picture is grey; the colour is the
 // one the game gives it.
 const LILY = [32, 128, 48];
@@ -369,6 +384,7 @@ function info(id) {
   if (blk && (base === 'ladder' || RAIL.test(base))) quads = flatPlane(base, boxText, blk);
   else if (blk && base !== 'sea_lantern' && (LANTERN.test(base) || CHAIN.test(base) || ROD.test(base))) quads = thinModel(base, boxText, blk);
   else if (blk && FITTING.test(base)) quads = FITTINGS[base](boxText, blk);
+  else if (blk && CROP.test(base)) quads = crop(base, boxText, blk);
   else if (blk && base === 'waterlily') quads = lilyPad(blk);
   if (quads) { shape = 'quads'; for (const q of quads) q.shade = q.both ? 1 : shadeOf(q.p); }
   // The table has no model for buttons or the newer bars and the flat list

@@ -125,11 +125,11 @@ func TestLoadRejectsStaleTableVersion(t *testing.T) {
 
 func TestSaveRemovesStaleEntityFilesWhenThereAreNone(t *testing.T) {
 	dir := t.TempDir()
-	a := &Atlas{png: []byte("p"), table: Table{Version: tableVersion}, entPNG: []byte("e"), entities: EntityTable{Version: entityTableVersion}}
+	a := &Atlas{png: []byte("p"), table: Table{Version: tableVersion, Revision: tableRevision}, entPNG: []byte("e"), entities: EntityTable{Version: entityTableVersion}}
 	if err := a.Save(dir); err != nil {
 		t.Fatal(err)
 	}
-	b := &Atlas{png: []byte("p"), table: Table{Version: tableVersion}, entitiesErr: errors.New("no models")}
+	b := &Atlas{png: []byte("p"), table: Table{Version: tableVersion, Revision: tableRevision}, entitiesErr: errors.New("no models")}
 	if err := b.Save(dir); err != nil {
 		t.Fatal(err)
 	}

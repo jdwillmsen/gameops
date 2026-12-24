@@ -51,6 +51,10 @@ func renderName(name string, props map[string]any) string {
 			s += strconv.Itoa(stateInt(props, "brewing_stand_slot_"+slot+"_bit"))
 		}
 		return s
+	case base == "wheat", base == "carrots", base == "potatoes", base == "beetroot":
+		return name + "@" + strconv.Itoa(stateInt(props, "growth"))
+	case base == "nether_wart":
+		return name + "@" + strconv.Itoa(stateInt(props, "age"))
 	case base == "snow_layer":
 		// The collision box is a layer lower than the picture.
 		h := stateInt(props, "height")

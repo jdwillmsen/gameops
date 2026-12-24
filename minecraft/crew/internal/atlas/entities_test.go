@@ -285,7 +285,7 @@ func TestEntityTextureRejectsHugeAndEscapingPaths(t *testing.T) {
 }
 
 func TestEntityTablePersists(t *testing.T) {
-	a := &Atlas{png: []byte("p"), table: Table{Version: tableVersion}}
+	a := &Atlas{png: []byte("p"), table: Table{Version: tableVersion, Revision: tableRevision}}
 	a.entPNG, a.entities = []byte("e"), EntityTable{Version: entityTableVersion, Width: 1, Height: 1, Models: map[string]EntityModel{"minecraft:x": {Height: 1}}}
 	a.itemsErr = nil
 	dir := t.TempDir()

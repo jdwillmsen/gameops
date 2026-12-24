@@ -522,9 +522,9 @@ function buildTileArray(img, table) {
   ctx.drawImage(img, 0, 0);
   const px = ctx.getImageData(0, 0, W, H).data;
   const tiles = {}, rects = [];
-  for (const b of Object.values(table.blocks)) for (const f of ['up', 'down', 'side', 'north', 'south', 'east', 'west']) {
-    const k = b[f].uv.join(',');
-    if (!(k in tiles)) { tiles[k] = rects.length; rects.push(b[f].uv); }
+  for (const b of Object.values(table.blocks)) for (const face of [b.up, b.down, b.side, b.north, b.south, b.east, b.west, ...(b.stages || [])]) {
+    const k = face.uv.join(',');
+    if (!(k in tiles)) { tiles[k] = rects.length; rects.push(face.uv); }
   }
   const gl = renderer.getContext();
   if (rects.length > gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS)) throw new Error(`${rects.length} tiles exceed the array texture limit`);

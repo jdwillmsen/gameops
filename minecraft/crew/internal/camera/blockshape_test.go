@@ -19,6 +19,8 @@ func TestRenderNameCarriesTheShapeStatesChange(t *testing.T) {
 		{"oak_stairs", map[string]any{"weirdo_direction": int32(1), "upside_down_bit": true}, "oak_stairs@0,8,0,16,16,16;0,0,0,8,8,16"},
 		{"snow_layer", map[string]any{"height": int32(3)}, "snow_layer@0,0,0,16,8,16"},
 		{"stone", nil, "stone"},
+		{"minecraft:wheat", map[string]any{"growth": int32(7)}, "minecraft:wheat@7"},
+		{"minecraft:nether_wart", map[string]any{"age": int32(2)}, "minecraft:nether_wart@2"},
 		{"minecraft:stone_button", map[string]any{"facing_direction": int32(1)}, "minecraft:stone_button@5,0,6,11,2,10"},
 		{"minecraft:wooden_button", map[string]any{"facing_direction": int32(2), "button_pressed_bit": uint8(1)}, "minecraft:wooden_button@5,6,15,11,10,16"},
 		{"minecraft:lever", map[string]any{"lever_direction": "up_east_west", "open_bit": true}, "minecraft:lever@up_east_west,1"},

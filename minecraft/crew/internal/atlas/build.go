@@ -82,6 +82,7 @@ func BuildWithOptions(packDir string, opts Options) (*Atlas, error) {
 		tint     string
 		model    string
 		material string
+		stages   []textureEntry
 	}
 	var mapped []resolved
 	names := make([]string, 0, len(blocks))
@@ -128,6 +129,9 @@ func BuildWithOptions(packDir string, opts Options) (*Atlas, error) {
 		if r.material == "" {
 			r.material = "default"
 		}
+		if growthCrops[name] {
+			r.stages = b.stages(primary["up"])
+		}
 		mapped = append(mapped, r)
 	}
 
@@ -135,6 +139,9 @@ func BuildWithOptions(packDir string, opts Options) (*Atlas, error) {
 	pathSet := map[string]bool{}
 	for _, r := range mapped {
 		for _, e := range r.faces {
+			pathSet[e.path] = true
+		}
+		for _, e := range r.stages {
 			pathSet[e.path] = true
 		}
 	}
@@ -192,7 +199,7 @@ func BuildWithOptions(packDir string, opts Options) (*Atlas, error) {
 	}
 
 	tbl := Table{
-		Version: tableVersion, TileSize: tile, Width: width, Height: height,
+		Version: tableVersion, Revision: tableRevision, TileSize: tile, Width: width, Height: height,
 		Blocks: map[string]Block{}, Materials: map[string]string{}, WaterColors: map[string]string{},
 		Formats: b.formats,
 	}
@@ -215,6 +222,9 @@ func BuildWithOptions(packDir string, opts Options) (*Atlas, error) {
 		}
 		blk.Up, blk.Down, blk.Side = face("up"), face("down"), face("side")
 		blk.North, blk.South, blk.East, blk.West = face("north"), face("south"), face("east"), face("west")
+		for _, e := range r.stages {
+			blk.Stages = append(blk.Stages, Face{UV: rects[e.path]})
+		}
 		up, side := avg[r.faces["up"].path], avg[r.faces["side"].path]
 		c := color.NRGBA{uint8((int(up.R) + int(side.R)) / 2), uint8((int(up.G) + int(side.G)) / 2), uint8((int(up.B) + int(side.B)) / 2), 255}
 		blk.Color = hex(c)
@@ -310,28 +320,57 @@ func (b *builder) resolve(key string) (textureEntry, bool) {
 }
 
 func (b *builder) firstEntry(key string) (textureEntry, bool) {
-	raw, ok := b.keys[key]
-	if !ok {
+	// The first list item is variation zero.
+	list := b.variations(key)
+	if len(list) == 0 {
 		return textureEntry{}, false
 	}
-	// The spec is a path, an object, or a list of either; the first list item
-	// is variation zero.
+	return parseEntry(list[0])
+}
+
+// stages resolves every variation of a key, or none if any cannot be read: a
+// gap would shift the later stages.
+func (b *builder) stages(key string) []textureEntry {
+	var out []textureEntry
+	for _, raw := range b.variations(key) {
+		e, ok := parseEntry(raw)
+		if !ok {
+			return nil
+		}
+		if _, loaded := b.images[e.path]; !loaded {
+			b.images[e.path] = b.loadImage(e.path)
+		}
+		if b.images[e.path] == nil {
+			return nil
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+// variations reads a key's spec: a path, an object, or a list of either.
+func (b *builder) variations(key string) []json.RawMessage {
+	raw, ok := b.keys[key]
+	if !ok {
+		return nil
+	}
 	var list []json.RawMessage
 	if json.Unmarshal(raw, &list) != nil {
 		list = []json.RawMessage{raw}
 	}
-	if len(list) == 0 {
-		return textureEntry{}, false
-	}
+	return list
+}
+
+func parseEntry(raw json.RawMessage) (textureEntry, bool) {
 	var path string
-	if json.Unmarshal(list[0], &path) == nil {
+	if json.Unmarshal(raw, &path) == nil {
 		return textureEntry{path: path}, path != ""
 	}
 	var obj struct {
 		Path         string `json:"path"`
 		OverlayColor string `json:"overlay_color"`
 	}
-	if json.Unmarshal(list[0], &obj) != nil || obj.Path == "" {
+	if json.Unmarshal(raw, &obj) != nil || obj.Path == "" {
 		return textureEntry{}, false
 	}
 	return textureEntry{path: obj.Path, overlay: obj.OverlayColor}, true

@@ -628,6 +628,45 @@ test('each brewing slot shows a bottle on its own arm and a hook when empty', as
   }
 });
 
+// A crop table with a tile per stage, so the layer says which was taken.
+async function cropMesh(name, stages) {
+  const base = name.split('@')[0];
+  const blk = { ...railBlock, stages: stages.map(n => ({ uv: [n, 9, 0, 0] })) };
+  const tiles = Object.fromEntries(stages.map(n => [n + ',9,0,0', 10 + n]));
+  const w = worker([name], { [base]: { model: 'cross' } }, { blocks: { ['minecraft:' + base]: blk }, tiles });
+  w.set('0,0,0', (c, put) => put(5, 5, 5, 1));
+  return (await w.meshes()).get('0,0,0')[0];
+}
+
+test('a crop is four planes in a # sunk into its farmland, showing its stage', async () => {
+  const p = await cropMesh('wheat@6', [0, 1, 2, 3, 4, 5, 6, 7]);
+  assert.equal(quads([p]), 8, 'four planes, each from both sides');
+  assert.equal(p.u[2], 16);
+  assert.ok(Math.abs(p.box[1] - (5 - 1 / 16)) < 1e-6 && Math.abs(p.box[4] - (6 - 1 / 16)) < 1e-6, String(p.box));
+  for (let q = 0; q < p.p.length; q += 12) {
+    const flat = k => [0, 3, 6, 9].every(i => p.p[q + i + k] === p.p[q + k]);
+    const k = flat(0) ? 0 : 2;
+    assert.ok([5.25, 5.75].includes(p.p[q + k]), `plane at ${p.p[q + k]}`);
+  }
+});
+
+test('a crop stands the right way up on the block it grows in', async () => {
+  for (const [name, sunk] of [['wheat@7', 1 / 16], ['carrots@7', 1 / 16], ['nether_wart@3', 2 / 16]]) {
+    const p = await cropMesh(name, [0, 1, 2, 3, 4, 5, 6, 7]);
+    assert.ok(Math.abs(p.box[1] - (5 - sunk)) < 1e-6, `${name} ${p.box}`);
+    for (let v = 0; v < p.p.length / 3; v++) {
+      // The picture's first row is its top.
+      const top = p.p[3 * v + 1] - p.box[1] > .5;
+      assert.equal(p.u[3 * v + 1], top ? 0 : 1, `${name} vertex ${v}`);
+    }
+  }
+});
+
+test('the root crops spread four pictures over eight growth values', async () => {
+  const seen = [];
+  for (let g = 0; g < 8; g++) seen.push((await cropMesh(`carrots@${g}`, [0, 1, 2, 3])).u[2] - 10);
+  assert.deepEqual(seen, [0, 0, 1, 1, 2, 2, 2, 3]);
+});
 test('a lily pad lies flat on the water, tinted green', async () => {
   const w = worker(['waterlily'], { waterlily: { model: 'cross', nonCube: true } });
   w.set('0,0,0', (c, put) => put(5, 5, 5, 1));
