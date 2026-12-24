@@ -46,7 +46,7 @@ export function initReplay(host) {
   let time = 0;
   let colors = new Map();
 
-  const nameOf = id => (host.statuses.get(id) || {}).name || id;
+  const nameOf = id => (host.statuses.get(id) || {}).name || host.names?.of(id) || id;
 
   function showState(...kids) {
     stop();
@@ -71,6 +71,7 @@ export function initReplay(host) {
       fetchAll(host.api, cursor => positionsQuery({ since, until, cursor, limit: 5000 }), 'samples', MAX_POSITION_PAGES, current),
       fetchAll(host.api, cursor => eventsQuery({ since, until, cursor }), 'events', MAX_EVENT_PAGES, current),
       places.length ? Promise.resolve(null) : host.api('GET', '/v1/places', undefined, { cache: 'no-store' }),
+      host.names?.load(),
     ]);
     if (!current() || pos.aborted || evs.aborted) return;
     if (pl && pl.ok && Array.isArray(pl.data)) places = pl.data;

@@ -14,6 +14,7 @@ import { initJobGraph } from '/static/graph/jobs-ui.js';
 import { initExplorer } from '/static/explorer-ui.js';
 import { initLedgerGraph } from '/static/graph/ledger-ui.js';
 import { initTimeline } from '/static/timeline-ui.js';
+import { createUnitNames } from '/static/unit-names.js';
 import { initDirector } from '/static/director-ui.js';
 import { openStream } from '/static/kit/stream.js';
 import { createKeys } from '/static/kit/keys.js';
@@ -711,7 +712,10 @@ const detail = initDetail({
   api,
 });
 
+const unitNames = createUnitNames(api);
+
 const explorer = initExplorer({
+  names: unitNames,
   statuses,
   order: () => order,
   state: () => state,
@@ -722,6 +726,7 @@ const explorer = initExplorer({
 });
 
 const timeline = initTimeline({
+  names: unitNames,
   order: () => order,
   jobs: () => jobs,
   operator: () => operator,
@@ -739,6 +744,7 @@ const heat = initHeat({
 });
 
 const replay = initReplay({
+  names: unitNames,
   statuses,
   order: () => order,
   operator: () => operator,

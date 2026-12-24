@@ -200,3 +200,19 @@ test('20 lanes over 24 h build and paint well inside a second', async () => {
   assert.ok(took < 1000, `took ${took}ms`);
   ui.unmount();
 });
+
+test('the job view names a retired unit', async () => {
+  const job = { id: 'j1', state: 'done', created: '2026-10-20T12:00:00Z', updated: '2026-10-20T12:05:00Z', steps: [{ key: 'dig', unit: 'crew-03', state: 'done' }] };
+  const host = {
+    order: () => ['crew-01'], jobs: () => [job], operator: () => ({ id: 'o' }), state: () => ({ job: 'j1' }), sync() {}, setOperator() {},
+    names: { of: id => (id === 'crew-03' ? 'Opal' : ''), load: async () => {} },
+    api: async (m, path) => ({ ok: true, status: 200, data: path.startsWith('/v1/jobs/') ? job : { events: [] } }),
+  };
+  const ui = initTimeline(host);
+  const into = doc.createElement('main');
+  doc.body.replaceChildren(into);
+  ui.mount(into);
+  await settle();
+  assert.match(into.textContent, /Opal \(crew-03\)/);
+  ui.unmount();
+});
