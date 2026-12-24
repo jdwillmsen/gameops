@@ -434,6 +434,10 @@ func (f *Fell) breakCell(a Actuator, p act.Pose) (bool, error) {
 	return driveBreak(f.world, &f.brk, a, p)
 }
 
+// errBlockUnbroken is a break the server never finished, as against a write
+// that failed: a skill may leave an optional block and go on.
+var errBlockUnbroken = errors.New("block did not break")
+
 // driveBreak is the per-tick body of breaking one cell outside the mine
 // skill, shared by the skills that dig on their own.
 func driveBreak(world path.Blocks, cb *cellBreak, a Actuator, p act.Pose) (bool, error) {
@@ -448,7 +452,7 @@ func driveBreak(world path.Blocks, cb *cellBreak, a Actuator, p act.Pose) (bool,
 		cb.started, cb.open = true, true
 		in.Break = &act.BreakAction{Pos: cb.pos, Face: faceToward(cb.pos, eye), Phase: act.BreakStart}
 	} else if cb.waited++; cb.waited > breakTicks {
-		return false, errors.New("block did not break")
+		return false, errBlockUnbroken
 	}
 	return false, a.Tick(in)
 }
