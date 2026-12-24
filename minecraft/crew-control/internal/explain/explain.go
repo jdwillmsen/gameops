@@ -80,7 +80,7 @@ type Result struct {
 	Findings    []Finding `json:"findings"`
 	Unexplained Unexplain `json:"unexplained"`
 	// Truncated says the unit's history was longer than one answer reads, so
-	// its newest events are missing from the counts.
+	// its oldest events are missing from the counts.
 	Truncated bool `json:"truncated"`
 }
 

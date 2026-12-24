@@ -33,7 +33,7 @@ export function renderWhy(result) {
   const box = h('div', { className: 'why' });
   const rows = whyRows(result);
   if (result?.truncated) {
-    box.append(h('p', { className: 'why-truncated', textContent: 'This unit has more history than one answer reads, so its newest events are not counted.' }));
+    box.append(h('p', { className: 'why-truncated', textContent: 'This unit has more history than one answer reads, so older history is left out of these counts.' }));
   }
   const list = h('ul', { className: 'why-list' });
   for (const r of rows) {

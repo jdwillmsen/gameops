@@ -55,7 +55,7 @@ type Report struct {
 	NonStationary  bool       `json:"non_stationary"`
 	UnknownLengths int        `json:"unknown_durations"`
 	// Truncated says the window held more events than one answer reads, so
-	// the newest are missing from the counts.
+	// the oldest are missing from the counts.
 	Truncated bool `json:"truncated"`
 }
 
