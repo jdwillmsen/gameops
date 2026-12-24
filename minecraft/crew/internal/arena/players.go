@@ -16,7 +16,7 @@ var DefaultCrewNames = []string{
 	"Agate", "Basalt", "Cobble", "Dusty", "Ember", "Flint", "Gravel", "Hazel",
 	"Ingot", "Jasper", "Kettle", "Loam", "Marble", "Nugget", "Onyx", "Pebble",
 	"Quartz", "Rusty", "Slate", "Tinder", "Umber", "Vein", "Xeno", "Yarrow",
-	"Zinc", "Probe",
+	"Zinc", "Amber", "Probe",
 }
 
 // NotAloneError reports the non-crew players that made a boss test refuse.
