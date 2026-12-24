@@ -279,6 +279,11 @@ func (b *Build) Resume() {
 func (b *Build) planCells(a Actuator) outcome {
 	items := a.ItemTable()
 	_, canRead := b.world.(StateWorld)
+	if !b.spec.DryRun {
+		if err := b.adoptScaffolding(); err != nil {
+			return outcome{st: Failed, err: err}
+		}
+	}
 	for i, c := range b.spec.Cells {
 		b.rep.Total++
 		switch {
