@@ -1,4 +1,5 @@
 """Run as: python3 -I tools/unit-force-stuck.test.py"""
+import contextlib
 import importlib.util
 import os
 import signal
@@ -51,7 +52,7 @@ class Parsing(unittest.TestCase):
 # Answers the kubectl calls the tool makes; port-forward serves the unit and crew-control.
 FAKE_KUBECTL = """\
 #!/usr/bin/env python3
-import json, os, sys, time
+import json, os, signal, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 log = os.environ["FAKE_LOG"]
 def note(line):
@@ -76,6 +77,11 @@ elif args[0] == "port-forward":
     if os.environ.get("FAKE_NO_CONTROL") and "svc/crew-control" in args:
         sys.exit("unable to forward")
     class H(BaseHTTPRequestHandler):
+        def handle(self):
+            # As kubectl does: a line for each connection, and death by SIGPIPE
+            # when nothing is left to read it.
+            print("Handling connection for %s" % args[-1].split(":")[0], flush=True)
+            super().handle()
         def reply(self, body):
             data = body if isinstance(body, bytes) else json.dumps(body).encode()
             self.send_response(200)
@@ -106,8 +112,39 @@ elif args[0] == "port-forward":
     ThreadingHTTPServer.allow_reuse_address = True
     server = ThreadingHTTPServer(("127.0.0.1", port), H)
     print("Forwarding from 127.0.0.1:%d" % port, flush=True)
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+    with open(log + ".forwards", "a") as f:
+        f.write("%d\\n" % os.getpid())
     server.serve_forever()
 """
+
+
+def reap(log: Path):
+    """Ends any stand-in port-forward a run left behind; each has a session of its own."""
+    pids = log.with_name(log.name + ".forwards")
+    for pid in pids.read_text().split() if pids.exists() else []:
+        try:
+            os.kill(int(pid), signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
+@contextlib.contextmanager
+def stand_in():
+    with tempfile.TemporaryDirectory() as tmp:
+        kubectl, log = Path(tmp) / "kubectl", Path(tmp) / "log"
+        kubectl.write_text(FAKE_KUBECTL)
+        kubectl.chmod(0o755)
+        log.touch()
+        try:
+            yield {**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}", "FAKE_LOG": str(log)}, log
+        finally:
+            reap(log)
+
+
+def start(env):
+    return subprocess.Popen([sys.executable, "-u", str(TOOL), "crew-04"], env=env, start_new_session=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
 
 class Signals(unittest.TestCase):
@@ -118,15 +155,8 @@ class Signals(unittest.TestCase):
                 "console gamerule dodaylightcycle true"]
 
     def interrupt(self, sig, again=False):
-        with tempfile.TemporaryDirectory() as tmp:
-            kubectl, log = Path(tmp) / "kubectl", Path(tmp) / "log"
-            kubectl.write_text(FAKE_KUBECTL)
-            kubectl.chmod(0o755)
-            log.touch()
-            env = {**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}", "FAKE_LOG": str(log),
-                   "FAKE_SLOW": "0.5" if again else "0"}
-            p = subprocess.Popen([sys.executable, str(TOOL), "crew-04"], env=env, start_new_session=True,
-                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        with stand_in() as (env, log):
+            p = start({**env, "FAKE_SLOW": "0.5" if again else "0"})
             try:
                 deadline = time.time() + 30
                 while "submitted" not in log.read_text():
@@ -166,15 +196,30 @@ EXIT_AND_A_BIT = stuck.EXIT_S + 0.2
 
 class ExitPaths(unittest.TestCase):
     def run_tool(self, **fake):
-        with tempfile.TemporaryDirectory() as tmp:
-            kubectl, log = Path(tmp) / "kubectl", Path(tmp) / "log"
-            kubectl.write_text(FAKE_KUBECTL)
-            kubectl.chmod(0o755)
-            log.touch()
-            env = {**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}", "FAKE_LOG": str(log), **fake}
-            r = subprocess.run([sys.executable, str(TOOL), "crew-04"], env=env, capture_output=True, text=True,
-                               timeout=60)
+        with stand_in() as (env, log):
+            r = subprocess.run([sys.executable, str(TOOL), "crew-04"], env={**env, **fake}, capture_output=True,
+                               text=True, timeout=60)
             return r, log.read_text().splitlines()
+
+    def test_the_printed_cancel_command_works_after_the_tool_is_killed(self):
+        with stand_in() as (env, log):
+            p = start(env)
+            try:
+                command = None
+                for line in p.stdout:
+                    if "/cancel" in line:
+                        command = line.strip()
+                        break
+                self.assertIsNotNone(command, "no cancel command was printed")
+            finally:
+                p.kill()
+                p.wait(timeout=10)
+                p.stdout.close()
+            # Twice: the first connection is the one that finds a dead reader.
+            for _ in range(2):
+                r = subprocess.run(command, shell=True, env=env, capture_output=True, text=True, timeout=30)
+                self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(log.read_text().splitlines().count("cancelled"), 2)
 
     def test_walls_are_removed_when_the_task_ends_early(self):
         r, lines = self.run_tool(FAKE_END_EARLY="1")
