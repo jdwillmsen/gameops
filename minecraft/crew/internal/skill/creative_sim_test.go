@@ -18,7 +18,7 @@ var creativeIDs = map[int32]uint32{idDirt: 700, idCobblestone: 701, idOakPlanks:
 var extraBlocks = map[string]int32{
 	"stone": 30, "sand": 31, "brick_block": 32, "white_wool": 33, "gold_block": 34,
 	"iron_block": 35, "diamond_block": 36, "emerald_block": 37, "lapis_block": 38, "obsidian": 39,
-	"oak_stairs": 140, "purpur_pillar": 141,
+	"oak_stairs": 140, "purpur_pillar": 141, "piston": 142, "hopper": 143,
 }
 
 func init() {
