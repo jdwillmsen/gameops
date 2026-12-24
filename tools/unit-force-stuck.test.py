@@ -2,6 +2,7 @@
 import importlib.util
 import os
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -72,6 +73,8 @@ elif args[0] == "exec":
 elif args[0] == "logs":
     print("dodaylightcycle = true\\nDaytime is 4242")
 elif args[0] == "port-forward":
+    if os.environ.get("FAKE_NO_CONTROL") and "svc/crew-control" in args:
+        sys.exit("unable to forward")
     class H(BaseHTTPRequestHandler):
         def reply(self, body):
             data = body if isinstance(body, bytes) else json.dumps(body).encode()
@@ -85,7 +88,8 @@ elif args[0] == "port-forward":
             elif self.path == "/v1/alerts":
                 self.reply({"alerts": []})
             else:
-                current = {"id": "t1"} if os.path.exists(log + ".task") else None
+                running = os.path.exists(log + ".task") and not os.environ.get("FAKE_END_EARLY")
+                current = {"id": "t1"} if running else None
                 self.reply({"state": {"env": {"day_phase": "night"}, "position": [10.5, 65.62, -3.5],
                                       "position_known": True}, "tasks": {"current": current}})
         def do_POST(self):
@@ -158,6 +162,39 @@ class Signals(unittest.TestCase):
 
 
 EXIT_AND_A_BIT = stuck.EXIT_S + 0.2
+
+
+class ExitPaths(unittest.TestCase):
+    def run_tool(self, **fake):
+        with tempfile.TemporaryDirectory() as tmp:
+            kubectl, log = Path(tmp) / "kubectl", Path(tmp) / "log"
+            kubectl.write_text(FAKE_KUBECTL)
+            kubectl.chmod(0o755)
+            log.touch()
+            env = {**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}", "FAKE_LOG": str(log), **fake}
+            r = subprocess.run([sys.executable, str(TOOL), "crew-04"], env=env, capture_output=True, text=True,
+                               timeout=60)
+            return r, log.read_text().splitlines()
+
+    def test_walls_are_removed_when_the_task_ends_early(self):
+        r, lines = self.run_tool(FAKE_END_EARLY="1")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("ended before the unit went stuck", r.stdout)
+        self.assertIn("console fill 9 63 -5 11 66 -3 air replace warped_planks", lines)
+        self.assertNotIn("cancelled", lines)
+
+    def test_the_first_port_forward_dies_when_the_second_fails(self):
+        r, _ = self.run_tool(FAKE_NO_CONTROL="1")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        with self.assertRaises(ConnectionRefusedError):
+            socket.create_connection(("127.0.0.1", stuck.UNIT_PORT), timeout=2).close()
+
+    def test_manual_recovery_is_printed(self):
+        r, _ = self.run_tool(FAKE_END_EARLY="1")
+        for wanted in ("send-command time set 4242", "send-command fill 9 63 -5 11 66 -3 air replace warped_planks",
+                       "/v1/tasks/t1/cancel", "\n  kill "):
+            self.assertIn(wanted, r.stdout)
+        self.assertNotIn("Bearer token", r.stdout)
 
 
 class Blocks(unittest.TestCase):
