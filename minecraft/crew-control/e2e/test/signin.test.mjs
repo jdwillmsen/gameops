@@ -217,6 +217,23 @@ test('the appearance choice follows the signed-in operator', async () => {
     await page.waitForFunction(() => localStorage.getItem('crew.appearance.unsent') === null);
     assert.equal((await stored()).theme, 'contrast');
     assert.equal(await contrast(), 'more');
+    // A custom theme is saved with its colours, and an unreadable one is not.
+    await page.click('#appearance-toggle');
+    await choose('custom');
+    await noteSays('Saved to your account');
+    const pick = (label, value) => page.locator(`.appearance input[aria-label="${label} colour"]`).evaluate((el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); }, value);
+    await pick('Background', '#101820');
+    await noteSays('Saved to your account');
+    await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--bg') === '#101820');
+    assert.equal((await stored()).colors.bg, '#101820');
+    await shot('custom');
+    await pick('Text', '#303030');
+    assert.match(await page.textContent('.appearance .ap-bad'), /^Not saved: .* needs 4\.5:1\.$/);
+    assert.notEqual((await stored()).colors.text, '#303030');
+    await shot('refused');
+    await page.evaluate(() => localStorage.clear());
+    await page.reload();
+    await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--bg') === '#101820');
     assert.deepEqual(errors, []);
   } finally {
     await context.close();

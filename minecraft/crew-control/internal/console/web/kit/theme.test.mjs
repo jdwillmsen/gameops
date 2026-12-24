@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import './theme-boot.js';
+import { PAIRS, problems, problemText, ratio } from './contrast.js';
 
 const { read, write, resolve, apply } = globalThis.crewTheme;
 const os = (...on) => q => on.includes(q);
@@ -40,14 +41,6 @@ const block = selector => {
   assert.ok(at >= 0, selector);
   return Object.fromEntries([...css.slice(at, css.indexOf('\n}', at)).matchAll(/--([\w-]+):\s*(#[0-9a-f]+)/gi)].map(m => [m[1], m[2]]));
 };
-const full = hex => (hex.length === 4 ? `#${[...hex.slice(1)].map(c => c + c).join('')}` : hex);
-const lum = hex => {
-  const n = parseInt(full(hex).slice(1), 16);
-  const [r, g, b] = [n >> 16, (n >> 8) & 255, n & 255].map(v => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-};
-const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
-
 const dark = block(':root');
 const themes = {
   dark,
@@ -56,20 +49,10 @@ const themes = {
 };
 
 test('every built-in theme reads at WCAG AA', () => {
-  const low = [];
-  const need = (theme, fg, bg, min) => {
-    const t = themes[theme];
-    const got = ratio(t[fg], t[bg]);
-    if (got < min) low.push(`${theme}: --${fg} on --${bg} is ${got.toFixed(2)}`);
-  };
-  for (const theme of Object.keys(themes)) {
-    for (const bg of ['bg', 'surface', 'panel', 'raised']) {
-      for (const fg of ['text', 'muted', 'link', 'ok', 'warn', 'crit', 'info']) need(theme, fg, bg, 4.5);
-      need(theme, 'focus', bg, 3);
-    }
-    for (const bg of ['control', 'control-hover', 'hover', 'current', 'accent-bg', 'selected-bg', 'danger-bg', 'bad-bg', 'tint-green', 'tint-teal', 'tint-brown']) need(theme, 'text', bg, 4.5);
-    need(theme, 'on-status', 'crit', 4.5);
-  }
+  const low = Object.entries(themes).flatMap(([theme, tokens]) => {
+    assert.deepEqual(PAIRS.filter(([fg, bg]) => !tokens[fg] || !tokens[bg]), [], theme);
+    return problems(tokens).map(p => `${theme}: ${problemText(p)}`);
+  });
   assert.deepEqual(low, []);
 });
 
@@ -80,4 +63,44 @@ test('every accent keeps button text readable', () => {
     assert.ok(ratio(themes.dark.text, darkAccent['accent-bg']) >= 4.5, `dark ${accent}`);
     assert.ok(ratio(themes.light.text, lightAccent['accent-bg']) >= 4.5, `light ${accent}`);
   }
+});
+
+// ---- custom theme ----
+
+const own = colors => ({ theme: 'custom', colors });
+const night = { bg: '#101418', surface: '#1a2028', text: '#e6e6e6' };
+
+test('a custom theme is kept, and one with unusable colours falls back', () => {
+  const s = store();
+  write(s, own(night));
+  assert.deepEqual(read(s).colors, night);
+  assert.equal(read(s).theme, 'custom');
+  for (const colors of [undefined, { ...night, text: 'red' }, { bg: night.bg }]) {
+    assert.equal(read(store({ 'crew.appearance': JSON.stringify(own(colors)) })).theme, 'system');
+  }
+  write(s, { theme: 'dark', colors: night });
+  assert.deepEqual(read(s).colors, night, 'another theme keeps them for later');
+});
+
+test('a custom theme sits on the built-in theme nearest its background', () => {
+  assert.equal(resolve(own(night), os())['data-theme'], 'dark');
+  assert.equal(resolve(own({ bg: '#faf7f0', surface: '#ffffff', text: '#1a1a1a' }), os())['data-theme'], 'light');
+});
+
+test('custom colours are written as tokens and taken away again', () => {
+  const style = {};
+  const root = { setAttribute() {}, removeAttribute() {}, style: { setProperty: (k, v) => { style[k] = v; }, removeProperty: k => { delete style[k]; } } };
+  apply(root, own(night), os());
+  assert.equal(style['--bg'], night.bg);
+  assert.equal(style['--text'], night.text);
+  apply(root, { theme: 'dark', colors: night }, os());
+  assert.deepEqual(style, {});
+});
+
+test('a readable custom theme passes and an unreadable one says which pair fails', () => {
+  const { tokens } = globalThis.crewTheme;
+  assert.deepEqual(problems({ ...dark, ...tokens(own(night)) }), []);
+  const bad = problems({ ...dark, ...tokens(own({ ...night, text: '#333333' })) });
+  assert.ok(bad.length);
+  assert.match(problemText(bad[0]), /^text on .* needs 4\.5:1$/);
 });

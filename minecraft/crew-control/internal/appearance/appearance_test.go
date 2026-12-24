@@ -96,3 +96,28 @@ func TestAnUnreadableFileIsNotOverwritten(t *testing.T) {
 		t.Errorf("file became %s", raw)
 	}
 }
+
+func TestACustomThemeIsSavedOnlyWhenItCanBeRead(t *testing.T) {
+	dir := t.TempDir()
+	custom := func(colors string) string {
+		return `{"theme":"custom","accent":"blue","size":"default","motion":"system","patterns":"off"` + colors + `}`
+	}
+	good := custom(`,"colors":{"bg":"#101418","surface":"#1a2028","text":"#e6e6e6"}`)
+	if code, body := call(t, dir, http.MethodPost, "ann", good); code != 200 {
+		t.Fatalf("save: %d %s", code, body)
+	}
+	if _, body := call(t, dir, http.MethodGet, "ann", ""); body != `{"appearance":`+good+`}` {
+		t.Fatalf("read back: %s", body)
+	}
+	for name, colors := range map[string]string{
+		"no colours":       "",
+		"low on the page":  `,"colors":{"bg":"#e6e6e6","surface":"#1a2028","text":"#e6e6e6"}`,
+		"low on the panel": `,"colors":{"bg":"#101418","surface":"#dddddd","text":"#e6e6e6"}`,
+		"not a colour":     `,"colors":{"bg":"black","surface":"#1a2028","text":"#e6e6e6"}`,
+		"one missing":      `,"colors":{"bg":"#101418","text":"#e6e6e6"}`,
+	} {
+		if code, _ := call(t, dir, http.MethodPost, "ann", custom(colors)); code != 400 {
+			t.Errorf("%s: %d", name, code)
+		}
+	}
+}
