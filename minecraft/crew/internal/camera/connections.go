@@ -99,3 +99,25 @@ func gateBoxes(props map[string]any) []shape.Box {
 	}
 	return out
 }
+
+// buttonBoxes puts a button on the face it was pressed on; facing_direction is
+// the way it sticks out.
+func buttonBoxes(props map[string]any) []shape.Box {
+	deep := float32(2)
+	if stateInt(props, "button_pressed_bit") != 0 {
+		deep = 1
+	}
+	switch stateInt(props, "facing_direction") {
+	case 0:
+		return []shape.Box{px(5, 16-deep, 6, 11, 16, 10)}
+	case 2:
+		return []shape.Box{px(5, 6, 16-deep, 11, 10, 16)}
+	case 3:
+		return []shape.Box{px(5, 6, 0, 11, 10, deep)}
+	case 4:
+		return []shape.Box{px(16-deep, 6, 5, 16, 10, 11)}
+	case 5:
+		return []shape.Box{px(0, 6, 5, deep, 10, 11)}
+	}
+	return []shape.Box{px(5, 0, 6, 11, deep, 10)}
+}

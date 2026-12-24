@@ -19,6 +19,12 @@ func TestRenderNameCarriesTheShapeStatesChange(t *testing.T) {
 		{"oak_stairs", map[string]any{"weirdo_direction": int32(1), "upside_down_bit": true}, "oak_stairs@0,8,0,16,16,16;0,0,0,8,8,16"},
 		{"snow_layer", map[string]any{"height": int32(3)}, "snow_layer@0,0,0,16,8,16"},
 		{"stone", nil, "stone"},
+		{"minecraft:stone_button", map[string]any{"facing_direction": int32(1)}, "minecraft:stone_button@5,0,6,11,2,10"},
+		{"minecraft:wooden_button", map[string]any{"facing_direction": int32(2), "button_pressed_bit": uint8(1)}, "minecraft:wooden_button@5,6,15,11,10,16"},
+		{"minecraft:lever", map[string]any{"lever_direction": "up_east_west", "open_bit": true}, "minecraft:lever@up_east_west,1"},
+		{"minecraft:bell", map[string]any{"attachment": "hanging", "direction": int32(3)}, "minecraft:bell@hanging,3"},
+		{"minecraft:grindstone", map[string]any{"attachment": "side", "direction": int32(1)}, "minecraft:grindstone@side,1"},
+		{"minecraft:brewing_stand", map[string]any{"brewing_stand_slot_a_bit": true, "brewing_stand_slot_b_bit": false, "brewing_stand_slot_c_bit": true}, "minecraft:brewing_stand@101"},
 		{"minecraft:oak_fence", map[string]any{"minecraft:connection_east": false}, "minecraft:oak_fence@6,0,6,10,16,10"},
 		{"minecraft:oak_fence", map[string]any{"minecraft:connection_north": true}, "minecraft:oak_fence@6,0,6,10,16,10;7,6,0,9,9,6;7,12,0,9,15,6"},
 		{"minecraft:glass_pane", map[string]any{"minecraft:connection_west": true, "minecraft:connection_south": uint8(1)}, "minecraft:glass_pane@7,0,7,9,16,9;7,0,9,9,16,16;0,0,7,7,16,9"},
@@ -108,6 +114,17 @@ func TestGateFacesItsDirectionAndSwingsOpen(t *testing.T) {
 	} {
 		if !strings.Contains(c.got, c.post) {
 			t.Errorf("%s = %q, want it to hold %q", name, c.got, c.post)
+		}
+	}
+}
+
+func TestButtonSitsOnTheFaceItSticksOutFrom(t *testing.T) {
+	for facing, want := range []string{
+		"5,14,6,11,16,10", "5,0,6,11,2,10", "5,6,14,11,10,16", "5,6,0,11,10,2", "14,6,5,16,10,11", "0,6,5,2,10,11",
+	} {
+		got := renderName("stone_button", map[string]any{"facing_direction": int32(facing)})
+		if got != "stone_button@"+want {
+			t.Errorf("facing %d = %q, want %q", facing, got, want)
 		}
 	}
 }

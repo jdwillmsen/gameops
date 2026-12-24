@@ -192,6 +192,85 @@ function thinModel(base, state, blk) {
     ...part(f, [6, 12, 6, 10, 16, 10], [0, 0, 4, 4], [0, 0, 4, 4], [0, 0, 4, 4]),
   ], POINTS[d] || 'up');
 }
+// A quarter turn about the upright axis, clockwise from above.
+const yawed = (quads, turns) => quads.map(q => ({ ...q, p: q.p.map(([x, y, z]) => {
+  for (let k = 0; k < turns; k++) [x, z] = [1 - z, x];
+  return [x, y, z];
+}) }));
+// Tips a lever's handle about its foot; positive leans it south.
+function tipped(quads, angle) {
+  const c = Math.cos(angle), s = Math.sin(angle), y0 = 1 / 16, z0 = .5;
+  return quads.map(q => ({ ...q, p: q.p.map(([x, y, z]) => [x, y0 + c * (y - y0) - s * (z - z0), z0 + s * (y - y0) + c * (z - z0)]) }));
+}
+
+// Fittings: a lever, a bell, a grindstone and a brewing stand. Lever, bell and
+// grindstone are modelled facing north, then turned.
+const FITTING = /^(lever|bell|grindstone|brewing_stand)$/;
+// By lever_direction: how the floor model is laid over, then turned.
+const LEVERS = {
+  up_north_south: ['up', 0], up_east_west: ['up', 3], down_north_south: ['down', 2], down_east_west: ['down', 1],
+  north: ['north', 0], east: ['north', 1], south: ['north', 2], west: ['north', 3],
+};
+// Quarter turns from north by the direction state: south, west, north, east.
+const DIRECTION_TURNS = [2, 3, 0, 1];
+function lever(state, blk) {
+  const [way, open] = (state || 'up_north_south,0').split(',');
+  const [lay, turns] = LEVERS[way] || LEVERS.up_north_south;
+  const quads = [
+    // The pack files the stone of the base as the lever's particle, under east.
+    ...part(blk.east, [5, 0, 4, 11, 3, 12], [0, 13, 8, 16], [5, 4, 11, 12], [5, 4, 11, 12]),
+    // Off leans towards the top of a wall lever and on towards the bottom.
+    ...tipped(part(blk.north, [7, 1, 7, 9, 11, 9], [7, 6, 9, 16], [7, 6, 9, 8]), open === '1' ? -Math.PI / 4 : Math.PI / 4),
+  ];
+  return yawed(turned(quads, lay), turns);
+}
+function bell(state, blk) {
+  const [at, dir] = (state || 'standing,0').split(',');
+  const body = [
+    ...part(blk.north, [5, 6, 5, 11, 13, 11], [1, 0, 7, 7], [1, 1, 7, 7]),
+    ...part(blk.north, [4, 4, 4, 12, 6, 12], [0, 7, 8, 9]).filter(q => q.p.some(v => v[1] !== q.p[0][1])),
+    ...part(blk.up, [4, 4, 4, 12, 6, 12], null, [0, 0, 8, 8]),
+    ...part(blk.down, [4, 4, 4, 12, 6, 12], null, null, [0, 0, 8, 8]),
+  ];
+  const bar = box => part(blk.east, box, [0, 7, 12, 9], [0, 7, 12, 9], [0, 7, 12, 9]);
+  const frame = at === 'hanging' ? bar([7, 13, 7, 9, 16, 9])
+    : at === 'multiple' ? bar([7, 13, 0, 9, 15, 16])
+      : at === 'side' ? bar([7, 13, 3, 9, 15, 16])
+        : [...bar([2, 13, 7, 14, 15, 9]),
+          ...part(blk.west, [0, 0, 6, 2, 16, 10], [0, 0, 4, 16], [0, 0, 2, 4], [0, 0, 2, 4]),
+          ...part(blk.west, [14, 0, 6, 16, 16, 10], [0, 0, 4, 16], [0, 0, 2, 4], [0, 0, 2, 4])];
+  return yawed([...body, ...frame], DIRECTION_TURNS[dir] || 0);
+}
+function grindstone(state, blk) {
+  const [at, dir] = (state || 'standing,0').split(',');
+  const { up: rim, down: leg, north: pivot, east: face } = blk;
+  const quads = [
+    ...part(rim, [4, 4, 2, 12, 16, 14], null, [0, 0, 8, 12], [0, 0, 8, 12]),
+    ...part(rim, [4, 4, 2, 12, 16, 14], [0, 0, 8, 12]).filter(q => q.p.every(v => v[2] === q.p[0][2])),
+    ...part(face, [4, 4, 2, 12, 16, 14], [0, 0, 12, 12]).filter(q => q.p.every(v => v[0] === q.p[0][0])),
+  ];
+  for (const x of [2, 12]) quads.push(
+    ...part(leg, [x, 0, 6, x + 2, 7, 10], [0, 0, 4, 7], null, [0, 0, 2, 4]),
+    ...part(pivot, [x, 7, 5, x + 2, 13, 11], [0, 0, 6, 6], [6, 0, 8, 6], [6, 0, 8, 6]));
+  const laid = at === 'hanging' ? turned(quads, 'down') : at === 'side' ? turned(quads, 'north') : quads;
+  return yawed(laid, DIRECTION_TURNS[dir] || 0);
+}
+function brewingStand(state, blk) {
+  const quads = [
+    ...[[9, 5], [2, 1], [2, 9]].flatMap(([x, z]) => part(blk.down, [x, 0, z, x + 6, 2, z + 6], [x, 14, x + 6, 16], [x, z, x + 6, z + 6], [x, z, x + 6, z + 6])),
+    ...part(blk.side, [7, 0, 7, 9, 14, 9], [7, 2, 9, 16], [7, 2, 9, 4]),
+  ];
+  // An arm a slot: the left half of the texture holds a bottle, the right an
+  // empty hook, each read outwards from the rod.
+  const d = 4 * Math.SQRT2;
+  [[16, 8], [8 - d, 8 - d], [8 - d, 8 + d]].forEach(([x, z], i) => quads.push({
+    face: blk.side, both: true, st: stOf(state?.[i] === '1' ? [8, 0, 0, 16] : [8, 0, 16, 16]),
+    p: [[.5, 0, .5], [x / 16, 0, z / 16], [x / 16, 1, z / 16], [.5, 1, .5]],
+  }));
+  return quads;
+}
+const FITTINGS = { lever, bell, grindstone, brewing_stand: brewingStand };
+
 // The shade of the block face a quad looks most like.
 function shadeOf([a, b, , d]) {
   const u = [0, 1, 2].map(k => b[k] - a[k]), v = [0, 1, 2].map(k => d[k] - a[k]);
@@ -281,10 +360,12 @@ function info(id) {
   let boxes = null, quads = null;
   if (blk && (base === 'ladder' || RAIL.test(base))) quads = flatPlane(base, boxText, blk);
   else if (blk && base !== 'sea_lantern' && (LANTERN.test(base) || CHAIN.test(base) || ROD.test(base))) quads = thinModel(base, boxText, blk);
+  else if (blk && FITTING.test(base)) quads = FITTINGS[base](boxText, blk);
   if (quads) { shape = 'quads'; for (const q of quads) q.shade = q.both ? 1 : shadeOf(q.p); }
-  // The table has no model for the newer bars, so the flat list hides them.
+  // The table has no model for buttons or the newer bars and the flat list
+  // hides them; with the pack's texture their boxes can be drawn.
   const bars = base.endsWith('_bars');
-  if (custom && (shape !== 'skip' || bars)) { shape = 'boxes'; boxes = custom; }
+  if (custom && (shape !== 'skip' || blk)) { shape = 'boxes'; boxes = custom; }
   // Some of these the flat list marks as non-cube, which hid them while there
   // was no shape to draw them in.
   else if ((shape === 'cube' || blk?.model === 'cube') && Object.hasOwn(SHAPED, base)) { shape = 'boxes'; boxes = SHAPED[base]; }
