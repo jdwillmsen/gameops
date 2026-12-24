@@ -176,6 +176,7 @@ type rig struct {
 	window      byte
 	opens       int
 	clicks      int // chest-open clicks the skill sent
+	sneaking    bool
 	chestClicks int // chest clicks the server received, ignored ones included
 	requests    int
 	chestClosed bool
@@ -432,6 +433,7 @@ func (r *rig) onInput(p *packet.PlayerAuthInput) {
 	}
 	r.lastTick = p.Tick
 	r.ticks++
+	r.sneaking = p.InputData.Load(packet.InputFlagSneaking)
 	if p.InputData.Load(packet.InputFlagStartJumping) {
 		r.jumps++
 	}
@@ -630,7 +632,8 @@ func (r *rig) onClick(p *packet.InventoryTransaction) {
 		r.onBed(u)
 		return
 	}
-	if r.world[u.BlockPosition] != "chest" {
+	// A sneaking click places against a chest instead of opening it.
+	if r.world[u.BlockPosition] != "chest" || r.sneaking {
 		r.onPlace(u)
 		return
 	}

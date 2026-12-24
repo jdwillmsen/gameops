@@ -577,6 +577,15 @@ func (b *Build) placeCell(a Actuator) outcome {
 		return outcome{st: Running}
 	case Failed:
 		if errors.Is(err, act.ErrNoSupport) {
+			// Later cells may give it a plain neighbour, so the sneaking
+			// click is for a cell that has already waited its turn.
+			if r, ok := b.againstInteractive(a, c.Pos); ok && b.tried[b.cur] {
+				if b.recipes == nil {
+					b.recipes = map[int]place.Recipe{}
+				}
+				b.recipes[b.cur], b.place = r, nil
+				return next
+			}
 			return b.giveUp(err)
 		}
 		return outcome{st: Failed, err: fmt.Errorf("placing %s: %w", c.Block, err)}

@@ -16,7 +16,7 @@
     {
       "name": "fence_gate",
       "states": {
-        "direction": 2,
+        "minecraft:cardinal_direction": "north",
         "open_bit": false
       }
     },

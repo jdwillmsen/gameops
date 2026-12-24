@@ -65,6 +65,37 @@ func tableRecipe(c BuildCell) (place.Recipe, bool) {
 	return r, true
 }
 
+// besides is the click, for each side a cell can be built against, in the
+// order tried.
+var besides = []place.Recipe{
+	{Support: "bottom", Face: "top", Hit: [3]float32{0.5, 1, 0.5}},
+	{Support: "north", Face: "south", Hit: [3]float32{0.5, 0.5, 1}},
+	{Support: "south", Face: "north", Hit: [3]float32{0.5, 0.5, 0}},
+	{Support: "west", Face: "east", Hit: [3]float32{1, 0.5, 0.5}},
+	{Support: "east", Face: "west", Hit: [3]float32{0, 0.5, 0.5}},
+}
+
+func supportAt(r place.Recipe, at protocol.BlockPos) protocol.BlockPos {
+	off := faces[r.Support].off
+	return protocol.BlockPos{at.X() + off[0], at.Y() + off[1], at.Z() + off[2]}
+}
+
+// againstInteractive is the click for a cell whose only neighbours open a
+// window when clicked, which the plain placement never touches: a sneaking
+// click places against them instead.
+func (b *Build) againstInteractive(a Actuator, at protocol.BlockPos) (place.Recipe, bool) {
+	if _, ok := a.(blockClicker); !ok {
+		return place.Recipe{}, false
+	}
+	for _, r := range besides {
+		if name, known := b.world.Block(supportAt(r, at)); known && !path.Passable(name) && act.Interactive(name) {
+			r.Sneak = true
+			return r, true
+		}
+	}
+	return place.Recipe{}, false
+}
+
 // supported says the block a recipe clicks is there to be clicked.
 func (b *Build) supported(r place.Recipe, at protocol.BlockPos) bool {
 	name, known := b.world.Block(at)
@@ -72,7 +103,7 @@ func (b *Build) supported(r place.Recipe, at protocol.BlockPos) bool {
 		return false
 	}
 	// A click on a chest or a door opens it unless the unit sneaks.
-	return r.Sneak || !act.Interactive(name)
+	return true
 }
 
 // clickCell places the current cell by its recipe and waits to see it.
@@ -81,11 +112,14 @@ func (b *Build) clickCell(a Actuator, c BuildCell, r place.Recipe) outcome {
 	if !ok {
 		return outcome{st: Failed, err: errors.New("the actuator cannot click a chosen face")}
 	}
+	at := supportAt(r, c.Pos)
+	// A click on a chest, hopper or furnace opens it unless the unit sneaks.
+	if name, known := b.world.Block(at); known && act.Interactive(name) {
+		r.Sneak = true
+	}
 	look := act.Input{Yaw: float32(r.Yaw), Pitch: float32(r.Pitch), Sneak: r.Sneak}
 	ck := &b.click
 	if !ck.clicked {
-		off := faces[r.Support].off
-		at := protocol.BlockPos{c.Pos.X() + off[0], c.Pos.Y() + off[1], c.Pos.Z() + off[2]}
 		if centre(c.Pos).Sub(eyeOf(a.Pose().Feet)).Len() > placeReach {
 			if b.approached {
 				return b.giveUp(errors.New("the target is out of reach"))

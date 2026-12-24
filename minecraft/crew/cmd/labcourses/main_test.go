@@ -209,8 +209,19 @@ func TestBlueprintRotationThroughLoad(t *testing.T) {
 		t.Fatal("small_house has no lower wooden_door palette entry")
 	}
 	rotated := blueprint.RotateStates(door, 90)
-	if got := rotated["direction"]; got != 1 {
-		t.Fatalf("door direction after 90° = %v (%T), want 1", got, got)
+	if got := rotated["minecraft:cardinal_direction"]; got != "north" {
+		t.Fatalf("door direction after 90° = %v (%T), want north", got, got)
+	}
+	ladders, err := blueprint.LoadFS(blueprints.Files, "lighthouse.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, blk := range ladders.Palette {
+		if blk.Name == "ladder" {
+			if got := blueprint.RotateStates(blk.States, 90)["facing_direction"]; got != 5 {
+				t.Fatalf("ladder facing after 90° = %v (%T), want 5", got, got)
+			}
+		}
 	}
 	_, out := blueprintCommands(bp, 100, -500, 90)
 	var placed []string
@@ -219,7 +230,7 @@ func TestBlueprintRotationThroughLoad(t *testing.T) {
 			placed = append(placed, cmd)
 		}
 	}
-	if len(placed) != 1 || !strings.Contains(placed[0], `"direction"=1`) {
+	if len(placed) != 1 || !strings.Contains(placed[0], `"minecraft:cardinal_direction"="north"`) {
 		t.Fatalf("stamped door command missing rotated direction: %v", placed)
 	}
 }
