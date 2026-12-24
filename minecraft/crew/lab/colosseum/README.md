@@ -77,4 +77,6 @@ go run ./minecraft/crew/cmd/arenarepair snapshot --lab k8s:<ns>/<pod> --out DIR 
 go run ./minecraft/crew/cmd/arenarepair plan  --world DIR                          # re-plan from a copy
 ```
 
+`apply --execute` scans again when it is done and exits 1 if anything is still damaged. Extended secret-door piston heads and furnaces that have gone out are counted as expected to vary and left alone.
+
 `--lab` must be the crew lab pod (or the compose service `lab`); any other target needs `--confirm-lab <same target>`. It runs `save hold`, waits for `save query` to list the file lengths, tars `/data/worlds/crew-lab/db` out of the container, cuts each file to its listed length and runs `save resume` (also on Ctrl-C). `--keep`/`--out` directories get their `db/` replaced. `apply --execute` accepts only `--lab` as the source and prints how old the copy is. The desired state comes from running `colosseum.py` (or `--plan-dir` pointing at a generator output). `--scan FILE` reads a hand-made scan of fill/setblock lines instead. `apply --execute` refuses while tagged mobs live or a non-crew player is online. Not compared: chest contents, signs, entities, water in a second layer. Levers, doors and buttons in a different position are ignored.

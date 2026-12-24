@@ -40,6 +40,9 @@ type Options struct {
 	// Stop, when set, is polled between waits and commands; a non-nil result
 	// ends the run cleanly so Teardown still happens.
 	Stop func() error
+	// Flush, when set, is called after the last repair command while the
+	// ticking areas still hold the chunks, so they can be written to disk.
+	Flush func()
 }
 
 // failureMarkers are console replies that mean a command did not do its job.
@@ -115,6 +118,9 @@ func Apply(c arena.Console, p Plan, rep *Report, o Options) (err error) {
 			return fmt.Errorf("repair: %q: %w", cmd, xerr)
 		}
 		low := strings.ToLower(out)
+		// Not a failure: the server says this too when the block is already
+		// there.
+		rep.Refused += strings.Count(low, "couldn't be placed")
 		for _, m := range failureMarkers {
 			if strings.Contains(low, m) {
 				return fmt.Errorf("repair: %q: server said %q", cmd, strings.TrimSpace(out))
@@ -162,6 +168,9 @@ func Apply(c arena.Console, p Plan, rep *Report, o Options) (err error) {
 			return err
 		}
 		rep.RepairsRun++
+	}
+	if o.Flush != nil && rep.RepairsRun > 0 {
+		o.Flush()
 	}
 	return nil
 }

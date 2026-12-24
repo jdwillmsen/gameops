@@ -14,6 +14,11 @@
 //	                a tar of db; no block is read or written through the console)
 //
 // <lab> is the compose service of the local lab, or k8s:<namespace>/<pod>.
+// apply --execute scans again after repairing and runs further passes, up to
+// --passes, while cells are still damaged; it exits 1 if any remain. Cells
+// that differ only as the arena's mechanisms make them (repair.ExpectedReasons)
+// are counted apart and left alone.
+//
 // plan never writes anything. apply is a dry run until --execute is given, and
 // even then refuses while a fight is running or a non-crew player is online.
 // Both print a report (text, or one JSON object with --json).
@@ -98,6 +103,7 @@ type options struct {
 	worldPath, keep, out       string
 	crew, confirmLab           string
 	quiet, loadWait            time.Duration
+	passes                     int
 	execute, asJSON, commands  bool
 }
 
@@ -129,6 +135,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, d deps) i
 	fs.DurationVar(&o.quiet, "quiet", repair.DefaultQuiet, "how long no tagged mob must show before repairing")
 	fs.DurationVar(&o.loadWait, "load-wait", repair.DefaultLoadWait, "pause after adding ticking areas, before the first fill")
 	fs.BoolVar(&o.execute, "execute", false, "apply: really send the repair (default is a dry run)")
+	fs.IntVar(&o.passes, "passes", 3, "apply --execute: most repair passes, each checked by a fresh scan")
 	fs.BoolVar(&o.commands, "commands", false, "also print the repair commands (text report only)")
 	fs.BoolVar(&o.asJSON, "json", false, "print the report as JSON")
 	if err := fs.Parse(args[1:]); err != nil {
@@ -261,11 +268,80 @@ func execute(ctx context.Context, cmd string, o options, stdout, stderr io.Write
 	if !o.execute {
 		fmt.Fprintln(stderr, "arenarepair: dry run; pass --execute to send the repair")
 	}
-	aerr := repair.Apply(console, p, &rep, ao)
+	var aerr error
+	if o.execute {
+		aerr = applyAndCheck(ctx, o, console, d, plan, layout, p, &rep, ao, stderr)
+	} else {
+		aerr = repair.Apply(console, p, &rep, ao)
+	}
 	if perr := printReport(stdout, rep, o, p.Repairs); perr != nil && aerr == nil {
 		aerr = perr
 	}
 	return aerr
+}
+
+// applyAndCheck repairs, scans the world again and repeats while cells are
+// still damaged: a command the server accepted is not proof the block stayed.
+func applyAndCheck(ctx context.Context, o options, console arena.Console, d deps, plan []repair.Op, layout arena.Layout,
+	p repair.Plan, rep *repair.Report, ao repair.Options, stderr io.Writer) error {
+	// A save writes the loaded chunks out before their ticking areas go.
+	ao.Flush = func() {
+		snap, err := fetchWorld(ctx, o, console, d, stderr)
+		if err != nil {
+			fmt.Fprintln(stderr, "arenarepair: could not save before releasing the chunks: "+err.Error())
+			return
+		}
+		if o.keep == "" {
+			os.RemoveAll(filepath.Dir(snap.Dir))
+		}
+	}
+	if err := repair.Apply(console, p, rep, ao); err != nil {
+		return err
+	}
+	for {
+		rep.Passes++
+		next, after, err := scanServer(ctx, o, console, d, plan, layout, stderr)
+		if err != nil {
+			return fmt.Errorf("repaired, but the rescan failed: %w", err)
+		}
+		rep.After = &after
+		if after.Damaged == 0 {
+			return nil
+		}
+		if rep.Passes >= o.passes {
+			return fmt.Errorf("%d cells still damaged after %d passes", after.Damaged, rep.Passes)
+		}
+		again := after
+		if err := repair.Apply(console, next, &again, ao); err != nil {
+			return err
+		}
+		rep.Executed += again.Executed
+		rep.RepairsRun += again.RepairsRun
+		rep.Refused += again.Refused
+	}
+}
+
+func scanServer(ctx context.Context, o options, console arena.Console, d deps, plan []repair.Op, layout arena.Layout,
+	stderr io.Writer) (repair.Plan, repair.Report, error) {
+	snap, err := fetchWorld(ctx, o, console, d, stderr)
+	if err != nil {
+		return repair.Plan{}, repair.Report{}, err
+	}
+	if o.keep == "" {
+		defer os.RemoveAll(filepath.Dir(snap.Dir))
+	}
+	dir, err := dbDir(snap.Dir)
+	if err != nil {
+		return repair.Plan{}, repair.Report{}, err
+	}
+	w, closeWorld, err := d.world(dir, plan)
+	if err != nil {
+		return repair.Plan{}, repair.Report{}, err
+	}
+	defer closeWorld()
+	_, p, rep, err := repair.Compute(plan, w, layout)
+	rep.ScanAt = snap.At
+	return p, rep, err
 }
 
 func loadPlan(o options, d deps) ([]repair.Op, error) {

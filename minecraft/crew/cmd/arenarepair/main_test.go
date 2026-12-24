@@ -71,6 +71,20 @@ func tarOfCurrent(w io.Writer) error {
 	return tw.Close()
 }
 
+// healingDeps serves the damaged fixture until the scan numbered heals, then a
+// world that matches the plan.
+func healingDeps(t *testing.T, c *arena.FakeConsole, planDir, scan string, heals int) deps {
+	d := liveDeps(t, c, scan)
+	damaged, scans := d.world, 0
+	d.world = func(dir string, plan []repair.Op) (repair.Reader, func() error, error) {
+		if scans++; scans < heals {
+			return damaged(dir, plan)
+		}
+		return repair.OpsReader{Ops: plan}, func() error { return nil }, nil
+	}
+	return d
+}
+
 // liveDeps serves a snapshot whose scan is the fixture file.
 func liveDeps(t *testing.T, c *arena.FakeConsole, scan string) deps {
 	d := fakeDeps(c)
@@ -143,15 +157,49 @@ func TestApplyExecuteSendsTheRepair(t *testing.T) {
 	c := &arena.FakeConsole{}
 	idle(c)
 	var out, errb bytes.Buffer
-	code := run(context.Background(), []string{"apply", "--execute", "--quiet", "1ms", "--load-wait", "1ms", "--lab", "lab", "--layout", layout, "--plan-dir", planDir}, &out, &errb, liveDeps(t, c, scan))
+	code := run(context.Background(), []string{"apply", "--execute", "--quiet", "1ms", "--load-wait", "1ms", "--lab", "lab", "--layout", layout, "--plan-dir", planDir}, &out, &errb, healingDeps(t, c, planDir, scan, 2))
 	if code != 0 {
 		t.Fatalf("exit %d: %s\n%s", code, errb.String(), out.String())
+	}
+	// Saved while the chunks are still held, then released.
+	held, released := -1, -1
+	for i, cmd := range c.Cmds {
+		if cmd == "save hold" && i > 0 && strings.HasPrefix(c.Cmds[i-1], "fill") && held < 0 {
+			held = i
+		}
+		if strings.HasPrefix(cmd, "tickingarea remove") {
+			released = i
+		}
+	}
+	if held < 0 || held > released {
+		t.Errorf("no save before the areas were released: %v", c.Cmds)
+	}
+	if !strings.Contains(out.String(), "rescan after 1 passes: 0 damaged") {
+		t.Errorf("stdout:\n%s", out.String())
 	}
 	if c.Count("setblock -300 64 -760 air") != 1 || c.Count("fill -310 65 -760 -310 66 -760 stone_bricks") != 1 || c.Count("tickingarea add") == 0 {
 		t.Errorf("commands: %v", c.Cmds)
 	}
 	if !strings.Contains(out.String(), "repair report (applied)") || !strings.Contains(out.String(), "world copy taken") || !strings.Contains(errb.String(), "the scan is from") {
 		t.Errorf("stdout:\n%s", out.String())
+	}
+}
+
+func TestApplyRepeatsUntilTheRescanIsClean(t *testing.T) {
+	planDir, scan := fixture(t)
+	for _, tc := range []struct {
+		heals, code, sends int
+	}{{heals: 3, code: 0, sends: 2}, {heals: 100, code: 1, sends: 3}} {
+		c := &arena.FakeConsole{}
+		idle(c)
+		var out, errb bytes.Buffer
+		code := run(context.Background(), []string{"apply", "--execute", "--quiet", "1ms", "--load-wait", "1ms", "--lab", "lab", "--layout", layout, "--plan-dir", planDir}, &out, &errb, healingDeps(t, c, planDir, scan, tc.heals))
+		if code != tc.code || c.Count("setblock -300 64 -760 air") != tc.sends {
+			t.Errorf("heals at scan %d: exit %d, sent %d times: %s\n%s", tc.heals, code, c.Count("setblock -300 64 -760 air"), errb.String(), out.String())
+		}
+		if tc.code == 1 && !strings.Contains(errb.String(), "3 cells still damaged after 3 passes") {
+			t.Errorf("stderr: %s", errb.String())
+		}
 	}
 }
 
