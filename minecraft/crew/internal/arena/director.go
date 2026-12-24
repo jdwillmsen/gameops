@@ -29,6 +29,10 @@ type Result struct {
 	WavesCleared  int    `json:"waves_cleared"`
 	WavesTotal    int    `json:"waves_total"`
 	WarriorDeaths int    `json:"warrior_deaths"`
+	// Kits are the catalog kits handed to the warriors, in their order.
+	Kits []string `json:"kits,omitempty"`
+	// KitsNote says what about those kits went unchecked.
+	KitsNote string `json:"kits_note,omitempty"`
 	// DeathsSource says whose count WarriorDeaths is, set only when the run
 	// was given the units' own records: "units", or "director" when they
 	// could not be read at the end.
@@ -254,6 +258,9 @@ func (d *Director) selectedWaveRallies() bool {
 func (d *Director) Run() (Result, error) {
 	d.deathsBefore = nil
 	result, err := d.run()
+	if result.Kits = d.WarriorKits; len(result.Kits) > 0 {
+		result.KitsNote = enchantmentsNote
+	}
 	if err == nil && d.deathsBefore != nil {
 		d.countDeathsFromUnits(&result)
 	}
@@ -953,27 +960,40 @@ func ValidateWarriorKits(warriors, kits []string) error {
 const warriorKitGap = 3 * time.Second
 
 // kitWarriors hands each warrior its catalog kit where it stands, one at a
-// time; the lab keeps inventories through death, so one kit lasts the run.
-func (d *Director) kitWarriors() error {
-	if err := ValidateWarriorKits(d.Warriors, d.WarriorKits); err != nil {
+// time, and refuses to go on unless every piece arrived.
+func (d *Director) kitWarriors() (err error) {
+	if err := d.validateKitting(); err != nil {
+		return err
+	}
+	defer d.releaseKitPack()
+	defer func() {
+		if err != nil {
+			d.restoreKits(err)
+		}
+	}()
+	if err := d.emptyWarriors(); err != nil {
 		return err
 	}
 	for i, kit := range d.WarriorKits {
 		name := d.Warriors[i]
-		if err := validateWarriorName(name); err != nil {
+		if err := d.giveKit(name, kit); err != nil {
 			return err
-		}
-		out, err := d.exec(fmt.Sprintf("execute as @a[name=%q] at @s run function kits/%s", name, kit))
-		if err != nil {
-			return err
-		}
-		// A warrior who is not online matches no one, and its kit would
-		// silently never arrive.
-		if strings.Contains(out, " not found.") || strings.Contains(out, "No targets matched") {
-			return fmt.Errorf("arena: kit %s for %s failed: %s", kit, name, strings.TrimSpace(out))
 		}
 		d.logf("arena: kitted %s with %s", name, kit)
 		d.sleep(warriorKitGap)
+	}
+	return d.verifyKits()
+}
+
+func (d *Director) giveKit(name, kit string) error {
+	out, err := d.exec(fmt.Sprintf("execute as @a[name=%q] at @s run function kits/%s", name, kit))
+	if err != nil {
+		return err
+	}
+	// A warrior who is not online matches no one, and its kit would
+	// silently never arrive.
+	if strings.Contains(out, " not found.") || strings.Contains(out, "No targets matched") {
+		return fmt.Errorf("arena: kit %s for %s failed: %s", kit, name, strings.TrimSpace(out))
 	}
 	return nil
 }

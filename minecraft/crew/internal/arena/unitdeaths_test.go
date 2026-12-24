@@ -39,7 +39,7 @@ func kittedRun(units TotalsSource, f func(*sim)) *Director {
 		f(s)
 	}
 	d := newDirector(&FakeConsole{Respond: s.Exec}, testBook(wave("One", "zombie", 2, 1, 1)), newFakeClock())
-	d.Warriors, d.Units = []string{"Rusty"}, units
+	d.Warriors, d.WarriorKits, d.Units = []string{"Rusty"}, []string{"vanguard/t5"}, units
 	return d
 }
 
