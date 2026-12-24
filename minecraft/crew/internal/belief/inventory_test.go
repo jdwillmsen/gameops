@@ -6,6 +6,7 @@ import (
 	"os"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
@@ -350,5 +351,13 @@ func TestAWornPieceIsFoundByTheSlotItLeftWhenTheServerReissuesItsID(t *testing.T
 	tr.Apply(wearResponse(3, 99, 7))
 	if s := tr.Snapshot(); len(s.Armour) != 1 || s.Armour[0].Slot != "boots" || s.Armour[0].Name != "iron_boots" {
 		t.Fatalf("armour = %+v", s.Armour)
+	}
+}
+
+func TestAStackTheUnitPutInAnEmptySlotIsBelieved(t *testing.T) {
+	tr := New(time.Now)
+	tr.Placed(4, 7, 4, 90)
+	if got := tr.inv[4]; got.itemID != 7 || got.count != 4 || got.stackID != 90 || got.wire == nil {
+		t.Errorf("slot 4 = %+v, want 4 of item 7 under stack 90", got)
 	}
 }

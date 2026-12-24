@@ -71,6 +71,14 @@ func (a *Actuator) Crafting(b *craft.Book, inv func() []belief.Item) {
 	a.book, a.invOf = b, inv
 }
 
+// OnLanded sets what hears of a stack a craft put in an inventory slot. It is
+// called with the actuator locked and must not call back into it.
+func (a *Actuator) OnLanded(f func(slot int, item int32, count int, stackID int32)) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.landed = f
+}
+
 // Craft makes times crafts of the item from the recipe the unit's inventory
 // can already pay for, waiting for the server's answer, and returns how
 // many of the item that made. A 2x2 recipe is made anywhere; a 3x3 one only
@@ -241,7 +249,7 @@ func (g grid) slot(recipeWidth, cell int) int {
 // per placement, and returns what the grid holds afterwards: the stack ID and
 // the count of every filled cell, and how much each inventory slot gave.
 func (a *Actuator) fillGrid(p craftPlan, deadline time.Time) (gridFill, error) {
-	filled := gridFill{ids: map[byte]int32{}, counts: map[byte]int{}, taken: map[int]int{}, srcs: map[int]int32{}}
+	filled := gridFill{ids: map[byte]int32{}, counts: map[byte]int{}, taken: map[int]int{}, srcs: map[int]int32{}, from: map[byte]string{}}
 	for _, st := range p.inv {
 		filled.srcs[st.Slot] = st.StackNetworkID
 	}
@@ -292,6 +300,7 @@ func (a *Actuator) fillGrid(p craftPlan, deadline time.Time) (gridFill, error) {
 				filled.slots = append(filled.slots, slot)
 			}
 			filled.counts[slot] += n
+			filled.from[slot] = src.Name
 			need -= n
 		}
 	}
@@ -414,6 +423,7 @@ func (a *Actuator) sendCraft(p craftPlan, filled gridFill, deadline time.Time) (
 	// craft-then-place would not find what it just made.
 	if nid, ok := a.itemIDs[p.item]; ok {
 		a.reqItem[id] = nid
+		a.crafts.lands[id] = map[byte]int32{dest.Slot: nid}
 	}
 	a.mu.Unlock()
 	if err := a.await(id, deadline); err != nil {
@@ -430,6 +440,7 @@ func (a *Actuator) sendCraft(p craftPlan, filled gridFill, deadline time.Time) (
 // the answer is not waited for.
 func (a *Actuator) giveBack(p craftPlan, filled gridFill) {
 	free := freeSlots(p.inv, filled.taken)
+	lands := map[byte]int32{}
 	var actions []protocol.StackRequestAction
 	for _, slot := range filled.slots {
 		if len(actions) >= len(free) {
@@ -448,6 +459,9 @@ func (a *Actuator) giveBack(p craftPlan, filled gridFill) {
 			Slot:           byte(free[len(actions)]),
 			StackNetworkID: 0,
 		}
+		if src, ok := filled.from[slot]; ok {
+			lands[take.Destination.Slot] = a.itemIDs[src]
+		}
 		actions = append(actions, take)
 	}
 	if len(actions) == 0 {
@@ -465,6 +479,7 @@ func (a *Actuator) giveBack(p craftPlan, filled gridFill) {
 	a.nextRequest -= 2
 	// Nobody waits for the answer, so it is dropped when it lands.
 	a.abandoned[id] = true
+	a.crafts.lands[id] = lands
 }
 
 // freeSlots are the inventory slots a give-back may use: the empty ones, and
@@ -500,7 +515,9 @@ func (a *Actuator) destLocked(item string, inv []belief.Item, made int) (protoco
 		}
 		return protocol.StackRequestSlotInfo{Container: inventory, Slot: byte(st.Slot), StackNetworkID: st.StackNetworkID}, nil
 	}
-	if p, ok := a.crafts.placed[item]; ok && !a.crafts.rejects(item, p.slot) && p.count+made <= maxCraftOutput {
+	// The record outlives the stack: once it has been used up, quoting it
+	// gets the craft refused.
+	if p, ok := a.crafts.placed[item]; ok && a.inv[p.slot].StackNetworkID == p.stackID && !a.crafts.rejects(item, p.slot) && p.count+made <= maxCraftOutput {
 		return protocol.StackRequestSlotInfo{Container: inventory, Slot: byte(p.slot), StackNetworkID: p.stackID}, nil
 	}
 	for slot := 0; slot < 36; slot++ {
@@ -600,6 +617,8 @@ type craftPlan struct {
 
 // gridFill is what the crafting grid holds after the ingredients went in.
 type gridFill struct {
+	// from names the item in each filled cell.
+	from map[byte]string
 	// ids is the stack ID of every grid slot the server named.
 	ids map[byte]int32
 	// counts is how many items each filled grid slot holds.
@@ -635,6 +654,9 @@ type placedStack struct {
 type craftState struct {
 	pending map[int32]pendingCraft
 	placed  map[string]placedStack
+	// lands names, per request, the item each inventory slot is to receive:
+	// the answer gives a count and a stack ID and never the item.
+	lands map[int32]map[byte]int32
 	// rejected lists, per item, the destination slots the server refused,
 	// so the next craft tries another.
 	rejected map[string]map[int]bool
@@ -676,6 +698,7 @@ func newCraftState() craftState {
 	return craftState{
 		pending:  map[int32]pendingCraft{},
 		placed:   map[string]placedStack{},
+		lands:    map[int32]map[byte]int32{},
 		rejected: map[string]map[int]bool{},
 		slots:    map[int32]answerSlots{},
 		gridReqs: map[int32]bool{},
@@ -683,6 +706,31 @@ func newCraftState() craftState {
 }
 
 func (s *craftState) rejects(item string, slot int) bool { return s.rejected[item][slot] }
+
+// landedLocked tells whoever keeps the unit's belief what an accepted craft,
+// or a refused one's give-back, put where.
+func (a *Actuator) landedLocked(p *packet.ItemStackResponse) {
+	for _, r := range p.Responses {
+		lands, ok := a.crafts.lands[r.RequestID]
+		if !ok {
+			continue
+		}
+		delete(a.crafts.lands, r.RequestID)
+		if r.Status != StatusOK || a.landed == nil {
+			continue
+		}
+		for _, c := range r.ContainerInfo {
+			if c.Container.ContainerID != protocol.ContainerCombinedHotBarAndInventory {
+				continue
+			}
+			for _, s := range c.SlotInfo {
+				if item := lands[s.Slot]; item != 0 && s.Count > 0 {
+					a.landed(int(s.Slot), item, int(s.Count), s.StackNetworkID)
+				}
+			}
+		}
+	}
+}
 
 // noteLocked folds a response into the craft state: a rejection of a full
 // destination rules that slot out, and an answer names the stack the craft

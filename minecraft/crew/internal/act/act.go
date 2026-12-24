@@ -135,6 +135,7 @@ type Actuator struct {
 	// reqItem notes, per request still unanswered, the item it moved in
 	// window 0: answers name counts and stack IDs but never items.
 	reqItem     map[int32]int32
+	landed      func(slot int, item int32, count int, stackID int32)
 	cont        container
 	nextRequest int32
 	responses   map[int32]uint8

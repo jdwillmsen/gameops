@@ -808,3 +808,47 @@ func TestAnOpenTableMakesA2x2Recipe(t *testing.T) {
 		t.Errorf("grid base = %d with no table, want the player's %d", g.base, playerGridBase)
 	}
 }
+
+func TestAnAcceptedCraftSaysWhatLandedWhere(t *testing.T) {
+	inv := []belief.Item{{Slot: 3, Name: "oak_log", Count: 12, StackNetworkID: 41}}
+	a, s := newCrafter(inv)
+	type landing struct {
+		slot, count int
+		item        int32
+	}
+	var got []landing
+	a.OnLanded(func(slot int, item int32, count int, _ int32) {
+		got = append(got, landing{slot: slot, count: count, item: item})
+	})
+	defer stopAnswering(startAnswering(a, s))
+
+	if _, err := a.Craft("oak_planks", 1); err != nil {
+		t.Fatal(err)
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	want := landing{slot: 0, count: 4, item: a.itemIDs["oak_planks"]}
+	if len(got) != 1 || got[0] != want {
+		t.Errorf("landed %+v, want %+v", got, want)
+	}
+}
+
+func TestACraftDoesNotMergeIntoAStackThatIsGone(t *testing.T) {
+	inv := []belief.Item{{Slot: 3, Name: "oak_log", Count: 12, StackNetworkID: 41}}
+	a, s := newCrafter(inv)
+	defer stopAnswering(startAnswering(a, s))
+	if _, err := a.Craft("oak_planks", 1); err != nil {
+		t.Fatal(err)
+	}
+	a.Apply(&packet.InventorySlot{WindowID: 0, Slot: 0})
+
+	if _, err := a.Craft("oak_planks", 1); err != nil {
+		t.Fatal(err)
+	}
+	all := crafts(s)
+	last := all[len(all)-1]
+	take := last.Actions[len(last.Actions)-1].(*protocol.TakeStackRequestAction)
+	if take.Destination.StackNetworkID != 0 {
+		t.Errorf("destination = %+v, want an empty slot", take.Destination)
+	}
+}

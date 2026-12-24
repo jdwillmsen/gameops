@@ -440,6 +440,7 @@ func (a *Actuator) applyContainerLocked(pk packet.Packet) {
 			}
 		}
 		a.crafts.noteLocked(p)
+		a.landedLocked(p)
 	}
 }
 

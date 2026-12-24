@@ -279,3 +279,22 @@ func (t *Tracker) armourLocked() []ArmourPiece {
 	}
 	return out
 }
+
+// Placed records a stack the unit put in an inventory slot itself, as a craft
+// does. The server's answer names no item, so a slot that was empty would
+// otherwise stay empty in belief.
+func (t *Tracker) Placed(slot int, itemID int32, count int, stackID int32) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if slot < 0 || slot >= inventorySize {
+		return
+	}
+	// A new stack carries no data; one added to keeps what it had.
+	wire := &protocol.ItemStack{ItemType: protocol.ItemType{NetworkID: itemID}, Count: uint16(count)}
+	if old := t.inv[slot]; old.itemID == itemID && old.wire != nil {
+		w := *old.wire
+		w.Count = uint16(count)
+		wire = &w
+	}
+	t.inv[slot] = stackRef{itemID: itemID, count: count, stackID: stackID, wire: wire}
+}
