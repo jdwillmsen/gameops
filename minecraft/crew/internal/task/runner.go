@@ -154,6 +154,11 @@ type Runner struct {
 	delivering bool
 }
 
+const (
+	reasonDied         = "unit died"
+	reasonSessionEnded = "session ended"
+)
+
 func NewRunner(newSkills func(Template) ([]skill.Skill, error), a skill.Actuator, self func() belief.Snapshot, timeout time.Duration, log skill.Logger) *Runner {
 	return &Runner{newSkills: newSkills, act: a, self: self, timeout: timeout, log: log, now: time.Now}
 }
@@ -167,8 +172,7 @@ func (r *Runner) SetActuator(a skill.Actuator) {
 
 // SetCleanup gives the runner work of the unit's own that goes ahead of the
 // queue whenever it is due, such as taking down scaffolding left standing.
-// unfinished is called however else than done such a task ends: a failure, a
-// timeout, a cancel, a death or the end of the session.
+// unfinished is called when such a task fails, times out or is cancelled.
 func (r *Runner) SetCleanup(due func() (skill.Skill, bool), unfinished func()) {
 	r.mu.Lock()
 	r.cleanup, r.uncleaned = due, unfinished
@@ -326,7 +330,7 @@ func (r *Runner) SessionEnded() {
 	r.act = nil
 	r.pending = nil // the old actuator is gone
 	r.resetReflex = true
-	r.failCurrent("session ended")
+	r.failCurrent(reasonSessionEnded)
 }
 
 func (r *Runner) Died() {
@@ -335,7 +339,7 @@ func (r *Runner) Died() {
 	defer r.mu.Unlock()
 	r.pending = nil // a dead unit has no chest open and no break running
 	r.resetReflex = true
-	r.failCurrent("unit died")
+	r.failCurrent(reasonDied)
 }
 
 func (r *Runner) Run(ctx context.Context) {
@@ -641,7 +645,10 @@ func (r *Runner) finish(e *entry, state, reason string) {
 	e.skills = nil
 	if r.cur == e {
 		r.cur = nil
-		if e.Template == removeScaffoldTemplate && state != Done && r.uncleaned != nil {
+		// A death or a lost session says nothing about whether the blocks can
+		// be reached, and a few restarts would otherwise give them up.
+		interrupted := reason == reasonDied || reason == reasonSessionEnded
+		if e.Template == removeScaffoldTemplate && state != Done && !interrupted && r.uncleaned != nil {
 			r.uncleaned()
 		}
 	}
