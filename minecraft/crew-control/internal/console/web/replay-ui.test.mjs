@@ -23,6 +23,8 @@ const frames = [];
 globalThis.requestAnimationFrame = fn => { frames.push(fn); return frames.length; };
 globalThis.cancelAnimationFrame = () => {};
 const { initReplay } = await import('./replay-ui.js');
+const motion = { matches: false };
+globalThis.matchMedia = () => motion;
 
 const NOW = Date.now();
 const iso = ms => new Date(NOW - ms).toISOString();
@@ -149,6 +151,20 @@ test('play advances by the chosen speed and stops at the end', async () => {
   assert.equal(frames.length, 0);
   assert.equal(play.textContent, 'Play');
   p.ui.unmount();
+});
+
+test('play snaps to recorded positions when reduced motion is enabled during playback', async () => {
+  const p = page();
+  await p.mount();
+  const play = one(p.stage, 'rp-play');
+  byClass(p.stage, 'rp-transport')[0].children.find(c => c.dataset.speed === '16').click();
+  play.click();
+  motion.matches = true;
+  const start = performance.now();
+  frames.shift()(start + 1000);
+  assert.match(one(p.stage, 'rp-clock').textContent, /10s of 600s/);
+  p.ui.unmount();
+  motion.matches = false;
 });
 
 test('unmounting drops the positions it held', async () => {

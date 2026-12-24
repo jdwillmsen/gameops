@@ -2,11 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildTracks, indexAt, positionAt, trailOf, frameAt, advance, boundsOf, eventsUpTo, withMs, phaseMarks, phaseAt, PHASE_REACH, positionsQuery, eventsQuery,
-  fetchAll, summary, clock, MAX_GAP, HOLD,
+  fetchAll, summary, clock, MAX_GAP, HOLD, snapTime, recordedTimes,
 } from './replay.js';
 import { LAB } from './heat.js';
 
 const S = (u, t, x, z, y = 64) => ({ u, t, x, y, z });
+
+test('reduced-motion playback snaps to recorded positions', () => {
+  const tracks = new Map([['a', { t: [1000, 11000, 21000] }], ['b', { t: [1000, 11000, 21000] }]]);
+  const times = recordedTimes(tracks);
+  assert.equal(snapTime(times, 16800), 11000);
+  assert.equal(snapTime(times, 500), 1000);
+});
 
 test('positionAt returns the recorded values exactly at sample times', () => {
   const rows = [S('a', 0, 10, 20), S('a', 2000, 14, 22), S('a', 4000, 20, 30)];
