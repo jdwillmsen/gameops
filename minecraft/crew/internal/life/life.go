@@ -185,10 +185,10 @@ type Life struct {
 	// kitSettled is KitSettled's answer, kept for readers off the stepping
 	// goroutine.
 	kitSettled atomic.Bool
-	// kitFailed is KitFailed's answer, kept the same way.
-	kitFailed atomic.Bool
-	rec       recoverState
-	inv       invState
+	// kitFailure is KitFailure's answer, kept the same way.
+	kitFailure atomic.Pointer[string]
+	rec        recoverState
+	inv        invState
 	// night is the night's bed or shelter, and home the walk back to base.
 	night nightState
 	home  homeState

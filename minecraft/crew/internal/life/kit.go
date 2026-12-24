@@ -216,13 +216,17 @@ func hotbarFree(s belief.Snapshot) bool {
 
 // KitSettled reports whether the unit holds what it can get of its kit: it
 // lacks nothing, or what it lacks is not to be had. A failed visit is not
-// settled while the chest is in reach, since the next one may bring it. It is
-// safe from any goroutine.
+// settled, since the next one may bring it. It is safe from any goroutine.
 func (l *Life) KitSettled() bool { return l.kitSettled.Load() }
 
-// KitFailed reports whether the last kit visit ended in an error. It is safe
-// from any goroutine.
-func (l *Life) KitFailed() bool { return l.kitFailed.Load() }
+// KitFailure is the reason code of the last kit visit if it ended in an
+// error, else empty. It is safe from any goroutine.
+func (l *Life) KitFailure() string {
+	if p := l.kitFailure.Load(); p != nil {
+		return *p
+	}
+	return ""
+}
 
 func (l *Life) kitSettledNow(s belief.Snapshot) bool {
 	if l.cfg.Kit == nil {
@@ -233,7 +237,7 @@ func (l *Life) kitSettledNow(s belief.Snapshot) bool {
 		return true
 	}
 	k := &l.kit
-	if k.visit != nil || k.failed && l.kitInReach(s) {
+	if k.visit != nil || k.failed {
 		return false
 	}
 	if k.short {
@@ -342,9 +346,12 @@ func (l *Life) endKit(err error) {
 	full, _ := k.visit.(interface{ Full() bool })
 	k.visit = nil
 	k.failed, k.short = err != nil, false
-	l.kitFailed.Store(err != nil)
-	if err != nil {
+	if err == nil {
+		l.kitFailure.Store(nil)
+	} else {
 		code := task.KitReasonCode(err)
+		// Stored once, so a reader never sees a failing unit as recovered.
+		l.kitFailure.Store(&code)
 		metricKitFailures.WithLabelValues(code).Inc()
 		l.logEvent("kit_failed", map[string]any{"error": err.Error(), "reason_code": code, "session_id": sessionid.Current()})
 		unitevent.Emit(unitevent.Event{Kind: "kit_failed", ReasonCode: code, Reason: err.Error()})

@@ -32,6 +32,9 @@ const (
 // contradicts its registry. World is empty when the unit is not told it.
 type Identity struct {
 	Name, Role, Squad, World string
+	// NeedsKit says the unit's work cannot be done without its kit, so a
+	// failed visit keeps it out however long it has been in service.
+	NeedsKit bool
 }
 
 // Facts is what a unit knows of itself and its server once it has spawned.
@@ -47,8 +50,9 @@ type Facts struct {
 type Kit interface {
 	// KitSettled says the unit holds what it can get of its kit.
 	KitSettled() bool
-	// KitFailed says the last visit to the kit ended in an error.
-	KitFailed() bool
+	// KitFailure is the reason code of the last visit to the kit if it ended in
+	// an error, else empty.
+	KitFailure() string
 }
 
 // labelShape is the controller's rule for a version string; one field it
@@ -72,6 +76,11 @@ type Lifecycle struct {
 	ready bool
 	since time.Time
 	now   func() time.Time
+	// readied says the unit has been in service, in this process or as the
+	// controller remembers it.
+	readied bool
+	// degraded is the kit failure the unit is working with.
+	degraded string
 	// open lifts the standing plan's gate for a controller that will never
 	// hear this unit out.
 	open bool
@@ -83,7 +92,7 @@ func NewLifecycle(id Identity) *Lifecycle { return &Lifecycle{id: id, now: time.
 func (l *Lifecycle) Spawned(f Facts) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.facts, l.ready, l.since = &f, false, l.now()
+	l.facts, l.ready, l.since, l.degraded = &f, false, l.now(), ""
 }
 
 // Left records that the session ended.
@@ -102,25 +111,50 @@ func (l *Lifecycle) PlanAllowed() bool {
 
 // check makes a spawned unit ready once its kit is settled, or once it has
 // been kept from it long enough. It stays ready for the rest of the session,
-// whatever it uses up afterwards.
+// whatever it uses up afterwards. A unit that has worked before goes back to
+// work after a failed visit too, degraded until one succeeds: a restart puts
+// every unit through here, and one broken chest must not idle them all.
 func (l *Lifecycle) check(kit Kit) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.facts != nil && !l.ready && (kit.KitSettled() || !kit.KitFailed() && l.now().Sub(l.since) >= kitWait) {
-		l.ready = true
+	if l.facts == nil {
+		return
 	}
+	settled, failure := kit.KitSettled(), kit.KitFailure()
+	switch {
+	case l.ready:
+		if failure == "" || settled {
+			l.degraded = ""
+		}
+	case settled:
+		l.ready = true
+	case l.now().Sub(l.since) < kitWait:
+	case failure == "":
+		l.ready = true
+	case l.readied && !l.id.NeedsKit:
+		l.ready, l.degraded = true, failure
+	}
+	l.readied = l.readied || l.ready
 }
 
-func (l *Lifecycle) snapshot() (phase string, facts *Facts) {
+// remember takes the controller's word that the unit has been in service,
+// which a restarted process does not know.
+func (l *Lifecycle) remember(wasReady bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.readied = l.readied || wasReady
+}
+
+func (l *Lifecycle) snapshot() (phase, degraded string, facts *Facts) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	switch {
 	case l.facts == nil:
-		return phaseJoining, nil
+		return phaseJoining, "", nil
 	case l.ready:
-		return phaseReady, l.facts
+		return phaseReady, l.degraded, l.facts
 	}
-	return phaseKitting, l.facts
+	return phaseKitting, "", l.facts
 }
 
 func (l *Lifecycle) setOpen(open bool) {
@@ -144,6 +178,7 @@ type helloBody struct {
 	CrewVersion  string   `json:"crew_version,omitempty"`
 	Build        string   `json:"build,omitempty"`
 	Phase        string   `json:"phase"`
+	ReasonCode   string   `json:"reason_code,omitempty"`
 	Capabilities []string `json:"capabilities,omitempty"`
 	KitRev       string   `json:"kit_rev,omitempty"`
 	Server       struct {
@@ -155,9 +190,9 @@ type helloBody struct {
 	} `json:"player"`
 }
 
-func helloOf(id Identity, session, phase string, f Facts) helloBody {
+func helloOf(id Identity, session, phase, degraded string, f Facts) helloBody {
 	b := helloBody{World: id.World, Name: id.Name, Role: id.Role, Squad: id.Squad, SessionID: session,
-		CrewVersion: label(f.CrewVersion), Build: label(f.Build), KitRev: label(f.KitRev), Phase: phase, Capabilities: f.Capabilities}
+		CrewVersion: label(f.CrewVersion), Build: label(f.Build), KitRev: label(f.KitRev), Phase: phase, ReasonCode: degraded, Capabilities: f.Capabilities}
 	b.Server.Version, b.Server.Protocol = label(f.ServerVersion), f.Protocol
 	b.Player.UniqueID = strconv.FormatInt(f.UniqueID, 10)
 	return b
@@ -168,9 +203,10 @@ func helloOf(id Identity, session, phase string, f Facts) helloBody {
 // it says hello again.
 func (c *Client) reportLifecycle(ctx context.Context) {
 	var (
-		b           backoff
-		wait        = reportEvery
-		hello, sent string
+		b            backoff
+		wait         = reportEvery
+		hello, sent  string
+		sentDegraded string
 	)
 	for c.sleep(ctx, wait) {
 		wait = reportEvery
@@ -179,7 +215,7 @@ func (c *Client) reportLifecycle(ctx context.Context) {
 			hello = ""
 		}
 		session := sessionid.Current()
-		phase, facts := c.life.snapshot()
+		phase, degraded, facts := c.life.snapshot()
 		if facts == nil || session == "" {
 			continue
 		}
@@ -188,17 +224,25 @@ func (c *Client) reportLifecycle(ctx context.Context) {
 			err    error
 		)
 		saying := hello != session
+		var answer struct {
+			WasReady bool `json:"was_ready"`
+		}
 		switch {
 		case saying:
-			status, err = c.postJSON(ctx, "hello", helloOf(c.life.id, session, phase, *facts))
-		case sent != phase:
-			status, err = c.postJSON(ctx, "phase", map[string]string{"session_id": session, "phase": phase})
+			status, err = c.postJSON(ctx, "hello", helloOf(c.life.id, session, phase, degraded, *facts), &answer)
+		case sent != phase || sentDegraded != degraded:
+			body := map[string]string{"session_id": session, "phase": phase}
+			if degraded != "" {
+				body["reason_code"] = degraded
+			}
+			status, err = c.postJSON(ctx, "phase", body, &answer)
 		default:
 			continue
 		}
 		switch {
 		case err == nil && status/100 == 2:
 			c.life.setOpen(false)
+			c.life.remember(answer.WasReady)
 		case err == nil && status == http.StatusConflict && !saying:
 			hello = ""
 			continue
@@ -215,11 +259,13 @@ func (c *Client) reportLifecycle(ctx context.Context) {
 			continue
 		}
 		b.reset()
-		hello, sent = session, phase
+		hello, sent, sentDegraded = session, phase, degraded
 	}
 }
 
-func (c *Client) postJSON(ctx context.Context, leaf string, v any) (int, error) {
+// postJSON posts v and reads a successful answer into out, which is left as it
+// was if the body says nothing.
+func (c *Client) postJSON(ctx context.Context, leaf string, v, out any) (int, error) {
 	body, err := json.Marshal(v)
 	if err != nil {
 		return 0, fmt.Errorf("encode %s: %w", leaf, err)
@@ -237,6 +283,9 @@ func (c *Client) postJSON(ctx context.Context, leaf string, v any) (int, error) 
 		return 0, err
 	}
 	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if resp.StatusCode/100 == 2 {
+		_ = json.Unmarshal(raw, out)
+	}
 	return resp.StatusCode, nil
 }

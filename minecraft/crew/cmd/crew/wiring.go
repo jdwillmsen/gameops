@@ -331,7 +331,10 @@ const advertiseTimeout = 2 * time.Second
 
 // identityOf is what the unit claims to be in its hello.
 func identityOf(cfg config.Config) control.Identity {
-	return control.Identity{Name: cfg.Username, Role: cfg.SkinRole, Squad: cfg.Squad, World: cfg.World}
+	// A warrior fights with what the chest arms it with, and a unit told to
+	// take its gear from the chest has no tools without it.
+	return control.Identity{Name: cfg.Username, Role: cfg.SkinRole, Squad: cfg.Squad, World: cfg.World,
+		NeedsKit: cfg.Role.IsWarrior() || cfg.KitGear}
 }
 
 // factsOf is what the hello says of this build and the server it joined.

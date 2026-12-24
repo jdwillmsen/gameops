@@ -20,18 +20,24 @@ type registrar struct {
 	mu     sync.Mutex
 	got    []string
 	hellos []helloBody
-	codes  map[string][]int
-	heads  []string
+	// wasReady is the controller's memory of the unit.
+	wasReady bool
+	reasons  []string
+	codes    map[string][]int
+	heads    []string
 }
 
-type stubKit struct{ settled, failed func() bool }
+type stubKit struct {
+	settled func() bool
+	failure func() string
+}
 
-func (k stubKit) KitSettled() bool { return k.settled() }
-func (k stubKit) KitFailed() bool  { return k.failed() }
+func (k stubKit) KitSettled() bool   { return k.settled() }
+func (k stubKit) KitFailure() string { return k.failure() }
 
 // register runs a client's reporting against a controller that answers each
 // leaf with codes in turn, then 200.
-func register(t *testing.T, codes map[string][]int, kitted func() bool, failed ...func() bool) (*registrar, *Lifecycle, *Client) {
+func register(t *testing.T, codes map[string][]int, kitted func() bool, failure ...func() string) (*registrar, *Lifecycle, *Client) {
 	t.Helper()
 	g := &registrar{codes: codes}
 	mux := http.NewServeMux()
@@ -49,7 +55,9 @@ func register(t *testing.T, codes map[string][]int, kitted func() bool, failed .
 		if leaf == "hello" {
 			g.hellos = append(g.hellos, b)
 		}
+		g.reasons = append(g.reasons, b.ReasonCode)
 		w.WriteHeader(code)
+		_ = json.NewEncoder(w).Encode(map[string]bool{"was_ready": g.wasReady})
 	})
 	mux.HandleFunc("GET /v1/units/"+unit+"/work", func(w http.ResponseWriter, r *http.Request) {
 		g.mu.Lock()
@@ -62,9 +70,9 @@ func register(t *testing.T, codes map[string][]int, kitted func() bool, failed .
 	base, _ := url.Parse(srv.URL)
 	c := New(base, unit, token, &stubRunner{}, &capLog{})
 	l := NewLifecycle(Identity{Name: "Agate", Role: "miner"})
-	kit := stubKit{settled: kitted, failed: func() bool { return false }}
-	if len(failed) > 0 {
-		kit.failed = failed[0]
+	kit := stubKit{settled: kitted, failure: func() string { return "" }}
+	if len(failure) > 0 {
+		kit.failure = failure[0]
 	}
 	c.Report(l, kit)
 	c.sleep = func(ctx context.Context, _ time.Duration) bool { return realSleep(ctx, time.Millisecond) }
@@ -159,25 +167,100 @@ func TestThePollCarriesTheHeartbeat(t *testing.T) {
 	}
 }
 
+// onClock makes l tell the time from the returned counter of seconds.
+func onClock(l *Lifecycle) *atomic.Int64 {
+	var clock atomic.Int64
+	l.mu.Lock()
+	l.now = func() time.Time { return time.Unix(clock.Load(), 0) }
+	l.mu.Unlock()
+	return &clock
+}
+
 func TestAUnitKeptFromItsKitIsReadyAnyway(t *testing.T) {
-	never := func() bool { return false }
-	for name, failed := range map[string]bool{"busy": false, "failed visit": true} {
+	sessionid.Begin()
+	g, l, _ := register(t, nil, func() bool { return false })
+	clock := onClock(l)
+	l.Spawned(Facts{ServerVersion: "*"})
+	g.settles(t, "hello kitting")
+	clock.Store(int64(kitWait / time.Second))
+	g.settles(t, "hello kitting", "phase ready")
+	if v := g.hellos[0].Server.Version; v != "" {
+		t.Errorf("version %q would have the hello refused", v)
+	}
+}
+
+func TestAFailedKitVisitHoldsOnlyAUnitThatMust(t *testing.T) {
+	for name, c := range map[string]struct {
+		wasReady, needsKit, works bool
+	}{
+		"never ready":           {works: false},
+		"ready before":          {wasReady: true, works: true},
+		"ready before, warrior": {wasReady: true, needsKit: true},
+	} {
 		sessionid.Begin()
-		var clock atomic.Int64
-		g, l, _ := register(t, nil, never, func() bool { return failed })
+		var broken atomic.Bool
+		broken.Store(true)
+		g, l, client := register(t, nil, func() bool { return !broken.Load() }, func() string {
+			if broken.Load() {
+				return "kit_no_path"
+			}
+			return ""
+		})
+		g.mu.Lock()
+		g.wasReady = c.wasReady
+		g.mu.Unlock()
 		l.mu.Lock()
-		l.now = func() time.Time { return time.Unix(clock.Load(), 0) }
+		l.id.NeedsKit = c.needsKit
 		l.mu.Unlock()
-		l.Spawned(Facts{ServerVersion: "*"})
+		clock := onClock(l)
+		l.Spawned(Facts{})
 		g.settles(t, "hello kitting")
 		clock.Store(int64(kitWait / time.Second))
-		if failed {
+		if !c.works {
 			g.settles(t, "hello kitting")
-		} else {
-			g.settles(t, "hello kitting", "phase ready")
+			if l.PlanAllowed() {
+				t.Errorf("%s: the plan runs", name)
+			}
+			continue
 		}
-		if v := g.hellos[0].Server.Version; v != "" {
-			t.Errorf("%s: version %q would have the hello refused", name, v)
+		g.settles(t, "hello kitting", "phase ready")
+		if !l.PlanAllowed() || g.reasons[1] != "kit_no_path" {
+			t.Errorf("%s: plan allowed = %v, reasons = %q", name, l.PlanAllowed(), g.reasons)
 		}
+		if _, err := client.poll(context.Background(), ""); err != nil {
+			t.Fatal(err)
+		}
+		// The retried visit succeeds, and the controller is told.
+		broken.Store(false)
+		g.settles(t, "hello kitting", "phase ready", "phase ready")
+		if g.reasons[2] != "" {
+			t.Errorf("%s: still degraded: %q", name, g.reasons[2])
+		}
+	}
+}
+
+func TestAProcessRemembersItWasReady(t *testing.T) {
+	broken := false
+	kit := stubKit{settled: func() bool { return !broken }, failure: func() string {
+		if broken {
+			return "kit_chest_timeout"
+		}
+		return ""
+	}}
+	l := NewLifecycle(Identity{})
+	clock := onClock(l)
+	l.Spawned(Facts{})
+	l.check(kit)
+	l.Left()
+	broken = true
+	l.Spawned(Facts{})
+	l.check(kit)
+	if l.PlanAllowed() {
+		t.Fatal("degraded before the visit had its time")
+	}
+	clock.Store(int64(kitWait / time.Second))
+	l.check(kit)
+	if phase, degraded, _ := l.snapshot(); phase != phaseReady || degraded != "kit_chest_timeout" {
+		t.Fatalf("%s %q", phase, degraded)
 	}
 }

@@ -328,8 +328,11 @@ func (c *Client) poll(ctx context.Context, kinds string) (*workItem, error) {
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	// The heartbeat. A controller that predates it ignores the headers.
 	if c.life != nil {
-		phase, _ := c.life.snapshot()
+		phase, degraded, _ := c.life.snapshot()
 		req.Header.Set("X-Crew-Phase", phase)
+		if degraded != "" {
+			req.Header.Set("X-Crew-Degraded", degraded)
+		}
 		if s := sessionid.Current(); s != "" {
 			req.Header.Set("X-Crew-Session", s)
 		}
