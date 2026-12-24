@@ -903,3 +903,11 @@ func TestChangeDimensionMovesThePoseToTheNewPlace(t *testing.T) {
 		t.Errorf("feet = %v, want 100 64 0", got)
 	}
 }
+
+func TestEnteringTheNetherKeepsThePose(t *testing.T) {
+	a, _ := newAct(flat(), Pose{Feet: mgl32.Vec3{500, 70, 500}})
+	a.Apply(&packet.ChangeDimension{Dimension: packet.DimensionNether, Position: mgl32.Vec3{62, 64 + eyeHeight, 62}})
+	if got := a.Pose().Feet; got != (mgl32.Vec3{500, 70, 500}) {
+		t.Errorf("feet = %v, want the pose left alone", got)
+	}
+}

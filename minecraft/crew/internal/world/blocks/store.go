@@ -12,16 +12,19 @@ import (
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 )
 
-// heightRange is a dimension's lowest and highest block, the Overworld's for a
-// number the server has not defined.
+// heightRange is the lowest and highest block of the Overworld or the End, the
+// dimensions the store keeps.
 func heightRange(dimension int32) (lo, hi int32) {
-	switch dimension {
-	case packet.DimensionNether:
-		return 0, 127
-	case packet.DimensionEnd:
+	if dimension == packet.DimensionEnd {
 		return 0, 255
 	}
 	return -64, 319
+}
+
+// keeps reports whether chunks of a dimension are stored. The Nether's never
+// are: a unit there is not supported, and must not plan or fight on them.
+func (s *Store) keeps(dimension int32) bool {
+	return dimension == s.dim && dimension != packet.DimensionNether
 }
 
 // airHash is the network hash of air, which materialises an all-air section
@@ -54,7 +57,7 @@ type Store struct {
 
 	mu   sync.RWMutex
 	subs map[[3]int32]section
-	// dim is the dimension the unit stands in, the only one the store keeps.
+	// dim is the dimension the unit stands in.
 	dim int32
 	// tops is the highest section index the server announced per column. The
 	// server sends nothing above a column's highest non-empty section, so those
@@ -77,7 +80,7 @@ func (s *Store) Apply(pk packet.Packet, w PacketWriter) {
 	switch p := pk.(type) {
 	case *packet.LevelChunk:
 		s.mu.Lock()
-		if p.Dimension != s.dim {
+		if !s.keeps(p.Dimension) {
 			s.mu.Unlock()
 			return
 		}
@@ -216,9 +219,9 @@ func index(x, y, z int32) int { return int(x<<8 | z<<4 | y) }
 
 func (s *Store) subChunk(p *packet.SubChunk) {
 	s.mu.RLock()
-	dim := s.dim
+	keep := s.keeps(p.Dimension)
 	s.mu.RUnlock()
-	if p.Dimension != dim {
+	if !keep {
 		return
 	}
 	for _, e := range p.SubChunkEntries {
