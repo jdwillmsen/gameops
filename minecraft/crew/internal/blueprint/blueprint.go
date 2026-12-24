@@ -147,6 +147,7 @@ func (b *Blueprint) Validate() error {
 		}
 	}
 	counts := map[string]int{}
+	blocks := 0
 	for y, layer := range b.Layers {
 		if len(layer) != b.Size.X*b.Size.Z {
 			return fmt.Errorf("layer %d has %d cells, want %d", y, len(layer), b.Size.X*b.Size.Z)
@@ -157,12 +158,15 @@ func (b *Blueprint) Validate() error {
 				return fmt.Errorf("palette index %q out of range at layer %d", layer[i], y)
 			}
 			block := b.Palette[p]
-			if block.Name != "air" && !(strings.Contains(block.Name, "door") && block.States["upper_block_bit"] == true) {
-				counts[block.Name]++
+			if block.Name != "air" {
+				blocks++
+				if listed(block) {
+					counts[block.Name]++
+				}
 			}
 		}
 	}
-	if len(counts) == 0 {
+	if blocks == 0 {
 		return fmt.Errorf("blueprint contains only air")
 	}
 	want := materials(counts)
@@ -302,6 +306,13 @@ func (b *Blueprint) blockAt(y, x, z int) Block {
 
 // materials lists the items a stamp takes, as a chest would hold them, from
 // its count of each block.
+// listed says a cell's block adds one to the materials: a door is one item for
+// its two cells.
+func listed(block Block) bool {
+	upper := strings.Contains(block.Name, "door") && block.States["upper_block_bit"] == true
+	return !upper && Takes(block)
+}
+
 func materials(counts map[string]int) []Material {
 	items := map[string]int{}
 	for block, n := range counts {
@@ -322,7 +333,7 @@ func (b *Blueprint) RebuildMaterials() {
 			idx := indexAt(l, i)
 			if idx >= 0 && idx < len(b.Palette) {
 				block := b.Palette[idx]
-				if block.Name != "air" && !(strings.Contains(block.Name, "door") && block.States["upper_block_bit"] == true) {
+				if block.Name != "air" && listed(block) {
 					counts[block.Name]++
 				}
 			}

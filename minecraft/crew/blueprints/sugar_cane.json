@@ -45,16 +45,9 @@
       "count": 32
     },
     {
-      "item": "sugar_cane",
-      "count": 70
-    },
-    {
       "item": "torch",
       "count": 2
-    },
-    {
-      "item": "water_bucket",
-      "count": 14
     }
+    
   ]
 }

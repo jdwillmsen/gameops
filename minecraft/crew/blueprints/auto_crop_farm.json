@@ -61,10 +61,6 @@
       "count": 1
     },
     {
-      "item": "farmland",
-      "count": 5
-    },
-    {
       "item": "glass",
       "count": 16
     },
@@ -79,15 +75,8 @@
     {
       "item": "stone_bricks",
       "count": 21
-    },
-    {
-      "item": "water_bucket",
-      "count": 1
-    },
-    {
-      "item": "wheat_seeds",
-      "count": 5
     }
+    
   ],
   "stock": [
     {
