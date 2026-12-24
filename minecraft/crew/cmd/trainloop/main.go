@@ -103,7 +103,7 @@ func parse(args []string, stderr io.Writer) (*Loop, bool) {
 	squad := fs.String("squad", "", "lab squad id the units fight in, lab- prefixed")
 	squadB := fs.String("squad-b", "", "lab squad id of a duel's --team-b units")
 	warriors := fs.String("warriors", "Rusty,Slate,Tinder", "comma-separated warriors for mob scenarios")
-	warriorKits := fs.String("warrior-kits", "", "comma-separated catalog kits, one per --warriors name")
+	warriorKits := fs.String("warrior-kits", "", "comma-separated catalog kits, one per --warriors name; CLEARS those inventories, t5 or t6, squad warriors only")
 	crew := fs.String("crew-names", strings.Join(arena.DefaultCrewNames, ","), "players allowed online while the campaign runs")
 	fightTimeout := fs.Duration("fight-timeout", 10*time.Minute, "hard limit for one evaluator fight")
 

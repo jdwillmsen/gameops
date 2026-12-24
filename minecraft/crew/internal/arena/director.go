@@ -286,6 +286,11 @@ func (d *Director) run() (Result, error) {
 			return result, err
 		}
 	}
+	// A name or kit that kitting will refuse must be refused before anyone is
+	// tagged or teleported.
+	if err := d.validateKitting(); err != nil {
+		return result, err
+	}
 	if err := d.addTickingAreas(); err != nil {
 		return result, err
 	}

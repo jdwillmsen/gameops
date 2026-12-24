@@ -52,6 +52,7 @@ func TestKittingRefusesAnyoneButTheSquadsWarriorsAndLesserKits(t *testing.T) {
 		"a person":       {"Dotablaze", "vanguard/t5"},
 		"a working unit": {"Agate", "vanguard/t5"},
 		"below tier 5":   {"Rusty", "vanguard/t4"},
+		"unknown role":   {"Rusty", "striker/t5"},
 	} {
 		d := kittedRun(nil, func(s *sim) { s.warriorUp[c.warrior] = true })
 		d.Warriors, d.WarriorKits = []string{c.warrior}, []string{c.kit}
@@ -82,6 +83,29 @@ func TestAFailedKittingGivesTheKitAgain(t *testing.T) {
 	}
 	if last := f.Cmds[len(f.Cmds)-1]; !strings.HasSuffix(last, "kitwait 0") {
 		t.Errorf("last command %q, want the pack released", last)
+	}
+}
+
+func TestAKitThatCannotBeGivenAgainIsWarnedAbout(t *testing.T) {
+	d := kittedRun(nil, nil)
+	var log strings.Builder
+	d.Out = &log
+	f := d.Console.(*FakeConsole)
+	respond := f.Respond
+	f.Respond = func(cmd string) (string, error) {
+		if strings.Contains(cmd, "function kits/") {
+			return "No targets matched selector", nil
+		}
+		if strings.Contains(cmd, "netherite_boots") {
+			return found(0), nil
+		}
+		return respond(cmd)
+	}
+	if err := d.kitWarriors(); err == nil {
+		t.Fatal("kitted a warrior who was not there")
+	}
+	if !strings.Contains(log.String(), "STILL WITHOUT ITS KIT") {
+		t.Errorf("log:\n%s", log.String())
 	}
 }
 

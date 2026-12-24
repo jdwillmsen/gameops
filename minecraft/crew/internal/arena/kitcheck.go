@@ -36,6 +36,9 @@ func (d *Director) validateKitting() error {
 		if !slices.Contains(DefaultDuelists, d.Warriors[i]) {
 			return fmt.Errorf("arena: kitting clears an inventory and %q is not one of the arena's warriors (%s)", d.Warriors[i], strings.Join(DefaultDuelists, ", "))
 		}
+		if role, _, _ := strings.Cut(kit, "/"); role != "vanguard" && role != "duelist" && role != "ranger" {
+			return fmt.Errorf("arena: warrior kit %q is not a squad role's (vanguard, duelist, ranger)", kit)
+		}
 		if !strings.HasSuffix(kit, "/t5") && !strings.HasSuffix(kit, "/t6") {
 			return fmt.Errorf("arena: warrior kit %q is below t5; the lab's unit-kit pack would replace it mid-run", kit)
 		}
