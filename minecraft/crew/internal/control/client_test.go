@@ -1607,3 +1607,10 @@ func TestUnitEventTheControllerDoesNotTakeIsDropped(t *testing.T) {
 		t.Errorf("got %+v", got)
 	}
 }
+
+func TestAWaitingTaskReportsWhyAsItsReason(t *testing.T) {
+	ev := eventOf(task.Task{ID: "a", State: task.Running, Waiting: "needs a tool"})
+	if ev.Reason != "needs a tool" {
+		t.Errorf("reason = %q", ev.Reason)
+	}
+}

@@ -19,6 +19,7 @@ func TestStateOfOrdersWhatNeedsActingOnFirst(t *testing.T) {
 		"dead wins over a listed task":   {Status{Online: true, Dead: true, Task: task}, true, StateDead},
 		"stuck on a task":                {Status{Online: true, Task: task}, true, StateStuck},
 		"stuck flag without a task":      {Status{Online: true}, true, StateIdle},
+		"waiting is not working":         {Status{Online: true, Task: &TaskSummary{ID: "t", Waiting: "needs a tool"}}, false, StateStuck},
 		"working":                        {Status{Online: true, Task: task}, false, StateWorking},
 		"idle":                           {Status{Online: true}, false, StateIdle},
 	} {

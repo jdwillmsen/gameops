@@ -46,6 +46,7 @@ standing rules: `docs/specs/2026-10-14-crew-design.md`.
 | `KIT_CHEST` | unset | `x,y,z` of a chest to rearm from; unset leaves rearming off |
 | `KIT_FOOD` | `8` | Most food items one visit to the kit chest takes (1 to 64) |
 | `KIT_REACH` | `96` | How far from the kit chest, in blocks, a unit still sets out for it (8 to 1000). Raise it only where the chest's chunks stay loaded the whole way |
+| `TOOL_UPKEEP` | `false` | While gathering, the unit replaces its own worn or broken pickaxe or axe ([Tool upkeep](#tool-upkeep)). For a unit nothing else hands tools to |
 | `KIT_GEAR` | `false` | A kit visit also takes armour, put on at the chest, and a pickaxe and an axe the unit lacks |
 | `RECOVER_DROPS` | `false` | A unit that died walks back to the death point and picks up what it dropped (see Recovering drops) |
 | `INV_MANAGE` | `false` | Keep the pack in order: drop junk and surplus filler, and store surplus in a chest before the pack fills (see Inventory manager) |
@@ -438,6 +439,21 @@ KIT_FOOD=8
 what to set `KIT_CHEST` to on the lab's units. The scene empties the units'
 inventories, so with the kit on they walk to the chest once idle for five
 seconds; a task submitted sooner runs first, barehanded.
+
+## Tool upkeep
+
+With `TOOL_UPKEEP=true`, a `gather_and_deposit` task keeps the unit in tools. When its pickaxe or axe
+has 10% of its wear left, or is gone, it makes a new one from what it carries, else looks in the
+task's deposit chest for a ready tool or for sticks, planks, logs and cobblestone. It crafts at a
+crafting table within 6 blocks of the chest, and places one beside it if none stands there.
+
+- Without a pickaxe and nothing to make one from, the task stays running and reports
+  `needs a tool` (`waiting` in the unit's state). That time does not count toward the task timeout,
+  crew-control reads the unit as `stuck`, and the chest is looked in again once a minute. Cancel the
+  task to free the unit.
+- Without an axe the unit fells by hand, and makes an axe once it holds the logs for one.
+- A miner's sticks need wood, which no miner gathers, so it needs logs, planks or sticks in its
+  deposit chest.
 
 ## Movement and block shapes
 

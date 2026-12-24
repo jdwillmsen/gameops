@@ -983,12 +983,16 @@ func Expand(t Template, world skill.ChestWorld, self func() belief.Snapshot, opt
 	if src.Fell {
 		gather = skill.NewFell(world, self, src.Block, t.Item, src.Tool, t.Qty, mineRadius, mineOpts, opts...)
 	}
+	cutter, cuts := gather.(skill.Cutter)
+	if skill.UpkeepOf(opts...) {
+		gather = skill.NewToolUpkeep(world, self, chest, src.Tool, t.Item, gather, opts...)
+	}
 	out := []skill.Skill{gather}
 	if sapling, ok := saplingFor(src.Block); ok && src.Fell {
 		// The grove regrows only if what is cut is replanted; saplings the
 		// unit carries go back at the foot of each trunk.
-		if cut, ok := gather.(skill.Cutter); ok {
-			out = append(out, skill.NewReplant(world, self, cut, sapling, opts...))
+		if cuts {
+			out = append(out, skill.NewReplant(world, self, cutter, sapling, opts...))
 		}
 	}
 	out = append(out, skill.NewDepositChest(world, self, chest, t.Item, t.Qty, opts...))

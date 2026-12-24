@@ -93,10 +93,14 @@ type Mine struct {
 	// minTier is the lowest pickaxe tier that harvests the block; below it a
 	// break drops nothing.
 	minTier int
+	// bare breaks by hand when no tool of the kind is held, for a block that
+	// drops its item to any hand.
+	bare bool
 	// Blocks broken from the ground, whose drops may still be on their way.
 	broken int
 
 	selected     bool
+	held         belief.Item
 	breakStarted bool
 	// A Start is outstanding: the server is still timing a break that has not
 	// finished. Once the block is gone there is nothing left to abort.
@@ -218,7 +222,7 @@ func (m *Mine) Ready(s belief.Snapshot) error {
 	if err := overworld(s); err != nil {
 		return err
 	}
-	if m.tool == "" {
+	if m.tool == "" || m.bare {
 		return nil
 	}
 	if _, ok := m.toolStack(s); !ok {
@@ -476,15 +480,22 @@ func (m *Mine) breakStep(a Actuator, snap belief.Snapshot, p act.Pose) outcome {
 	yaw, pitch := lookAt(eyeOf(p.Feet), centre(m.target))
 	in := act.Input{Yaw: yaw, Pitch: pitch}
 	if !m.breakStarted {
+		// A tool that wore out leaves its slot empty, and another one held
+		// elsewhere has to be picked up in its place.
+		if m.selected && !stillHeld(snap, m.held) {
+			m.selected = false
+		}
 		if m.tool != "" && !m.selected {
 			tool, ok := m.toolStack(snap)
-			if !ok {
+			switch {
+			case ok:
+				if err := a.SelectHotbar(tool.Slot, tool); err != nil {
+					return m.failed(a, err)
+				}
+				m.selected, m.held = true, tool
+			case !m.bare:
 				return m.failed(a, fmt.Errorf("no %s in inventory", m.tool))
 			}
-			if err := a.SelectHotbar(tool.Slot, tool); err != nil {
-				return m.failed(a, err)
-			}
-			m.selected = true
 		}
 		m.breakStarted, m.sessionOpen = true, true
 		if m.hold {
@@ -500,6 +511,16 @@ func (m *Mine) breakStep(a Actuator, snap belief.Snapshot, p act.Pose) outcome {
 		return m.failed(a, err)
 	}
 	return outcome{st: Running}
+}
+
+// stillHeld says whether the stack selected earlier is still in its slot.
+func stillHeld(s belief.Snapshot, held belief.Item) bool {
+	for _, it := range s.Inventory {
+		if it.Slot == held.Slot {
+			return it.Name == held.Name && it.Count > 0
+		}
+	}
+	return false
 }
 
 // pickupStep waits for the inventory to show the drop. Progress is counted

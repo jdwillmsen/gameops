@@ -782,3 +782,19 @@ func TestFarmTakesOnlyACropItCanGrow(t *testing.T) {
 		t.Error("melon was accepted")
 	}
 }
+
+func TestGatherKeepsItsToolOnlyWhereAsked(t *testing.T) {
+	self := func() belief.Snapshot { return belief.Snapshot{Spawned: true} }
+	for name, c := range map[string]struct {
+		opts []skill.Option
+		want bool
+	}{"by default": {nil, false}, "with upkeep": {[]skill.Option{skill.WithToolUpkeep()}, true}} {
+		skills, err := Expand(tpl(), nil, self, c.opts...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, got := skills[0].(*skill.ToolUpkeep); got != c.want {
+			t.Errorf("%s: wrapped %v, want %v", name, got, c.want)
+		}
+	}
+}

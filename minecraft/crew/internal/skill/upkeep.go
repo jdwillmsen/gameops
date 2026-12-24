@@ -1,0 +1,471 @@
+package skill
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+
+	"github.com/sandertv/gophertunnel/minecraft/protocol"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/inventory"
+)
+
+// Waiter is implemented by skills that can be held up by something the unit
+// cannot change itself. The task stays running meanwhile, so it can still be
+// cancelled or interrupted, but the wait is reported and does not count toward
+// its timeout.
+type Waiter interface {
+	Waiting() (reason string, waiting bool)
+}
+
+const (
+	// A tool with this share of its wear left or less is replaced while it can
+	// still dig: an iron pickaxe then has about 25 blocks in it, enough to
+	// gather the cobblestone for the next one.
+	wornPct = 10
+	// A failed replacement is retried this soon, as after losing a race for a
+	// stack or a crafting table cell to another unit.
+	upkeepRetryTicks = 100
+	// With nothing to make a tool from, the deposit chest is looked in again
+	// this often: a minute.
+	upkeepRecheckTicks = 1200
+	// Failures in a row after which even the short retry waits the long one.
+	upkeepTries = 3
+	// How far from the deposit chest a standing crafting table is used.
+	tableSearch = 6
+	tableStand  = 2.5
+
+	craftingTable = "crafting_table"
+	stickItem     = "stick"
+	cobbleItem    = "cobblestone"
+)
+
+var woodKinds = []string{"oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry", "pale_oak"}
+
+var toolTiers = []string{"netherite", "diamond", "iron", "stone", "copper", "golden", "wooden"}
+
+func names(prefixes []string, suffix string) []string {
+	out := make([]string, len(prefixes))
+	for i, p := range prefixes {
+		out[i] = p + "_" + suffix
+	}
+	return out
+}
+
+type toolState int
+
+const (
+	toolNone toolState = iota
+	toolWorn
+	toolGood
+)
+
+// toolUser is a gathering skill that can be left part way for a new tool.
+type toolUser interface {
+	Skill
+	Stopper
+	Resumer
+	// atRest says the unit can walk away now without stranding itself or
+	// leaving a drop behind.
+	atRest() bool
+	// rebase raises the count the skill started from, so that items the
+	// replacement brought are not taken for items gathered.
+	rebase(int)
+	gathered() int
+}
+
+func (m *Mine) atRest() bool { return m.phase != mPickup && !m.hold }
+
+func (m *Mine) rebase(n int) {
+	if m.started {
+		m.baseline += n
+		// Pickups are noticed as a rise over the last count, which the
+		// replacement may have moved either way.
+		m.have = count(m.self(), m.item)
+	}
+}
+
+func (m *Mine) gathered() int {
+	if !m.started {
+		return 0
+	}
+	return max(count(m.self(), m.item)-m.baseline, 0)
+}
+
+func (f *Fell) atRest() bool  { return f.phase == fMine && f.mine.atRest() }
+func (f *Fell) rebase(n int)  { f.mine.rebase(n) }
+func (f *Fell) gathered() int { return f.mine.gathered() }
+
+// errNoMaterials is a replacement with nothing to be made from.
+var errNoMaterials = errors.New("nothing to make a tool from")
+
+// ToolUpkeep runs a gathering skill and keeps the unit supplied with the tool
+// it digs with, as a player would: from what it carries, else from its deposit
+// chest, crafting one if there is none to take.
+//
+// A pickaxe is required, because stone broken by hand drops nothing; without
+// one the skill waits. A log drops to a bare hand, so a unit with no axe
+// carries on and makes one once it holds the wood.
+type ToolUpkeep struct {
+	world ChestWorld
+	self  func() belief.Snapshot
+	chest protocol.BlockPos
+	kind  string
+	item  string
+	inner toolUser
+	log   Logger
+	opts  []Option
+
+	chain  Skill
+	before int
+	// craftWait and visitWait are the ticks before the next replacement from
+	// what is carried, and before the next look in the chest.
+	craftWait, visitWait int
+	fails                int
+	short                bool
+	waiting              string
+}
+
+// NewToolUpkeep wraps a Mine or Fell that gathers item with a tool of the kind,
+// "pickaxe" or "axe". chest is where the unit may look for a tool or for
+// materials. Any other skill is returned as it is.
+func NewToolUpkeep(world ChestWorld, self func() belief.Snapshot, chest protocol.BlockPos, kind, item string, inner Skill, opts ...Option) Skill {
+	tu, ok := inner.(toolUser)
+	if !ok || (kind != "pickaxe" && kind != "axe") {
+		return inner
+	}
+	if kind == "axe" {
+		switch s := inner.(type) {
+		case *Mine:
+			s.bare = true
+		case *Fell:
+			s.mine.bare = true
+		}
+	}
+	var o options
+	for _, f := range opts {
+		f(&o)
+	}
+	return &ToolUpkeep{world: world, self: self, chest: chest, kind: kind, item: item, inner: tu, log: o.log, opts: opts}
+}
+
+func (u *ToolUpkeep) Name() string { return u.inner.Name() }
+
+// Ready does not ask for the tool: getting one is part of the work.
+func (u *ToolUpkeep) Ready(s belief.Snapshot) error { return overworld(s) }
+
+func (u *ToolUpkeep) Progress() int { return u.inner.gathered() }
+
+func (u *ToolUpkeep) Waiting() (string, bool) { return u.waiting, u.waiting != "" }
+
+// Seen is what the replacement under way last saw of a chest.
+func (u *ToolUpkeep) Seen() (ChestSeen, bool) {
+	if sr, ok := u.chain.(Seer); ok {
+		return sr.Seen()
+	}
+	return ChestSeen{}, false
+}
+
+func (u *ToolUpkeep) Stop(a Actuator) {
+	if u.chain != nil {
+		if st, ok := u.chain.(Stopper); ok {
+			st.Stop(a)
+		}
+		return
+	}
+	u.inner.Stop(a)
+}
+
+func (u *ToolUpkeep) Resume() {
+	if u.chain == nil {
+		u.inner.Resume()
+		return
+	}
+	if rs, ok := u.chain.(Resumer); ok {
+		rs.Resume()
+	}
+}
+
+func (u *ToolUpkeep) state(s belief.Snapshot) toolState {
+	best := toolNone
+	for _, it := range s.Inventory {
+		if it.Slot >= hotbarSlots || it.Count < 1 || inventory.ToolKind(it.Name) != u.kind {
+			continue
+		}
+		if it.DurabilityPct == nil || *it.DurabilityPct > wornPct {
+			return toolGood
+		}
+		best = toolWorn
+	}
+	return best
+}
+
+func (u *ToolUpkeep) emit(event string, fields map[string]any) {
+	if u.log != nil {
+		u.log.Info(event, fields)
+	}
+}
+
+func (u *ToolUpkeep) Step(ctx context.Context, a Actuator) (Status, error) {
+	if err := ctx.Err(); err != nil {
+		u.Stop(a)
+		return Failed, err
+	}
+	u.craftWait = max(u.craftWait-1, 0)
+	u.visitWait = max(u.visitWait-1, 0)
+	if u.chain != nil {
+		st, err := u.chain.Step(ctx, a)
+		if st != Running {
+			u.endChain(st, err)
+		}
+		return Running, nil
+	}
+	s := u.self()
+	state := u.state(s)
+	if state == toolGood {
+		u.waiting = ""
+	} else if u.inner.atRest() {
+		if chain := u.replacement(s); chain != nil {
+			u.inner.Stop(a)
+			u.chain, u.before = chain, count(s, u.item)
+			u.emit("tool_replacing", map[string]any{"tool": u.kind, "worn": state == toolWorn})
+			return Running, nil
+		}
+		if state == toolNone && u.kind == "pickaxe" {
+			if u.waiting == "" {
+				u.waiting = "needs a tool: no pickaxe, and nothing to make one from"
+				u.emit("tool_needed", map[string]any{"tool": u.kind})
+			}
+			p := a.Pose()
+			if err := a.Tick(act.Input{Yaw: p.Yaw, Pitch: p.Pitch}); err != nil {
+				return Failed, err
+			}
+			return Running, nil
+		}
+	}
+	return u.inner.Step(ctx, a)
+}
+
+func (u *ToolUpkeep) endChain(st Status, err error) {
+	u.chain = nil
+	s := u.self()
+	// What it spent is left to be gathered again, so the task still ends
+	// holding what was asked for.
+	u.inner.rebase(max(count(s, u.item)-u.before, 0))
+	u.inner.Resume()
+	if st == Done && u.state(s) == toolGood {
+		u.fails, u.waiting, u.short = 0, "", false
+		u.emit("tool_replaced", map[string]any{"tool": u.kind})
+		return
+	}
+	u.fails++
+	u.craftWait = upkeepRetryTicks
+	short := errors.Is(err, errNoMaterials) || st == Done
+	if short || u.fails >= upkeepTries {
+		u.visitWait = upkeepRecheckTicks
+	}
+	if u.fails >= upkeepTries {
+		u.craftWait = upkeepRecheckTicks
+	}
+	// Said once per spell: the recheck would otherwise log it every minute.
+	if !(short && u.short) {
+		reason := "the new tool did not reach the hotbar"
+		if err != nil {
+			reason = err.Error()
+		}
+		u.emit("tool_replace_failed", map[string]any{"tool": u.kind, "error": reason})
+	}
+	u.short = short
+}
+
+// replacement is the chain that would get the unit a tool now, or nil when
+// there is no point trying: it carries too little and looked in the chest a
+// moment ago.
+func (u *ToolUpkeep) replacement(s belief.Snapshot) Skill {
+	build := NewLazy("replace_tool", u.self, u.craftSteps)
+	if _, err := u.craftSteps(s); err == nil {
+		if u.craftWait > 0 {
+			return nil
+		}
+		return build
+	}
+	if u.visitWait > 0 {
+		return nil
+	}
+	return &sequence{steps: []Skill{u.fetch(s), build}}
+}
+
+// fetch takes a ready tool from the chest, and whatever one is made of.
+func (u *ToolUpkeep) fetch(s belief.Snapshot) Skill {
+	want := map[string]int{}
+	if n := 2 - count(s, stickItem); n > 0 {
+		want[stickItem] = n
+	}
+	if n := 3 - count(s, cobbleItem); n > 0 && u.kind == "pickaxe" {
+		want[cobbleItem] = n
+	}
+	logs := names(woodKinds, "log")
+	planks := names(woodKinds, "planks")
+	opts := append(slices.Clone(u.opts), IntoHotbar(),
+		OneOf(1, names(toolTiers, u.kind)...),
+		// Enough for a table, sticks and a wooden head.
+		OneOf(max(3-countAny(s, logs), 0), logs...),
+		OneOf(max(9-countAny(s, planks), 0), planks...),
+		Anywhere(append(append([]string{stickItem, cobbleItem}, logs...), planks...)...))
+	return NewWithdrawChest(u.world, u.self, u.chest, want, opts...)
+}
+
+// craftSteps plans a tool from what the unit holds. A stone head is made when
+// the cobblestone is there, else a wooden one.
+func (u *ToolUpkeep) craftSteps(s belief.Snapshot) ([]Skill, error) {
+	if u.state(s) == toolGood {
+		return []Skill{noop{}}, nil
+	}
+	tool, head := "stone_"+u.kind, 0
+	if count(s, cobbleItem) < 3 {
+		tool, head = "wooden_"+u.kind, 3
+	}
+	table, standing := findBlock(u.world, u.chest, craftingTable, tableSearch)
+	need := head
+	if count(s, stickItem) < 2 {
+		need += 2
+	}
+	if !standing && count(s, craftingTable) == 0 {
+		need += 4
+	}
+	need -= countAny(s, names(woodKinds, "planks"))
+
+	var out []Skill
+	for _, wood := range woodKinds {
+		n := min(count(s, wood+"_log"), (max(need, 0)+3)/4)
+		if n == 0 {
+			continue
+		}
+		planks := wood + "_planks"
+		out = append(out, NewCraft(u.world, u.self, planks, count(s, planks)+4*n))
+		need -= 4 * n
+	}
+	if need > 0 {
+		return nil, errNoMaterials
+	}
+	if count(s, stickItem) < 2 {
+		out = append(out, NewCraft(u.world, u.self, stickItem, 2))
+	}
+	if !standing {
+		cell, ok := freeCellBeside(u.world, u.chest)
+		if !ok {
+			return nil, errors.New("no room for a crafting table beside the chest")
+		}
+		table = cell
+		if count(s, craftingTable) == 0 {
+			out = append(out, NewCraft(u.world, u.self, craftingTable, 1))
+		}
+		out = append(out, NewPlaceBlock(u.world, u.self, cell, craftingTable, u.opts...))
+	}
+	return append(out,
+		NewNear(u.world, u.self, table, tableStand),
+		NewCraft(u.world, u.self, tool, count(s, tool)+1)), nil
+}
+
+func countAny(s belief.Snapshot, items []string) int {
+	n := 0
+	for _, it := range items {
+		n += count(s, it)
+	}
+	return n
+}
+
+func findBlock(world ChestWorld, around protocol.BlockPos, name string, span int32) (protocol.BlockPos, bool) {
+	for dy := int32(-1); dy <= 1; dy++ {
+		for dx := -span; dx <= span; dx++ {
+			for dz := -span; dz <= span; dz++ {
+				c := protocol.BlockPos{around.X() + dx, around.Y() + dy, around.Z() + dz}
+				if got, known := world.Block(c); known && got == name {
+					return c, true
+				}
+			}
+		}
+	}
+	return protocol.BlockPos{}, false
+}
+
+// freeCellBeside is an empty cell next to the chest with ground under it. The
+// cell above the chest is never used: a block there would keep the lid shut.
+func freeCellBeside(world ChestWorld, chest protocol.BlockPos) (protocol.BlockPos, bool) {
+	for _, d := range [][2]int32{{-1, 0}, {0, 1}, {0, -1}, {1, 0}, {-1, 1}, {-1, -1}, {1, 1}, {1, -1}} {
+		c := protocol.BlockPos{chest.X() + d[0], chest.Y(), chest.Z() + d[1]}
+		name, known := world.Block(c)
+		below, under := world.Block(protocol.BlockPos{c.X(), c.Y() - 1, c.Z()})
+		if known && name == "air" && under && below != "air" && !strings.Contains(below, "water") && !strings.Contains(below, "chest") {
+			return c, true
+		}
+	}
+	return protocol.BlockPos{}, false
+}
+
+// noop is a step with nothing left to do.
+type noop struct{}
+
+func (noop) Name() string                { return "replace_tool" }
+func (noop) Ready(belief.Snapshot) error { return nil }
+
+func (noop) Step(context.Context, Actuator) (Status, error) { return Done, nil }
+
+// sequence runs skills in order.
+type sequence struct {
+	steps []Skill
+	idx   int
+	ready bool
+}
+
+func (q *sequence) Name() string                { return "replace_tool" }
+func (q *sequence) Ready(belief.Snapshot) error { return nil }
+
+func (q *sequence) Step(ctx context.Context, a Actuator) (Status, error) {
+	for q.idx < len(q.steps) {
+		sk := q.steps[q.idx]
+		if !q.ready {
+			if l, ok := sk.(*Lazy); ok {
+				if err := l.Ready(l.self()); err != nil {
+					return Failed, err
+				}
+			}
+			q.ready = true
+		}
+		st, err := sk.Step(ctx, a)
+		if st != Done {
+			return st, err
+		}
+		q.idx++
+		q.ready = false
+	}
+	return Done, nil
+}
+
+func (q *sequence) Stop(a Actuator) {
+	if q.idx < len(q.steps) {
+		if st, ok := q.steps[q.idx].(Stopper); ok {
+			st.Stop(a)
+		}
+	}
+}
+
+func (q *sequence) Resume() {
+	if q.idx < len(q.steps) {
+		if rs, ok := q.steps[q.idx].(Resumer); ok {
+			rs.Resume()
+		}
+	}
+}
+
+func (q *sequence) Seen() (ChestSeen, bool) {
+	if q.idx < len(q.steps) {
+		if sr, ok := q.steps[q.idx].(Seer); ok {
+			return sr.Seen()
+		}
+	}
+	return ChestSeen{}, false
+}

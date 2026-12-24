@@ -105,7 +105,21 @@ type Logger interface {
 // Option configures a skill.
 type Option func(*options)
 
+// WithToolUpkeep has gathering tasks replace a worn or broken tool themselves,
+// for a unit nothing else hands tools to.
+func WithToolUpkeep() Option { return func(o *options) { o.upkeep = true } }
+
+// UpkeepOf says whether the options ask for tool upkeep.
+func UpkeepOf(opts ...Option) bool {
+	var o options
+	for _, f := range opts {
+		f(&o)
+	}
+	return o.upkeep
+}
+
 type options struct {
+	upkeep bool
 	log    Logger
 	groups []group
 	hotbar bool

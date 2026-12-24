@@ -43,7 +43,9 @@ func stateOf(s Status, stuck bool) string {
 		return StateOffline
 	case s.Dead:
 		return StateDead
-	case stuck && s.Task != nil:
+	// A unit waiting for something only a person or the world can give it is
+	// not working, however long it has been at it.
+	case s.Task != nil && (stuck || s.Task.Waiting != ""):
 		return StateStuck
 	case s.Task != nil:
 		return StateWorking
