@@ -8,6 +8,7 @@ import (
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/blueprint"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/place"
 )
@@ -102,7 +103,7 @@ func (b *Build) clickCell(a Actuator, c BuildCell, r place.Recipe) outcome {
 			return next
 		}
 		if ck.looked >= lookTicks {
-			switch err := clicker.ClickBlock(at, faces[r.Face].face, mgl32.Vec3(r.Hit), c.Block); {
+			switch err := clicker.ClickBlock(at, faces[r.Face].face, mgl32.Vec3(r.Hit), blueprint.Item(c.Block)); {
 			case errors.Is(err, act.ErrItemMoving):
 			case err != nil:
 				return outcome{st: Failed, err: fmt.Errorf("placing %s: %w", c.Block, err)}

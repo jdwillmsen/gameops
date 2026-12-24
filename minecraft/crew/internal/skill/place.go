@@ -38,7 +38,10 @@ type Place struct {
 	self   func() belief.Snapshot
 	target protocol.BlockPos
 	item   string
-	log    Logger
+	// makes is the block the item becomes, where its name differs from the
+	// item's.
+	makes string
+	log   Logger
 
 	phase   placePhase
 	ap      approach
@@ -54,6 +57,13 @@ func NewPlaceBlock(world path.Blocks, self func() belief.Snapshot, target protoc
 		f(&o)
 	}
 	return &Place{world: world, self: self, target: target, item: item, log: o.log, ap: approach{world: world, target: target}}
+}
+
+// newPlaceAs places item and waits for the world to show block.
+func newPlaceAs(world path.Blocks, self func() belief.Snapshot, target protocol.BlockPos, item, block string, opts ...Option) Skill {
+	p := NewPlaceBlock(world, self, target, item, opts...).(*Place)
+	p.makes = block
+	return p
 }
 
 func (p *Place) Name() string { return "place_block" }
@@ -160,7 +170,7 @@ func (p *Place) place(a Actuator) outcome {
 // confirm waits for the world to show the block, and on silence retries the
 // placement once before failing.
 func (p *Place) confirm(a Actuator) outcome {
-	if name, known := p.world.Block(p.target); known && placedAs(p.item, name) {
+	if name, known := p.world.Block(p.target); known && (name == p.makes || placedAs(p.item, name)) {
 		p.placed = true
 		if p.log != nil {
 			// The item only: the target is a lab coordinate.
