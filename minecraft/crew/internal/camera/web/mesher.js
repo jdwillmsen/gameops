@@ -27,6 +27,8 @@ let scheduled = false;
 // top-down meshes each chunk with the light it will keep instead of once per
 // arrival.
 const lightDirty = new Set();
+// Sub-chunk -> the cells of the heads the page draws from the pack's art.
+const artCells = new Map();
 let biomeTable = null;    // Map id -> { grass, foliage, water: [r, g, b], alpha }
 const biomeCols = new Map(); // "cx,cz" -> Uint16Array(256), indexed x * 16 + z
 const tintCache = new Map(); // "cx,cz" -> blended colours, or null when unknown
@@ -353,9 +355,9 @@ function lilyPad(blk) {
   return [{ face: blk.up, col: LILY.map(v => lin(v / 255)), p: [[0, y, 1], [1, y, 1], [1, y, 0], [0, y, 0]], st: WHOLE_ST, both: true }];
 }
 
-// Signs, banners and heads, as plain shapes: what is written on a sign, a
-// banner's colours and a floor head's turn are block entity data the camera is
-// not sent.
+// Signs, banners and heads, as plain shapes. What is written on a sign, a
+// banner's patterns and a head's art are drawn over them by blockent.js, from
+// block entity data.
 const SIGN = /^(.*_)?(standing|wall|hanging)_sign$/;
 const BANNER = /^(standing|wall)_banner$/;
 const HEAD = /^(skull|(skeleton|wither_skeleton)_skull|(zombie|player|creeper|dragon|piglin)_head)$/;
@@ -503,7 +505,7 @@ function info(id) {
   const opaque = shape === 'cube' && !trans && !leaves;
   const water = !!m && WATER.test(base);
   r = {
-    m, blk, shape, boxes, quads, trans, pane: bars || base.endsWith('_pane'), leaves, opaque, water, fire: !!blk && FIRE.test(base),
+    m, blk, shape, boxes, quads, head: HEAD.test(base), trans, pane: bars || base.endsWith('_pane'), leaves, opaque, water, fire: !!blk && FIRE.test(base),
     tint: blk && atlas.tints[blk.tint] || null,
     tintKind: blk && blk.tint || '',
     // Water is clear but for its biome colour; the pack's texture alone is too
@@ -849,6 +851,7 @@ function mesh(key) {
     if (!id) continue;
     const inf = info(id);
     if (inf.shape === 'skip') continue;
+    if (inf.head && artCells.get(key)?.has((y << 4 | z) << 4 | x)) continue;
     const wx = cx * 16 + x, wy = cy * 16 + y, wz = cz * 16 + z;
     const textured = !!inf.blk;
     const g = buf[(textured ? 0 : 2) + (inf.trans ? 1 : 0)];
@@ -1041,8 +1044,14 @@ onmessage = ev => {
       break;
     }
     case 'clear':
+      artCells.clear();
       blocks.clear(); columns.clear(); dirty.clear(); lightDirty.clear(); missing.clear(); skyCache.clear();
       biomeCols.clear(); tintCache.clear(); epoch = m.epoch;
+      break;
+    case 'art':
+      if (m.cells.length) artCells.set(m.key, new Set(m.cells));
+      else artCells.delete(m.key);
+      if (blocks.has(m.key)) dirty.add(m.key);
       break;
     case 'at':
       at = m.at;

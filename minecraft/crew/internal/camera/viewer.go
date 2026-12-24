@@ -313,7 +313,14 @@ func (v *Viewer) nextReplay() []byte {
 		// is then queued in order after it instead of being missed.
 		v.sent[k] = struct{}{}
 		v.mu.Unlock()
-		if f := v.hub.heldFrame(k); f != nil {
+		if f, entities := v.hub.heldFrame(k); f != nil {
+			if entities != nil {
+				// The head goes out next, ahead of anything queued since this
+				// was read.
+				v.mu.Lock()
+				v.head = append(v.head, entities)
+				v.mu.Unlock()
+			}
 			return f
 		}
 		v.mu.Lock()
@@ -350,10 +357,15 @@ func (h *Hub) plan(v *Viewer) {
 	v.mu.Unlock()
 }
 
-func (h *Hub) heldFrame(k [3]int32) []byte {
+// heldFrame is a held sub-chunk and, if it has any, the frame of its block
+// entities.
+func (h *Hub) heldFrame(k [3]int32) (sub, entities []byte) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.subs[k]
+	if e := h.blockEntities[k]; len(e) > 0 {
+		entities = encodeBlockEntities(k, e)
+	}
+	return h.subs[k], entities
 }
 
 func (v *Viewer) takeTickLocked() []byte {

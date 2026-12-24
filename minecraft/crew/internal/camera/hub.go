@@ -97,19 +97,23 @@ type Hub struct {
 	mats       *materialTable
 	matsSent   int // how many of mats every attached viewer has been sent; under mu
 
-	mu       sync.Mutex
-	runtime  uint64
-	subs     map[[3]int32][]byte // wire frames, replayed to a new viewer
-	ents     map[uint64]*entity
-	uniqueID map[int64]uint64
-	viewers  map[*Viewer]struct{}
-	atlasObj *atlas.Atlas
-	atlasPNG []byte
-	atlasDoc []byte
-	itemsPNG []byte
-	itemsDoc []byte
-	entPNG   []byte
-	entDoc   []byte
+	mu      sync.Mutex
+	runtime uint64
+	subs    map[[3]int32][]byte // wire frames, replayed to a new viewer
+	// blockEntities is what the signs, banners and heads of each sub-chunk
+	// show, and blockEntityCount how many are held in all.
+	blockEntities    map[[3]int32]map[uint16]blockEntity
+	blockEntityCount int
+	ents             map[uint64]*entity
+	uniqueID         map[int64]uint64
+	viewers          map[*Viewer]struct{}
+	atlasObj         *atlas.Atlas
+	atlasPNG         []byte
+	atlasDoc         []byte
+	itemsPNG         []byte
+	itemsDoc         []byte
+	entPNG           []byte
+	entDoc           []byte
 	// packPNG and packDoc are the sheet and table of the pack's own entities.
 	packPNG []byte
 	packDoc []byte
@@ -162,12 +166,14 @@ func New(o Options) *Hub {
 		maxRadius:  o.MaxRadius,
 		mats:       newMaterialTable(),
 		subs:       map[[3]int32][]byte{},
-		biomes:     map[[2]int32][]byte{},
-		ents:       map[uint64]*entity{},
-		uniqueID:   map[int64]uint64{},
-		skins:      map[uuid.UUID]*skinInfo{},
-		viewers:    map[*Viewer]struct{}{},
-		typeIDs:    map[string]uint16{},
+
+		blockEntities: map[[3]int32]map[uint16]blockEntity{},
+		biomes:        map[[2]int32][]byte{},
+		ents:          map[uint64]*entity{},
+		uniqueID:      map[int64]uint64{},
+		skins:         map[uuid.UUID]*skinInfo{},
+		viewers:       map[*Viewer]struct{}{},
+		typeIDs:       map[string]uint16{},
 	}
 }
 
@@ -237,6 +243,7 @@ func (h *Hub) forgetPlayersLocked() {
 
 func (h *Hub) resetLocked() {
 	h.subs = map[[3]int32][]byte{}
+	h.blockEntities, h.blockEntityCount = map[[3]int32]map[uint16]blockEntity{}, 0
 	h.biomes = map[[2]int32][]byte{}
 	h.ents = map[uint64]*entity{}
 	h.uniqueID = map[int64]uint64{}
@@ -385,6 +392,8 @@ func (h *Hub) Apply(pk packet.Packet, _ PacketWriter) {
 			placed[i] = blockPlacement{b.BlockPos, b.BlockRuntimeID}
 		}
 		h.updateBlocks(h.blockEdits(placed))
+	case *packet.BlockActorData:
+		h.blockActorData(p)
 	case *packet.SetTime:
 		h.setTime(p)
 	case *packet.SyncWorldClocks:
@@ -780,6 +789,7 @@ func (h *Hub) updateBlocks(edits []blockEdit) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.pushMaterialsLocked()
+	defer h.dropReplacedEntitiesLocked(edits)
 
 	type group struct {
 		cells [subChunkCells]uint16
@@ -846,6 +856,10 @@ func (h *Hub) emit(cx, cy, cz int32, s Section) {
 	}
 	frame := encodeSubChunk(cx, cy, cz, &cells)
 	key := [3]int32{cx, cy, cz}
+	entities, ok := sectionEntities(key, s.BlockEntities)
+	if !ok {
+		h.decodeFailures.Add(1)
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	_, held := h.subs[key]
@@ -859,6 +873,8 @@ func (h *Hub) emit(cx, cy, cz int32, s Section) {
 		return
 	}
 	h.pushMaterialsLocked()
+	// Ahead of the sub-chunk, which may take it from the viewer's sent set.
+	h.setSectionEntitiesLocked(key, entities)
 	h.broadcastLocked(func(v *Viewer) bool { return v.noteSub(key, frame, anyBlock) })
 }
 

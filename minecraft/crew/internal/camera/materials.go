@@ -156,6 +156,17 @@ func (t *materialTable) id(full string) (id uint16, fresh bool) {
 
 func (t *materialTable) all() []material { return t.from(0) }
 
+// name is the material's name, or "" for air and ids never handed out.
+func (t *materialTable) name(id uint16) string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	// Ids are handed out in order from 1.
+	if i := int(id) - 1; i >= 0 && i < len(t.list) && t.list[i].ID == id {
+		return t.list[i].Name
+	}
+	return ""
+}
+
 // from returns the materials with index n and above, so a viewer that already
 // has the first n is sent only what it lacks.
 func (t *materialTable) from(n int) []material {

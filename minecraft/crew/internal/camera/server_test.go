@@ -273,6 +273,7 @@ func TestSkyModuleIsServed(t *testing.T) {
 
 func TestQualityModuleIsServed(t *testing.T) {
 	servedScript(t, "/v1/camera/quality.js", qualityJS)
+	servedScript(t, "/v1/camera/blockent.js", blockEntJS)
 }
 
 func servedScript(t *testing.T, path string, want []byte) {

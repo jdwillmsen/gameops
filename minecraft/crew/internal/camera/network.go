@@ -78,7 +78,9 @@ func (d *NetworkDecoder) SubChunk(payload []byte) (Section, error) {
 	if err != nil {
 		return Section{}, err
 	}
-	return d.section(sc), nil
+	s := d.section(sc)
+	s.BlockEntities = sc.Trailer
+	return s, nil
 }
 
 // Chunk reads the legacy LevelChunk layout: count sub-chunks back to back,

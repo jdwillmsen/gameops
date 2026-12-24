@@ -34,6 +34,9 @@ var molangJS []byte
 //go:embed web/quality.js
 var qualityJS []byte
 
+//go:embed web/blockent.js
+var blockEntJS []byte
+
 // A browser that stops reading must not pin a goroutine and a socket forever.
 const writeTimeout = 5 * time.Second
 
@@ -88,6 +91,12 @@ func Mount(base http.Handler, h *Hub) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		_, _ = w.Write(qualityJS)
+	})
+	mux.HandleFunc("GET /v1/camera/blockent.js", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		_, _ = w.Write(blockEntJS)
 	})
 	mux.HandleFunc("GET /v1/camera/pack.png", func(w http.ResponseWriter, _ *http.Request) {
 		serveSheet(w, h.packData, "image/png", func(png, _ []byte) []byte { return png })

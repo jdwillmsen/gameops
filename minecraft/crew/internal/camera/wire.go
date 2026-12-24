@@ -22,6 +22,7 @@ package camera
 //	biomes       [17][cx i32][cz i32][n u16][palette n x u16][256 indices if n > 1]   a column's biome ids, indexed x*16+z
 //	actor event  [23][id uvarint][event u8]               event 1: the entity swings at something
 //	weather      [20][rain u8][thunder u8]               rain and thunder levels, 0 (none) to 255 (full)
+//	block entities [24]                                  sign text, banner patterns and head turns; see blockentity.go
 //
 // The time frame carries the world time in ticks (24000 to a day, 0 at
 // sunrise); the page runs the clock on from there at 20 ticks a second unless
