@@ -131,6 +131,13 @@ select_cases() {
   return 0
 }
 
+# Reads "pod/<name>" lines and prints the crew lab's server pod. The namespace
+# holds other worlds too, and this script runs console commands and field
+# rebuilds, so nothing but the lab may match even when the lab pod is gone.
+lab_pod() {
+  sed -n 's|^pod/||; /crew-lab.*minecraft-bedrock-0$/p' | head -1
+}
+
 die() {
   echo "fieldtest.sh: $*" >&2
   exit 1
@@ -418,8 +425,8 @@ token=$(kubectl -n "$ns" get secret crew-tasks -o jsonpath='{.data.token}' | bas
   die "could not read Secret crew-tasks in $ns"
 [[ -n $token ]] || die "Secret crew-tasks in $ns has no token"
 
-pod=$(kubectl -n "$ns" get pods -o name | sed -n 's|^pod/||; /minecraft-bedrock-0$/p' | head -1)
-[[ -n $pod ]] || die "no minecraft-bedrock-0 server pod in $ns"
+pod=$(kubectl -n "$ns" get pods -o name | lab_pod)
+[[ -n $pod ]] || die "no crew lab server pod in $ns"
 ctr=$(kubectl -n "$ns" get pod "$pod" -o jsonpath='{.spec.containers[0].name}')
 
 if [[ -n $reset ]]; then
