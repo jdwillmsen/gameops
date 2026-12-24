@@ -31,7 +31,7 @@ def client_entity(s: Species) -> dict:
                 "materials": {"default": "entity_alphatest"},
                 "textures": {**textures, **{f"armor_{t.name}": armor.texture_path(s, t) for t in armor.TIERS}},
                 "geometry": {"default": f"geometry.gameops.{s.id}", "armor": armor.geometry_id(s)},
-                "animations": {n: build_models.ANIMATION_PREFIX + n for n in build_models.ANIMATION_NAMES},
+                "animations": {n: build_models.animation_id(s, n) for n in build_models.ANIMATION_NAMES},
                 "scripts": {
                     "scale": f"{s.adult_scale} * (query.is_baby ? 0.5 : 1.0)" if s.adult_scale != 1.0
                     else "query.is_baby ? 0.5 : 1.0",
@@ -104,7 +104,7 @@ def lang(species) -> bytes:
 def files() -> dict:
     species = list(SPECIES.values())
     out = {
-        "resource_pack/animations/cat.animation.json": dump(build_models.animations()),
+        "resource_pack/animations/cat.animation.json": dump(build_models.animations(species)),
         "resource_pack/texts/en_US.lang": lang(species),
         "behavior_pack/scripts/armor_tiers.js": armor.script_module(),
     }

@@ -19,7 +19,7 @@
       },
       "animations": {
         "walk": "animation.gameops.cat.walk",
-        "sit": "animation.gameops.cat.sit",
+        "sit": "animation.gameops.cat.sit_tiger",
         "idle": "animation.gameops.cat.idle",
         "attack": "animation.gameops.cat.attack"
       },
