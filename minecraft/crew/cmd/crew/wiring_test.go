@@ -108,15 +108,18 @@ func TestSessionWiresTasksToTheReadLoop(t *testing.T) {
 	}
 }
 
+// waitFor only bounds a hang. Callers wait for up to 40 of the runner's 50ms
+// ticks, which takes two seconds at the very least, so the bound must sit far
+// above that.
 func waitFor(t *testing.T, ok func() bool) {
 	t.Helper()
-	for i := 0; i < 100; i++ {
-		if ok() {
-			return
+	deadline := time.Now().Add(10 * time.Second)
+	for !ok() {
+		if time.Now().After(deadline) {
+			t.Fatal("condition never held")
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	t.Fatal("condition never held")
 }
 
 type nopLog struct{}
