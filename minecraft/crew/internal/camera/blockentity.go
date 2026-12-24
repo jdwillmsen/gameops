@@ -172,9 +172,26 @@ func positionOf(data map[string]any) (protocol.BlockPos, bool) {
 }
 
 // sectionEntities reads the block entities that follow a sub-chunk's blocks.
-// Data that stops making sense ends the read and keeps what came before; the
-// blocks are unaffected. ok is false for that case.
-func sectionEntities(key [3]int32, data []byte) (out map[uint16]blockEntity, ok bool) {
+func sectionEntities(key [3]int32, data []byte) (map[uint16]blockEntity, bool) {
+	found, ok := blockEntitiesIn(data, func(at [3]int32) bool { return at == key })
+	return found[key], ok
+}
+
+// columnEntities reads the block entities of a whole legacy chunk, by the Y
+// index of the sub-chunk each is in.
+func columnEntities(cx, cz int32, data []byte) (map[int32]map[uint16]blockEntity, bool) {
+	found, ok := blockEntitiesIn(data, func(at [3]int32) bool { return at[0] == cx && at[2] == cz })
+	out := make(map[int32]map[uint16]blockEntity, len(found))
+	for at, entities := range found {
+		out[at[1]] = entities
+	}
+	return out, ok
+}
+
+// blockEntitiesIn reads the block entities in the sub-chunks wanted. Data that
+// stops making sense ends the read and keeps what came before; the blocks are
+// unaffected. ok is false for that case.
+func blockEntitiesIn(data []byte, wanted func([3]int32) bool) (out map[[3]int32]map[uint16]blockEntity, ok bool) {
 	if len(data) > maxBlockEntityData {
 		return nil, false
 	}
@@ -190,13 +207,16 @@ func sectionEntities(key [3]int32, data []byte) (out map[uint16]blockEntity, ok 
 		}
 		at, cell := cellOf(pos.X(), pos.Y(), pos.Z())
 		e, drawn := blockEntityOf(m)
-		if at != key || !drawn || len(out) >= maxEntitiesPerSub {
+		if !wanted(at) || !drawn || len(out[at]) >= maxEntitiesPerSub {
 			continue
 		}
 		if out == nil {
-			out = map[uint16]blockEntity{}
+			out = map[[3]int32]map[uint16]blockEntity{}
 		}
-		out[cell] = e
+		if out[at] == nil {
+			out[at] = map[uint16]blockEntity{}
+		}
+		out[at][cell] = e
 	}
 	return out, true
 }

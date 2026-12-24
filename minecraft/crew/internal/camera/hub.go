@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/atlas"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/world/subchunk"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/worldclock"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
@@ -758,8 +759,19 @@ func (h *Hub) levelChunk(p *packet.LevelChunk) {
 		return
 	}
 	h.noteBiomes(p.Position, rest)
+	var entities map[int32]map[uint16]blockEntity
+	if len(rest) > 0 {
+		data, err := subchunk.BlockEntityData(rest)
+		ok := err == nil
+		if ok {
+			entities, ok = columnEntities(p.Position[0], p.Position[1], data)
+		}
+		if !ok {
+			h.decodeFailures.Add(1)
+		}
+	}
 	for _, s := range secs {
-		h.emit(p.Position[0], s.Y, p.Position[1], s.Section)
+		h.emit(p.Position[0], s.Y, p.Position[1], s.Section, entities[s.Y])
 	}
 }
 
@@ -777,7 +789,12 @@ func (h *Hub) subChunk(p *packet.SubChunk) {
 			h.decodeFailures.Add(1)
 			continue
 		}
-		h.emit(p.Position[0]+int32(e.Offset[0]), p.Position[1]+int32(e.Offset[1]), p.Position[2]+int32(e.Offset[2]), sec)
+		key := [3]int32{p.Position[0] + int32(e.Offset[0]), p.Position[1] + int32(e.Offset[1]), p.Position[2] + int32(e.Offset[2])}
+		entities, ok := sectionEntities(key, sec.BlockEntities)
+		if !ok {
+			h.decodeFailures.Add(1)
+		}
+		h.emit(key[0], key[1], key[2], sec, entities)
 	}
 }
 
@@ -869,7 +886,7 @@ func (h *Hub) updateBlocks(edits []blockEdit) {
 
 // emit converts a section to the wire format, keeps it for later viewers and
 // tells current ones.
-func (h *Hub) emit(cx, cy, cz int32, s Section) {
+func (h *Hub) emit(cx, cy, cz int32, s Section, entities map[uint16]blockEntity) {
 	mat := make([]uint16, len(s.Palette))
 	anyBlock := false
 	for i, name := range s.Palette {
@@ -889,10 +906,6 @@ func (h *Hub) emit(cx, cy, cz int32, s Section) {
 	}
 	frame := encodeSubChunk(cx, cy, cz, &cells)
 	key := [3]int32{cx, cy, cz}
-	entities, ok := sectionEntities(key, s.BlockEntities)
-	if !ok {
-		h.decodeFailures.Add(1)
-	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	_, held := h.subs[key]

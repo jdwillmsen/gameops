@@ -67,3 +67,30 @@ func TopBiomes(payload []byte) (ColumnBiomes, error) {
 	}
 	return top, nil
 }
+
+// BlockEntityData returns what follows the biome storages and the border
+// blocks of a legacy chunk payload, starting where the biomes start: the block
+// entities of the whole column. It is empty for a column with none.
+func BlockEntityData(payload []byte) ([]byte, error) {
+	r := &reader{b: payload}
+	for i := 0; i < maxBiomeSections && len(r.b) > 0; i++ {
+		if r.b[0] == 0x7f<<1|1 {
+			r.b = r.b[1:]
+			continue
+		}
+		if r.b[0]&1 == 0 {
+			break
+		}
+		if _, err := readRawStorage(r); err != nil {
+			return nil, fmt.Errorf("biome section %d: %w", i, err)
+		}
+	}
+	border, err := r.byte()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := r.next(int(border)); err != nil {
+		return nil, err
+	}
+	return r.b, nil
+}
