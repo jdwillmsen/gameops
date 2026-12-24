@@ -19,14 +19,22 @@ type approach struct {
 	world  path.Blocks
 	target protocol.BlockPos
 	nav    *navigator
+	// reach replaces the slack a walk needs, for a unit that is where it will
+	// place from.
+	reach float32
+	// stay keeps such a unit from walking at all.
+	stay bool
 }
 
 // step reports arrived once the eye is within reach, sending no input; until
 // then it walks and sends one. A failure carries st == Failed.
 func (ap *approach) step(a Actuator) (arrived bool, st Status, err error) {
 	pose := a.Pose()
-	if centre(ap.target).Sub(eyeOf(pose.Feet)).Len() <= placeReach-arriveSlack {
+	if centre(ap.target).Sub(eyeOf(pose.Feet)).Len() <= max(ap.reach, placeReach-arriveSlack) {
 		return true, Done, nil
+	}
+	if ap.stay {
+		return false, Failed, fmt.Errorf("%w: from the pillar", errReach)
 	}
 	if ap.nav == nil {
 		stand, ok := ap.standCell(pose)

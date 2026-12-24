@@ -3,6 +3,7 @@ package skill
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -41,6 +42,8 @@ type Teardown struct {
 	busy    bool
 	cb      cellBreak
 	nav     *navigator
+	// again climbs back to a block left too high to reach from the ground.
+	again *reclimb
 	// trip crosses ground too wide for one path search.
 	trip   Skill
 	waited int
@@ -59,6 +62,14 @@ type Teardown struct {
 // NewTeardown removes what the journal records in the unit's dimension.
 func NewTeardown(world path.Blocks, self func() belief.Snapshot, journal *scaffold.Journal) *Teardown {
 	return &Teardown{world: world, self: self, journal: journal, left: map[scaffold.Block]bool{}}
+}
+
+// reclimb is a helper pillar beside a block, built by a unit that is no longer
+// on the pillar that block is part of.
+type reclimb struct {
+	base   protocol.BlockPos
+	height int
+	cl     *climber
 }
 
 // NewRemoveScaffold is a cleanup asked for by name. It lets a record that was
@@ -89,7 +100,7 @@ func (t *Teardown) Stop(a Actuator) {
 }
 
 // Resume looks at the world again rather than carrying on a break or a walk.
-func (t *Teardown) Resume() { t.busy, t.cb, t.nav, t.trip = false, cellBreak{}, nil, nil }
+func (t *Teardown) Resume() { t.busy, t.cb, t.nav, t.trip, t.again = false, cellBreak{}, nil, nil, nil }
 
 func (t *Teardown) Step(ctx context.Context, a Actuator) (Status, error) {
 	if err := ctx.Err(); err != nil {
@@ -104,6 +115,10 @@ func (t *Teardown) Step(ctx context.Context, a Actuator) (Status, error) {
 	}
 	pose := a.Pose()
 	idle := act.Input{Yaw: pose.Yaw, Pitch: pose.Pitch}
+	// A climb is left to finish: it is off the ground half the time.
+	if t.again != nil && t.again.cl != nil {
+		return t.climbAgain(a)
+	}
 	// Breaking the block underfoot leaves the unit falling; reach is judged
 	// from where it lands.
 	if !pose.OnGround && !t.cb.open {
@@ -124,7 +139,7 @@ func (t *Teardown) Step(ctx context.Context, a Actuator) (Status, error) {
 			}
 			return Failed, fmt.Errorf("%d scaffold blocks could not be removed", len(standing))
 		}
-		t.busy, t.cb, t.nav, t.trip, t.waited, t.stuck = true, cellBreak{}, nil, nil, 0, 0
+		t.busy, t.cb, t.nav, t.trip, t.again, t.waited, t.stuck = true, cellBreak{}, nil, nil, nil, 0, 0
 	}
 
 	pos := protocol.BlockPos{t.cur.Pos[0], t.cur.Pos[1], t.cur.Pos[2]}
@@ -178,9 +193,15 @@ func (t *Teardown) Step(ctx context.Context, a Actuator) (Status, error) {
 	}
 	t.trip = nil
 
+	if t.again != nil {
+		return t.climbAgain(a)
+	}
 	if t.nav == nil {
 		stand, ok := standUnder(t.world, pos, pose)
 		if !ok {
+			if t.again = t.helperFor(a, pos, pose); t.again != nil {
+				return Running, a.Tick(idle)
+			}
 			return t.blocked(a, idle)
 		}
 		t.nav = newNavigator(t.world, stand, arriveSlack)
@@ -211,7 +232,93 @@ func (t *Teardown) blocked(a Actuator, idle act.Input) (Status, error) {
 
 func (t *Teardown) giveUp() {
 	t.left[t.cur] = true
-	t.busy, t.cb, t.nav, t.trip = false, cellBreak{}, nil, nil
+	t.busy, t.cb, t.nav, t.trip, t.again = false, cellBreak{}, nil, nil, nil
+}
+
+// helperFor picks a pillar beside a block too high to reach, within what the
+// unit carries of that block: nil if there is none.
+func (t *Teardown) helperFor(a Actuator, pos protocol.BlockPos, pose act.Pose) *reclimb {
+	carried := count(t.self(), t.cur.Name)
+	for dx := int32(-1); dx <= 1; dx++ {
+		for dz := int32(-1); dz <= 1; dz++ {
+			if dx == 0 && dz == 0 {
+				continue
+			}
+			for y := pos.Y() - standBelow - 1; y >= pos.Y()-pillarMax-2; y-- {
+				base := protocol.BlockPos{pos.X() + dx, y, pos.Z() + dz}
+				if !path.Standable(t.world, base) {
+					continue
+				}
+				// Two below the block puts the eye about level with it.
+				h := int(pos.Y()-y) - 2
+				if h > carried || !clearAbove(t.world, base, h+1) {
+					break
+				}
+				if _, err := path.FindFromPos(t.world, pose.Feet.X(), pose.Feet.Y(), pose.Feet.Z(), base, 0); err != nil {
+					break
+				}
+				return &reclimb{base: base, height: h}
+			}
+		}
+	}
+	return nil
+}
+
+func clearAbove(world path.Blocks, base protocol.BlockPos, h int) bool {
+	for dy := int32(0); dy <= int32(h); dy++ {
+		if name, known := world.Block(protocol.BlockPos{base.X(), base.Y() + dy, base.Z()}); !known || name != "air" {
+			return false
+		}
+	}
+	return true
+}
+
+// climbAgain walks to the helper pillar and builds it, recording each block so
+// that it comes down with the rest.
+func (t *Teardown) climbAgain(a Actuator) (Status, error) {
+	r, pose := t.again, a.Pose()
+	idle := act.Input{Yaw: pose.Yaw, Pitch: pose.Pitch}
+	if r.cl == nil {
+		if cellOf(pose.Feet) != r.base {
+			if t.nav == nil {
+				t.nav = newNavigator(t.world, r.base, pillarArrive)
+			}
+			switch st, _ := t.nav.step(a); st {
+			case Running:
+				return Running, nil
+			case Done:
+				t.nav = nil
+				if cellOf(a.Pose().Feet) != r.base {
+					t.giveUp()
+				}
+				return Running, a.Tick(idle)
+			}
+			return t.blocked(a, idle)
+		}
+		t.nav = nil
+		if h, ok := a.(holder); ok && !t.self().Creative {
+			if err := h.Hold(t.cur.Name, r.height); errors.Is(err, act.ErrItemMoving) {
+				return Running, a.Tick(idle)
+			} else if err != nil {
+				t.giveUp()
+				return Running, a.Tick(idle)
+			}
+		}
+		dim := t.self().Dimension
+		r.cl = &climber{world: t.world, self: t.self, block: t.cur.Name, height: r.height,
+			record: func(c protocol.BlockPos, name string) error { return t.journal.Add(dim, c, name) }}
+	}
+	done, err := r.cl.step(a)
+	switch {
+	case err != nil:
+		t.giveUp()
+		return Running, a.Tick(idle)
+	case done:
+		// The blocks just recorded may sit above the one that was being got.
+		t.busy, t.again = false, nil
+		return Running, a.Tick(idle)
+	}
+	return Running, nil
 }
 
 // standPaths bounds the path searches spent looking for a spot that can be
