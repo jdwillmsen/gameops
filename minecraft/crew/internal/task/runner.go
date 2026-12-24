@@ -153,6 +153,7 @@ type Runner struct {
 	// goroutine, or on the caller's for Submit and Cancel, unless another
 	// goroutine is already delivering, in which case that one does it.
 	observer   func(Task)
+	outcome    func(state, reasonCode string)
 	outbox     []Task
 	delivering bool
 }
@@ -211,6 +212,14 @@ func (r *Runner) dueCleanup() *entry {
 func (r *Runner) SetReflex(x Reflex) {
 	r.mu.Lock()
 	r.reflex = x
+	r.mu.Unlock()
+}
+
+// SetOutcome sets who hears how each task that ran ended. reasonCode is empty
+// unless it failed. The callback must not call back into the runner.
+func (r *Runner) SetOutcome(f func(state, reasonCode string)) {
+	r.mu.Lock()
+	r.outcome = f
 	r.mu.Unlock()
 }
 
@@ -676,6 +685,9 @@ func (r *Runner) finish(e *entry, state, reason string) {
 	}
 	r.logEvent("task_finished", e)
 	r.notify(e)
+	if r.outcome != nil {
+		r.outcome(state, e.ReasonCode)
+	}
 	finished := 0
 	for _, x := range r.entries {
 		if x.State != Queued && x.State != Running {

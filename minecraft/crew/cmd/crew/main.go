@@ -234,6 +234,14 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 		log.Warn("squad_off", logging.Fields{"note": "CREW_ROLE is set but CONTROL_URL is not; the warrior leads itself and hears no orders"})
 	}
 	runner.SetReflex(unitReflex(lf, idle))
+	runner.SetOutcome(func(state, reason string) {
+		switch {
+		case state == task.Done:
+			lf.TaskDone()
+		case reason == task.ReasonNoReachableTarget:
+			lf.TaskOutOfReach()
+		}
+	})
 	go runner.Run(ctx)
 	plan, err := task.ParsePlan(cfg.WorkPlan)
 	if err != nil {

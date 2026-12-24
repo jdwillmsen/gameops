@@ -188,3 +188,92 @@ func TestAWalkHomeEndsWhenTheUnitGoesCreative(t *testing.T) {
 		t.Errorf("the trip carried on in creative: %d steps more", v.steps-steps)
 	}
 }
+
+// A plan that keeps failing restarts idle wandering on every attempt, which
+// must not let the unit walk off a little further each time.
+func TestIdleDoesNotDriftAcrossTaskAttempts(t *testing.T) {
+	r := newRig(t, defaults, start)
+	for attempt := 0; attempt < 12; attempt++ {
+		r.run(600)
+		if d := dist(r.feet(), start); d > 8.6 {
+			t.Fatalf("after %d task attempts the unit is %.1f blocks from where it went idle", attempt, d)
+		}
+		r.l.Cancel()
+	}
+}
+
+// believed records where the unit walked to, as the session does for every
+// input it sends and the rig does not.
+func (r *rig) believed() {
+	p := r.a.Pose()
+	r.tracker.SetPose(p.Feet.Add(mgl32.Vec3{0, 1.62, 0}), p.Yaw, p.Pitch)
+}
+
+// strandedRig is a unit that has been home and then ended up far from it.
+func strandedRig(t *testing.T) *rig {
+	t.Helper()
+	r := homeRig(t, &homeCell)
+	if d := r.until(1500, func() bool { return r.count("home_done") == 1 }); d >= 1500 {
+		t.Fatalf("never got home: %+v", r.log.lines)
+	}
+	r.tracker.Apply(&packet.MovePlayer{EntityRuntimeID: selfID, Position: mgl32.Vec3{35.5, 2.62, 35.5}})
+	r.a.Apply(&packet.CorrectPlayerMovePrediction{Position: mgl32.Vec3{35.5, 2.62, 35.5}, OnGround: true})
+	r.run(5)
+	return r
+}
+
+func TestAUnitFarFromHomeWalksBackWhenItsWorkIsOutOfReach(t *testing.T) {
+	r := strandedRig(t)
+	r.l.TaskOutOfReach()
+	r.run(5)
+	if r.count("home_stray") != 0 {
+		t.Fatal("one failure already sent the unit home")
+	}
+	r.l.TaskOutOfReach()
+	if d := r.until(1500, func() bool { return r.count("home_done") == 2 }); d >= 1500 {
+		t.Fatalf("never walked back from %v: %+v", r.feet(), r.log.lines)
+	}
+	if r.count("home_stray") != 1 {
+		t.Errorf("log = %+v", r.log.lines)
+	}
+}
+
+func TestFailuresBesideHomeDoNotSendAUnitAnywhere(t *testing.T) {
+	r := homeRig(t, &homeCell)
+	r.until(1500, func() bool { return r.count("home_done") == 1 })
+	r.believed()
+	for i := 0; i < 6; i++ {
+		r.l.TaskOutOfReach()
+		r.run(5)
+	}
+	if r.count("home_started") != 1 || r.count("home_stray") != 0 {
+		t.Errorf("log = %+v", r.log.lines)
+	}
+}
+
+func TestAUnitStopsWalkingHomeWhenThatNeverHelps(t *testing.T) {
+	r := strandedRig(t)
+	r.l.makeHome = func() skill.Skill {
+		return &fakeVisit{name: "go_home", doneAfter: 1, err: errors.New("no route")}
+	}
+	// Each round owes one more walk, and outlasts its retries.
+	for i := 0; i < strayWalks+3; i++ {
+		r.l.TaskOutOfReach()
+		r.l.TaskOutOfReach()
+		r.run(homeRetryBackoff*homeMaxFails + 10)
+	}
+	if r.count("home_stray") != strayWalks || r.count("home_stray_gave_up") != 1 {
+		t.Fatalf("home_stray = %d, gave up = %d", r.count("home_stray"), r.count("home_stray_gave_up"))
+	}
+	if r.count("home_failed") == 0 {
+		t.Error("no reason logged for the walk that failed")
+	}
+	// Work that succeeds earns the unit another round.
+	r.l.TaskDone()
+	r.l.TaskOutOfReach()
+	r.l.TaskOutOfReach()
+	r.run(5)
+	if r.count("home_stray") != strayWalks+1 {
+		t.Errorf("home_stray = %d after a finished task", r.count("home_stray"))
+	}
+}
