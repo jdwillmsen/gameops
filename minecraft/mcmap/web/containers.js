@@ -12,7 +12,9 @@
   const ROW = 9;
   // Where the panel and the player list are both sheets from the bottom.
   const STACKED = '(max-width: 720px), (max-height: 480px)';
-  // How often a failed asking who this is is made again, one to a refresh.
+  // How often a failed asking who this is is made again: at most once each
+  // time the page announces its view, which a refresh and a change of
+  // dimension both do.
   const RETRIES = 5;
 
   let admin = false;
