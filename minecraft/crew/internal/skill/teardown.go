@@ -162,7 +162,8 @@ func (t *Teardown) Step(ctx context.Context, a Actuator) (Status, error) {
 	// A unit that died may be back at the world spawn, a long way off.
 	if far := math.Hypot(float64(pos.X())+0.5-float64(pose.Feet.X()), float64(pos.Z())+0.5-float64(pose.Feet.Z())); far > tripBeyond {
 		if t.trip == nil {
-			t.nav, t.trip = nil, NewGoHome(t.world, t.self, protocol.BlockPos{pos.X(), cellOf(pose.Feet).Y(), pos.Z()}, tripBeyond)
+			trip := &GoHome{world: t.world, self: t.self, home: protocol.BlockPos{pos.X(), cellOf(pose.Feet).Y(), pos.Z()}, within: tripBeyond, noStandIn: true}
+			t.nav, t.trip = nil, trip
 		}
 		switch st, _ := t.trip.Step(ctx, a); st {
 		case Running:

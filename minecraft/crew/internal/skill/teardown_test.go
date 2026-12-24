@@ -114,3 +114,18 @@ func TestTeardownWalksALongWayBackToItsBlocks(t *testing.T) {
 		t.Error("the far block is still standing")
 	}
 }
+
+// The trip to a block over a hole must not count as done short of it, or the
+// same trip starts again for ever.
+func TestTeardownGivesUpABlockOverAWideHole(t *testing.T) {
+	w := flatWorld(90)
+	over := protocol.BlockPos{60, 8, 60}
+	dig(w, protocol.BlockPos{60, 1, 60}, 7)
+	w[over] = "netherrack"
+	r := newRig(t, w, feetAt(2, 1, 2))
+	j := record(t, over)
+	st, err := r.run(NewTeardown(w, r.self, j), 6000)
+	if st != Failed || err == nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+}

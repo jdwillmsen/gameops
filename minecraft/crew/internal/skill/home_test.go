@@ -193,3 +193,27 @@ func TestGoHomeStepsAsideWhenTheLineHasNoGround(t *testing.T) {
 	}
 	near(t, r, home, 3)
 }
+
+// A ledge inside the hole is nearer than the rim and no way out of it, whether
+// or not it is in the home column.
+func TestGoHomeStandsOnTheRimNotALedgeInTheHole(t *testing.T) {
+	for name, x := range map[string]int32{"in the home column": 20, "beside it": 21} {
+		t.Run(name, func(t *testing.T) {
+			w := flatWorld(40)
+			home := protocol.BlockPos{20, 1, 20}
+			dig(w, home, 2)
+			w[protocol.BlockPos{x, -3, 20}] = "stone"
+			for y := int32(-2); y < 0; y++ {
+				w[protocol.BlockPos{x, y, 20}] = "air"
+			}
+			r := newRig(t, w, feetAt(2, 1, 2))
+			st, err := r.run(NewGoHome(r.world, r.self, home, 2), 2000)
+			if st != Done || err != nil {
+				t.Fatalf("status %v, err %v", st, err)
+			}
+			if y := r.Pose().Feet.Y(); y < float32(home.Y()-homeStandDrop) {
+				t.Errorf("ended at height %v, down the hole under %v", y, home)
+			}
+		})
+	}
+}

@@ -1068,9 +1068,12 @@ wall is still in view. A unit with no `HOME_POS` refuses `return_home`, which
 takes no place of its own.
 
 The walk home, after `return_home` or a respawn, ends on the home cell. Where
-that cell has lost its floor, it ends on the nearest ground at home's level
-within 8 blocks, and fails saying so if none can be reached. Where nothing on
-the straight line home can be stood on, as over a lake, it steps to one side.
+that cell has lost its floor, it ends on ground within 8 blocks, preferring
+home's height and never more than a block below it, and fails saying so if none
+can be reached. Where nothing on the straight line home can be stood on, as over
+a lake, it steps to one side, though not within the last 32 blocks, where a lake
+across the line still fails the walk. A stand-in ignores yard plots, which the
+unit does not know, so it may be on a neighbour's.
 
 `build_blueprint` stamps an embedded blueprint (see Crew blueprints) the way a
 builder would: it walks within reach of each cell in build order, breaks a wrong
