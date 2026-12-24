@@ -357,3 +357,20 @@ func TestThroughputDropOnTheSameJob(t *testing.T) {
 		})
 	}
 }
+
+func TestThroughputEvidenceIsFromTheSameJob(t *testing.T) {
+	g := &gen{}
+	m := func(n int) time.Time { return t0.Add(time.Duration(n) * time.Minute) }
+	es := g.work("u", "haul", m(0), m(27), 25)
+	other := g.work("u", "mine_shaft", m(27), m(28), 1)
+	es = append(append(es, other...), g.work("u", "haul", m(28), m(30), 2)...)
+	f := Throughput(DefaultConfig(), m(30).Add(storeLag), "u", es)
+	if f == nil {
+		t.Fatal("a slowed hauler raised nothing")
+	}
+	for _, e := range other {
+		if slices.Contains(f.Evidence, e.ID) {
+			t.Fatalf("evidence %v cites another job's event %d", f.Evidence, e.ID)
+		}
+	}
+}
