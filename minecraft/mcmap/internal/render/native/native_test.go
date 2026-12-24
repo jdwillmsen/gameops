@@ -218,3 +218,39 @@ func TestHalve_DoesNotDarkenTowardsNothing(t *testing.T) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 }
+
+// One reading of the database serves every dimension and level drawn from
+// the same snapshot, and a snapshot that has changed is read again.
+func TestRender_ReadsASnapshotOnce(t *testing.T) {
+	w := world(t, flat(chunks.Overworld, 0, 0, 64, "stone"), flat(chunks.Nether, 0, 0, 64, "netherrack"))
+	r, out := newRenderer(t), t.TempDir()
+	draw := func(dimension, out string) *worldScan {
+		t.Helper()
+		if err := r.Render(context.Background(), w, dimension, out, 0); err != nil {
+			t.Fatal(err)
+		}
+		return r.last
+	}
+	first := draw("overworld", out)
+	if draw("nether", t.TempDir()) != first {
+		t.Error("the same snapshot was read twice")
+	}
+
+	db, err := leveldb.OpenFile(filepath.Join(w, "db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := flat(chunks.Overworld, 100, 100, 64, "stone")
+	if err := layerstest.Chunk(db, m.pos, m.top, m.blocks); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if draw("overworld", out) == first {
+		t.Error("a changed world was not read again")
+	}
+	if got := pixel(t, r, out, 0, 6, 6, 72, 72); got.A == 0 {
+		t.Error("the new ground is not on the map")
+	}
+}

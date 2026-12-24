@@ -21,9 +21,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/df-mc/goleveldb/leveldb"
-
-	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/biomes"
 	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/chunks"
 	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/layers"
 	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/render"
@@ -36,8 +33,6 @@ const (
 	// scales tiles itself past what is drawn, but would have to fetch very
 	// many of them if the pyramid stopped near zoom 0.
 	minZoom = -6
-	// tagSubChunk marks a chunk record that holds blocks.
-	tagSubChunk = 0x2f
 	// A tile at zoom 0 is this many chunks square, and a region this many.
 	tileChunks   = layers.TileSize / 16
 	regionChunks = 32
@@ -57,8 +52,10 @@ type Renderer struct {
 	NetherTopY int
 	Logger     *slog.Logger
 
-	// The links are swept on each open, so one render at a time.
-	mu sync.Mutex
+	// The links are swept on each open, so one render at a time. The same
+	// lock guards what was read last.
+	mu   sync.Mutex
+	last *worldScan
 }
 
 // Version names this renderer's drawing in the days history keeps, and
@@ -91,17 +88,14 @@ func (r *Renderer) Render(ctx context.Context, world, dimension, out string, top
 		return err
 	}
 	defer done()
-	present, err := columns(ctx, db, dim)
+	seen, err := r.scan(ctx, db, filepath.Join(world, "db"))
 	if err != nil {
 		return err
 	}
+	present := seen.present[dim]
 	// A dimension nobody has been to has no map, which is not a failure.
 	if len(present) == 0 {
 		return removeMap(out)
-	}
-	painted, err := biomes.Scan(ctx, db, time.Now(), -1)
-	if err != nil {
-		return fmt.Errorf("reading biomes: %w", err)
 	}
 
 	wanted := map[image.Point]bool{}
@@ -120,7 +114,7 @@ func (r *Renderer) Render(ctx context.Context, world, dimension, out string, top
 
 	drawer := &layers.Renderer{
 		Reader: layers.Reader{DB: db, Registry: layers.NewRegistry()},
-		Biomes: func() layers.Biomes { return painted },
+		Biomes: func() layers.Biomes { return seen.biomes },
 	}
 	drawn, unreadable, err := r.draw(ctx, drawer, spec, wanted, out)
 	if err != nil {
@@ -285,23 +279,6 @@ func halve(from, to *image.NRGBA) {
 			out[0], out[1], out[2], out[3] = uint8(r/a), uint8(g/a), uint8(b/a), uint8(a/4)
 		}
 	}
-}
-
-// columns is every chunk of a dimension that holds blocks.
-func columns(ctx context.Context, db *leveldb.DB, dim chunks.Dimension) (map[chunks.Pos]bool, error) {
-	out := map[chunks.Pos]bool{}
-	it := db.NewIterator(nil, nil)
-	defer it.Release()
-	for n := 0; it.Next(); n++ {
-		if n%65536 == 0 && ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		pos, tag, ok := chunks.RecordOf(it.Key())
-		if ok && tag == tagSubChunk && pos.Dim == dim {
-			out[pos] = true
-		}
-	}
-	return out, it.Error()
 }
 
 // Info describes what a completed Render left in out.
