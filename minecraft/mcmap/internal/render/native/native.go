@@ -184,28 +184,26 @@ func (r *Renderer) Render(ctx context.Context, world, dimension, out string, top
 	maps.Copy(all, sum.drawn)
 	maps.Copy(all, sum.kept)
 	// What has to be put together again one zoom out: what was drawn, and
-	// what was there and is not.
+	// what was taken away. The second is told from the disk, since a tile
+	// need not be in the record to be there.
 	changed := maps.Clone(sum.drawn)
-	for at := range stale {
-		if !all[at] {
-			changed[at] = true
-		}
-	}
-	for k, was := range before.Tiles {
-		if at, ok := point(k); ok && was.Drawn && !all[at] {
-			changed[at] = true
-		}
-	}
-	if err := prune(out, 0, all); err != nil {
+	removed, err := prune(out, 0, all)
+	if err != nil {
 		return err
+	}
+	maps.Copy(changed, removed)
+	// With no record to go by, which zooms are behind is not known either.
+	if len(before.Tiles) == 0 {
+		maps.Copy(changed, all)
 	}
 	for zoom := -1; zoom >= minZoom; zoom-- {
 		if all, changed, err = shrink(ctx, out, zoom, all, changed); err != nil {
 			return err
 		}
-		if err := prune(out, zoom, all); err != nil {
+		if removed, err = prune(out, zoom, all); err != nil {
 			return err
 		}
+		maps.Copy(changed, removed)
 	}
 	if err := remember(out, now); err != nil {
 		return err
@@ -483,12 +481,16 @@ func removeMap(out string) error {
 	return os.RemoveAll(filepath.Join(out, "tiles"))
 }
 
-// prune removes the tiles of a zoom that the render did not draw.
-func prune(out string, zoom int, keep map[image.Point]bool) error {
-	return render.Tiles(out, format, func(t render.Tile, path string) error {
-		if t.Zoom != zoom || keep[image.Pt(t.X, t.Y)] {
+// prune removes the tiles of a zoom that the render did not draw, and says
+// which it removed.
+func prune(out string, zoom int, keep map[image.Point]bool) (map[image.Point]bool, error) {
+	removed := map[image.Point]bool{}
+	return removed, render.Tiles(out, format, func(t render.Tile, path string) error {
+		at := image.Pt(t.X, t.Y)
+		if t.Zoom != zoom || keep[at] {
 			return nil
 		}
+		removed[at] = true
 		return os.Remove(path)
 	})
 }
