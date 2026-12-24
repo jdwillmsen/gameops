@@ -87,7 +87,6 @@ var materialDefaults = map[string]string{
 	"lava":    "#cf5b13",
 }
 
-// blockAliases maps names the pack still uses to the names the server sends.
 // stageFaces names, for each block whose picture follows its growth, the faces
 // whose texture keys list those pictures as variations, youngest first. A
 // pitcher plant keeps its lower pictures under one face and its upper ones
@@ -100,6 +99,7 @@ var stageFaces = map[string][]string{
 	"pitcher_crop": {"south", "east"},
 }
 
+// blockAliases maps names the pack still uses to the names the server sends.
 var blockAliases = map[string]string{
 	"grass":      "grass_block",
 	"grass_path": "dirt_path",
