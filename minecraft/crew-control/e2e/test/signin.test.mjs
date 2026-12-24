@@ -18,7 +18,11 @@ const [upHost, upPort] = upstream.split(':');
 const ORIGIN = 'https://crew.test';
 const invite = readFileSync(path.join(work, 'invites', 'owner'), 'utf8').trim();
 
-let proxy, browser;
+let proxy, browser, session;
+const signedInCookies = () => {
+  assert.ok(session, 'the sign-in test runs first');
+  return session;
+};
 
 before(async () => {
   // Passkeys need an https origin with no port, so a name that is only
@@ -132,6 +136,73 @@ test('sign-in, reload, restart and sign-out', async () => {
     await page.click('#login');
     await reachConsole(page);
     assert.equal(await who(page), 'Owner', 'the saved passkey signs in again');
+    session = await context.cookies();
+  } finally {
+    await context.close();
+  }
+});
+
+test('the appearance choice follows the signed-in operator', async () => {
+  const { context, page } = await newSession();
+  const calls = [], errors = [];
+  page.on('request', r => { if (r.url().endsWith('/v1/appearance')) calls.push(r.method()); });
+  page.on('pageerror', e => errors.push(String(e)));
+  const theme = () => page.getAttribute('html', 'data-theme');
+  const contrast = () => page.getAttribute('html', 'data-contrast');
+  const note = () => page.textContent('.appearance .ap-note');
+  const noteSays = text => page.waitForFunction(t => document.querySelector('.appearance .ap-note')?.textContent.startsWith(t), text);
+  const choose = value => page.selectOption('.appearance select[aria-label="Theme"]', value);
+  const stored = () => page.evaluate(async () => (await (await fetch('/v1/appearance')).json()).appearance);
+  const shot = name => (process.env.E2E_SHOTS ? page.screenshot({ path: path.join(process.env.E2E_SHOTS, `${name}.png`) }) : null);
+  try {
+    await page.goto(`${ORIGIN}/`);
+    assert.equal(await who(page), 'View only');
+    await page.click('#appearance-toggle');
+    await choose('light');
+    assert.equal(await theme(), 'light');
+    assert.equal(await note(), 'Saved in this browser.');
+    await page.keyboard.press('Escape');
+    assert.deepEqual(calls, [], 'a signed-out visitor asks nothing of the server');
+
+    // The same test run's operator, signed in on a fresh browser profile.
+    await context.addCookies(signedInCookies());
+    await page.evaluate(() => localStorage.clear());
+    await page.reload();
+    assert.equal(await who(page), 'Owner');
+    await page.click('#appearance-toggle');
+    await choose('light');
+    await noteSays('Saved to your account');
+    assert.equal((await stored()).theme, 'light');
+    await shot('saved');
+
+    // Nothing in this browser: the server's copy is applied.
+    await page.evaluate(() => localStorage.clear());
+    await page.reload();
+    await page.waitForFunction(() => document.documentElement.getAttribute('data-theme') === 'light');
+
+    // Browser and server differ: the server wins.
+    await page.evaluate(() => localStorage.setItem('crew.appearance', '{"theme":"contrast"}'));
+    await page.reload();
+    await page.waitForFunction(() => !document.documentElement.hasAttribute('data-contrast'));
+    assert.equal(await theme(), 'light');
+
+    // A failed save is said, and the choice stays.
+    await page.route('**/v1/appearance', r => (r.request().method() === 'POST' ? r.fulfill({ status: 503, body: '{}' }) : r.continue()));
+    await page.click('#appearance-toggle');
+    await choose('contrast');
+    await noteSays('Could not save to your account. Failed (503).');
+    assert.equal(await contrast(), 'more');
+    await shot('failed');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.textContent('#appearance-toggle'), 'Appearance (not saved)');
+
+    // The unsent choice is sent by the next page, not overwritten by the old one.
+    await page.unroute('**/v1/appearance');
+    await page.reload();
+    await page.waitForFunction(() => localStorage.getItem('crew.appearance.unsent') === null);
+    assert.equal((await stored()).theme, 'contrast');
+    assert.equal(await contrast(), 'more');
+    assert.deepEqual(errors, []);
   } finally {
     await context.close();
   }

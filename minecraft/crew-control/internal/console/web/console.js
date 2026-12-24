@@ -18,6 +18,7 @@ import { initDirector } from '/static/director-ui.js';
 import { openStream } from '/static/kit/stream.js';
 import { createKeys } from '/static/kit/keys.js';
 import { confirmDialog } from '/static/kit/confirm.js';
+import { appearanceOperator } from '/static/kit/theme.js';
 import { step } from '/static/fleet.js';
 import { MODES, parse, format, tileSrc, wallSrc, badge, nextMode, gotoBody, taskBody, startPoint, splitWork, describeItem, isTyping, canCancel, GATHER_ITEMS, PARALLEL_DEMO, stockBody, seenAgo, stepCount, jobCancellable, jobTitle, placeBody, renameBody, knownState } from '/static/state.js';
 
@@ -401,6 +402,7 @@ async function api(method, path, body, extra = {}) {
 function setOperator(op) {
   const changed = (operator && operator.id) !== (op && op.id);
   operator = op;
+  appearanceOperator(op ? op.id : null);
   if (!op) {
     work.clear();
     // The next sign-in builds a fresh panel instead of reusing one whose
