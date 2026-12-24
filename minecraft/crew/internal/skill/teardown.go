@@ -164,9 +164,13 @@ func (t *Teardown) Step(ctx context.Context, a Actuator) (Status, error) {
 		if t.cb.started {
 			t.removed++
 		}
+		open := t.cb.open
 		t.busy, t.cb = false, cellBreak{}
 		if err := t.journal.Remove(t.cur); err != nil {
 			return Failed, err
+		}
+		if open {
+			return Running, abortBreak(a, pose, pos)
 		}
 		return Running, a.Tick(idle)
 	}
