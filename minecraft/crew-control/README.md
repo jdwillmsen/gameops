@@ -948,7 +948,7 @@ bigger world is not a busier one. A world with under about a minute of watched
 unit-time shows `-` for a rate rather than a noisy one. Like every dashboard
 panel, the window is what this page has watched. A unit with no `world` is in
 `lab`, and a world or task type outside the closed lists (a slug shape for the
-world, the twelve templates) is shown as `other`. The panel shows loading
+world, the crew's task templates) is shown as `other`. The panel shows loading
 (no snapshot yet), empty and error states in the kit's wording, and a live
 region announces the unit counts and where each world's done rate sits, never
 the rate itself, which moves every second. There is no signed-out state because
