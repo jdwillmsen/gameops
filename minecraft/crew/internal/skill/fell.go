@@ -524,7 +524,8 @@ func (f *Fell) rise(a Actuator, p act.Pose) outcome {
 			f.pillar = append(f.pillar, cell)
 			f.tries, f.jump = 0, jIdle
 			f.emit("fell_pillar_placed", map[string]any{"height": len(f.pillar)})
-			return next
+			// The landing tick is spent here: a jump asked for on it is dropped.
+			return f.tick(a, idle)
 		case f.placed && f.grace < placeGrace:
 			f.grace++
 		default:
