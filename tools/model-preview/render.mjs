@@ -86,8 +86,10 @@ function loadAnimals(pack, filter, tamed) {
     if (!geo) die(`${name}: geometry ${geoId} not found`);
     const rc = Object.values(json(path.join(rp, "render_controllers", `${name}.render_controllers.json`)).render_controllers)[0];
     const skins = (rc.arrays?.textures?.["Array.skins"] ?? []).map((t) => t.replace(/^Texture\./, ""));
-    const variants = Object.entries(d.textures).map(([key, tex]) => {
-      if (!skins.length && Object.keys(d.textures).length > 1) die(`${name}: several textures but no skin array in the render controller`);
+    // Armor skins belong to the second render controller, drawn over the coat only when worn.
+    const coats = Object.entries(d.textures).filter(([key]) => !key.startsWith("armor_"));
+    const variants = coats.map(([key, tex]) => {
+      if (!skins.length && coats.length > 1) die(`${name}: several textures but no skin array in the render controller`);
       const variant = skins.length ? skins.indexOf(key) : 0;
       if (variant < 0) die(`${name}: texture ${key} is not in the render controller's skin array`);
       return { key, file: path.join(rp, `${tex}.png`), hidden: hiddenBones(rc, variant, name, tamed) };

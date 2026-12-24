@@ -21,6 +21,7 @@ import bear_rig  # noqa: E402
 import cat_rig  # noqa: E402
 import hyena_rig  # noqa: E402
 import rig_common  # noqa: E402
+import sit_pose  # noqa: E402
 import generate  # noqa: E402
 from species import SPECIES  # noqa: E402
 
@@ -225,14 +226,64 @@ class Generators(unittest.TestCase):
         self.assertGreater(c.tail_len / c.body_len, t.tail_len / t.body_len)
         self.assertGreater(c.tuck, t.tuck)
 
-    def test_animations_are_shared_and_named_once(self):
+    def test_animations_are_shared_except_the_sit_pose(self):
         anims = json.loads(self.load("resource_pack/animations/cat.animation.json"))["animations"]
-        self.assertEqual(sorted(anims), sorted(build_models.ANIMATION_PREFIX + n for n in build_models.ANIMATION_NAMES))
         self.assertTrue(all(a["bones"] for a in anims.values()))
         self.assertIn("query.modified_distance_moved", json.dumps(anims[build_models.ANIMATION_PREFIX + "walk"]))
-        for sid in CATS:
+        used = set()
+        for sid in IDS:
             client = json.loads(self.load(f"resource_pack/entity/{sid}.entity.json"))["minecraft:client_entity"]
-            self.assertEqual(sorted(client["description"]["animations"].values()), sorted(anims))
+            refs = client["description"]["animations"]
+            self.assertEqual(refs, {n: build_models.animation_id(SPECIES[sid], n) for n in build_models.ANIMATION_NAMES})
+            used.update(refs.values())
+        self.assertEqual(used, set(anims))
+
+    def test_sitting_seats_the_hindquarters_and_keeps_the_head_level(self):
+        for sid in IDS:
+            geometry = build_models.geometry(SPECIES[sid])
+            bones = {b["name"]: b for b in geometry["minecraft:geometry"][0]["bones"]}
+            pose = sit_pose.sit(geometry)
+            pitch = -pose["body"]["rotation"][0]
+            self.assertEqual(pose["head"]["rotation"][0], pitch, sid)
+            body = bones["body"]["pivot"]
+            drop = pose["body"]["position"][1]
+            corners = [(c["origin"][1] + dy - body[1], c["origin"][2] + dz - body[2]) for c in bones["body"]["cubes"]
+                       for dy in (0, c["size"][1]) for dz in (0, c["size"][2])]
+            lowest = body[1] + drop + min(sit_pose.pitched(y, z, pitch)[0] for y, z in corners)
+            self.assertAlmostEqual(lowest, 0, delta=0.2, msg=f"{sid} hindquarters")
+            # The chest stays down on the front legs, which do not move with the body.
+            front = bones["front_left_leg"]
+            z = min(c["origin"][2] for c in front["cubes"])
+            chest = next(c for c in bones["body"]["cubes"] if c["origin"][2] <= z + 0.5)
+            underside = body[1] + drop + sit_pose.pitched(chest["origin"][1] - body[1], z - body[2], pitch)[0]
+            self.assertLessEqual(underside, front["pivot"][1], f"{sid} front legs detached")
+            for name in sit_pose.LEGS:
+                leg, move = bones[name], pose[name]
+                # World pitch -90 is a leg lying flat and pointing forward.
+                self.assertAlmostEqual(move["rotation"][0] - pitch, -90, delta=0.1, msg=sid)
+                y, z = leg["pivot"][1] - body[1], leg["pivot"][2] - body[2]
+                hip = body[1] + drop + sit_pose.pitched(y, z, pitch)[0]
+                raised = sit_pose.pitched(move["position"][1], move["position"][2], pitch)[0]
+                self.assertAlmostEqual(hip + raised, leg["cubes"][0]["size"][2] / 2, delta=0.2, msg=f"{sid} {name}")
+                # Outwards from the belly, on the leg's own side.
+                self.assertGreater(move["position"][0] * leg["pivot"][0], 0, f"{sid} {name}")
+
+    def test_attack_keeps_the_head_on_the_body(self):
+        attack = json.loads(self.load("resource_pack/animations/cat.animation.json"))["animations"][
+            build_models.ANIMATION_PREFIX + "attack"]["bones"]
+        head = attack["head"]
+        self.assertNotIn("position", head)
+        peak = float(head["rotation"][0].split("*")[0])
+        for sid in IDS:
+            bones = {b["name"]: b for b in build_models.geometry(SPECIES[sid])["minecraft:geometry"][0]["bones"]}
+            pivot = bones["head"]["pivot"]
+            front = min(c["origin"][2] for c in bones["body"]["cubes"])
+            skull = bones["head"]["cubes"][0]
+            rear = skull["origin"][2] + skull["size"][2] - pivot[2]
+            for y in (skull["origin"][1] - pivot[1], skull["origin"][1] + skull["size"][1] - pivot[1]):
+                # The head dips, so it pitches the opposite way to a sitting body.
+                z = sit_pose.pitched(y, rear, -peak)[1]
+                self.assertGreater(pivot[2] + z, front, f"{sid} head left the body")
 
     def test_textures_are_deterministic_128_png(self):
         for sid, variant in CAT_TEXTURES + OWN_TEXTURES:

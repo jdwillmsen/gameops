@@ -86,8 +86,8 @@ func TestWildlifeAnimationsKeepTheirExpressions(t *testing.T) {
 	if leg.Rot == nil || leg.Rot[0] != "math.cos(query.modified_distance_moved * 24.0) * 40.0 * query.modified_move_speed" {
 		t.Errorf("walk leg = %+v", leg)
 	}
-	if p := a.Defs["attack"].Bones["head"].Pos; p == nil || p[2] != "-3.0 * math.sin(variable.attack_time * 180.0)" {
-		t.Errorf("attack head position = %v", p)
+	if p := a.Defs["attack"].Bones["body"].Pos; p == nil || p[2] != "-1.0 * math.sin(variable.attack_time * 180.0)" {
+		t.Errorf("attack body position = %v", p)
 	}
 }
 

@@ -37,15 +37,18 @@ test('walking swings the legs in opposite pairs, and standing still does not', (
 test('sitting folds the hind legs and drops the head; standing does not', () => {
   const runs = m.compileAnimations(table.models['gameops:tiger'].an);
   const sit = m.pose(runs, ctx({ is_sitting: true }));
-  assert.equal(sit.get('back_left_leg').rot[0], -75);
-  assert.equal(sit.get('body').rot[0], -20);
+  const pitch = -sit.get('body').rot[0];
+  assert.ok(pitch > 10, 'the hindquarters drop');
+  assert.equal(sit.get('head').rot[0], pitch);
+  assert.ok(Math.abs(sit.get('back_left_leg').rot[0] - (pitch - 90)) < 0.11, 'the hind legs lie flat');
   assert.equal(m.pose(runs, ctx()).get('back_left_leg').rot[0], 0);
 });
 
-test('an attack swing lunges the head forward and only while attack_time runs', () => {
+test('an attack swing dips the head, keeps it on the neck, and only while attack_time runs', () => {
   const runs = m.compileAnimations(table.models['gameops:tiger'].an);
   const mid = m.pose(runs, ctx({}, { attack_time: 0.5 })).get('head');
-  assert.ok(Math.abs(mid.rot[0] - 30) < 1e-9 && Math.abs(mid.pos[2] + 3) < 1e-9);
+  assert.ok(Math.abs(mid.rot[0] - 20) < 1e-9);
+  assert.deepEqual(mid.pos, [0, 0, 0]);
   const idle = m.pose(runs, ctx()).get('head');
   assert.deepEqual(idle.pos, [0, 0, 0]);
 });
