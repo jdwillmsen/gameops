@@ -600,7 +600,8 @@ func (b *Build) finish() outcome {
 		b.log.Info("blueprint_stamped", map[string]any{
 			"total": b.rep.Total, "placed": b.rep.Placed, "already_correct": b.rep.AlreadyCorrect,
 			"cleared": b.rep.Cleared, "skipped_state": sum(b.rep.SkippedState), "skipped_item": sum(b.rep.SkippedItem),
-			"dry_run": b.rep.DryRun,
+			"unbreakable": sum(b.rep.Unbreakable),
+			"dry_run":     b.rep.DryRun,
 		})
 	}
 	return outcome{st: Done}
