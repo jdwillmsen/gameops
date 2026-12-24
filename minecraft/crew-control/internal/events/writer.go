@@ -5,6 +5,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/logging"
 )
 
@@ -20,6 +22,10 @@ const (
 	writerEvery = time.Second
 	// shutdownFlush bounds the last write, made after the run context ended.
 	shutdownFlush = 2 * time.Second
+	// A lookup is one indexed read; the bound only stops a hung database from
+	// stalling the queue.
+	jobLookupTimeout = 500 * time.Millisecond
+	maxJobMemo       = 4096
 )
 
 type queued struct {
@@ -40,6 +46,12 @@ type Writer struct {
 	every time.Duration
 	max   int
 
+	// JobOf, when set before Run, names the job a task belongs to. It runs on
+	// the writer's goroutine, so a slow lookup delays history and never a poll.
+	JobOf func(ctx context.Context, task uuid.UUID) (uuid.UUID, error)
+	// jobs remembers answers: a task never changes job.
+	jobs map[uuid.UUID]*uuid.UUID
+
 	// warnedDrop and warnedWrite are once-per-outage flags, so a database
 	// that is down logs its state once, not once per dropped event.
 	warnedDrop  atomic.Bool
@@ -47,7 +59,7 @@ type Writer struct {
 }
 
 func NewWriter(store *Lazy, log *logging.Logger) *Writer {
-	return &Writer{store: store, log: log, ch: make(chan queued, writerQueue), col: NewCollapser(), every: writerEvery, max: writerBatch}
+	return &Writer{store: store, log: log, ch: make(chan queued, writerQueue), col: NewCollapser(), every: writerEvery, max: writerBatch, jobs: map[uuid.UUID]*uuid.UUID{}}
 }
 
 // Add offers one event to the writer. It never blocks; a full queue means
@@ -84,9 +96,12 @@ func (w *Writer) Run(ctx context.Context) {
 		case <-ctx.Done():
 			// Whatever is still queued or open is the most recent history;
 			// a restart should not be the one gap in it.
+			lookup, stop := context.WithTimeout(context.WithoutCancel(ctx), shutdownFlush)
+			defer stop()
 			for drained := false; !drained; {
 				select {
 				case q := <-w.ch:
+					w.nameJob(lookup, &q.e)
 					batch = append(batch, w.col.Push(q.e, q.h)...)
 				default:
 					drained = true
@@ -98,6 +113,7 @@ func (w *Writer) Run(ctx context.Context) {
 			cancel()
 			return
 		case q := <-w.ch:
+			w.nameJob(ctx, &q.e)
 			batch = append(batch, w.col.Push(q.e, q.h)...)
 			if len(batch) >= w.max {
 				flush(ctx)
@@ -107,6 +123,33 @@ func (w *Writer) Run(ctx context.Context) {
 			flush(ctx)
 		}
 	}
+}
+
+// nameJob fills e.JobID from its task. A failed lookup leaves the event
+// without one and is asked again for the task's next event.
+func (w *Writer) nameJob(ctx context.Context, e *Event) {
+	if w.JobOf == nil || e.TaskID == nil || e.JobID != nil {
+		return
+	}
+	job, known := w.jobs[*e.TaskID]
+	if !known {
+		ctx, cancel := context.WithTimeout(ctx, jobLookupTimeout)
+		defer cancel()
+		id, err := w.JobOf(ctx, *e.TaskID)
+		if err != nil {
+			return
+		}
+		if id != uuid.Nil {
+			job = &id
+		}
+		// Dropping the lot is cheaper than tracking age, and costs one
+		// lookup per task still running.
+		if len(w.jobs) >= maxJobMemo {
+			clear(w.jobs)
+		}
+		w.jobs[*e.TaskID] = job
+	}
+	e.JobID = job
 }
 
 func (w *Writer) append(ctx context.Context, batch []Event) {

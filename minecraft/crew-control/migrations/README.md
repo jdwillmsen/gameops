@@ -15,6 +15,7 @@ platform repo is where they ship.
 | `V13__minecraft_crew_alerts.sql`, `.configmap.yaml` | The `crew_alert` snapshot table. Independent of V11 and V12. |
 | `V14__minecraft_crew_position.sql`, `.configmap.yaml` | The `crew_position` table that replay reads. Independent of V11 to V13. Until it is applied, replay serves from a bounded in-memory store. |
 | `V15__minecraft_crew_drop_unused_indexes.sql`, `.configmap.yaml` | Drops the seven crew indexes that showed no scans over four weeks in prd. Idempotent. Apply after V12 and V14. |
+| `V16__minecraft_crew_export_audit.sql`, `.configmap.yaml` | The `crew_export_audit` table, one row per event-window export. Independent of the others. Until it is applied the export still works and only the log line records it. |
 
 Migrations only add: a test fails on a `DROP`, `DELETE`, `UPDATE`, `RENAME` or
 `ALTER COLUMN`. The one exception is V15, which a test limits to dropping

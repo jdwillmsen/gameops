@@ -192,6 +192,7 @@ func main() {
 	// Like the event history, replay never goes dark: memory serves until
 	// the database answers.
 	positions := replay.NewFallback(log)
+	var auditPool atomic.Pointer[pgxpool.Pool]
 	srv := &http.Server{
 		Addr: addr,
 		Handler: newHandler(units, poller, saves, operators.Operator, log, operators.Mount, func(mux *http.ServeMux) {
@@ -215,7 +216,7 @@ func main() {
 			heatmap.MountOperator(mux, operators, units.Has)
 			replay.NewAPI(positions).MountOperator(mux, operators, units.Has)
 			explain.NewAPI(eventLog).Mount(mux, operators)
-			export.NewAPI(eventLog, exportAudit(log)).MountOperator(mux, operators)
+			export.NewAPI(eventLog, exportAudit(log, &auditPool)).MountOperator(mux, operators)
 			invhistory.NewAPI(eventLog, units.Has).Mount(mux, operators)
 			capacity.NewAPI(eventLog).Mount(mux, operators)
 			insight.NewAPI(insights).Mount(mux, operators)
@@ -269,6 +270,7 @@ func main() {
 		close(insightDone)
 	}()
 
+	recorder.JobOf = jobOf(store)
 	recordDone := make(chan struct{})
 	go func() { recorder.Run(ctx); close(recordDone) }()
 
@@ -277,6 +279,7 @@ func main() {
 		openStore(ctx, store, &world, &sched, eventLog, poller, places, dsn, os.Getenv("WORK_STORE") == "memory", log, fleet.PruneFinished, func(pool *pgxpool.Pool) {
 			go alerts.Persist(ctx, alertEngine, alerts.NewPostgres(pool), log)
 			positions.SetPrimary(replay.NewPostgres(pool))
+			auditPool.Store(pool)
 			go prunePositions(ctx, positions, log, fleet.PruneFinished)
 		})
 		close(storeDone)
@@ -550,12 +553,38 @@ func chainWake(prev func(work.Item), sched *atomic.Pointer[jobs.Scheduler]) func
 	}
 }
 
-// exportAudit records each event-window export as one log line: the operator,
-// the window id and bounds, and nothing of the window's content.
-func exportAudit(log *logging.Logger) func(export.Audit) {
+// exportAudit records each event-window export: the operator, the window id and
+// bounds, and nothing of the window's content. The log line is written first and
+// always; the row follows when the database and its table are there.
+func exportAudit(log *logging.Logger, pool *atomic.Pointer[pgxpool.Pool]) func(export.Audit) {
 	return func(a export.Audit) {
 		log.Info("event_window_exported", logging.Fields{"operator": a.Operator, "window_id": a.WindowID,
 			"unit": a.Unit, "job": a.Job, "from": a.From.Format(time.RFC3339), "to": a.To.Format(time.RFC3339), "lines": a.Lines})
+		p := pool.Load()
+		if p == nil {
+			log.Warn("export_audit_not_stored", logging.Fields{"window_id": a.WindowID, "error": "no database"})
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
+		defer cancel()
+		if err := export.Record(ctx, p, a); err != nil {
+			log.Warn("export_audit_not_stored", logging.Fields{"window_id": a.WindowID, "error": err.Error()})
+		}
+	}
+}
+
+// jobOf reads the job a task was queued by, zero for an operator's own task or
+// one the queue no longer holds.
+func jobOf(store work.Store) func(context.Context, uuid.UUID) (uuid.UUID, error) {
+	return func(ctx context.Context, task uuid.UUID) (uuid.UUID, error) {
+		it, err := store.Get(ctx, task)
+		if errors.Is(err, work.ErrNotFound) {
+			return uuid.Nil, nil
+		}
+		if err != nil || it.JobID == nil {
+			return uuid.Nil, err
+		}
+		return *it.JobID, nil
 	}
 }
 

@@ -870,9 +870,13 @@ short. 200 lines is about 4k tokens, which a local model reads whole; an hour
 is the span a single incident fits in.
 
 **Audit.** Each successful export logs `event_window_exported` with the
-operator id, window id, scope, bounds and line count, and never the content.
-`job=` filters on the event's job id, which no producer sets yet, so it
-answers an empty window until one does.
+operator id, window id, scope, bounds and line count, never the content, and
+writes the same to `crew_export_audit` (V16). Without the database or the table
+the export still works and `export_audit_not_stored` says the row is missing.
+
+`job=` selects events by job id. The id comes from the work item a task event
+names, so only tasks a job queued carry one, and only on events stored since
+this lookup shipped.
 
 ## Event explorer
 
