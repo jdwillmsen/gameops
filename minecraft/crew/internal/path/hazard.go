@@ -29,17 +29,33 @@ func passThrough(name string) bool {
 	return false
 }
 
+// snares reports whether a block holds a unit that is in it, without hurting
+// it.
+func snares(name string) bool { return name == "web" }
+
 // endangered reports whether a unit with its feet at (x, y, z) has its body in
-// a hazard, or nothing but hazard to hold it up.
+// a hazard or a cobweb, or nothing but hazard to hold it up.
 func (v *view) endangered(x, y, z float32) bool {
 	bs := v.gather(1, x, z, x, z, floor32(y)-1, floor32(y+bodyH))
 	if g, ok := groundIn(bs, x, z, y, 0); !ok || y-g > stepHeight+slack {
 		return true
 	}
+	return v.inside(x, y, z, catches)
+}
+
+func catches(name string) bool { return Harmful(name) || snares(name) }
+
+// Caught reports whether the body of a unit with its feet at (x, y, z) reaches
+// into a hazard or a cobweb, so that where it is will not do as a place to stop.
+func Caught(b Blocks, x, y, z float32) bool { return newView(b).inside(x, y, z, catches) }
+
+// inside reports whether the body of a unit with its feet at (x, y, z) reaches
+// into a block that is picks out.
+func (v *view) inside(x, y, z float32, is func(string) bool) bool {
 	for cx := floor32(x - halfW + slack); cx <= floor32(x+halfW-slack); cx++ {
 		for cz := floor32(z - halfW + slack); cz <= floor32(z+halfW-slack); cz++ {
 			for cy := floor32(y + slack); cy <= floor32(y+bodyH-slack); cy++ {
-				if name, known := v.b.Block(protocol.BlockPos{cx, cy, cz}); known && Harmful(name) {
+				if name, known := v.b.Block(protocol.BlockPos{cx, cy, cz}); known && is(name) {
 					return true
 				}
 			}

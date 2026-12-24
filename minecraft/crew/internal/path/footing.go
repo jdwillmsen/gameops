@@ -122,8 +122,8 @@ type view struct {
 	recent  [64]recentChunk
 	footed  map[protocol.BlockPos]footed
 	scratch [2][]box
-	// escaping takes hazards for what they are to the body, ground or nothing,
-	// to find the way off one.
+	// escaping takes hazards and cobwebs for what they are to the body, ground
+	// or nothing, to find the way off or out of one.
 	escaping bool
 	// ways remembers whether a leap, by the cells it joins, can be recovered
 	// from.
@@ -178,7 +178,10 @@ func (v *view) load(p protocol.BlockPos) cell {
 	c := cell{known: known}
 	name, _ := v.b.Block(p)
 	// The body sinks through a cobweb, so one holds nothing up.
-	barred := Water(name) || Harmful(name) || name == "web"
+	barred := Water(name) || Harmful(name) || snares(name)
+	if v.escaping && snares(name) {
+		return cell{known: known}
+	}
 	if v.escaping && Harmful(name) {
 		if passThrough(name) {
 			return cell{known: known}
