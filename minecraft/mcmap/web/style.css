@@ -1225,7 +1225,12 @@ kbd, .keys code {
   inset: 3.6rem auto auto 0.6rem;
 }
 .roster-filter { width: 100%; margin: 0 0 0.4rem; }
-.roster-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.15rem; }
+.roster-list .data-scroll {
+  max-height: 55vh;
+  max-height: 55dvh;
+}
+.roster-list td { padding-left: 0; }
+.roster-list td.numeric { width: 30%; color: var(--dim); font-size: var(--caption); line-height: var(--caption-lh); white-space: normal; }
 .roster-row { display: flex; align-items: center; gap: 0.6rem; width: 100%; text-align: left; padding: 0.35rem 0.5rem; background: transparent; border: 1px solid transparent; border-radius: var(--radius-s); }
 .roster-row:hover, .roster-row:focus-visible { border-color: var(--rule); }
 .roster-face { flex: none; width: 24px; height: 24px; image-rendering: pixelated; border-radius: var(--radius-s); }
@@ -1233,7 +1238,7 @@ kbd, .keys code {
 .roster-who { flex: 1; min-width: 0; display: grid; }
 .roster-name { overflow-wrap: anywhere; }
 .roster-when { color: var(--dim); font-size: var(--caption); line-height: var(--caption-lh); overflow-wrap: anywhere; }
-.roster-tags { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.25rem; }
+.roster-tags { display: flex; flex-wrap: wrap; gap: 0.25rem; }
 .roster-tag { font-size: var(--caption); line-height: var(--caption-lh); padding: 0 0.35rem; border: 1px solid var(--rule); border-radius: var(--radius-s); color: var(--dim); }
 .roster-tag.online { color: var(--accent); border-color: var(--accent); }
 .sheet-title { flex: 1; min-width: 0; display: grid; }
@@ -1319,13 +1324,19 @@ kbd, .keys code {
 .sheet.player .days li { display: grid; grid-template-columns: 6.5rem auto 1fr; align-items: center; gap: 0.2rem 0.6rem; }
 .sheet.player .days .gauge .meter { width: 4.5rem; }
 .sheet.player h4 { margin: 0.7rem 0 0.2rem; color: var(--dim); font-size: var(--caption); font-weight: 600; }
-.sheet.player .tally { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.15rem; font-variant-numeric: tabular-nums; }
-.sheet.player .tally li { display: flex; justify-content: space-between; gap: 0.8rem; min-width: 0; }
-.sheet.player .tally .name { min-width: 0; overflow-wrap: anywhere; }
-.sheet.player .tally.long { max-height: 16rem; overflow-y: auto; }
-.sheet.player .tally .tally-rest { justify-content: flex-start; }
-.tally-toggle::after { content: ' \25BE'; }
-.tally-toggle[aria-expanded="true"]::after { content: ' \25B4'; }
+/* A table that sorts and pages: its headings stay put while it scrolls. */
+.data-filter { width: 100%; margin: 0 0 0.3rem; }
+.data-scroll { max-height: 20rem; overflow: auto; }
+.data-grid table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.data-grid th { position: sticky; top: 0; z-index: 1; padding: 0; background: var(--panel); border-bottom: 1px solid var(--rule); text-align: left; font-weight: 600; }
+.data-grid td { padding: 0.1rem 0.4rem; vertical-align: middle; overflow-wrap: anywhere; }
+.data-grid .numeric { text-align: right; white-space: nowrap; }
+.data-sort { width: 100%; padding: 0.2rem 0.4rem; text-align: inherit; font: inherit; color: var(--dim); background: transparent; border: 0; }
+.data-grid th[aria-sort="ascending"] .data-sort::after { content: ' \25B4'; }
+.data-grid th[aria-sort="descending"] .data-sort::after { content: ' \25BE'; }
+.data-pager { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.3rem; font-size: var(--caption); line-height: var(--caption-lh); }
+.data-pager .data-size { margin-right: auto; }
+.data-said { color: var(--dim); }
 .sheet.player .live-note { color: var(--accent); }
 
 /* Labels on the map, at the size the viewer has chosen. */

@@ -65,31 +65,44 @@
     return img;
   }
 
+  const listed = (v) => (Array.isArray(v) ? v : []);
+  const tagsOf = (p) => listed(p.tags).filter((t) => Object.hasOwn(TAGS, t));
+  const isOnline = (p) => tagsOf(p).includes('online');
+  const earlierOf = (p) => listed(p.earlier).filter((n) => typeof n === 'string' && n !== '');
+
   // Every name is set as text: a gamertag is a player's choice.
-  function row(p) {
-    const tags = Array.isArray(p.tags) ? p.tags.filter((t) => Object.hasOwn(TAGS, t)) : [];
-    const online = tags.includes('online');
+  function who(p) {
     const b = el('button', 'roster-row');
     b.type = 'button';
-    const who = el('span', 'roster-who');
-    who.append(el('span', 'roster-name', text(p.name) || 'Player'));
-    const earlier = Array.isArray(p.earlier) ? p.earlier.filter((n) => typeof n === 'string' && n !== '') : [];
-    const when = online
-      ? `Online now${text(p.dimension) ? ` in ${labelOf(p.dimension)}` : ''}`
-      : `Last seen ${ago(p.lastSeen) || 'at an unknown time'}`;
-    who.append(el('span', 'roster-when', earlier.length > 0 ? `${when} · was ${earlier.join(', ')}` : when));
+    const names = el('span', 'roster-who');
+    names.append(el('span', 'roster-name', text(p.name) || 'Player'));
+    const earlier = earlierOf(p);
+    if (earlier.length > 0) names.append(el('span', 'roster-when', `was ${earlier.join(', ')}`));
     const chips = el('span', 'roster-tags');
-    for (const t of tags) chips.append(el('span', `roster-tag ${t}`, TAGS[t]));
-    b.append(face(text(p.name)), who, chips);
+    for (const t of tagsOf(p)) chips.append(el('span', `roster-tag ${t}`, TAGS[t]));
+    // Under the name: beside it, a narrow screen broke names mid-word.
+    names.append(chips);
+    b.append(face(text(p.name)), names);
     b.addEventListener('click', () => {
       // Beside each other on a wide screen; on a small one both come up
       // from the bottom, and the list would be under the details.
       if (app.playerDetails && app.playerDetails.open({ id: text(p.id), name: text(p.name) }) && matchMedia(STACKED).matches) shut();
     });
-    const li = el('li');
-    li.append(b);
-    return li;
+    return b;
   }
+
+  const seen = (p) => (isOnline(p)
+    ? `Now${text(p.dimension) ? ` in ${labelOf(p.dimension)}` : ''}`
+    : ago(p.lastSeen) || 'unknown');
+
+  const COLUMNS = [
+    { id: 'name', label: 'Player', value: (p) => text(p.name), cell: who },
+    // Online counts as seen later than anyone who has left.
+    { id: 'seen', label: 'Last seen', numeric: true, value: (p) => (isOnline(p) ? Number.MAX_SAFE_INTEGER : Date.parse(text(p.lastSeen)) || 0), cell: seen },
+  ];
+  const grid = window.mcgrid.state();
+  grid.size = 25;
+  let table = null;
 
   const fold = (s) => s.toLocaleLowerCase();
 
@@ -98,9 +111,13 @@
     const q = fold(view.filter.value.trim());
     const matching = players.filter((p) => q === ''
       || fold(text(p.name)).includes(q)
-      || (Array.isArray(p.earlier) && p.earlier.some((n) => typeof n === 'string' && fold(n).includes(q))));
-    view.list.replaceChildren(...matching.map(row));
-    const online = players.filter((p) => Array.isArray(p.tags) && p.tags.includes('online')).length;
+      || earlierOf(p).some((n) => fold(n).includes(q)));
+    if (!table) {
+      table = window.mcgrid.make({ key: 'roster', label: 'Players', columns: COLUMNS, st: grid });
+      view.list.replaceChildren(table.node);
+    }
+    table.update(matching);
+    const online = players.filter(isOnline).length;
     if (players.length === 0) note('The map has not seen anyone play yet. Players are listed from the first time they are online.');
     else if (matching.length === 0) note('No player’s gamertag has that in it.');
     else note(`${players.length} ${players.length === 1 ? 'player' : 'players'}, ${online} online.`);
@@ -148,7 +165,7 @@
 
   view.open.addEventListener('click', show);
   view.close.addEventListener('click', shut);
-  view.filter.addEventListener('input', draw);
+  view.filter.addEventListener('input', () => { grid.page = 0; draw(); });
   view.dialog.addEventListener('close', () => {
     if (ask) ask.abort();
     ask = null;

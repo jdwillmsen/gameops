@@ -33,7 +33,6 @@
   // While the player is online the vitals are a second old at most on the
   // server, so the panel asks as often as it is worth drawing.
   const LIVE_REFRESH_MS = 5_000;
-  const LIST_ROWS = 10;
   const MAX_AIR = 300;
   const TICKS_PER_SECOND = 20;
   const HOTBAR = 9;
@@ -558,40 +557,17 @@
 
   // A heading's worth of figures: the biggest first, and how many were left
   // off the end.
-  // Which lists the reader has opened, so a redraw of changed figures keeps
-  // them open; a different player starts with none.
-  const expanded = new Set();
+  // How the reader has left each list, kept so that a redraw of changed
+  // figures leaves it so; a different player starts afresh.
+  const tallyViews = new Map();
 
-  function tally(rows, nameOf, key) {
-    const list = el('ul', 'tally');
-    const rowOf = ([name, n]) => {
-      const row = el('li');
-      row.append(el('span', 'name', nameOf(name)), el('span', 'dim', fmt(n)));
-      return row;
-    };
-    for (const r of rows.slice(0, LIST_ROWS)) list.append(rowOf(r));
-    if (rows.length <= LIST_ROWS) return list;
-    // The rest are already loaded, so they are one press away rather than a
-    // line of text; the figure is the control so a keyboard can reach it.
-    const left = rows.length - LIST_ROWS;
-    const extra = rows.slice(LIST_ROWS).map(rowOf);
-    const set = (open) => {
-      toggle.setAttribute('aria-expanded', String(open));
-      
-      if (open) for (const r of extra) list.insertBefore(r, rest);
-      else for (const r of extra) r.remove();
-      list.classList.toggle('long', open);
-      if (open) expanded.add(key);
-      else expanded.delete(key);
-    };
-    const toggle = button(`and ${fmt(left)} more`, () => set(toggle.getAttribute('aria-expanded') !== 'true'), 'ghost tally-toggle');
-    toggle.dataset.pos = `tally:${key}`;
-    list.dataset.tally = key;
-    const rest = el('li', 'tally-rest');
-    rest.append(toggle);
-    list.append(rest);
-    set(expanded.has(key));
-    return list;
+  function tally(rows, nameOf, key, label) {
+    if (!tallyViews.has(key)) tallyViews.set(key, window.mcgrid.state());
+    const columns = [
+      { id: 'name', label: 'Name', value: ([name]) => nameOf(name) },
+      { id: 'count', label: 'Count', numeric: true, value: ([, n]) => n, cell: ([, n]) => fmt(n) },
+    ];
+    return window.mcgrid.make({ key, label, columns, st: tallyViews.get(key), filter: `Find in ${label.toLowerCase()}` }).update(rows);
   }
 
   function counterParts(counters) {
@@ -613,15 +589,15 @@
     const combat = el('div', 'tiles');
     combat.append(tile(fmt(total(kills)), 'mobs killed'), tile(fmt(total(deaths)), 'deaths'));
     out.push(combat);
-    if (kills.length > 0) out.push(el('h4', '', 'Mobs killed'), tally(kills, (k) => names.tidy(k), 'kills'));
-    if (deaths.length > 0) out.push(el('h4', '', 'Deaths by cause'), tally(deaths, causeName, 'deaths'));
+    if (kills.length > 0) out.push(el('h4', '', 'Mobs killed'), tally(kills, (k) => names.tidy(k), 'kills', 'Mobs killed'));
+    if (deaths.length > 0) out.push(el('h4', '', 'Deaths by cause'), tally(deaths, causeName, 'deaths', 'Deaths by cause'));
 
     out.push(el('h3', '', 'Building'), el('p', 'note', `${when}. The lists name the kinds most often broken and placed, so they can add up to less than the totals.`));
     const building = el('div', 'tiles');
     building.append(tile(fmt(num(counters.broken) || 0), 'blocks broken'), tile(fmt(num(counters.placed) || 0), 'blocks placed'));
     out.push(building);
-    if (broken.length > 0) out.push(el('h4', '', 'Broken'), tally(broken, (k) => names.tidy(k), 'broken'));
-    if (placed.length > 0) out.push(el('h4', '', 'Placed'), tally(placed, (k) => names.tidy(k), 'placed'));
+    if (broken.length > 0) out.push(el('h4', '', 'Broken'), tally(broken, (k) => names.tidy(k), 'broken', 'Broken'));
+    if (placed.length > 0) out.push(el('h4', '', 'Placed'), tally(placed, (k) => names.tidy(k), 'placed', 'Placed'));
 
     out.push(el('h3', '', 'Sessions'), el('p', 'note', `${when}. Time online is added as it passes, so a server restart loses at most a few seconds.`));
     const sessions = el('div', 'tiles');
@@ -650,7 +626,7 @@
   function refocus(was) {
     if (was === null) return;
     const buttons = Array.from(view.body.querySelectorAll('button'));
-    const found = was.startsWith('pos:') ? buttons.find((b) => b.dataset.pos === was.slice(4) && !b.disabled) : buttons[Number(was.slice(7))];
+    const found = was.startsWith('pos:') ? Array.from(view.body.querySelectorAll('button, input, select')).find((b) => b.dataset.pos === was.slice(4) && !b.disabled) : buttons[Number(was.slice(7))];
     // What had focus has gone, or is now an empty slot that a browser will
     // not focus, so focus stays in the panel, where Escape still shuts it.
     (found && !found.disabled ? found : view.close).focus();
@@ -666,10 +642,10 @@
     liveLine = null;
     drawn = now;
     const was = focused();
-    const scrolled = new Map(Array.from(view.body.querySelectorAll('ul.tally.long')).map((l) => [l.dataset.tally, l.scrollTop]));
+    const scrolled = Array.from(view.body.querySelectorAll('.data-scroll'), (l) => l.scrollTop);
     view.body.replaceChildren(...savedParts(data.saved, data.live), ...counterParts(data.counters), ...trailParts(data.trails));
     icons.paint(view.body);
-    for (const l of view.body.querySelectorAll('ul.tally.long')) l.scrollTop = scrolled.get(l.dataset.tally) || 0;
+    view.body.querySelectorAll('.data-scroll').forEach((l, i) => { l.scrollTop = scrolled[i] || 0; });
     refocus(was);
     const own = text(data.name);
     if (own && subject && !subject.name) view.name.textContent = own;
@@ -703,7 +679,7 @@
     subject = { id: who.id, name: text(who.name) };
     last = null;
     drawn = '';
-    expanded.clear();
+    tallyViews.clear();
     pickedPos = '';
     inside = null;
     clearInterval(timer);

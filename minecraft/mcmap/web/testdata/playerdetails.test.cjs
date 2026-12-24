@@ -73,7 +73,7 @@ function load(answer) {
     label: (d) => ({ overworld: 'Overworld', nether: 'Nether', end: 'The End' }[d] || d),
     go: (d, x, z) => { went.push([d, x, z]); return d !== 'end'; },
   };
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'playerdetails.js'), 'utf8'), win, { filename: 'playerdetails.js' });
+  for (const file of ['grid.js', 'playerdetails.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), win, { filename: file });
   return { win, doc, dialog, made, asked, went, ticks, app: win.mcmap };
 }
 
@@ -407,31 +407,53 @@ test('shows what was counted under combat, building and sessions, since when', a
   assert.ok(text.indexOf('Zombie12') < text.indexOf('Spider3'));
 });
 
-test('long lists are cut and say how many were left off', async () => {
-  const many = Object.fromEntries(Array.from({ length: 14 }, (_, i) => [`mob_${String.fromCharCode(97 + i)}`, 20 - i]));
-  const t = load({ body: { ...ANSWER, counters: { ...COUNTERS, kills: many } } });
+const MANY = Object.fromEntries(Array.from({ length: 14 }, (_, i) => [`mob_${String.fromCharCode(97 + i)}`, 20 - i]));
+const manyKills = { ...ANSWER, counters: { ...COUNTERS, kills: MANY } };
+const killsOf = (t) => body(t).querySelectorAll('.data-grid')[0];
+const control = (grid, pos) => grid.querySelectorAll('button, input, select').find((n) => n.dataset.pos === `grid:kills:${pos}`);
+
+test('a long tally is paged, can show every row, and finds one by name', async () => {
+  const t = load({ body: manyKills });
   t.app.playerDetails.open({ id: '-9', name: 'Alex' });
   await tick();
-  assert.ok(words(t).includes('and 4 more'));
-  assert.ok(!words(t).includes('Mob N'));
+  const grid = killsOf(t);
+  assert.ok(grid.textContent.includes('1 of 2') && !grid.textContent.includes('Mob N'));
+  control(grid, 'next').click();
+  assert.ok(grid.textContent.includes('Mob N7'), grid.textContent);
+  const size = control(grid, 'size');
+  size.value = '0';
+  size.dispatchEvent({ type: 'change' });
+  assert.ok(grid.textContent.includes('Mob A20') && grid.textContent.includes('Mob N7'));
+  const filter = control(grid, 'filter');
+  filter.value = 'mob n';
+  filter.dispatchEvent({ type: 'input' });
+  assert.ok(grid.textContent.includes('Mob N7') && !grid.textContent.includes('Mob A'));
 });
 
-test('"and N more" opens every row, closes again and says which it is', async () => {
-  const many = Object.fromEntries(Array.from({ length: 14 }, (_, i) => [`mob_${String.fromCharCode(97 + i)}`, 20 - i]));
-  const t = load({ body: { ...ANSWER, counters: { ...COUNTERS, kills: many } } });
+test('a tally keeps how the reader left it when the figures change, and not for another player', async () => {
+  let kills = MANY;
+  const t = load(() => ({ body: { ...ANSWER, counters: { ...COUNTERS, kills } } }));
   t.app.playerDetails.open({ id: '-9', name: 'Alex' });
   await tick();
-  const more = press(body(t), 'and 4 more');
-  assert.ok(more, 'the line is a button');
-  assert.equal(more.getAttribute('aria-expanded'), 'false');
-  assert.ok(!words(t).includes('Mob N'));
-  more.click();
-  assert.equal(more.getAttribute('aria-expanded'), 'true');
-  assert.ok(words(t).includes('Mob N7'), words(t));
-  more.click();
-  assert.equal(more.getAttribute('aria-expanded'), 'false');
-  assert.equal(more.textContent, 'and 4 more');
-  assert.ok(!words(t).includes('Mob N'));
+  control(killsOf(t), 'sort:count').click();
+  control(killsOf(t), 'sort:count').click();
+  assert.ok(killsOf(t).textContent.includes('Mob N7'));
+  control(killsOf(t), 'sort:count').focus();
+  kills = { ...MANY, mob_n: 8 };
+  await t.ticks[0]();
+  assert.ok(killsOf(t).textContent.includes('Mob N8'), killsOf(t).textContent);
+  assert.equal(t.doc.activeElement.dataset.pos, 'grid:kills:sort:count');
+  t.app.playerDetails.open({ id: '7', name: 'Steve' });
+  await tick();
+  assert.ok(!killsOf(t).textContent.includes('Mob N'));
+});
+
+test('a short tally has no filter or pager to use', async () => {
+  const t = load({ body: ANSWER });
+  t.app.playerDetails.open({ id: '-9', name: 'Alex' });
+  await tick();
+  assert.equal(control(killsOf(t), 'filter').hidden, true);
+  assert.equal(killsOf(t).querySelector('.data-pager').hidden, true);
 });
 
 test('says so when nothing is counted yet, and says nothing when the map keeps no counters', async () => {
