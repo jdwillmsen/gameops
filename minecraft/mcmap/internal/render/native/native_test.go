@@ -648,3 +648,133 @@ func TestRender_ReusesOnlyWholeTiles(t *testing.T) {
 		t.Errorf("the tile was pruned: %v", err)
 	}
 }
+
+// pictures is every tile under out by its bytes.
+func pictures(t *testing.T, r *Renderer, out string) map[render.Tile]string {
+	t.Helper()
+	got := map[render.Tile]string{}
+	if err := r.Tiles(out, format, func(tile render.Tile, path string) error {
+		raw, err := os.ReadFile(path)
+		got[tile] = string(raw)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// asFull compares what is under out with a first render of the same world.
+func asFull(t *testing.T, w, out string) {
+	t.Helper()
+	r, full := newRenderer(t), t.TempDir()
+	if err := r.Render(context.Background(), w, "overworld", full, 0); err != nil {
+		t.Fatal(err)
+	}
+	got, want := pictures(t, r, out), pictures(t, r, full)
+	for tile, picture := range want {
+		if got[tile] != picture {
+			t.Errorf("%+v differs from a full render", tile)
+		}
+	}
+	for tile := range got {
+		if _, ok := want[tile]; !ok {
+			t.Errorf("%+v is left over from an earlier render", tile)
+		}
+	}
+}
+
+func remove(t *testing.T, dir string, pos chunks.Pos) {
+	t.Helper()
+	db, err := leveldb.OpenFile(filepath.Join(dir, "db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	it := db.NewIterator(util.BytesPrefix(chunks.RecordKey(pos, tagSubChunk)), nil)
+	defer it.Release()
+	for it.Next() {
+		if err := db.Delete(bytes.Clone(it.Key()), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestRender_AChangedOnlyRenderMatchesAFullOne(t *testing.T) {
+	w := world(t,
+		flat(chunks.Overworld, 0, 0, 64, "stone"), flat(chunks.Overworld, 16, 0, 64, "stone"),
+		flat(chunks.Overworld, 15, 15, 64, "sand"), flat(chunks.Overworld, -1, -1, 64, "stone"),
+		flat(chunks.Overworld, 100, 100, 64, "stone"),
+	)
+	r, out := newRenderer(t), t.TempDir()
+	again := func() {
+		t.Helper()
+		if err := r.Render(context.Background(), w, "overworld", out, 0); err != nil {
+			t.Fatal(err)
+		}
+		asFull(t, w, out)
+	}
+	again()
+	rewrite(t, w, flat(chunks.Overworld, 0, 0, 80, "sand"), flat(chunks.Overworld, 40, 40, 64, "stone"))
+	again()
+	remove(t, w, chunks.Pos{Dim: chunks.Overworld, X: 100, Z: 100})
+	remove(t, w, chunks.Pos{Dim: chunks.Overworld, X: 40, Z: 40})
+	again()
+}
+
+// A tile drawn over ground that would not read is not remembered; when it
+// goes, the zooms above it still have to lose it.
+func TestRender_DropsATileItDidNotRememberFromTheZoomsAbove(t *testing.T) {
+	gone := []chunks.Pos{{Dim: chunks.Overworld}, {Dim: chunks.Overworld, X: 1}}
+	w := world(t, flat(chunks.Overworld, 0, 0, 64, "stone"), flat(chunks.Overworld, 1, 0, 64, "stone"),
+		flat(chunks.Overworld, 20, 0, 64, "stone"))
+	damage(t, w, gone[1])
+	r, out := newRenderer(t), t.TempDir()
+	if err := r.Render(context.Background(), w, "overworld", out, 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, pos := range gone {
+		remove(t, w, pos)
+	}
+	if err := r.Render(context.Background(), w, "overworld", out, 0); err != nil {
+		t.Fatal(err)
+	}
+	asFull(t, w, out)
+}
+
+func TestRender_DrawsEverythingWhenTheRecordCannotBeUsed(t *testing.T) {
+	w := world(t, flat(chunks.Overworld, 0, 0, 64, "stone"), flat(chunks.Overworld, 100, 100, 64, "stone"))
+	for name, spoil := range map[string]func(path string) error{
+		"missing": os.Remove,
+		"damaged": func(path string) error { return os.WriteFile(path, []byte(`{"build":`), 0o644) },
+		"of another build": func(path string) error {
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			var state drawnState
+			if err := json.Unmarshal(raw, &state); err != nil {
+				return err
+			}
+			state.Build = "an earlier one"
+			if raw, err = json.Marshal(state); err != nil {
+				return err
+			}
+			return os.WriteFile(path, raw, 0o644)
+		},
+	} {
+		r, out := newRenderer(t), t.TempDir()
+		if err := r.Render(context.Background(), w, "overworld", out, 0); err != nil {
+			t.Fatal(err)
+		}
+		age(t, r, out)
+		if err := spoil(filepath.Join(out, stateFile)); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Render(context.Background(), w, "overworld", out, 0); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got, all := len(written(t, r, out)), len(pictures(t, r, out)); got != all {
+			t.Errorf("record %s: %d of %d tiles drawn again", name, got, all)
+		}
+	}
+}

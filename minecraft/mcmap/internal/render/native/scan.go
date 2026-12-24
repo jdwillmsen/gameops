@@ -187,12 +187,6 @@ func remember(out string, state drawnState) error {
 
 func key(at image.Point) string { return fmt.Sprintf("%d,%d", at.X, at.Y) }
 
-func point(k string) (image.Point, bool) {
-	var p image.Point
-	_, err := fmt.Sscanf(k, "%d,%d", &p.X, &p.Y)
-	return p, err == nil
-}
-
 // pngEnd is the chunk every whole PNG finishes with.
 var pngEnd = []byte{0, 0, 0, 0, 'I', 'E', 'N', 'D', 0xae, 0x42, 0x60, 0x82}
 
