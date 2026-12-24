@@ -104,13 +104,20 @@ func (iv *Invites) Withdraw(byKey string) error {
 	return writeAtomic(iv.issuedPath, raw)
 }
 
+var errMakerSignedOut = errors.New("the invite's maker signed out")
+
 // Issue makes a fresh invite for op, replacing any earlier one made for them.
-func (iv *Invites) Issue(op, by, byKey string) (code string, expires time.Time, err error) {
+// signedIn is asked under the lock Withdraw takes: a sign-out either refuses
+// the invite here or withdraws it afterwards.
+func (iv *Invites) Issue(op, by, byKey string, signedIn func() bool) (code string, expires time.Time, err error) {
 	code = b64.EncodeToString(randomBytes(24))
 	expires = iv.now().Add(issuedTTL)
 
 	iv.mu.Lock()
 	defer iv.mu.Unlock()
+	if !signedIn() {
+		return "", time.Time{}, errMakerSignedOut
+	}
 	next := map[string]issued{}
 	for k, v := range iv.issued {
 		if iv.now().Unix() < v.Expires {
@@ -210,7 +217,14 @@ func (a *Auth) createInvite(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusTooManyRequests, "slow_down")
 		return
 	}
-	invite, expires, err := a.invites.Issue(op.ID, s.Op, s.Key)
+	invite, expires, err := a.invites.Issue(op.ID, s.Op, s.Key, func() bool {
+		_, ok := a.Operator(r)
+		return ok
+	})
+	if errors.Is(err, errMakerSignedOut) {
+		fail(w, http.StatusUnauthorized, "signed_out")
+		return
+	}
 	if err != nil {
 		a.event("invite_issue_failed", logging.Fields{"operator": s.Op})
 		fail(w, http.StatusInternalServerError, "internal")
