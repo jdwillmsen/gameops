@@ -25,7 +25,7 @@ function load(answer, { compact = false, viewed = true } = {}) {
   const p = page(new Map(), { files: [], compact });
   const { win, doc } = p;
   const made = new Map();
-  for (const [id, tag] of [['roster-open', 'button'], ['roster', 'dialog'], ['roster-close', 'button'], ['roster-filter', 'input'], ['roster-list', 'ul'], ['roster-said', 'p']]) {
+  for (const [id, tag] of [['roster-open', 'button'], ['roster', 'dialog'], ['roster-close', 'button'], ['roster-filter', 'input'], ['roster-list', 'div'], ['roster-said', 'p']]) {
     const node = doc.createElement(tag);
     node.id = id;
     made.set(id, node);
@@ -54,13 +54,15 @@ function load(answer, { compact = false, viewed = true } = {}) {
     icons: { listing: () => ({ heads: { nowonline: 'v1' } }) },
     playerDetails: { open: (who) => { opened.push(who); return true; } },
   };
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'roster.js'), 'utf8'), win, { filename: 'roster.js' });
+  for (const file of ['grid.js', 'roster.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), win, { filename: file });
   // The map is shown, which it is only with a session.
   if (viewed) doc.dispatchEvent({ type: 'mcmap:view' });
   return { win, doc, dialog, made, asked, opened, ticks, app: win.mcmap };
 }
 
-const rows = (t) => t.made.get('roster-list').querySelectorAll('button');
+const rows = (t) => t.made.get('roster-list').querySelectorAll('.roster-row');
+const seenOf = (t) => t.made.get('roster-list').querySelectorAll('tr').slice(1).map((tr) => tr.children[1].textContent);
+const sortBy = (t, i) => t.made.get('roster-list').querySelectorAll('.data-sort')[i].click();
 const said = (t) => t.made.get('roster-said').textContent;
 
 test('is offered only once the server says it keeps a list', async () => {
@@ -98,11 +100,48 @@ test('lists every player as the server orders them, with when and the tags it kn
   assert.equal(t.asked.at(-1), 'api/players');
   const list = rows(t);
   assert.equal(list.length, 3);
-  assert.match(list[0].textContent, /^NowonlineOnline now in Nether · was OldnameOnlineOperator$/);
-  assert.match(list[1].textContent, /Last seen 3 days ago/);
-  assert.match(list[2].textContent, /Last seen 1 h agoYou$/);
+  assert.match(list[0].textContent, /^Nowonlinewas OldnameOnlineOperator$/);
+  assert.deepEqual([...seenOf(t)], ['Now in Nether', '3 days ago', '1 h ago']);
+  assert.match(list[2].textContent, /You$/);
   assert.equal(said(t), '3 players, 1 online.');
   assert.match(list[0].querySelector('img').src, /^api\/icons\/head\?name=nowonline&v=v1$/);
+});
+
+test('sorts by a column and goes back to the order the server gave', async () => {
+  const t = load({ body: { players: PLAYERS } });
+  await tick();
+  t.made.get('roster-open').click();
+  await tick();
+  const names = () => [...rows(t)].map((r) => r.querySelector('.roster-name').textContent);
+  const given = names();
+  sortBy(t, 0);
+  assert.deepEqual(names(), ['Away <b>x</b>', 'Me', 'Nowonline']);
+  sortBy(t, 0);
+  assert.deepEqual(names(), ['Nowonline', 'Me', 'Away <b>x</b>']);
+  sortBy(t, 0);
+  assert.deepEqual(names(), given);
+  sortBy(t, 1);
+  assert.deepEqual(names(), ['Nowonline', 'Me', 'Away <b>x</b>']);
+});
+
+test('pages a long list, and keeps its place when the list is read again', async () => {
+  const many = Array.from({ length: 60 }, (_, i) => ({ id: String(i), name: `P${String(i).padStart(2, '0')}`, lastSeen: hoursAgo(i + 1), tags: [] }));
+  const t = load({ body: { players: many } });
+  await tick();
+  t.made.get('roster-open').click();
+  await tick();
+  assert.equal(rows(t).length, 25);
+  const next = t.made.get('roster-list').querySelectorAll('button').at(-1);
+  next.click();
+  next.click();
+  assert.equal(rows(t).length, 10);
+  assert.equal(next.disabled, true);
+  t.ticks.at(-1)();
+  await tick();
+  assert.equal(rows(t).length, 10);
+  t.made.get('roster-filter').value = 'P0';
+  t.made.get('roster-filter').dispatchEvent({ type: 'input' });
+  assert.equal(rows(t).length, 10);
 });
 
 test('keeps a gamertag as text', async () => {

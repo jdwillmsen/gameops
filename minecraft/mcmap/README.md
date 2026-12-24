@@ -3198,6 +3198,11 @@ the box filters by any part of a current or earlier gamertag. Picking a
 row opens that player's details, which read an offline player from the
 save.
 
+The list and the counted tallies in a player's details are small sortable
+tables (`web/grid.js`): a heading sorts by its column and a third press
+goes back to the order given, and one of more than 10 rows can be paged
+(10, 25, 50 rows or all). A tally that long can also be filtered by name.
+
 The list comes from the roster, `roster/roster.json` under `DATA_DIR`. It
 has the live feed's id for each player who has appeared in a sample, their
 gamertag, up to 5 earlier ones, and first and last seen. It also has the
