@@ -527,3 +527,16 @@ func TestFaultCause_NamesNoPathAndNoErrorText(t *testing.T) {
 		}
 	}
 }
+
+func TestPasskey_ASixthIsRefusedBeforeTheBrowserMakesIt(t *testing.T) {
+	s := withAdmin(t, fakeOperators{steve.XUID: true})
+	withPasskeys(t, s)
+	as := session(s, steve)
+	for range auth.MaxPerPlayer {
+		addPasskey(t, s, as, newDevice(t))
+	}
+	rec := do(s.Handler(), "POST", "/auth/passkey/register/options", `{"label":"Phone"}`, []*http.Cookie{as})
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"too_many"`) {
+		t.Errorf("register options = %d %s, want 409 too_many", rec.Code, rec.Body)
+	}
+}
