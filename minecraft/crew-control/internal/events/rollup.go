@@ -46,7 +46,7 @@ type Hint struct {
 }
 
 // unrelatedKinds pass through the collapser untouched.
-var unrelatedKinds = map[string]bool{"inventory_changed": true}
+var unrelatedKinds = map[string]bool{"inventory_changed": true, "lifecycle": true}
 
 func (h Hint) idleTemplate() bool { return idleTemplates[h.Template] }
 

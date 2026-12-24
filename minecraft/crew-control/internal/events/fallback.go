@@ -156,6 +156,16 @@ func (f *Fallback) Query(ctx context.Context, q Query) (Page, error) {
 	return f.mem.Query(ctx, q)
 }
 
+// QueryPrimary reads the database alone. A reader that acts on history being
+// absent must not be answered from memory while the database is away.
+func (f *Fallback) QueryPrimary(ctx context.Context, q Query) (Page, error) {
+	p := f.store()
+	if p == nil {
+		return Page{}, ErrNoPrimary
+	}
+	return p.Query(ctx, q)
+}
+
 // Prune applies the same cutoff to both stores, so the memory held during an
 // outage cannot outlive the retention window either. The database's report is
 // the one returned.
