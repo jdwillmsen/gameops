@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Crew control</title>
 <link rel="icon" href="data:,">
+<script src="/static/kit/theme-boot.js"></script>
 <link rel="stylesheet" href="/static/console.css">
 <link rel="stylesheet" href="/static/kit/kit.css">
 <link rel="stylesheet" href="/static/charts/charts.css">
@@ -44,6 +45,7 @@
     <button id="t-radar" type="button" title="Radar (m)" hidden>Radar</button>
     <button id="t-palette" type="button" title="Command palette (Ctrl-K)">Ctrl-K</button>
     <button id="t-help" type="button" title="Keyboard help (?)">?</button>
+    <button id="appearance-toggle" type="button" title="Theme, size and motion">Appearance</button>
     <button id="jobs-toggle" type="button" title="Toggle jobs (Shift-J)" hidden>Jobs</button>
     <button id="alerts-toggle" type="button" title="Alerts (Shift-A)">Alerts <span id="alerts-unread" hidden></span></button>
     <button id="squad-toggle" type="button" title="Toggle squads (Shift-S)">Squads</button>
@@ -90,5 +92,6 @@
 </footer>
 <div id="toasts" role="status" aria-live="polite"></div>
 <script type="module" src="/static/console.js"></script>
+<script type="module" src="/static/kit/theme.js"></script>
 </body>
 </html>

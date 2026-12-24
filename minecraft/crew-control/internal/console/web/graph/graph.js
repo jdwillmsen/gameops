@@ -62,7 +62,6 @@ function chipHtml(c) {
 // map layout), and per-edge `kind` and `title`, drawn as a class and a tooltip.
 export function createDagGraph({ label, onSelect = () => {}, onClose = () => false, onLayout, critical: showCritical = true } = {}) {
   const root = h('section', { className: 'dg cc-root' });
-  root.setAttribute('data-theme', 'dark');
   root.setAttribute('aria-label', label || 'Node graph');
 
   // ---- toolbar, legend and cycle note ----

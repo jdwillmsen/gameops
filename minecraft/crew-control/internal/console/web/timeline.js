@@ -17,7 +17,9 @@ export function colorFor(template, seen) {
   if (!template) return OTHER;
   let i = seen.indexOf(template);
   if (i < 0) i = seen.push(template) - 1;
-  return i < SERIES.dark.length ? SERIES.dark[i] : OTHER;
+  const light = typeof document !== 'undefined' && document.documentElement?.getAttribute?.('data-theme') === 'light';
+  const series = light ? SERIES.light : SERIES.dark;
+  return i < series.length ? series[i] : OTHER;
 }
 
 const when = e => (typeof e.at === 'number' ? e.at : Date.parse(e.at));

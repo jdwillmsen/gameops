@@ -3,6 +3,7 @@ import { h } from './kit/dom.js';
 // the events of that window listed beside it. Where units stood is
 // operator-only, so signed out this paints a sign-in state and never asks for
 // a position. replay.js holds the logic; this file paints.
+import { themeColor, isLight } from './kit/theme.js';
 import { stateView } from './kit/states.js';
 import {
   SPEEDS, WINDOWS, windowOf, buildTracks, phaseMarks, phaseAt, frameAt, trailOf, advance, boundsOf, fit, eventsUpTo, withMs, positionsQuery, eventsQuery,
@@ -178,17 +179,17 @@ export function initReplay(host) {
     const cs = getComputedStyle(root);
     const b = boundsOf(data.tracks, places.map(p => p.box).filter(Boolean));
     proj = fit(b, w, h);
-    ctx.fillStyle = cs.getPropertyValue('--rp-bg').trim() || '#0b100c';
+    ctx.fillStyle = cs.getPropertyValue('--rp-bg').trim() || themeColor('--map-bg', '#0b100c');
     ctx.fillRect(0, 0, w, h);
     const phase = phaseAt(data.marks, time);
     if (phase) {
       ctx.fillStyle = PHASE_TINT[phase];
       ctx.fillRect(0, 0, w, h);
     }
-    ctx.strokeStyle = 'rgba(200,212,200,0.18)';
+    ctx.strokeStyle = themeColor('--line', 'rgba(200,212,200,0.18)');
     ctx.lineWidth = 1;
     ctx.font = '11px ui-monospace, monospace';
-    ctx.fillStyle = 'rgba(200,212,200,0.7)';
+    ctx.fillStyle = themeColor('--muted', 'rgba(200,212,200,0.7)');
     for (let x = Math.ceil(b.minX / 64) * 64; x <= b.maxX; x += 64) {
       ctx.beginPath(); ctx.moveTo(proj.x(x), 0); ctx.lineTo(proj.x(x), h); ctx.stroke();
       ctx.fillText(`x ${x}`, proj.x(x) + 3, 12);
@@ -197,7 +198,7 @@ export function initReplay(host) {
       ctx.beginPath(); ctx.moveTo(0, proj.y(z)); ctx.lineTo(w, proj.y(z)); ctx.stroke();
       ctx.fillText(`z ${z}`, 3, proj.y(z) - 3);
     }
-    ctx.strokeStyle = 'rgba(240,240,240,0.4)';
+    ctx.strokeStyle = themeColor('--muted', 'rgba(240,240,240,0.4)');
     for (const p of places) {
       if (!p.box) continue;
       const x = proj.x(p.box.min.x), y = proj.y(p.box.min.z);
@@ -205,7 +206,7 @@ export function initReplay(host) {
       ctx.fillText(p.name || p.id, x + 3, y + 12);
     }
     const hues = Math.max(1, colors.size);
-    const color = id => `hsl(${Math.round(((colors.get(id) || 0) / hues) * 360)} 70% 62%)`;
+    const color = id => `hsl(${Math.round(((colors.get(id) || 0) / hues) * 360)} 70% ${isLight() ? 32 : 62}%)`;
     for (const f of frameAt(data.tracks, time)) {
       const picked = sel.unit === f.unit;
       const dim = sel.unit && !picked;
@@ -222,7 +223,7 @@ export function initReplay(host) {
       ctx.beginPath();
       ctx.arc(proj.x(f.x), proj.y(f.z), picked ? DOT + 2 : DOT, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = 'rgba(230,238,230,0.95)';
+      ctx.fillStyle = themeColor('--text', 'rgba(230,238,230,0.95)');
       ctx.fillText(nameOf(f.unit), proj.x(f.x) + DOT + 3, proj.y(f.z) + 4);
     }
     ctx.globalAlpha = 1;

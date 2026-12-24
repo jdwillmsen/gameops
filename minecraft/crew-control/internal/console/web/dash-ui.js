@@ -42,7 +42,6 @@ export function initDashboard(host = {}) {
   const cells = new Map();
 
   const root = h('section', { className: 'cc-root db' });
-  root.setAttribute('data-theme', 'dark');
   root.setAttribute('aria-label', 'Dashboard');
 
   // ---- filter row: one place for the window and the unit ----
