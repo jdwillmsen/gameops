@@ -1,9 +1,11 @@
 package skill
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 
 	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
@@ -15,6 +17,14 @@ import (
 
 // climbMax bounds the pillar a trapped unit builds before it gives up.
 const climbMax = 8
+
+const (
+	// climbReach is how far to either side a trapped unit looks for a better
+	// column to pillar in, and climbSpots how many it tries.
+	climbReach  = 8
+	climbSpots  = 32
+	climbArrive = 0.4
+)
 
 var errClimbNoBlocks = errors.New("trapped with no walking path and out of blocks to climb with")
 
@@ -50,6 +60,12 @@ type climber struct {
 	height int
 	// record is called before each block is sent to the server.
 	record func(protocol.BlockPos, string) error
+	// noWay is why the unit's first column was no good, spots are the columns
+	// still to try in its place, and nav walks to the one chosen.
+	noWay   error
+	spots   []protocol.BlockPos
+	seeking bool
+	nav     *navigator
 	// centring counts the ticks spent walking to the middle of the cell.
 	centring int
 	log      Logger
@@ -70,6 +86,19 @@ func (c *climber) step(a Actuator) (done bool, err error) {
 		}
 		if c.height == 0 && c.built >= climbMax {
 			return false, fmt.Errorf("still no path after climbing %d blocks", c.built)
+		}
+		if c.nav != nil {
+			st, err := c.nav.step(a)
+			var te tickError
+			switch {
+			case errors.As(err, &te):
+				return false, te.err
+			case st == Running:
+				return false, nil
+			}
+			// Arrived or not, the column the unit is in now is judged afresh.
+			c.nav = nil
+			return false, c.tick(a, idle)
 		}
 		if !p.OnGround || p.Carry.Len() > settledSpeed {
 			if c.settled++; c.settled > waitTicks {
@@ -98,8 +127,16 @@ func (c *climber) step(a Actuator) (done bool, err error) {
 		}
 		c.item, c.cell, c.centring = item, cellOf(p.Feet), 0
 		if c.height == 0 && c.built == 0 {
-			if err := c.wayUp(); err != nil {
-				return false, err
+			if !c.seeking {
+				if err := c.wayUp(c.cell); err != nil {
+					if c.noWay == nil {
+						c.noWay, c.spots = err, c.spotsNear(c.cell)
+					}
+					c.seeking = true
+				}
+			}
+			if c.seeking {
+				return false, c.seek(a, p, idle)
 			}
 		}
 		c.rising, c.placed, c.waited, c.grace = true, false, 0, 0
@@ -148,23 +185,74 @@ func (c *climber) step(a Actuator) (done bool, err error) {
 	return false, c.tick(a, idle)
 }
 
-// wayUp says whether a pillar from the unit's cell could ever reach a walking
-// path to the goal, judged before the first block is spent.
-func (c *climber) wayUp() error {
+// wayUp says whether a pillar from cell could ever reach a walking path to the
+// goal, judged before the first block is spent.
+func (c *climber) wayUp(cell protocol.BlockPos) error {
 	for h := int32(1); h <= climbMax; h++ {
-		if name, known := c.world.Block(protocol.BlockPos{c.cell.X(), c.cell.Y() + h + 1, c.cell.Z()}); known && !path.Passable(name) {
+		if name, known := c.world.Block(protocol.BlockPos{cell.X(), cell.Y() + h + 1, cell.Z()}); known && !path.Passable(name) {
 			if h == 1 {
 				return errClimbNoHeadroom
 			}
 			break
 		}
-		top := raised{Blocks: c.world, base: c.cell, height: h, item: c.item}
-		mid := centre(c.cell)
-		if _, err := path.FindFromPos(top, mid.X(), float32(c.cell.Y()+h), mid.Z(), c.goal, 0); err == nil {
+		top := raised{Blocks: c.world, base: cell, height: h, item: c.item}
+		mid := centre(cell)
+		if _, err := path.FindFromPos(top, mid.X(), float32(cell.Y()+h), mid.Z(), c.goal, 0); err == nil {
 			return nil
 		}
 	}
 	return errClimbNoHelp
+}
+
+// spotsNear lists the cells around at that a pillar might do better from, the
+// most open above first, as a roof is what usually rules a column out, and then
+// the nearest.
+func (c *climber) spotsNear(at protocol.BlockPos) []protocol.BlockPos {
+	type spot struct {
+		cell       protocol.BlockPos
+		open, away int32
+	}
+	var found []spot
+	for dx := int32(-climbReach); dx <= climbReach; dx++ {
+		for dz := int32(-climbReach); dz <= climbReach; dz++ {
+			for dy := int32(-2); dy <= 2; dy++ {
+				cell := protocol.BlockPos{at.X() + dx, at.Y() + dy, at.Z() + dz}
+				if cell == at || !path.Standable(c.world, cell) {
+					continue
+				}
+				s := spot{cell: cell, away: dx*dx + dy*dy + dz*dz}
+				for ; s.open < climbMax; s.open++ {
+					name, known := c.world.Block(protocol.BlockPos{cell.X(), cell.Y() + 2 + s.open, cell.Z()})
+					if !known || !path.Passable(name) {
+						break
+					}
+				}
+				found = append(found, s)
+			}
+		}
+	}
+	slices.SortStableFunc(found, func(p, q spot) int {
+		return cmp.Or(cmp.Compare(q.open, p.open), cmp.Compare(p.away, q.away))
+	})
+	out := make([]protocol.BlockPos, 0, climbSpots)
+	for _, s := range found[:min(len(found), climbSpots)] {
+		out = append(out, s.cell)
+	}
+	return out
+}
+
+// seek tries one spot a tick, as each costs several path searches, and sets off
+// for the first the unit can walk to and climb out from.
+func (c *climber) seek(a Actuator, p act.Pose, idle act.Input) error {
+	if len(c.spots) == 0 {
+		return c.noWay
+	}
+	spot := c.spots[0]
+	c.spots = c.spots[1:]
+	if _, err := path.FindFromPos(c.world, p.Feet.X(), p.Feet.Y(), p.Feet.Z(), spot, 0); err == nil && c.wayUp(spot) == nil {
+		c.nav, c.seeking = newNavigator(c.world, spot, climbArrive), false
+	}
+	return c.tick(a, idle)
 }
 
 // raised is the world as it would be with the pillar built.
