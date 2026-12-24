@@ -173,6 +173,7 @@ func (t *Teardown) Step(ctx context.Context, a Actuator) (Status, error) {
 
 	if known && (t.cb.open || centre(pos).Sub(eyeOf(pose.Feet)).Len() <= scaffoldReach) {
 		if t.cb.name == "" {
+			t.holdPickaxe(a, name)
 			t.cb = cellBreak{pos: pos, name: name}
 		}
 		if _, err := driveBreak(t.world, &t.cb, a, pose); err != nil {
@@ -229,12 +230,34 @@ func (t *Teardown) Step(ctx context.Context, a Actuator) (Status, error) {
 	return t.blocked(a, idle)
 }
 
+// holdPickaxe readies a pickaxe for a climb's stone, which by hand takes as
+// long as a break is waited on. Scaffold blocks and dirt come down without one.
+func (t *Teardown) holdPickaxe(a Actuator, name string) {
+	if name == "dirt" || slices.Contains(scaffoldBlocks, name) {
+		return
+	}
+	if tool, _, ok := bestPickaxe(t.self()); ok {
+		// Refused, the break is still worth trying by hand.
+		_ = a.SelectHotbar(tool.Slot, tool)
+	}
+}
+
 // blocked waits before giving a block up: the ground between may still be on
 // its way to a unit that has just joined or respawned.
 func (t *Teardown) blocked(a Actuator, idle act.Input) (Status, error) {
 	t.nav = nil
 	if t.stuck++; t.stuck > waitTicks {
-		t.giveUp()
+		// What a climb left down a hole only makes the hole shallower, and
+		// held on to it would fill the record until nothing more could be
+		// climbed or built.
+		if !slices.Contains(scaffoldBlocks, t.cur.Name) && t.cur.Pos[1] < cellOf(a.Pose().Feet).Y() {
+			t.busy = false
+			if err := t.journal.Remove(t.cur); err != nil {
+				return Failed, err
+			}
+		} else {
+			t.giveUp()
+		}
 	}
 	return Running, a.Tick(idle)
 }

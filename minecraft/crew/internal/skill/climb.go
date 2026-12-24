@@ -18,6 +18,10 @@ const climbMax = 8
 
 var errClimbNoBlocks = errors.New("trapped with no walking path and out of blocks to climb with")
 
+// Climbing when no height helps only strands the unit at the top of a pillar,
+// from which the next attempt would climb again.
+var errClimbNoHelp = fmt.Errorf("no walking path from here or from any height up to %d blocks above", climbMax)
+
 // A jump under a roof two blocks up never rises far enough to put a block under
 // the unit's feet, and a block placed there while it stands in the cell is
 // refused, so more tries would only wait it out.
@@ -92,6 +96,11 @@ func (c *climber) step(a Actuator) (done bool, err error) {
 			return false, c.tick(a, act.Input{Forward: 1, Sneak: true, Yaw: yaw, Pitch: p.Pitch})
 		}
 		c.item, c.cell, c.centring = item, cellOf(p.Feet), 0
+		if c.height == 0 && c.built == 0 {
+			if err := c.wayUp(); err != nil {
+				return false, err
+			}
+		}
 		c.rising, c.placed, c.waited, c.grace = true, false, 0, 0
 		idle.Jump = true
 		return false, c.tick(a, idle)
@@ -136,6 +145,54 @@ func (c *climber) step(a Actuator) (done bool, err error) {
 		}
 	}
 	return false, c.tick(a, idle)
+}
+
+// wayUp says whether a pillar from the unit's cell could ever reach a walking
+// path to the goal, judged before the first block is spent.
+func (c *climber) wayUp() error {
+	for h := int32(1); h <= climbMax; h++ {
+		if name, known := c.world.Block(protocol.BlockPos{c.cell.X(), c.cell.Y() + h + 1, c.cell.Z()}); known && !path.Passable(name) {
+			if h == 1 {
+				return errClimbNoHeadroom
+			}
+			break
+		}
+		top := raised{Blocks: c.world, base: c.cell, height: h, item: c.item}
+		mid := centre(c.cell)
+		if _, err := path.FindFromPos(top, mid.X(), float32(c.cell.Y()+h), mid.Z(), c.goal, 0); err == nil {
+			return nil
+		}
+	}
+	return errClimbNoHelp
+}
+
+// raised is the world as it would be with the pillar built.
+type raised struct {
+	path.Blocks
+	base   protocol.BlockPos
+	height int32
+	item   string
+}
+
+func (r raised) holds(p protocol.BlockPos) bool {
+	return p.X() == r.base.X() && p.Z() == r.base.Z() && p.Y() >= r.base.Y() && p.Y() < r.base.Y()+r.height
+}
+
+func (r raised) Block(p protocol.BlockPos) (string, bool) {
+	if r.holds(p) {
+		return r.item, true
+	}
+	return r.Blocks.Block(p)
+}
+
+// State keeps the shapes of the blocks around the pillar, which a wrapper
+// naming blocks alone would lose.
+func (r raised) State(p protocol.BlockPos) (string, map[string]any, bool) {
+	if s, ok := r.Blocks.(path.States); ok && !r.holds(p) {
+		return s.State(p)
+	}
+	name, known := r.Block(p)
+	return name, nil, known
 }
 
 // roofed says whether the cell above the unit's head is known to be solid.
