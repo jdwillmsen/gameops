@@ -290,6 +290,29 @@ test('what a sheet counts of the markers is said to be of the day they are drawn
   assert.match(counts(old), /as of the last snapshot,/);
 });
 
+test('a sheet lists the containers inside to be opened only where it is given them', async () => {
+  const opened = [];
+  const monument = { kind: 'monument', recorded: true, x: 5, z: 5, dimension: 'overworld' };
+  const within = (openable) => () => ({ beds: new Map(), containers: new Map([['Chest', 2]]), mobs: [], openable });
+  const look = (p) => p.doc.getElementById('structure-body');
+
+  const nobody = await load({ markers: { day: () => '', within: within([]) } });
+  nobody.structures.show(monument);
+  await nobody.settle();
+  assert.doesNotMatch(look(nobody).textContent, /Look inside/);
+
+  const chest = { name: '<b>Loot</b>', what: 'X 1, Y 2, Z 3', open: () => opened.push('one') };
+  const admin = await load({ markers: { day: () => '', within: within([chest, ...Array(40).fill(chest)]) } });
+  admin.structures.show(monument);
+  await admin.settle();
+  assert.match(look(admin).textContent, /Look inside/);
+  assert.match(look(admin).textContent, /and 11 more/);
+  const buttons = look(admin).querySelectorAll('button').filter((b) => b.textContent === '<b>Loot</b> (X 1, Y 2, Z 3)');
+  assert.equal(buttons.length, 30);
+  buttons[0].click();
+  assert.deepEqual(opened, ['one']);
+});
+
 // --- the height bands -------------------------------------------------------------
 
 const boxAt = (x, z, minY, maxY, s) => ({ minX: x, minY, minZ: z, maxX: x + 10, maxY, maxZ: z + 10, ...(s === undefined ? {} : { s }) });

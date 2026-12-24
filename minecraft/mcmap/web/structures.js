@@ -706,6 +706,14 @@
     return row;
   }
 
+  // A structure can hold more containers than a sheet has room to list.
+  function opened(list) {
+    const most = 30;
+    const row = people(list.slice(0, most));
+    if (list.length > most) row.append(el('span', '', `and ${fmt(list.length - most)} more: open them from their marks`));
+    return row;
+  }
+
   function slime(box) {
     if (shown !== 'overworld' || !app.isSlimeChunk) return null;
     const x0 = Math.floor(box.minX / CHUNK);
@@ -802,6 +810,7 @@
       if (kept) {
         inside.push(['Beds', kept.beds.size > 0 ? tallied(kept.beds) : 'None']);
         inside.push(['Containers', kept.containers.size > 0 ? tallied(kept.containers) : 'None']);
+        if (kept.openable && kept.openable.length > 0) inside.push(['Look inside', opened(kept.openable)]);
         inside.push(['Named mobs', kept.mobs.length > 0 ? people(kept.mobs) : 'None']);
       }
       if (live) {

@@ -85,9 +85,55 @@ async function load({ serve = {}, old = false } = {}) {
   const spots = (kind) => on(kind).map((m) => `${m.x},${m.z}`).sort();
   const row = (kind) => (rows.has(kind) && rows.get(kind).there ? rows.get(kind) : null);
   const asked = (start) => state.asked.filter((address) => address.startsWith(start));
+  // A click on the first mark of a kind, as Leaflet tells its layer of it.
+  const click = (kind) => {
+    for (const g of groups) {
+      const marker = g.getLayers().find((m) => m.options.kind === kind);
+      if (marker) g.fire('click', { layer: marker });
+    }
+  };
   await settle();
-  return { ...s, state, view, choose, on, spots, row, asked, settle };
+  return { ...s, state, view, choose, on, spots, row, asked, click, settle };
 }
+
+const BOX = { minX: 0, maxX: 20, minZ: 0, maxZ: 20 };
+
+// What containers.js offers, for an admin or for anyone else.
+function containers(allowed) {
+  const opened = [];
+  return { opened, allowed: () => allowed, open: (where) => { opened.push(where); return true; } };
+}
+
+test('a container\'s mark and a box\'s list open it for an admin, and only as it is now', async () => {
+  const p = await load();
+  const look = containers(true);
+  p.app.containers = look;
+  p.click('containers');
+  const [one] = p.app.markers.within(BOX).openable;
+  assert.equal(one.what, 'X 5, Y 64, Z 6');
+  one.open();
+  assert.deepEqual(look.opened.map((w) => [w.dimension, w.x, w.y, w.z]), [['overworld', 5, 64, 6], ['overworld', 5, 64, 6]]);
+
+  await p.choose(KEPT);
+  await p.choose(null);
+  assert.equal(p.app.markers.within(BOX).openable.length, 1, 'and again once the map is back to now');
+  look.opened.length = 0;
+  await p.choose({ day: '2026-10-12', dimensions: [{ id: 'overworld', markers: true }] });
+  p.click('containers');
+  assert.equal(p.app.markers.within(BOX).openable.length, 0);
+  assert.equal(look.opened.length, 0);
+});
+
+test('nobody else is offered a way into a container', async () => {
+  for (const look of [undefined, containers(false)]) {
+    const p = await load();
+    p.app.containers = look;
+    p.click('containers');
+    assert.equal(p.app.markers.within(BOX).openable.length, 0);
+    assert.equal(look ? look.opened.length : 0, 0);
+    assert.equal(p.asked('api/admin/').length, 0);
+  }
+});
 
 test('a day that kept its markers is drawn with them in place of today\'s, and now with today\'s again', async () => {
   const p = await load();
