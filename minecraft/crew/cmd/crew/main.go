@@ -45,6 +45,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/world/shape"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/world/shape/blocktable"
 	"github.com/sandertv/gophertunnel/minecraft"
+	"github.com/sandertv/gophertunnel/minecraft/protocol"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/login"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 )
@@ -336,7 +337,7 @@ func session(ctx context.Context, cfg config.Config, auth authn, tracker *belief
 	gd := conn.GameData()
 	tracker.Spawn(gd.EntityRuntimeID, gd.PlayerPosition, gd.Yaw, gd.Pitch, gd.Dimension)
 	tracker.SetUniqueID(gd.EntityUniqueID)
-	tracker.SetClock(gd.Time, dayCycleOn(gd.GameRules), gd.DayCycleLockTime)
+	seedClock(tracker.SetClock, gd.GameRules, gd.DayCycleLockTime)
 	tracker.ItemNames(gd.Items)
 	world.Reset()
 	defer world.Reset()
@@ -353,7 +354,7 @@ func session(ctx context.Context, cfg config.Config, auth authn, tracker *belief
 	if hub != nil {
 		hub.Spawn(gd.EntityRuntimeID)
 		hub.SetItems(gd.Items)
-		hub.SetClock(gd.Time, dayCycleOn(gd.GameRules), gd.DayCycleLockTime)
+		seedClock(hub.SetClock, gd.GameRules, gd.DayCycleLockTime)
 		// The server never sends a unit its own skin back, and the camera
 		// draws the unit's body in the third-person modes.
 		if px, err := base64.StdEncoding.DecodeString(unitSkin.Data); err == nil {
@@ -420,6 +421,16 @@ func diedFields(pk packet.Packet) logging.Fields {
 		f["messages"] = d.Messages
 	}
 	return f
+}
+
+// seedClock sets the time of day at the join, which the game data carries only
+// for a locked day: its Time is the world's age, which a `time set` or a night
+// slept through leaves hours away from the sun. A running day is unknown until
+// the server's first SetTime.
+func seedClock(set func(worldTime int64, dayCycle bool, lockTime int32), rules []protocol.GameRule, lockTime int32) {
+	if !dayCycleOn(rules) {
+		set(0, false, lockTime)
+	}
 }
 
 // libraryLogSink writes what the network libraries complain about as its own
