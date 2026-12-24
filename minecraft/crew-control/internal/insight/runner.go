@@ -107,7 +107,7 @@ next:
 					continue next
 				}
 			}
-			if e.Unit == t.Unit && (e.Kind == unitlog.KindOffline || e.Kind == unitlog.KindTaskStarted && !e.Idle) {
+			if e.Unit == t.Unit && (e.Kind == unitlog.KindOffline || e.Kind == unitlog.KindTaskStarted) {
 				continue next
 			}
 		}
@@ -117,7 +117,7 @@ next:
 }
 
 // Derive finds the tasks still running and the finished durations per
-// template. Idle roll-ups are not tasks.
+// template. A roll-up has no single run time, so it adds none.
 func Derive(evs []unitlog.Event) ([]OpenTask, map[string][]time.Duration) {
 	started := map[string]unitlog.Event{}
 	order := []string{}
@@ -125,7 +125,7 @@ func Derive(evs []unitlog.Event) ([]OpenTask, map[string][]time.Duration) {
 	for _, e := range evs {
 		switch e.Kind {
 		case unitlog.KindTaskStarted:
-			if e.Task != "" && !e.Idle {
+			if e.Task != "" {
 				if _, ok := started[e.Task]; !ok {
 					order = append(order, e.Task)
 				}
@@ -133,7 +133,7 @@ func Derive(evs []unitlog.Event) ([]OpenTask, map[string][]time.Duration) {
 			}
 		case unitlog.KindTaskDone, unitlog.KindTaskFailed, "task_cancelled", "task_ended":
 			delete(started, e.Task)
-			if e.Kind == unitlog.KindTaskDone && !e.Idle && e.Template != "" && e.Duration > 0 {
+			if e.Kind == unitlog.KindTaskDone && e.Template != "" && e.Duration > 0 {
 				history[e.Template] = append(history[e.Template], e.Duration)
 			}
 		}

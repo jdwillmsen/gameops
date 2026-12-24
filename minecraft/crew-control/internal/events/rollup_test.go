@@ -31,7 +31,7 @@ func rollupOf(t *testing.T, e Event) (count int, last time.Time, template string
 		Count    int       `json:"count"`
 		Last     time.Time `json:"last"`
 	}
-	if e.Kind != KindIdleRollup {
+	if e.Kind != KindTaskRollup {
 		t.Fatalf("not a roll-up: %+v", e)
 	}
 	if err := json.Unmarshal(e.Payload, &p); err != nil {
@@ -40,7 +40,7 @@ func rollupOf(t *testing.T, e Event) (count int, last time.Time, template string
 	return p.Count, p.Last, p.Template
 }
 
-func TestIdleHaulPollsCollapseToOneRow(t *testing.T) {
+func TestShortHaulsCollapseToOneRow(t *testing.T) {
 	c := NewCollapser()
 	var out []Event
 	for i := range 30 {
@@ -51,7 +51,7 @@ func TestIdleHaulPollsCollapseToOneRow(t *testing.T) {
 		out = append(out, c.Push(e, h)...)
 	}
 	if len(out) != 0 {
-		t.Fatalf("idle polls stored one by one: %v", kinds(out))
+		t.Fatalf("short hauls stored one by one: %v", kinds(out))
 	}
 	out = c.Flush()
 	if len(out) != 1 {
@@ -64,18 +64,18 @@ func TestIdleHaulPollsCollapseToOneRow(t *testing.T) {
 	if !out[0].At.Equal(t0.Add(time.Second)) || !last.Equal(t0.Add(29*2*time.Second+time.Second)) {
 		t.Fatalf("first %v last %v", out[0].At, last)
 	}
-	if out[0].Severity != SevInfo {
+	if out[0].Severity != SevOK || out[0].Outcome != OutcomeOK {
 		t.Fatalf("severity %q", out[0].Severity)
 	}
 }
 
-// What is never idle: each of these is information and must keep its row.
-func TestOnlyQuickSuccessfulPollingTemplatesAreIdle(t *testing.T) {
+// What is never rolled up: each of these keeps its own rows.
+func TestOnlyQuickSuccessfulHaulsAreRolledUp(t *testing.T) {
 	cases := map[string]struct {
 		kind, template string
 		took           time.Duration
 	}{
-		"slow haul":            {"task_done", "haul", IdleMax + time.Millisecond},
+		"slow haul":            {"task_done", "haul", shortMax + time.Millisecond},
 		"unknown duration":     {"task_done", "haul", 0},
 		"failed haul":          {"task_failed", "haul", 100 * time.Millisecond},
 		"cancelled haul":       {"task_cancelled", "haul", 100 * time.Millisecond},
@@ -99,9 +99,9 @@ func TestOnlyQuickSuccessfulPollingTemplatesAreIdle(t *testing.T) {
 	}
 }
 
-func TestExactlyIdleMaxIsStillIdle(t *testing.T) {
+func TestExactlyShortMaxIsStillRolledUp(t *testing.T) {
 	c := NewCollapser()
-	e, h := finish("crew-03", t0, "task_done", "a", "haul", IdleMax)
+	e, h := finish("crew-03", t0, "task_done", "a", "haul", shortMax)
 	if out := c.Push(e, h); len(out) != 0 {
 		t.Fatalf("a haul at the limit was stored: %v", kinds(out))
 	}
@@ -119,7 +119,7 @@ func TestRealEventClosesTheRollupInOrder(t *testing.T) {
 		c.Push(e, h)
 	}
 	out := c.Push(Event{Unit: "crew-03", At: t0.Add(10 * time.Second), Kind: "died", Severity: SevCrit}, Hint{})
-	if got := kinds(out); len(got) != 2 || got[0] != KindIdleRollup || got[1] != "died" {
+	if got := kinds(out); len(got) != 2 || got[0] != KindTaskRollup || got[1] != "died" {
 		t.Fatalf("got %v", got)
 	}
 	if n, _, _ := rollupOf(t, out[0]); n != 3 {
@@ -194,60 +194,38 @@ func TestUnitsCollapseIndependently(t *testing.T) {
 	}
 }
 
-// The rule's headline number: a hauler's hour of polls is a few dozen rows,
-// not thousands, while one real failure in the middle keeps its row.
-func TestAnHourOfIdlePollingStaysSmall(t *testing.T) {
+// Four hauling units at about 1,300 hauls in 13 minutes: one row per unit per
+// minute instead of two per haul, with every haul still counted.
+func TestBusyHaulersStaySmall(t *testing.T) {
 	c := NewCollapser()
+	units := []string{"crew-01", "crew-02", "crew-03", "crew-04"}
+	const each = 325
 	var out []Event
-	for i := range 1800 {
-		at := t0.Add(time.Duration(i) * 2 * time.Second)
-		task := "t" + time.Duration(i).String()
-		e, h := start("crew-03", at, task, "haul")
-		out = append(out, c.Push(e, h)...)
-		kind, took := "task_done", 200*time.Millisecond
-		if i == 900 {
-			kind = "task_failed"
+	for i := range each {
+		at := t0.Add(time.Duration(i) * 2400 * time.Millisecond)
+		for _, u := range units {
+			task := u + time.Duration(i).String()
+			e, h := start(u, at, task, "haul")
+			out = append(out, c.Push(e, h)...)
+			e, h = finish(u, at.Add(time.Second), "task_done", task, "haul", 800*time.Millisecond)
+			out = append(out, c.Push(e, h)...)
 		}
-		e, h = finish("crew-03", at.Add(time.Second), kind, task, "haul", took)
-		out = append(out, c.Push(e, h)...)
+		out = append(out, c.Expire(at.Add(time.Second))...)
 	}
 	out = append(out, c.Flush()...)
-	if len(out) > 70 {
-		t.Fatalf("an hour of idle polling became %d rows", len(out))
+	if len(out) != 4*13 {
+		t.Fatalf("%d hauls became %d rows, want one per unit per minute", 4*each, len(out))
 	}
-	var failed, polls int
+	var hauls int
 	for _, e := range out {
-		switch e.Kind {
-		case "task_failed":
-			failed++
-		case KindIdleRollup:
-			n, _, _ := rollupOf(t, e)
-			polls += n
+		n, last, _ := rollupOf(t, e)
+		hauls += n
+		if !last.Truncate(time.Minute).Equal(e.At.Truncate(time.Minute)) {
+			t.Fatalf("a roll-up spans minutes: %v to %v", e.At, last)
 		}
 	}
-	// 1799 idle polls are all accounted for, nothing lost to the folding.
-	if failed != 1 || polls != 1799 {
-		t.Fatalf("failed %d, polls counted %d", failed, polls)
-	}
-}
-
-func TestIsIdlePollFollowsTheRollupRule(t *testing.T) {
-	for name, c := range map[string]struct {
-		kind, template string
-		took           time.Duration
-		want           bool
-	}{
-		"quick empty haul":      {"task_done", "haul", 300 * time.Millisecond, true},
-		"at the limit":          {"task_done", "haul", IdleMax, true},
-		"a haul that moved":     {"task_done", "haul", IdleMax + time.Millisecond, false},
-		"unknown duration":      {"task_done", "haul", 0, false},
-		"quick goto did work":   {"task_done", "goto", 100 * time.Millisecond, false},
-		"a failed haul is real": {"task_failed", "haul", 100 * time.Millisecond, false},
-		"a cancelled haul":      {"task_cancelled", "haul", 100 * time.Millisecond, false},
-	} {
-		if got := IsIdlePoll(c.kind, c.template, c.took); got != c.want {
-			t.Errorf("%s: %v, want %v", name, got, c.want)
-		}
+	if hauls != 4*each {
+		t.Fatalf("counted %d hauls, want %d", hauls, 4*each)
 	}
 }
 
@@ -263,6 +241,6 @@ func TestInventoryChangeLeavesAHeldIdleStartAlone(t *testing.T) {
 	}
 	e, h = finish("crew-01", t0.Add(2*time.Second), "task_done", "t1", "haul", time.Second)
 	if out := c.Push(e, h); len(out) != 0 {
-		t.Errorf("the idle pair no longer folds: %v", kinds(out))
+		t.Errorf("the short pair no longer folds: %v", kinds(out))
 	}
 }

@@ -229,3 +229,27 @@ func TestCommonModeIgnoresErrorsFromIdleUnits(t *testing.T) {
 		}
 	}
 }
+
+// A hauler's work arrives as one roll-up per clock minute, written as the
+// minute ends. It must read as steady work, not as a unit that stopped.
+func TestThroughputCountsRollUps(t *testing.T) {
+	cfg := DefaultConfig()
+	g := &gen{}
+	end := t0.Add(time.Duration(cfg.BaselineMinutes+cfg.RecentMinutes) * time.Minute).Truncate(time.Minute)
+	var es []unitlog.Event
+	for m := t0.Truncate(time.Minute); m.Before(end); m = m.Add(time.Minute) {
+		e := g.ev("u", m.Add(time.Second), unitlog.KindTaskRollup, "")
+		e.Count = 25
+		es = append(es, e)
+	}
+	// The minute that just ended has not reached the store yet.
+	if f := Throughput(cfg, end.Add(time.Second), "u", es[:len(es)-1]); f != nil {
+		t.Fatalf("a steady hauler raised %+v", f)
+	}
+	if f := Throughput(cfg, end.Add(time.Duration(cfg.RecentMinutes)*time.Minute+storeLag), "u", es); f == nil {
+		t.Fatal("a hauler that stopped raised nothing")
+	}
+	if f := ZeroSuccess(cfg, end, "u", append(es, g.fails("u", end.Add(-time.Minute), 3, "no axe")...)); f != nil {
+		t.Fatalf("a hauler with recent hauls raised %+v", f)
+	}
+}

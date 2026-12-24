@@ -10,24 +10,18 @@ import (
 	"time"
 )
 
-func TestOutcomeUsesTheIdleRule(t *testing.T) {
-	cases := []struct {
-		kind, tpl string
-		took      time.Duration
-		want      string
-	}{
-		{"task_done", "haul", 200 * time.Millisecond, OutcomeNoop},
-		{"task_done", "haul", 3 * time.Second, OutcomeOK},
-		{"task_done", "haul", 0, OutcomeOK},
-		{"task_done", "goto", 100 * time.Millisecond, OutcomeOK},
-		{"task_failed", "haul", 100 * time.Millisecond, OutcomeFailed},
-		{"task_started", "haul", 0, ""},
-		{"online", "", 0, ""},
-	}
-	for _, c := range cases {
-		if got := Outcome(c.kind, c.tpl, c.took); got != c.want {
-			t.Errorf("Outcome(%s,%s,%v) = %q, want %q", c.kind, c.tpl, c.took, got, c.want)
+func TestOutcomeFollowsTheKind(t *testing.T) {
+	for kind, want := range map[string]string{
+		"task_done": OutcomeOK, "task_failed": OutcomeFailed, "task_started": "", "online": "",
+	} {
+		if got := Outcome(kind); got != want {
+			t.Errorf("Outcome(%s) = %q, want %q", kind, got, want)
 		}
+	}
+	e := Event{Kind: "task_done"}
+	Enrich(&e, Hint{Template: "haul", Took: 200 * time.Millisecond})
+	if e.Outcome != OutcomeOK {
+		t.Errorf("a short haul is %q, want ok", e.Outcome)
 	}
 }
 
@@ -52,7 +46,7 @@ func TestRollupCarriesTotalDuration(t *testing.T) {
 		c.Push(e, h)
 	}
 	out := c.Flush()
-	if len(out) != 1 || out[0].Outcome != OutcomeNoop || out[0].DurationMS == nil || *out[0].DurationMS != 2000 {
+	if len(out) != 1 || out[0].Outcome != OutcomeOK || out[0].DurationMS == nil || *out[0].DurationMS != 2000 {
 		t.Fatalf("%+v", out)
 	}
 	var p struct {

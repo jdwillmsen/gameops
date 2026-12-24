@@ -85,7 +85,7 @@ func (a *API) scan(r *http.Request, win time.Duration) (anon.Reply, bool) {
 	from := to.Add(-win)
 	var es []unitlog.Event
 	truncated := false
-	for _, kind := range []string{unitlog.KindTaskDone, unitlog.KindTaskFailed, unitlog.KindIdleRollup} {
+	for _, kind := range []string{unitlog.KindTaskDone, unitlog.KindTaskFailed, events.KindTaskRollup, events.KindIdleRollup} {
 		q := events.Query{Kind: kind, Since: from, Until: to, Limit: pageSize}
 		evs, cut, err := events.Scan(r.Context(), a.store, q, maxPages)
 		if err != nil {

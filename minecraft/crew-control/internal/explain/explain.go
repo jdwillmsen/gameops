@@ -291,7 +291,7 @@ func trapRuns(es []unitlog.Event) map[int64][]int64 {
 	}
 	for _, e := range es {
 		switch {
-		case e.Kind == unitlog.KindTaskDone && !e.Idle:
+		case e.Useful():
 			flush()
 		case e.Kind == unitlog.KindTaskFailed && e.Reason == reasonNoPath && e.Anchor != "":
 			if len(run) > 0 && run[0].Anchor != e.Anchor {

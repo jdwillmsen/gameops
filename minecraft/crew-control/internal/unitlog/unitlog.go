@@ -42,8 +42,9 @@ const (
 	// the rules that need exposure time read them.
 	KindOnline  = "online"
 	KindOffline = "offline"
-	// KindIdleRollup stands for a run of idle polls; Count says how many.
-	KindIdleRollup = events.KindIdleRollup
+	// KindTaskRollup stands for a run of short finished tasks; Count says how
+	// many and Duration is their total.
+	KindTaskRollup = events.KindTaskRollup
 )
 
 // Event carries no position by construction.
@@ -62,7 +63,6 @@ type Event struct {
 	// Duration is how long the task ran; zero when unknown.
 	Duration time.Duration
 	// Idle marks a roll-up of idle polling, which is not work.
-	Idle bool
 	// Count is how many idle polls a roll-up stands for.
 	Count int
 	// Anchor is a coarse, coordinate-free position fingerprint that is equal
@@ -131,7 +131,6 @@ type payload struct {
 	Cause      int64  `json:"cause_ref"`
 	Template   string `json:"template"`
 	DurationMS int64  `json:"duration_ms"`
-	Idle       bool   `json:"idle"`
 	Count      int    `json:"count"`
 	Anchor     string `json:"anchor"`
 	// Task holds an id that is not a UUID, which the row's task_id cannot.
@@ -161,13 +160,17 @@ func From(e events.Event) Event {
 	if task == "" {
 		task = p.Task
 	}
+	kind := e.Kind
+	if kind == events.KindIdleRollup {
+		kind = KindTaskRollup
+	}
 	return Event{
-		ID: e.ID, Unit: e.Unit, At: e.At, Kind: e.Kind, Task: task,
+		ID: e.ID, Unit: e.Unit, At: e.At, Kind: kind, Task: task,
 		Reason: safeReason(reason), Cause: cause, Template: safeTemplate(p.Template),
 		Duration: time.Duration(ms) * time.Millisecond,
-		Idle:     p.Idle || e.Outcome == events.OutcomeNoop, Anchor: p.Anchor,
-		Count: p.Count,
-		World: safeWorld(p.World), Dim: safeDim(p.Dim),
+		Anchor:   p.Anchor,
+		Count:    p.Count,
+		World:    safeWorld(p.World), Dim: safeDim(p.Dim),
 	}
 }
 
@@ -180,9 +183,19 @@ func FromAll(es []events.Event) []Event {
 	return out
 }
 
-// Useful reports whether the event is a real completion: idle roll-ups are
-// excluded so a hauler's polling never counts as throughput.
-func (e Event) Useful() bool { return e.Kind == KindTaskDone && !e.Idle }
+// Completions is how many finished tasks the event stands for.
+func (e Event) Completions() int {
+	switch e.Kind {
+	case KindTaskDone:
+		return 1
+	case KindTaskRollup:
+		return e.Count
+	}
+	return 0
+}
+
+// Useful reports whether the event is a completion.
+func (e Event) Useful() bool { return e.Completions() > 0 }
 
 func taskOf(e events.Event) string {
 	if e.TaskID == nil {

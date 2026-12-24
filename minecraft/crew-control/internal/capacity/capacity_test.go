@@ -17,10 +17,10 @@ var t0 = time.Date(2026, 10, 23, 6, 0, 0, 0, time.UTC)
 
 func near(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
 
-func batch(unit, tpl, kind string, n int, from time.Time, every, dur time.Duration, idle bool) []unitlog.Event {
+func batch(unit, tpl, kind string, n int, from time.Time, every, dur time.Duration) []unitlog.Event {
 	out := make([]unitlog.Event, n)
 	for i := range out {
-		out[i] = unitlog.Event{Unit: unit, Template: tpl, Kind: kind, At: from.Add(time.Duration(i) * every), Duration: dur, Idle: idle}
+		out[i] = unitlog.Event{Unit: unit, Template: tpl, Kind: kind, At: from.Add(time.Duration(i) * every), Duration: dur}
 	}
 	return out
 }
@@ -29,8 +29,8 @@ func TestLittlesLaw(t *testing.T) {
 	to := t0.Add(10 * time.Minute)
 	// 60 gathers in 10 min at 20 s each: lambda 6/min, W 20 s, L 2.
 	// 30 mines at 30 s: lambda 3/min, L 1.5. Two units did the work.
-	es := batch("a", "gather", unitlog.KindTaskDone, 60, t0, 10*time.Second, 20*time.Second, false)
-	es = append(es, batch("b", "mine", unitlog.KindTaskDone, 30, t0, 20*time.Second, 30*time.Second, false)...)
+	es := batch("a", "gather", unitlog.KindTaskDone, 60, t0, 10*time.Second, 20*time.Second)
+	es = append(es, batch("b", "mine", unitlog.KindTaskDone, 30, t0, 20*time.Second, 30*time.Second)...)
 	r := Compute(t0, to, es)
 	if r.WorkingUnits != 2 {
 		t.Fatalf("working = %d", r.WorkingUnits)
@@ -49,21 +49,25 @@ func TestLittlesLaw(t *testing.T) {
 
 func TestFailedWorkCountsButIsShownApart(t *testing.T) {
 	to := t0.Add(10 * time.Minute)
-	es := batch("a", "gather", unitlog.KindTaskDone, 10, t0, time.Minute, 10*time.Second, false)
-	es = append(es, batch("a", "gather", unitlog.KindTaskFailed, 10, t0.Add(30*time.Second), time.Minute, 30*time.Second, false)...)
+	es := batch("a", "gather", unitlog.KindTaskDone, 10, t0, time.Minute, 10*time.Second)
+	es = append(es, batch("a", "gather", unitlog.KindTaskFailed, 10, t0.Add(30*time.Second), time.Minute, 30*time.Second)...)
 	g := Compute(t0, to, es).Templates[0]
 	if g.Completed != 10 || g.Failed != 10 || !near(g.LambdaPerMin, 2) || !near(g.FailedTimeS, 300) || !near(g.MeanDurationS, 20) {
 		t.Fatalf("gather = %+v", g)
 	}
 }
 
-func TestIdleRollUpsAreReportedApart(t *testing.T) {
+func TestRollUpsCountAsCompletedTasks(t *testing.T) {
 	to := t0.Add(10 * time.Minute)
-	es := batch("h", "haul_idle", unitlog.KindTaskDone, 100, t0, time.Second, 5*time.Second, true)
-	es = append(es, batch("a", "gather", unitlog.KindTaskDone, 10, t0, time.Minute, 6*time.Second, false)...)
+	es := []unitlog.Event{{Unit: "h", Template: "haul", Kind: unitlog.KindTaskRollup, At: t0, Count: 240, Duration: 240 * time.Second}}
+	es = append(es, batch("a", "gather", unitlog.KindTaskDone, 10, t0, time.Minute, 6*time.Second)...)
 	r := Compute(t0, to, es)
-	if len(r.Templates) != 1 || r.WorkingUnits != 1 || len(r.Idle) != 1 || r.Idle[0].Count != 100 {
+	if r.WorkingUnits != 2 || len(r.Templates) != 2 {
 		t.Fatalf("report = %+v", r)
+	}
+	h := r.Templates[0]
+	if h.Template != "haul" || h.Completed != 240 || !near(h.LambdaPerMin, 24) || !near(h.MeanDurationS, 1) || !near(h.L, 0.4) {
+		t.Fatalf("haul = %+v", h)
 	}
 }
 
@@ -84,8 +88,8 @@ func TestNonStationary(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			es := batch("a", "gather", unitlog.KindTaskDone, c.first, t0, 10*time.Second, time.Second, false)
-			es = append(es, batch("a", "gather", unitlog.KindTaskDone, c.later, t0.Add(5*time.Minute), 10*time.Second, time.Second, false)...)
+			es := batch("a", "gather", unitlog.KindTaskDone, c.first, t0, 10*time.Second, time.Second)
+			es = append(es, batch("a", "gather", unitlog.KindTaskDone, c.later, t0.Add(5*time.Minute), 10*time.Second, time.Second)...)
 			r := Compute(t0, to, es)
 			if r.NonStationary != c.want {
 				t.Fatalf("flag = %v", r.NonStationary)
@@ -135,15 +139,15 @@ func TestAPI(t *testing.T) {
 
 func TestAUnitThatOnlyFailsIsWorking(t *testing.T) {
 	to := t0.Add(10 * time.Minute)
-	es := batch("a", "gather", unitlog.KindTaskDone, 10, t0, time.Minute, time.Minute, false)
-	es = append(es, batch("b", "gather", unitlog.KindTaskFailed, 10, t0, time.Minute, time.Minute, false)...)
+	es := batch("a", "gather", unitlog.KindTaskDone, 10, t0, time.Minute, time.Minute)
+	es = append(es, batch("b", "gather", unitlog.KindTaskFailed, 10, t0, time.Minute, time.Minute)...)
 	r := Compute(t0, to, es)
 	if r.WorkingUnits != 2 || !near(r.Utilization, 1) {
 		t.Fatalf("working %d utilization %v", r.WorkingUnits, r.Utilization)
 	}
 }
 
-func TestAPIReadsStoredIdleRollUps(t *testing.T) {
+func TestAPIReadsStoredRollUps(t *testing.T) {
 	m := events.NewMemory()
 	now := t0.Add(time.Hour)
 	c := events.NewCollapser()
@@ -165,7 +169,7 @@ func TestAPIReadsStoredIdleRollUps(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &r); err != nil || rec.Code != 200 {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
-	if len(r.Idle) != 1 || r.Idle[0] != (Idle{"haul", 3}) || len(r.Templates) != 0 {
+	if len(r.Templates) != 1 || r.Templates[0].Completed != 3 || r.WorkingUnits != 1 {
 		t.Fatalf("report = %+v", r)
 	}
 }

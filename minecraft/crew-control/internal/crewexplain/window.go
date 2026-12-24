@@ -41,9 +41,11 @@ type Event struct {
 	Cause      int64     `json:"cause_ref,omitempty"`
 	Template   string    `json:"template,omitempty"`
 	DurationMS int64     `json:"duration_ms,omitempty"`
-	Idle       bool      `json:"idle,omitempty"`
-	Anchor     string    `json:"anchor,omitempty"`
-	Task       string    `json:"task,omitempty"`
+	// Idle is ignored, and kept only so a version 1 file that has it still
+	// loads: unknown fields are refused.
+	Idle   bool   `json:"idle,omitempty"`
+	Anchor string `json:"anchor,omitempty"`
+	Task   string `json:"task,omitempty"`
 }
 
 // Window is one exported span of events.
@@ -168,6 +170,6 @@ func (e Event) unitlog() unitlog.Event {
 	return unitlog.Event{
 		ID: e.ID, Unit: e.Unit, At: e.At, Kind: e.Kind, Reason: e.Reason, Cause: e.Cause,
 		Template: e.Template, Task: e.Task, Duration: time.Duration(e.DurationMS) * time.Millisecond,
-		Idle: e.Idle, Anchor: e.Anchor,
+		Anchor: e.Anchor,
 	}
 }

@@ -113,7 +113,7 @@ func WorldDivergence(cfg Config, in Input) []Finding {
 			continue
 		}
 		k := key{w, e.Template}
-		done[k]++
+		done[k] += e.Completions()
 		evidence[k] = append(evidence[k], e.ID)
 		templates[e.Template] = true
 	}

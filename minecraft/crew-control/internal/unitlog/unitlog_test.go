@@ -23,7 +23,7 @@ func TestFromReadsPayloadAndIgnoresGarbage(t *testing.T) {
 	if g.Reason != "" || g.Duration != 0 {
 		t.Fatalf("garbage payload = %+v", g)
 	}
-	if (Event{Kind: KindTaskDone, Idle: true}).Useful() {
+	if (Event{Kind: KindTaskFailed}).Useful() {
 		t.Fatal("idle roll-up is not useful")
 	}
 }
@@ -52,7 +52,7 @@ func TestFromPrefersTheAnalyticColumns(t *testing.T) {
 	cause, ms := int64(7), 2500
 	e := From(events.Event{Kind: KindTaskFailed, ReasonCode: "missing_tool", CauseRef: &cause, DurationMS: &ms,
 		Outcome: events.OutcomeNoop, Payload: []byte(`{"text":"x","task":"not-a-uuid","reason_code":"no_path","cause_ref":1}`)})
-	if e.Reason != "missing_tool" || e.Cause != 7 || e.Duration != 2500*time.Millisecond || !e.Idle || e.Task != "not-a-uuid" {
+	if e.Reason != "missing_tool" || e.Cause != 7 || e.Duration != 2500*time.Millisecond || e.Task != "not-a-uuid" {
 		t.Fatalf("event = %+v", e)
 	}
 }
@@ -71,5 +71,13 @@ func TestWorldAndDimensionComeFromTheClosedListsOnly(t *testing.T) {
 		if e.World != c.world || e.Dim != c.dim {
 			t.Errorf("%s: world %q dim %q, want %q %q", c.payload, e.World, e.Dim, c.world, c.dim)
 		}
+	}
+}
+
+// Rows written while short hauls were counted as idle are still completions.
+func TestStoredIdleRollUpsAreCompletions(t *testing.T) {
+	e := From(events.Event{Kind: events.KindIdleRollup, Outcome: events.OutcomeNoop, Payload: []byte(`{"template":"haul","count":40}`)})
+	if e.Kind != KindTaskRollup || e.Completions() != 40 {
+		t.Fatalf("%+v", e)
 	}
 }

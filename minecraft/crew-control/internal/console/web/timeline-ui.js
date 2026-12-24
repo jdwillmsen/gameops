@@ -14,7 +14,7 @@ const GUTTER = 96;
 const LANE = 24;
 const AXIS = 22;
 const PRESETS = [['1h', 3600000], ['6h', 21600000], ['24h', 86400000], ['7d', 604800000]];
-const OUTCOME_WORD = { done: 'done', failed: 'failed', cancelled: 'cancelled', ended: 'ended, outcome unknown', running: 'running', idle: 'idle polls' };
+const OUTCOME_WORD = { done: 'done', failed: 'failed', cancelled: 'cancelled', ended: 'ended, outcome unknown', running: 'running' };
 
 // Each outcome has a stroke or fill treatment as well as a word, so none of
 // them leans on colour: failure is solid red edge plus an X, cancelled and
@@ -239,13 +239,12 @@ export function initTimeline(host) {
       for (const r of bars) {
         const x0 = Math.max(GUTTER, x(r.start));
         const x1 = Math.min(GUTTER + plot, x(r.end));
-        const thin = r.outcome === 'idle';
-        const color = thin ? 'var(--muted)' : colorFor(r.template, seen);
-        if (!thin) used.add(r.template);
+        const color = colorFor(r.template, seen);
+        used.add(r.template);
         const dashed = r.outcome === 'cancelled' || r.outcome === 'ended';
         const rect = svg('rect', {
-          class: `tl-bar-${r.outcome}`, x: x0, y: thin ? y + 9 : y + 4, width: Math.max(1, x1 - x0), height: thin ? 6 : LANE - 8, rx: 2,
-          fill: dashed ? 'none' : color, 'fill-opacity': thin ? 0.55 : 1,
+          class: `tl-bar-${r.outcome}`, x: x0, y: y + 4, width: Math.max(1, x1 - x0), height: LANE - 8, rx: 2,
+          fill: dashed ? 'none' : color, 'fill-opacity': r.rolled ? 0.7 : 1,
           stroke: r.outcome === 'failed' ? 'var(--crit)' : color, 'stroke-width': dashed || r.outcome === 'failed' ? 1.6 : 0,
           'data-i': add('bar', r),
         });
@@ -329,7 +328,7 @@ export function initTimeline(host) {
     if (d.kind === 'mark') return `${it.unit} · ${MARK_WORD[it.kind]} · ${clock(it.t, true)}`;
     if (d.kind === 'span') return `${it.unit} · ${it.kind} · ${clock(it.start, true)} for ${duration(it.end - it.start)}`;
     const word = OUTCOME_WORD[it.outcome] || it.outcome;
-    const count = it.count ? ` · ${it.count} polls` : '';
+    const count = it.count ? ` · ${it.count} short tasks` : '';
     return `${it.unit} · ${it.template || 'task'} · ${word} · ${clock(it.start, true)}${it.outcome === 'running' ? '' : ` for ${duration(it.end - it.start)}`}${count}`;
   }
 

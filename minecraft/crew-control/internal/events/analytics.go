@@ -9,8 +9,8 @@ import (
 // cause the data cannot support.
 const CauseWindow = 30 * time.Minute
 
-// Outcomes of a task row. A noop is a poll that found nothing to do; it is
-// stored only as a roll-up, never one row per poll.
+// Outcomes of a task row. Nothing writes noop any more; it stays valid for the
+// KindIdleRollup rows that are still stored.
 const (
 	OutcomeOK     = "ok"
 	OutcomeNoop   = "noop"
@@ -27,16 +27,12 @@ var causeKinds = map[string]bool{"kit_failed": true, "session_error": true, "die
 const ReasonTextMax = 120
 
 // Outcome is how a finished-task event ended, empty for events that are not
-// the end of a task. It uses the same idle rule as the roll-up, so an
-// outcome of noop and a collapsed poll are one definition.
-func Outcome(kind, template string, took time.Duration) string {
+// the end of a task.
+func Outcome(kind string) string {
 	switch kind {
 	case "task_failed":
 		return OutcomeFailed
 	case "task_done":
-		if IsIdlePoll(kind, template, took) {
-			return OutcomeNoop
-		}
 		return OutcomeOK
 	}
 	return ""
@@ -52,7 +48,7 @@ func Enrich(e *Event, h Hint) {
 	if e.ReasonCode != "" && !KnownReasonCode(e.ReasonCode) {
 		e.ReasonCode = "other"
 	}
-	e.Outcome = Outcome(e.Kind, h.Template, h.Took)
+	e.Outcome = Outcome(e.Kind)
 	if h.Took > 0 {
 		ms := int(h.Took.Milliseconds())
 		e.DurationMS = &ms
