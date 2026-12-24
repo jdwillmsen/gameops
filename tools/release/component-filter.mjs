@@ -21,8 +21,20 @@ function componentCommits(context) {
   return { ...context, commits: context.commits.filter((c) => kept.has(c.hash)) };
 }
 
+// GitHub rejects a release body over 125000 characters, and it does so after
+// the tag and image are already published. A component's first release lists
+// its whole history, which can pass that.
+const NOTES_LIMIT = 120000;
+const OMITTED = '\n\n_Older entries left out to fit a GitHub release; the git history has them all._\n';
+
+export function capNotes(text) {
+  if (text.length <= NOTES_LIMIT) return text;
+  const room = NOTES_LIMIT - OMITTED.length;
+  return text.slice(0, text.lastIndexOf('\n', room)) + OMITTED;
+}
+
 export const analyzeCommits = (config, context) =>
   analyzer.analyzeCommits(config, componentCommits(context));
 
-export const generateNotes = (config, context) =>
-  notes.generateNotes(config, componentCommits(context));
+export const generateNotes = async (config, context) =>
+  capNotes(await notes.generateNotes(config, componentCommits(context)));

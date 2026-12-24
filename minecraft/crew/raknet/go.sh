@@ -12,9 +12,18 @@ cp "$root/go.mod" "$work/pinned.mod"
 cp "$root/go.sum" "$work/pinned.sum"
 
 cd "$root"
-while read -r pin; do
-  go mod edit -require="$pin" "$work/pinned.mod"
+# A last line with no newline still counts; losing one must not lose its pin.
+pins=()
+while read -r pin || [[ -n "$pin" ]]; do
+  [[ -n "$pin" ]] && pins+=("$pin")
 done <"$here/pins"
+if [[ " ${pins[*]-} " != *" github.com/sandertv/gophertunnel@"* ]]; then
+  echo "go.sh: $here/pins does not pin github.com/sandertv/gophertunnel" >&2
+  exit 1
+fi
+for pin in "${pins[@]}"; do
+  go mod edit -require="$pin" "$work/pinned.mod"
+done
 
 # -mod=mod lets go add the older versions' checksums to the copy; the checksum
 # database still verifies them.
@@ -22,12 +31,20 @@ export GOFLAGS="${GOFLAGS:-} -mod=mod -modfile=$work/pinned.mod"
 
 # Another dependency that needs a newer version would silently win over the
 # pin, and the build would then speak the wrong protocol.
-while read -r pin; do
+for pin in "${pins[@]}"; do
   got="$(go list -m -f '{{.Version}}' "${pin%@*}")"
   if [[ "$got" != "${pin#*@}" ]]; then
     echo "go.sh: ${pin%@*} resolved to $got, not the pinned ${pin#*@}" >&2
     exit 1
   fi
-done <"$here/pins"
+done
+
+# The image exists to speak this protocol, whatever version number carries it.
+protocol=2225
+dir="$(go list -f '{{.Dir}}' github.com/sandertv/gophertunnel/minecraft/protocol)"
+if ! grep -qE "CurrentProtocol[[:space:]]*=[[:space:]]*$protocol\b" "$dir/info.go"; then
+  echo "go.sh: gophertunnel in $dir does not speak protocol $protocol" >&2
+  exit 1
+fi
 
 go "$@"
