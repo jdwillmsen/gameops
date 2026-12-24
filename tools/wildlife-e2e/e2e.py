@@ -81,12 +81,15 @@ def main():
     atexit.register(cleanup)
     print(f"evidence: {ev.dir}", flush=True)
 
-    ev.event("harness", "build_crew")
-    crew = os.path.join(work, "crew")
-    r = subprocess.run(["go", "build", "-o", crew, "./minecraft/crew/cmd/crew"], cwd=repo, capture_output=True, text=True)
-    if r.returncode != 0:
-        print(r.stderr, file=sys.stderr)
-        return 3
+    crew = os.environ.get("WILDLIFE_E2E_CREW_BIN")
+    if not crew:
+        ev.event("harness", "build_crew")
+        crew = os.path.join(work, "crew")
+        r = subprocess.run(["go", "build", "-o", crew, "./minecraft/crew/cmd/crew"], cwd=repo,
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            print(r.stderr, file=sys.stderr)
+            return 3
     ev.event("harness", "preview_up", version=args.version)
     preview.up()
     ports = (int(os.environ.get("WILDLIFE_E2E_BOT_PORT", "18111")),)
