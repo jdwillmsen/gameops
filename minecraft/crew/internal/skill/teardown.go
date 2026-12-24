@@ -257,7 +257,9 @@ func (t *Teardown) helperFor(a Actuator, pos protocol.BlockPos, pose act.Pose) *
 			if dx == 0 && dz == 0 {
 				continue
 			}
-			for y := pos.Y() - standBelow - 1; y >= pos.Y()-pillarMax-2; y-- {
+			// From just high enough to be a pillar of one: ground a little further
+			// down is still too far to break from.
+			for y := pos.Y() - 3; y >= pos.Y()-pillarMax-2; y-- {
 				base := protocol.BlockPos{pos.X() + dx, y, pos.Z() + dz}
 				if !path.Standable(t.world, base) {
 					continue
