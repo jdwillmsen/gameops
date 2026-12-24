@@ -183,6 +183,9 @@ type Poller struct {
 
 	mu       sync.Mutex
 	statuses []Status
+	// shared is the copy of statuses every reader of one poll is handed;
+	// nil once a poll has moved them on.
+	shared   []Status
 	failures []int
 	subs     map[chan []Status]struct{}
 	streams  int
@@ -336,6 +339,7 @@ func (p *Poller) tick(ctx context.Context) {
 		}
 		p.statuses[i] = next
 	}
+	p.shared = nil
 	if changed {
 		p.publishLocked()
 	}
@@ -392,7 +396,8 @@ func (p *Poller) fetch(ctx context.Context, u roster.Unit) (stateResponse, error
 	return out, err
 }
 
-// Snapshot returns the statuses in roster order.
+// Snapshot returns the statuses in roster order. Callers share one slice and
+// must not write to its elements.
 func (p *Poller) Snapshot() []Status {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -414,7 +419,12 @@ func (p *Poller) Live(id string) (Live, bool) {
 }
 
 func (p *Poller) snapshotLocked() []Status {
-	return append([]Status(nil), p.statuses...)
+	if p.shared == nil {
+		copied := append([]Status(nil), p.statuses...)
+		// Capped, so a caller's append copies instead of writing into it.
+		p.shared = copied[:len(copied):len(copied)]
+	}
+	return p.shared
 }
 
 // Subscribe delivers a snapshot whenever something shown changed. The buffer
