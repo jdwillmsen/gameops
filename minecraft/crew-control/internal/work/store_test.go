@@ -56,6 +56,25 @@ func TestPostgresStore(t *testing.T) {
 // age makes a delivered item d older and returns the now to hand Next.
 func suite(t *testing.T, mk func(*testing.T) Store, age func(*testing.T, Store, uuid.UUID, time.Duration) time.Time) {
 	cases := map[string]func(*testing.T, Store){
+		"run time is from running to done, and unknown without both": func(t *testing.T, s Store) {
+			ran := must(t, s, "crew-61", KindTask, tpl)
+			straight := must(t, s, "crew-61", KindTask, tpl)
+			for _, st := range []string{Running, Running, Done} {
+				if _, err := s.Apply(ctx, "crew-61", ran.ID, st, 0, ""); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := s.Apply(ctx, "crew-61", straight.ID, Done, 100, ""); err != nil {
+				t.Fatal(err)
+			}
+			got, err := s.(Timed).RunTimes(ctx, []uuid.UUID{ran.ID, straight.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d, ok := got[ran.ID]; !ok || d < 0 || len(got) != 1 {
+				t.Fatalf("run times = %v", got)
+			}
+		},
 		"commands before tasks, FIFO within a kind": func(t *testing.T, s Store) {
 			t1 := must(t, s, "crew-01", KindTask, tpl)
 			t2 := must(t, s, "crew-01", KindTask, tpl)

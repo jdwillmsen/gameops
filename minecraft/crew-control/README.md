@@ -1216,5 +1216,9 @@ known ones, so a high share makes the view unreliable.
 `jobs.CriticalPath(steps)` returns the longest chain by duration over
 `depends_on`, each step's slack, and flags steps with no known duration (never
 critical). A cycle or unknown dependency is an error; equal chains go to the
-smaller step key. Steps do not store durations yet, so the job API does not
-return `critical` or `slack_s`.
+smaller step key. The job
+routes and the job stream give each step `critical` and `slack_s`. A step's
+duration is its latest work item's, from the unit's first report of running to
+its report of done, read from the queue's event trail. A step that is not done,
+never reported running, or whose work has been pruned has `slack_s` null and is
+never critical.
