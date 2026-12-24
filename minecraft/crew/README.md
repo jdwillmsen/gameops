@@ -1483,11 +1483,11 @@ through the fields and prints one line per case as it finishes, then a summary:
 
 ```
 drops-ledge-1 crew-07 pass done,server_pos=-283.5,64.0,-487.5 41
-summary pass=1 fail=0 units=1 seconds=44
+summary pass=1 fail=0 skip=0 units=1 seconds=44
 ```
 
-It exits 0 only when every selected case passed, 1 otherwise and 2 for bad
-arguments. The cases cover goto onto each ledge, across each trench and up
+It exits 0 only when every selected case passed, 1 when one failed, 3 when some
+were skipped (not run) and 2 for bad arguments. The cases cover goto onto each ledge, across each trench and up
 each jump step, into the shapes cell and onto pads 1, 7 and 13, plus a
 cobblestone gather in the quarry, an oak gather in the grove and a haul between
 two storage chests. In the tree field they fell fixed oaks 1, 2 and 3 (each

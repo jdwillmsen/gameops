@@ -113,4 +113,57 @@ grep -q 'crew-02 stands outside the lab square' <<<"$out" || fail "a unit outsid
 grep -q '^pad-13 crew-03 ' <<<"$out" || fail "the case did not move to the other unit: $out"
 grep -q 'crew-01' <<<"$out" && fail "a warrior was used: $out"
 
+# One unit, standing by pad 13, and a server stand-in that answers only while
+# its port-forward is alive. $MODE says what becomes of the task.
+cat >"$stub/kubectl" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  *"get secret"*) printf dG9r ;;
+  *"get pods -o name"*) echo pod/x-crew-lab-prd-minecraft-bedrock-0 ;;
+  *"get pod "*) echo server ;;
+  *"get deploy"*) echo '{"items":[{"metadata":{"name":"crew-97"},"spec":{"template":{"spec":{"containers":[{"env":[{"name":"MC_USERNAME","value":"U97"}]}]}}}}]}' ;;
+  *port-forward*) echo $$ >"$STUB/forward"; exec sleep 60 ;;
+  *send-command*) echo "$*" >>"$STUB/console" ;;
+  *logs*) printf 'Target data: [\n{"position":{"x":-277,"y":65.62,"z":-437}}\n]\n' ;;
+esac
+STUB
+cat >"$stub/curl" <<'STUB'
+#!/usr/bin/env bash
+[[ $* == *@-* ]] && cat >/dev/null
+case "$*" in
+  *healthz*) printf 200 ;;
+  */cancel*) kill -0 "$(<"$STUB/forward")" 2>/dev/null && echo >"$STUB/cancelled" ;;
+  *" -d "*) [[ $MODE == refused ]] && exit 22; echo >"$STUB/submitted"; echo '{"id":"t1"}' ;;
+  *) [[ -e $STUB/submitted ]] || { echo '[]'; exit; }
+    case $MODE in
+      notool) echo '[{"id":"t1","state":"failed","reason":"no axe in inventory","updated":"2000-01-01T00:00:00Z"}]' ;;
+      *) echo '[{"id":"t1","state":"running","updated":"2000-01-01T00:00:00Z"}]' ;;
+    esac ;;
+esac
+STUB
+run() { rm -f "$stub"/{forward,console,cancelled,submitted}; code=0; out=$(MODE=$1 STUB=$stub PATH="$stub:$PATH" "$script" k8s:x "$2" 5 2>&1) || code=$?; }
+
+run refused pad-13
+grep -q '^pad-13 crew-97 fail submit_rejected' <<<"$out" || fail "refused submit: $out"
+grep -q ' tp ' "$stub/console" && fail "a unit that refused the task was teleported"
+
+run notool pad-13
+grep -q '^pad-13 crew-97 skip no_axe_in_inventory' <<<"$out" || fail "a missing tool is not a skip: $out"
+grep -q '^summary pass=0 fail=0 skip=1 ' <<<"$out" || fail "skip not counted apart: $out"
+((code == 3)) || fail "a run with only skips exits $code, want 3"
+
+run running gate-door
+grep -q '^gate-door crew-97 skip outside_the_lab_square' <<<"$out" || fail "a case outside the square was run: $out"
+
+for signal in TERM INT; do
+  rm -f "$stub"/{forward,console,cancelled,submitted}
+  MODE=running STUB=$stub PATH="$stub:$PATH" setsid "$script" k8s:x pad-13 30 >/dev/null 2>&1 &
+  run_pid=$!
+  for _ in $(seq 100); do [[ -e $stub/submitted ]] && break; sleep 0.2; done
+  sleep 0.5
+  if [[ $signal == INT ]]; then kill -INT -- "-$run_pid"; else kill -TERM "$run_pid"; fi
+  wait "$run_pid" 2>/dev/null || true
+  [[ -e $stub/cancelled ]] || fail "SIG$signal left the task running"
+done
+
 echo ok
