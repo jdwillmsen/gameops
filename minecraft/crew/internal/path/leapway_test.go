@@ -123,6 +123,44 @@ func TestOnePlanSharesOneSearchForWaysBack(t *testing.T) {
 	}
 }
 
+// A knock can drop the unit beside the gap as well as into it.
+func TestNoLeapBesideWhereAKnockWouldHurt(t *testing.T) {
+	from, to := protocol.BlockPos{10, 4, 9}, protocol.BlockPos{10, 4, 11}
+	for name, spoil := range map[string]func(world){
+		"lava":        func(w world) { w.box("lava", 9, 1, 10, 9, 1, 10) },
+		"a deep hole": func(w world) { w.box("air", 9, 0, 10, 9, 0, 10) },
+	} {
+		w := trench()
+		w.box("stone", 16, 1, 10, 16, 1, 10)
+		w.box("stone", 17, 1, 10, 17, 2, 10)
+		if plan, err := Find(w, from, to, 0); err != nil || len(plan) != 1 {
+			t.Fatalf("open trench beside: plan %v, err %v", plan, err)
+		}
+		spoil(w)
+		if plan, err := Find(w, from, to, 0); err == nil && len(plan) == 1 {
+			t.Errorf("%s beside the gap: planned %v", name, plan)
+		}
+	}
+}
+
+// What the budget cut off is not remembered as having no way back.
+func TestASearchOutOfBudgetRemembersNothing(t *testing.T) {
+	w := trench()
+	w.box("stone", 16, 1, 10, 16, 1, 10)
+	w.box("stone", 17, 1, 10, 17, 2, 10)
+	v := newView(w)
+	from := protocol.BlockPos{10, 4, 9}
+	at := &node{pos: from, y: 4, x: centre(from.X()), z: centre(from.Z())}
+	v.searched = wayBudget - 1
+	if got := leaps(v, at); len(got) != 0 || len(v.ways) != 0 {
+		t.Errorf("one cell of budget left: leaps %v, remembered %v", got, v.ways)
+	}
+	v.searched = 0
+	if len(leaps(v, at)) != 1 {
+		t.Error("no leap with the budget restored")
+	}
+}
+
 func BenchmarkStepCourse(b *testing.B) {
 	w := stepCourse()
 	for k := int32(0); k < 6; k++ {

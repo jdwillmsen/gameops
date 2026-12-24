@@ -83,14 +83,17 @@ func (v *view) candidates(at *node) []leap {
 		if !clear {
 			continue
 		}
-		// A jump that falls short drops into the gap, and one that carries
-		// too far goes on past the ledge.
+		// A jump that falls short drops into the gap, one that carries too far
+		// goes on past the ledge, and a knock sideways drops it beside the gap.
 		l := leap{move: move{to, y, leapCost}}
 		safe := true
 		for _, miss := range [...]struct {
 			x, z int32
 			y    float32
-		}{{gx, gz, at.y}, {lx + d[0], lz + d[1], y}} {
+		}{
+			{gx, gz, at.y}, {lx + d[0], lz + d[1], y},
+			{gx + d[1], gz + d[0], at.y}, {gx - d[1], gz - d[0], at.y},
+		} {
 			floor, falls, ok := v.missFloor(miss.x, miss.z, miss.y)
 			safe = safe && ok
 			if falls {
@@ -174,8 +177,8 @@ func (q *wayQueue) Pop() any {
 
 // recoverable reports whether every floor a miss of l can land on leads back to
 // where it was taken or to the ledge it is bound for, walking or by leaps whose
-// own misses do too. A miss is looked for in the gap and past the ledge, where
-// a jump that falls short or overshoots comes down; one knocked off to a side
+// own misses do too. A miss is looked for in the gap, past the ledge and one
+// cell to each side of the gap; a knock that carries the unit further than that
 // is not allowed for.
 func (v *view) recoverable(from protocol.BlockPos, l leap) bool {
 	if len(l.misses) == 0 {
@@ -184,6 +187,9 @@ func (v *view) recoverable(from protocol.BlockPos, l leap) bool {
 	key := [2]protocol.BlockPos{from, l.move.pos}
 	if known, done := v.ways[key]; done {
 		return known
+	}
+	if v.searched >= wayBudget {
+		return false
 	}
 	cells := map[protocol.BlockPos]*wayCell{}
 	seen := map[protocol.BlockPos]bool{from: true, l.move.pos: true}
@@ -200,6 +206,7 @@ func (v *view) recoverable(from protocol.BlockPos, l leap) bool {
 		add(c)
 	}
 	found := false
+	check := 32
 	for i := 0; i < backSearch && v.searched < wayBudget && todo.Len() > 0 && !found; i++ {
 		v.searched++
 		c := heap.Pop(todo).(wayEntry).pos
@@ -218,10 +225,16 @@ func (v *view) recoverable(from protocol.BlockPos, l leap) bool {
 			}
 			cells[c] = cell
 		}
-		// Checked as the search widens, so a short way back costs little.
-		if (i+1)%32 == 0 || todo.Len() == 0 || i+1 == backSearch || v.searched == wayBudget {
+		// Checked as the search widens, so a short way back costs little, and
+		// at doubling sizes, as each check walks all that has been found.
+		if i+1 == check || todo.Len() == 0 || i+1 == backSearch || v.searched == wayBudget {
 			found = leadBack(cells, l.misses, from, l.move.pos)
+			check *= 2
 		}
+	}
+	// A search the budget cut off has learnt nothing about this leap.
+	if !found && v.searched >= wayBudget && todo.Len() > 0 {
+		return false
 	}
 	if v.ways == nil {
 		v.ways = map[[2]protocol.BlockPos]bool{}
@@ -235,51 +248,109 @@ func (v *view) recoverable(from protocol.BlockPos, l leap) bool {
 // its takeoff, to try again, or to from or to, by walks and by leaps already
 // counted: so no two leaps ever vouch for each other.
 func leadBack(cells map[protocol.BlockPos]*wayCell, floors []protocol.BlockPos, from, to protocol.BlockPos) bool {
+	// Cells are numbered, as the graph is walked far too often to hash each
+	// step of the way.
+	ids := make(map[protocol.BlockPos]int32, 2*len(cells))
 	// into is each move counted so far, by where it arrives.
-	into := map[protocol.BlockPos][]protocol.BlockPos{}
+	var into [][]int32
+	id := func(c protocol.BlockPos) int32 {
+		n, ok := ids[c]
+		if !ok {
+			n = int32(len(into))
+			ids[c], into = n, append(into, nil)
+		}
+		return n
+	}
 	type jump struct {
-		from protocol.BlockPos
-		leap leap
+		from, to int32
+		misses   []int32
 	}
 	var waiting []jump
+	goals := [2]int32{id(from), id(to)}
 	for c, cell := range cells {
+		at := id(c)
 		for _, next := range cell.walks {
-			into[next] = append(into[next], c)
+			n := id(next)
+			into[n] = append(into[n], at)
 		}
 		for _, l := range cell.leaps {
-			waiting = append(waiting, jump{c, l})
+			j := jump{from: at, to: id(l.move.pos)}
+			for _, miss := range l.misses {
+				j.misses = append(j.misses, id(miss))
+			}
+			waiting = append(waiting, j)
 		}
 	}
-	allReach := func(floors []protocol.BlockPos, goals ...protocol.BlockPos) bool {
-		reach := map[protocol.BlockPos]bool{}
-		for _, g := range goals {
-			reach[g] = true
+	targets := make([]int32, len(floors))
+	for i, c := range floors {
+		targets[i] = id(c)
+	}
+
+	// home holds the cells that reach from or to, and near, stamped with the
+	// walk that found them, those that reach one takeoff.
+	home := make([]bool, len(into))
+	near := make([]int, len(into))
+	var queue []int32
+	bringHome := func(c int32) {
+		if home[c] {
+			return
 		}
-		for i := 0; i < len(goals); i++ {
-			for _, c := range into[goals[i]] {
-				if !reach[c] {
-					reach[c] = true
-					goals = append(goals, c)
+		home[c] = true
+		for queue = append(queue[:0], c); len(queue) > 0; {
+			c, queue = queue[len(queue)-1], queue[:len(queue)-1]
+			for _, n := range into[c] {
+				if !home[n] {
+					home[n] = true
+					queue = append(queue, n)
 				}
 			}
 		}
+	}
+	allHome := func(floors []int32) bool {
 		for _, c := range floors {
-			if !reach[c] {
+			if !home[c] {
 				return false
 			}
 		}
 		return true
 	}
-	for {
-		if allReach(floors, from, to) {
+	walk := 0
+	allBack := func(floors []int32, takeoff int32) bool {
+		if allHome(floors) {
 			return true
 		}
+		walk++
+		near[takeoff] = walk
+		for queue = append(queue[:0], takeoff); len(queue) > 0; {
+			c := queue[len(queue)-1]
+			queue = queue[:len(queue)-1]
+			for _, n := range into[c] {
+				if near[n] != walk {
+					near[n] = walk
+					queue = append(queue, n)
+				}
+			}
+		}
+		for _, c := range floors {
+			if !home[c] && near[c] != walk {
+				return false
+			}
+		}
+		return true
+	}
+	for _, g := range goals {
+		bringHome(g)
+	}
+	for !allHome(targets) {
 		left := waiting[:0]
 		for _, j := range waiting {
-			if allReach(j.leap.misses, j.from, from, to) {
-				into[j.leap.move.pos] = append(into[j.leap.move.pos], j.from)
-			} else {
+			if !allBack(j.misses, j.from) {
 				left = append(left, j)
+				continue
+			}
+			into[j.to] = append(into[j.to], j.from)
+			if home[j.to] {
+				bringHome(j.from)
 			}
 		}
 		if len(left) == len(waiting) {
@@ -287,6 +358,7 @@ func leadBack(cells map[protocol.BlockPos]*wayCell, floors []protocol.BlockPos, 
 		}
 		waiting = left
 	}
+	return true
 }
 
 // under is the cell whose footing holds the unit at n: its own, or for one
