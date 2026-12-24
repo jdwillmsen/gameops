@@ -1559,10 +1559,10 @@ warns whenever a palette contains a repeater.
 A unit can place every cell of `starter_hut`, `wall_gate` and `farm_plot`
 (the plot is fenced dirt: tilling and planting are not builds).
 
-`lab/courses.sh <lab> gallery` stamps them all north of the courses field,
-x -294..-159, z -700..-565, one numbered pad each in name order.
-`lab/redstone-check.sh <lab>` then drives each redstone circuit and exits
-non-zero when one fails. Run it against a freshly built gallery: a check leaves
+`lab/courses.sh <lab> gallery` stamps them all east of both arenas,
+x 304..439, z -860..-725, one numbered pad each in name order; only the crew
+lab takes it. `lab/redstone-check.sh <lab>` (the crew lab or proving grounds)
+then drives each redstone circuit and exits non-zero when one fails. Run it against a freshly built gallery: a check leaves
 items in the chests. `stock` in a blueprint is what a circuit holds from the
 start, and `items` in a check is what the check feeds it.
 

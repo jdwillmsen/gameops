@@ -65,4 +65,11 @@ if run '[2026-11-27 08:15:01:000 ERROR] Cannot place blocks outside of the selec
 fi
 grep -Fx 'courses.sh: built grounds (2 commands, 1 errors)' "$work/own.out"
 
+# A column that never loaded leaves a hole in the field.
+if run '[2026-11-27 08:15:01:000 ERROR] Cannot place blocks outside of the world' '' >"$work/unloaded.out"; then
+  echo 'an unloaded column passed the build' >&2
+  exit 1
+fi
+grep -Fx 'courses.sh: built grounds (2 commands, 1 errors)' "$work/unloaded.out"
+
 echo 'PASS: courses build error count'

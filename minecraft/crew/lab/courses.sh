@@ -7,8 +7,8 @@
 #   works    rails, boats, arena, gates, climbing, bridges north of the
 #            grounds (x 150..293, z -700..-557)
 #   signs    name-tag labels at spawn, the hub's gates and the fields
-#   gallery  every blueprint on a numbered pad north of the courses
-#            (x -294..-159, z -700..-565)
+#   gallery  every blueprint on a numbered pad east of the arenas
+#            (x 304..439, z -860..-725), crew lab only
 #
 # usage: courses.sh [--confirm-overwrite] [--plan <file>] <lab> grounds|courses|trees|works|signs|gallery|blueprint <args...>
 #   <lab> is the compose service of the local lab, or k8s:<namespace>/<pod>
@@ -50,6 +50,13 @@ field=${2:?$usage}
 shift 2
 generator_args=("$field" "$@")
 here=$(cd "$(dirname "$0")" && pwd)
+
+# The gallery clears its box from the floor up and only the crew lab keeps that
+# ground free for it.
+if [[ $field == gallery && $lab != lab && $lab != k8s:jdwillmsen-prd/jdwillmsen-crew-lab-prd-minecraft-bedrock-0 ]]; then
+  echo "courses.sh: the gallery is only built on the crew lab, not on $lab" >&2
+  exit 2
+fi
 
 if [[ $lab == k8s:*/* ]]; then
   if ! $confirm; then
@@ -99,21 +106,30 @@ trap 'cleanup_areas; rm -f "$plan"' EXIT
 # A loaded column answers testforblock with its coordinates; an unloaded one
 # says "outside of the world".
 for a in "${areas[@]}"; do
-  read -r x0 z0 _ _ <<<"$a"
-  for try in $(seq 1 60); do
-    cmd testforblock "$x0" 319 "$z0" air
-    sleep 2
-    if logged "at $x0,319,$z0"; then break; fi
-    if ((try == 60)); then
-      echo "courses.sh: chunks at $x0,$z0 never loaded" >&2
-      exit 1
-    fi
+  read -r x0 z0 x1 z1 <<<"$a"
+  # An area loads a few chunks at a time, so one corner says little about the
+  # rest of it.
+  for corner in "$x0 $z0" "$x1 $z0" "$x0 $z1" "$x1 $z1"; do
+    read -r x z <<<"$corner"
+    for try in $(seq 1 60); do
+      cmd testforblock "$x" 319 "$z" air
+      sleep 2
+      if logged "at $x,319,$z"; then break; fi
+      if ((try == 60)); then
+        echo "courses.sh: chunks at $x,$z never loaded" >&2
+        exit 1
+      fi
+    done
   done
 done
 
 # Entities load after their chunk's blocks; without this pause the pens'
 # kill-before-summon misses the old animals and every rebuild adds more.
 sleep 15
+
+# The probes' own unloaded replies are behind us: from here on "outside of the
+# world" means part of the plan was not built.
+started=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)
 
 read -r mx mz _ _ <<<"${areas[0]}"
 marker="testforblock $mx 318 $mz air"
@@ -135,7 +151,7 @@ until logged "at $mx,318,$mz"; do
 done
 
 # Not failures: "0 blocks filled" (an air-on-air fill), "No targets matched"
-# (a first build has no animals to kill), the probes' unloaded columns, and a
+# (a first build has no animals to kill), and a
 # natural tree that grew too big for its spot (the game picks each tree's
 # size at random, so now and then one does not fit).
 # Only replies to this build count: lines up to its end marker, and only
@@ -147,6 +163,6 @@ done
 errors=$(server_logs "$started" |
   awk -v end="at $mx,318,$mz." '!done { print } index($0, end) { done = 1 }' |
   grep -a 'ERROR\] [^[]' |
-  grep -cv -e '] 0 blocks filled' -e 'outside of the world' -e 'already exists' -e 'No targets matched selector' -e 'Feature could not be placed' || true)
+  grep -cv -e '] 0 blocks filled' -e 'already exists' -e 'No targets matched selector' -e 'Feature could not be placed' || true)
 echo "courses.sh: built $field ($lines commands, $errors errors)"
 ((errors == 0))

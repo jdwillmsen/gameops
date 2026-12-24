@@ -12,11 +12,11 @@ import (
 )
 
 // The gallery shows every embedded blueprint on its own numbered pad, north
-// of the courses field. Pads are filled west to east, then north to south, in
+// of the flat square's north end, east of both arenas. Pads are filled west to east, then north to south, in
 // name order.
 const (
-	galleryX    = -294
-	galleryZ    = -700
+	galleryX    = 304
+	galleryZ    = -860
 	galleryPad  = 24
 	galleryRoad = 4
 	galleryCols = 5
@@ -95,7 +95,8 @@ func buildGallery(b *builder) {
 }
 
 // printGalleryChecks writes what lab/redstone-check.sh runs against a built
-// gallery. Each check is a "check <name>" line followed by its commands:
+// gallery: the "area" to keep loaded, the "require" probes that must hold
+// before anything is written, then the checks. Each check is a "check <name>" line followed by its commands:
 // "expect" must fail before "load" and "set" and succeed after them, and
 // "reset" puts the pad's circuit back.
 func printGalleryChecks(out io.Writer) error {
@@ -103,7 +104,16 @@ func printGalleryChecks(out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	for _, a := range galleryAreas() {
+		fmt.Fprintf(out, "area %d %d %d %d\n", a.x0, a.z0, a.x1, a.z1)
+	}
+	// Floor that only a built gallery has, so the checks are never run over
+	// bare ground or somebody else's build.
+	fmt.Fprintf(out, "require testforblock %d %d %d grass_path\n", galleryX+galleryPad, ground, galleryZ)
 	for _, p := range plots {
+		if len(p.bp.Checks) > 0 {
+			fmt.Fprintf(out, "require testforblock %d %d %d smooth_stone\n", p.x, ground, p.z)
+		}
 		n := 0
 		at := func(q blueprint.Position) (int, int, int) { return p.ox + q.X, ground + q.Y + 1, p.oz + q.Z }
 		for _, c := range p.bp.Checks {
