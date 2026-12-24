@@ -308,6 +308,18 @@ func (m *Memory) Open(_ context.Context, unit string) ([]Item, error) {
 	return out, nil
 }
 
+func (m *Memory) OpenUnits(context.Context) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []string
+	for _, it := range m.items {
+		if !terminal(it.State) && !slices.Contains(out, it.Unit) {
+			out = append(out, it.Unit)
+		}
+	}
+	return out, nil
+}
+
 func (m *Memory) Prune(_ context.Context, before time.Time) (int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

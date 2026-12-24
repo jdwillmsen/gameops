@@ -161,7 +161,7 @@ func main() {
 		os.Exit(1)
 	}
 	alertEngine := alerts.NewEngine(alertCfg, time.Now())
-	alertEngine.Declared = units.Has
+	alertEngine.Declared = func(id string) bool { return declaredIn(units.Snapshot(), id) }
 	inventory := invhistory.NewTracker()
 	gathered := gather.NewTracker()
 	heatmap := heat.New()
@@ -271,20 +271,9 @@ func main() {
 	positionRecorder.OnDrop = func(p telemetry.Position) { fleet.PositionDropped(metrics.StoreReplay, p) }
 	go positionRecorder.Run(ctx, poller, replay.DefaultEvery)
 
-	known := units.Units()
-	units.OnChange(func(s *registry.Snapshot) {
-		var gone []string
-		for _, u := range known {
-			if !s.Roster.Has(u.ID) {
-				gone = append(gone, u.ID)
-			}
-		}
-		known = s.Roster.Units()
-		if len(gone) > 0 {
-			// Off the reload, which must not wait on the database.
-			go releaseRemoved(ctx, store, gone, sched.Load(), log)
-		}
-	})
+	release := newReleaser(units.Snapshot, log)
+	units.OnChange(release.Changed)
+	go release.Run(ctx, store, sched.Load)
 	go units.Run(ctx, registry.ReloadEvery)
 
 	pollDone := make(chan struct{})
@@ -305,12 +294,7 @@ func main() {
 
 	storeDone := make(chan struct{})
 	go func() {
-		openStore(ctx, func(id string) bool {
-			// CREW_UNITS leaves out units scaled to nothing, so their
-			// absence from it says nothing about their work.
-			snap := units.Snapshot()
-			return !snap.Complete || snap.Roster.Has(id)
-		}, store, &world, &sched, eventLog, poller, places, dsn, os.Getenv("WORK_STORE") == "memory", log, fleet.PruneFinished, func(pool *pgxpool.Pool) {
+		openStore(ctx, release, store, &world, &sched, eventLog, poller, places, dsn, os.Getenv("WORK_STORE") == "memory", log, fleet.PruneFinished, func(pool *pgxpool.Pool) {
 			go alerts.Persist(ctx, alertEngine, alerts.NewPostgres(pool), log)
 			positions.SetPrimary(replay.NewPostgres(pool))
 			auditPool.Store(pool)
@@ -367,32 +351,6 @@ func recordGathering(now time.Time, ids []string, tracker *gather.Tracker, fleet
 		if p := at[id]; p.Known && dimension.Name(p.Dim) == dimension.Overworld {
 			heatmap.AddYield(id, now, float64(p.X), float64(p.Z), g.Total())
 		}
-	}
-}
-
-// releaseRemoved fails the open work of units the registry no longer lists.
-// Nothing else would: they are not polled, cannot report, and every route that
-// would stop their work answers that there is no such unit.
-func releaseRemoved(ctx context.Context, store work.Store, units []string, sched *jobs.Scheduler, log *logging.Logger) {
-	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
-	defer cancel()
-	for _, unit := range units {
-		items, err := store.Open(ctx, unit)
-		if err != nil {
-			log.Warn("removed_unit_release_failed", logging.Fields{"unit": unit, "error": err.Error()})
-			continue
-		}
-		for _, it := range items {
-			if _, err := store.Apply(ctx, unit, it.ID, work.Failed, it.Progress, jobs.ReasonUnitRemoved); err != nil {
-				log.Warn("removed_unit_release_failed", logging.Fields{"unit": unit, "error": err.Error()})
-			}
-		}
-		if len(items) > 0 {
-			log.Info("removed_unit_released", logging.Fields{"unit": unit, "items": len(items)})
-		}
-	}
-	if sched != nil {
-		sched.Wake()
 	}
 }
 
@@ -498,7 +456,7 @@ func postgresDSN() (string, error) {
 // The memory store needs an explicit opt-in: a production deployment that
 // lost its PG_HOST would otherwise run on a queue that vanishes on restart,
 // and nothing would say so. Unconfigured behaves like a database that is down.
-func openStore(ctx context.Context, declared func(string) bool, store *work.Lazy, world *atomic.Pointer[ledger.Ledger], sched *atomic.Pointer[jobs.Scheduler], eventLog *events.Lazy, poller *telemetry.Poller, places []ledger.Place, dsn string, memory bool, log *logging.Logger, observe prune.Observer, onPool ...func(*pgxpool.Pool)) {
+func openStore(ctx context.Context, release *releaser, store *work.Lazy, world *atomic.Pointer[ledger.Ledger], sched *atomic.Pointer[jobs.Scheduler], eventLog *events.Lazy, poller *telemetry.Poller, places []ledger.Place, dsn string, memory bool, log *logging.Logger, observe prune.Observer, onPool ...func(*pgxpool.Pool)) {
 	var (
 		backend work.Store
 		led     ledger.Ledger
@@ -555,6 +513,13 @@ func openStore(ctx context.Context, declared func(string) bool, store *work.Lazy
 		} else {
 			log.Info("places_seeded", logging.Fields{"count": len(places)})
 		}
+	}
+	var declared func(string) bool
+	if release != nil {
+		declared = release.declared
+		// Before any unit can poll, so that none is handed work left by a
+		// unit that was removed or moved while the store was away.
+		release.Pass(ctx, backend)
 	}
 	world.Store(&led)
 	store.Set(backend)

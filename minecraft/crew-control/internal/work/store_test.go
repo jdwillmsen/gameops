@@ -75,6 +75,18 @@ func suite(t *testing.T, mk func(*testing.T) Store, age func(*testing.T, Store, 
 				t.Fatalf("run times = %v", got)
 			}
 		},
+		"open units are those with unfinished items": func(t *testing.T, s Store) {
+			a := must(t, s, "crew-01", KindTask, tpl)
+			must(t, s, "crew-01", KindTask, tpl)
+			b := must(t, s, "crew-02", KindTask, tpl)
+			if _, err := s.Apply(context.Background(), "crew-02", b.ID, Done, 100, ""); err != nil {
+				t.Fatal(err)
+			}
+			got, err := s.OpenUnits(context.Background())
+			if err != nil || len(got) != 1 || got[0] != a.Unit {
+				t.Fatalf("open units = %v, %v", got, err)
+			}
+		},
 		"commands before tasks, FIFO within a kind": func(t *testing.T, s Store) {
 			t1 := must(t, s, "crew-01", KindTask, tpl)
 			t2 := must(t, s, "crew-01", KindTask, tpl)

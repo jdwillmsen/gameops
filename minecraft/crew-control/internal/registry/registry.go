@@ -38,7 +38,11 @@ type Registry struct {
 	mu       sync.Mutex
 	onChange []func(*Snapshot)
 	// bad is the fault last reported, so a file left broken is logged once.
-	bad   string
+	bad string
+	// seen is the revision read last time and not yet adopted. A change
+	// counts only when two reads agree, because a file cut at a unit
+	// boundary parses and would drop the units after the cut.
+	seen  string
 	valid atomic.Bool
 }
 
@@ -79,6 +83,11 @@ func fromUnits(units string) (*Snapshot, error) {
 		return nil, err
 	}
 	snap := &Snapshot{Roster: rs, Rev: rev([]byte(units))}
+	for _, u := range rs.Units() {
+		if marksFWB(u.URL.Host) {
+			return nil, fmt.Errorf("unit %s: a url on the fwb world is not allowed", u.ID)
+		}
+	}
 	for _, id := range rs.Worlds() {
 		if marksFWB(id) {
 			return nil, errors.New("a world named for fwb is not allowed")
@@ -126,7 +135,8 @@ func (r *Registry) OnChange(fn func(*Snapshot)) {
 	r.onChange = append(r.onChange, fn)
 }
 
-// Reload reads the file again and adopts it if it changed and is whole.
+// Reload reads the file again, and adopts a change once two reads in a row
+// have returned it.
 func (r *Registry) Reload() {
 	if r.path == "" {
 		return
@@ -135,14 +145,21 @@ func (r *Registry) Reload() {
 	defer r.mu.Unlock()
 	snap, err := read(r.path)
 	if err != nil {
+		r.seen = ""
 		r.refuse(err, "the last good declaration stays in force")
 		return
 	}
 	r.bad = ""
 	r.valid.Store(true)
 	if snap.Rev == r.snap.Load().Rev {
+		r.seen = ""
 		return
 	}
+	if snap.Rev != r.seen {
+		r.seen = snap.Rev
+		return
+	}
+	r.seen = ""
 	r.adopt(snap)
 	for _, fn := range r.onChange {
 		fn(snap)
