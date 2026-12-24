@@ -51,5 +51,10 @@ func (b *Bridge) Permissions(ctx context.Context) (map[string]string, error) {
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&perms); err != nil {
 		return nil, fmt.Errorf("operators: %w", err)
 	}
+	// `null` decodes without error; taken as an empty list it would replace
+	// the last good one and take every admin away.
+	if perms == nil {
+		return nil, errors.New("operators: bridge answered with no list")
+	}
 	return perms, nil
 }
