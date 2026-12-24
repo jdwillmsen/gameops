@@ -83,7 +83,12 @@
       b.type = 'button';
       b.dataset.pos = `grid:${key}:${name}`;
       b.setAttribute('aria-label', `${name === 'prev' ? 'Previous' : 'Next'} page of ${label}`);
-      b.addEventListener('click', () => { st.page += by; draw(); });
+      b.addEventListener('click', () => {
+        st.page += by;
+        draw();
+        // A disabled button loses focus to the page; the way back keeps it.
+        if (b.disabled) (by > 0 ? prev : next).focus();
+      });
       return b;
     };
     const prev = turn(-1, '‹', 'prev');
