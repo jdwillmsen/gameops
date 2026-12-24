@@ -159,6 +159,13 @@ func Render(c Census, opts ReportOptions) string {
 		}
 	}
 
+	if len(c.Sounds) > 0 {
+		fmt.Fprintf(&b, "\nanimal sound variants\n")
+		for _, s := range c.Sounds {
+			fmt.Fprintf(&b, "  %-12s %-12s %6d\n", s.Identifier, s.Sound, s.Count)
+		}
+	}
+
 	fmt.Fprintf(&b, "\npersistent entities by type\n")
 	type kv struct {
 		identifier string

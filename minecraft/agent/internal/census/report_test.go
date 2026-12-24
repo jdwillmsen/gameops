@@ -253,8 +253,8 @@ func TestRenderOmitsTheSkippedLineWhenEveryChunkListWasRead(t *testing.T) {
 
 func TestRenderListsVariantsWithHerdDistancesFromTheReference(t *testing.T) {
 	c := Aggregate([]Entity{
-		{Identifier: "mooshroom", Dimension: Overworld, Variant: MooshroomBrown, X: 168, Y: 70, Z: 348},
-		{Identifier: "mooshroom", Dimension: Overworld, Variant: MooshroomBrown, X: 168, Y: 70, Z: 349},
+		{Identifier: "mooshroom", Dimension: Overworld, Variant: variantTag(MooshroomBrown), X: 168, Y: 70, Z: 348},
+		{Identifier: "mooshroom", Dimension: Overworld, Variant: variantTag(MooshroomBrown), X: 168, Y: 70, Z: 349},
 		{Identifier: "cow", Dimension: Overworld, Climate: ClimateLegacy, X: 0, Y: 70, Z: 0},
 	}, ScanStats{Records: 3, Decoded: 3}, time.Time{}, "archive")
 

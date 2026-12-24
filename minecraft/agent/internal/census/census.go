@@ -70,6 +70,7 @@ type Census struct {
 	PersistentByIdentifier map[string]int
 	Concentrations         []Concentration
 	Variants               []VariantGroup
+	Sounds                 []SoundCount
 }
 
 // Aggregate turns scanned entities into the census.
@@ -225,6 +226,7 @@ func Aggregate(entities []Entity, stats ScanStats, takenAt time.Time, sourceKind
 	})
 
 	c.Variants = aggregateVariants(entities)
+	c.Sounds = aggregateSounds(entities)
 
 	sort.Slice(c.Named, func(i, j int) bool {
 		if c.Named[i].Name != c.Named[j].Name {

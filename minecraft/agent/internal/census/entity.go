@@ -61,8 +61,9 @@ type Entity struct {
 	// Variant is the record's integer variant tag, which for a mooshroom is
 	// its colour (MooshroomRed or MooshroomBrown). Other mobs reuse the tag
 	// with their own meanings, so it is read here and interpreted only where
-	// the identifier is known.
-	Variant int
+	// the identifier is known. It is nil when the record has no such tag,
+	// because 0 is a real value.
+	Variant *int
 }
 
 // ClimateLegacy is the climate reported for a record that carries no
@@ -92,6 +93,11 @@ func EntityFromNBT(m map[string]any) (Entity, bool) {
 		climate = nbtString(props, "minecraft:climate_variant")
 		sound = nbtString(props, "minecraft:sound_variant")
 	}
+	var variant *int
+	if _, tagged := m["Variant"]; tagged {
+		v := nbtInt(m, "Variant")
+		variant = &v
+	}
 	return Entity{
 		Identifier:  strings.TrimPrefix(nbtString(m, "identifier"), "minecraft:"),
 		UniqueID:    nbtInt64(m, "UniqueID"),
@@ -105,7 +111,7 @@ func EntityFromNBT(m map[string]any) (Entity, bool) {
 		Health:      nbtInt(m, "Health"),
 		Climate:     climate,
 		Sound:       sound,
-		Variant:     nbtInt(m, "Variant"),
+		Variant:     variant,
 	}, true
 }
 

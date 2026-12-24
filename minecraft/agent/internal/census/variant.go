@@ -2,6 +2,7 @@ package census
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 )
@@ -16,11 +17,11 @@ var ClimateIdentifiers = []string{"chicken", "cow", "pig"}
 // series that vanishes.
 var Climates = []string{"temperate", "cold", "warm", ClimateLegacy}
 
-// ClimateUnrecorded is reported for a record that has a properties compound
-// but no climate in it. Folding it into legacy would claim the record has no
-// properties at all, which it demonstrably does, and would hide a layout
-// change that moved the climate to another key.
-const ClimateUnrecorded = "unrecorded"
+// VariantUnrecorded is reported for a record missing the tag that carries the
+// variant asked for. Folding it into a real value, or into legacy when the
+// record does have properties, would hide a layout change that moved it to
+// another key.
+const VariantUnrecorded = "unrecorded"
 
 // HerdsPerVariant bounds how many herds of one variant the report lists.
 // They are listed nearest first, because the question this section answers
@@ -45,19 +46,22 @@ type VariantGroup struct {
 // census does not break down by variant.
 func variantOf(e Entity) (string, bool) {
 	if e.Identifier == "mooshroom" {
-		switch e.Variant {
+		if e.Variant == nil {
+			return VariantUnrecorded, true
+		}
+		switch *e.Variant {
 		case MooshroomRed:
 			return "red", true
 		case MooshroomBrown:
 			return "brown", true
 		default:
-			return "variant " + strconv.Itoa(e.Variant), true
+			return "variant " + strconv.Itoa(*e.Variant), true
 		}
 	}
 	for _, id := range ClimateIdentifiers {
 		if e.Identifier == id {
 			if e.Climate == "" {
-				return ClimateUnrecorded, true
+				return VariantUnrecorded, true
 			}
 			return e.Climate, true
 		}
@@ -105,6 +109,54 @@ func aggregateVariants(entities []Entity) []VariantGroup {
 			return out[i].Count > out[j].Count
 		}
 		return out[i].Variant < out[j].Variant
+	})
+	return out
+}
+
+// SoundCount is how many animals of one identifier have one sound variant.
+type SoundCount struct {
+	Identifier string
+	Sound      string
+	Count      int
+}
+
+// soundOf names an entity's sound variant, or reports false for a mob that is
+// not expected to carry one and does not.
+func soundOf(e Entity) (string, bool) {
+	if e.Sound != "" {
+		return e.Sound, true
+	}
+	if !slices.Contains(ClimateIdentifiers, e.Identifier) {
+		return "", false
+	}
+	if e.Climate == ClimateLegacy {
+		return ClimateLegacy, true
+	}
+	return VariantUnrecorded, true
+}
+
+// aggregateSounds counts sound variants. No herds are located for them: a pen
+// mixes sounds, so a herd is not a place to go for one.
+func aggregateSounds(entities []Entity) []SoundCount {
+	counts := map[SoundCount]int{}
+	for _, e := range entities {
+		if sound, ok := soundOf(e); ok {
+			counts[SoundCount{Identifier: e.Identifier, Sound: sound}]++
+		}
+	}
+	out := make([]SoundCount, 0, len(counts))
+	for k, n := range counts {
+		k.Count = n
+		out = append(out, k)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Identifier != out[j].Identifier {
+			return out[i].Identifier < out[j].Identifier
+		}
+		if out[i].Count != out[j].Count {
+			return out[i].Count > out[j].Count
+		}
+		return out[i].Sound < out[j].Sound
 	})
 	return out
 }

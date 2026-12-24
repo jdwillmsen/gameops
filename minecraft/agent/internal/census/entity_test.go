@@ -139,8 +139,22 @@ func TestEntityFromNBTReadsAMooshroomsColour(t *testing.T) {
 		if !ok {
 			t.Fatal("ok = false, want true")
 		}
-		if e.Variant != want {
-			t.Errorf("Variant tag %d read as %d, want %d", variant, e.Variant, want)
+		if e.Variant == nil || *e.Variant != want {
+			t.Errorf("Variant tag %d read as %v, want %d", variant, e.Variant, want)
 		}
 	}
+}
+
+func TestEntityFromNBTDoesNotReadAMissingVariantTagAsRed(t *testing.T) {
+	e, ok := EntityFromNBT(map[string]any{
+		"identifier": "minecraft:mooshroom",
+		"Pos":        pos(0, 64, 0),
+	})
+	if !ok {
+		t.Fatal("ok = false, want true")
+	}
+	if e.Variant != nil {
+		t.Errorf("Variant = %d, want none", *e.Variant)
+	}
+	groupOf(t, variantCensus([]Entity{e}), "mooshroom", VariantUnrecorded)
 }
