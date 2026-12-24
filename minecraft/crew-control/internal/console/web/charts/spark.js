@@ -36,7 +36,7 @@ export class Sparkline {
   constructor(host, opts = {}) {
     this.opts = { format: full, current: 0.25, height: HEIGHT, pad: PAD, table: true, ...opts };
     this.id = uid();
-    this.svg = s('svg', { class: 'cc-svg cc-spark', height: this.opts.height, focusable: 'false', tabindex: '0', role: 'img' });
+    this.svg = s('svg', { class: 'cc-svg cc-spark', height: this.opts.height, focusable: 'false', tabindex: '0', role: 'img', 'aria-label': 'Trend, no data yet' });
     this.base = s('path', { class: 'cc-spark-base' });
     this.now = s('path', { class: 'cc-spark-now cc-stroke cc-s1' });
     this.dot = s('circle', { r: 4, class: 'cc-dot cc-fill cc-s1' });

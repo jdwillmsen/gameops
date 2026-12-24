@@ -25,7 +25,7 @@ export function initAlerts(host) {
     list: [], snoozed: {}, open: false, message: '', show: 'active', severity: 'all', loaded: false, failed: false,
     snoozeRule: 'unit_died', snoozeFor: '15m', now: Date.now(),
   });
-  const panel = createPanel({ title: 'Alerts', label: 'Alert list', onClose: () => setOpen(false) });
+  const panel = createPanel({ title: 'Alerts', label: 'Alert list', onClose: () => { setOpen(false); $('alerts-toggle').focus(); } });
   $('alerts').replaceChildren(panel.el);
   const toasts = createToasts($('toasts'));
   const seen = new Set();

@@ -157,3 +157,15 @@ test('unmounting drops the positions it held', async () => {
   p.ui.unmount();
   assert.equal(p.ui.key({ key: ' ', target: {} }), false);
 });
+
+test('the positions the map draws are also listed as text', async () => {
+  const p = page();
+  await p.mount();
+  const scrub = one(p.stage, 'rp-scrub');
+  scrub.value = '400000';
+  scrub.dispatch('input');
+  const where = byClass(p.stage, 'rp-events')[1];
+  assert.equal(where.getAttribute('aria-label'), 'Unit positions at this moment');
+  assert.match(where.textContent, /crew-\d+: x -?\d+, z -?\d+/);
+  p.ui.unmount();
+});
