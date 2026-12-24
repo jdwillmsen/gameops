@@ -357,8 +357,11 @@ export class LineChart extends Panel {
     } else if (ev.key === 'Escape') {
       this.anchor = null;
       this.endDrag();
-      if (this.range.get()) this.range.reset();
-      else this.clearHover();
+      if (this.range.get()) {
+        // Says the key was used, so nothing behind the chart closes too.
+        ev.preventDefault();
+        this.range.reset();
+      } else this.clearHover();
     }
   }
 
