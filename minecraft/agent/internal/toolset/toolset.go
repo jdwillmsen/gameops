@@ -110,9 +110,14 @@ func Build(pctx *plugin.Context) (*tools.Registry, *CallerScoped) {
 	scoped := &CallerScoped{}
 
 	if pctx.Knowledge != nil && pctx.Knowledge.Enabled() {
+		description := "Look up what this server's operators have recorded about a topic: rules, farm locations, build sites."
+		// Only said when there is another tool to send the question to.
+		if pctx.Wiki != nil && pctx.Wiki.Enabled() {
+			description = "Look up what this server's operators have recorded about this server itself: its rules, where its farms and builds are, its people. Never for how the game works, such as recipes, drops or mob behaviour: use wiki_lookup for that."
+		}
 		list = append(list, tools.Tool{
 			Name:        "knowledge_lookup",
-			Description: "Look up what this server's operators have recorded about a topic: rules, farm locations, build sites.",
+			Description: description,
 			// A short, topic-like query ("gold farm") matches best, but the
 			// search also matches on any word in a longer phrase, so a
 			// query that repeats the player's whole question still works.
@@ -266,7 +271,7 @@ func Build(pctx *plugin.Context) (*tools.Registry, *CallerScoped) {
 	if pctx.Wiki != nil && pctx.Wiki.Enabled() {
 		list = append(list, tools.Tool{
 			Name:        "wiki_lookup",
-			Description: "Look up how Minecraft itself works on minecraft.wiki: items, blocks, mobs, recipes and game mechanics. Not for anything about this server.",
+			Description: "Look up how the game Minecraft works on minecraft.wiki: what an item, block or mob is, drops or does, how to craft, smelt, tame or breed it, and what makes a mob spawn. Use it for every question about the game itself, even one that mentions this server. Not for where this server's builds are or what its rules are.",
 			Schema: json.RawMessage(`{"type":"object","properties":{` +
 				`"topic":{"type":"string","description":"The item, block, mob or mechanic, e.g. 'iron golem' or 'torch'."},` +
 				`"aspect":{"type":"string","description":"Optional part of the page, e.g. 'crafting', 'spawning', 'drops'. Leave out to get a summary and the list of sections."}},` +
