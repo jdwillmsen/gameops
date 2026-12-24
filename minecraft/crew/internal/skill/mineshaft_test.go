@@ -709,3 +709,90 @@ func TestHotbarToolPicksTheBestMaterialNotTheFirstSlot(t *testing.T) {
 		t.Error("found a shovel")
 	}
 }
+
+// openCave is a cave under the stair from x = 11 to 14, three wide, its open
+// cells reaching down to deepest.
+func openCave(w simWorld, deepest int32) {
+	for x := int32(11); x <= 14; x++ {
+		for z := int32(9); z <= 11; z++ {
+			top := int32(1)
+			if x == 11 {
+				top = -2
+			}
+			for y := deepest; y <= top; y++ {
+				w[protocol.BlockPos{x, y, z}] = "air"
+			}
+		}
+	}
+	w.fill("stone", 11, deepest-1, 9, 14, deepest-1, 11)
+}
+
+func TestShaftWillNotBuildOutOverADropItCannotTrust(t *testing.T) {
+	cases := map[string]struct {
+		carve func(simWorld)
+		// want is the hazard the stair is given up for, "" for a stair built
+		// all the way.
+		want string
+	}{
+		"lava on the cave floor": {func(w simWorld) {
+			openCave(w, -7)
+			w.fill("lava", 13, -7, 9, 14, -7, 11)
+		}, "lava"},
+		"lava falling through the cave": {func(w simWorld) {
+			openCave(w, -7)
+			w[protocol.BlockPos{13, -6, 10}] = "flowing_lava"
+		}, "lava"},
+		"lava beside the stair where a knock would land": {func(w simWorld) {
+			openCave(w, -7)
+			w.fill("lava", 12, -7, 11, 14, -7, 11)
+		}, "lava"},
+		"lava beside the cave behind rock": {func(w simWorld) {
+			openCave(w, -7)
+			w.fill("lava", 11, -7, 13, 14, -7, 13)
+		}, ""},
+		"lava under water": {func(w simWorld) {
+			openCave(w, -7)
+			w.fill("water", 11, -7, 9, 14, -7, 11)
+			w.fill("lava", 11, -8, 9, 14, -8, 11)
+		}, ""},
+		"a cell of the drop not loaded": {func(w simWorld) {
+			openCave(w, -7)
+			delete(w, protocol.BlockPos{13, -6, 10})
+		}, "unknown"},
+		"a floor at the end of the scan": {func(w simWorld) {
+			openCave(w, 1-maxDropScan)
+		}, ""},
+		"a floor beyond the end of the scan": {func(w simWorld) {
+			openCave(w, -maxDropScan)
+		}, "deep"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			w := mineWorld()
+			tc.carve(w)
+			r := shaftRig(t, w)
+			r.give(3, idCobblestone, 16)
+			log := &capture{}
+			st, err := r.run(newShaft(t, w, r, shaftSpec(4, 0, 0), log), 20000)
+			got := hazards(log)
+			if tc.want == "" {
+				if st != Done || err != nil || len(got) != 0 {
+					t.Fatalf("status %v, err %v, hazards %v; want the whole stair", st, err, got)
+				}
+				if n := w[protocol.BlockPos{14, -4, 10}]; n != "cobblestone" {
+					t.Errorf("the last floor is %q, want it built", n)
+				}
+				return
+			}
+			if len(got) != 1 || got[0] != tc.want {
+				t.Fatalf("status %v, err %v, hazards %v; want one %s", st, err, got, tc.want)
+			}
+			if n := w[protocol.BlockPos{12, -2, 10}]; n != "air" {
+				t.Errorf("a floor was built out over the drop: %q", n)
+			}
+			if r.Pose().Feet.Y() < 0.9 {
+				t.Errorf("unit left at depth %v", r.Pose().Feet)
+			}
+		})
+	}
+}

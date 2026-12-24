@@ -37,6 +37,10 @@ const (
 	// How long a unit waits, at the start, for its kit to be issued and the
 	// ground at the entrance to load: both lag a join or a respawn by seconds.
 	armWait = 600
+	// Cells the unit looks down for the bottom of a drop before building over
+	// it. A fall this long kills whatever it ends on, so refusing a deeper one
+	// loses no stair worth walking.
+	maxDropScan = 64
 )
 
 type shaftPhase int
@@ -495,9 +499,13 @@ func (m *MineShaft) segment() outcome {
 		}
 	}
 	if len(st.cells) > 0 {
-		if kind := m.floor(st.stand); kind == "void" {
-			return m.startBridge(up(st.stand, -1), shSeg)
-		} else if kind != "" {
+		kind := m.floor(st.stand)
+		if kind == "void" {
+			if kind = m.drop(st.stand); kind == "" {
+				return m.startBridge(up(st.stand, -1), shSeg)
+			}
+		}
+		if kind != "" {
 			return m.abort(kind)
 		}
 		m.phase = shDig
@@ -733,6 +741,43 @@ func (m *MineShaft) floor(stand protocol.BlockPos) string {
 		return "void"
 	}
 	return ""
+}
+
+// drop says why a floor must not be built out at stand over open air, or "".
+// It follows the column under the stand and the four beside it, which are
+// where a knock off a one-block stair lands, down to whatever stops a fall.
+func (m *MineShaft) drop(stand protocol.BlockPos) string {
+	columns := [...]protocol.BlockPos{
+		up(stand, -1),
+		{stand.X() + 1, stand.Y(), stand.Z()},
+		{stand.X() - 1, stand.Y(), stand.Z()},
+		{stand.X(), stand.Y(), stand.Z() + 1},
+		{stand.X(), stand.Y(), stand.Z() - 1},
+	}
+	for _, c := range columns {
+		if kind := m.fall(c); kind != "" {
+			return kind
+		}
+	}
+	return ""
+}
+
+// fall says what is wrong with falling from c. A drop whose end is not seen,
+// for want of a loaded cell or of depth, is not taken to be safe.
+func (m *MineShaft) fall(c protocol.BlockPos) string {
+	for range maxDropScan {
+		name, known := m.world.Block(c)
+		switch {
+		case !known:
+			return "unknown"
+		case liquidKind(name) == "lava":
+			return "lava"
+		case !path.Passable(name):
+			return ""
+		}
+		c = up(c, -1)
+	}
+	return "deep"
 }
 
 // bridgeBlocks are the blocks a unit may spend on a missing floor, best
