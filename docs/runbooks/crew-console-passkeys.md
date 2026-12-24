@@ -60,13 +60,17 @@ has `invitedBy`, the name of the passkey that made it.
 2. List every entry whose `invitedBy` is that name, whichever operator it is
    for, then every entry invited by those, until none is left. Keep one only if
    its holder recognises it.
-3. If a passkey was removed earlier, the file no longer links what it invited.
-   Follow `invitedBy` in the `operator_enrolled` log events too, where `key` is
-   the new passkey's name, as far back as the logs go.
+3. If a passkey was removed earlier, the entries it invited still name it, but
+   the file no longer says who invited it, so the links stop there. Follow
+   `invitedBy` in the `operator_enrolled` log events too, where `key` is the
+   new passkey's name, as far back as the logs go.
 4. Delete the whole set in one edit. One left behind, even for a moment, can
-   invite another.
-5. When removing an operator, take them out of `CREW_OPERATORS`, then do
-   steps 1 to 4 for each of their entries.
+   invite another. Read the file again just before and just after the edit: if
+   a new entry has an `invitedBy` in the set, remove it and follow its invites
+   too.
+5. When removing an operator, take them out of `CREW_OPERATORS` and remove
+   their entry in `CREW_XBOX_ACCOUNTS`, or crew-control will not start while
+   Xbox sign-in is on. Then do steps 1 to 4 for each of their passkeys.
 
 The log events `invite_issued` and `operator_enrolled` carry the same names.
 An entry without `invitedBy` came from the invites Secret, or was made before
@@ -79,6 +83,7 @@ first. Removing the passkey that made it stops it.
 ## Before rolling crew-control back
 
 Versions before 1.55.0 do not know `name` or `invitedBy`, and drop both from
-`passkeys.json` at the next sign-in or enrolment. Copy the file first. A later
-upgrade restores `name` but not `invitedBy`. Read the links from the copy, and
-do not put it back over the file: that would restore removed passkeys.
+`passkeys.json` at the next sign-in or enrolment. Copy the file first. After a
+later upgrade, `name` returns at the first sign-in or enrolment, but
+`invitedBy` does not. Read the links from the copy, and do not put it back over
+the file: that would restore removed passkeys.

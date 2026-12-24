@@ -181,6 +181,27 @@ func (a *Auth) inviteTargets(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"operators": targets, "blocked": code})
 }
 
+// allowIssue takes from the operator's allowance first, so that their refused
+// requests take nothing from the total, and gives it back when the total is
+// what refuses.
+func (a *Auth) allowIssue(op string) bool {
+	own := a.issueLimit[op]
+	if !own.Allow(a.now()) {
+		return false
+	}
+	if a.issueTotal.Allow(a.now()) {
+		return true
+	}
+	own.refund()
+	return false
+}
+
+func (b *bucket) refund() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.tokens = min(b.burst, b.tokens+1)
+}
+
 func (a *Auth) createInvite(w http.ResponseWriter, r *http.Request) {
 	if !stateChanging(r) {
 		rejectStateChanging(w, r)
@@ -211,9 +232,7 @@ func (a *Auth) createInvite(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, "passkey_limit")
 		return
 	}
-	// The operator's own limit goes first, so that their refused requests take
-	// nothing from the total.
-	if !a.issueLimit[s.Op].Allow(a.now()) || !a.issueTotal.Allow(a.now()) {
+	if !a.allowIssue(s.Op) {
 		fail(w, http.StatusTooManyRequests, "slow_down")
 		return
 	}

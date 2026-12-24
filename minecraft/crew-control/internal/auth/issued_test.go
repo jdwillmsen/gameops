@@ -196,10 +196,40 @@ func TestInvitesFromAllOperatorsHaveACeiling(t *testing.T) {
 	for i := range issueTotalBurst {
 		makeInvite(t, clients[i/issueBurst], list[i/issueBurst].ID)
 	}
-	rec := clients[ops-1].post("/auth/invites", map[string]string{"operator": list[ops-1].ID})
+	for range issueBurst {
+		rec := clients[ops-1].post("/auth/invites", map[string]string{"operator": list[ops-1].ID})
+		refusedWith(t, http.StatusTooManyRequests, "slow_down", rec.Code, rec.Body.String())
+	}
+	// Long enough for the total to hold one operator's burst again, and too
+	// short for an allowance spent on those refusals to have come back.
+	e.clk.advance(issueBurst * issueTotalRefill)
+	for range issueBurst {
+		makeInvite(t, clients[ops-1], list[ops-1].ID)
+	}
+}
+
+func TestForbiddenInvitesUseNoAllowance(t *testing.T) {
+	e := newEnv(t)
+	c, _ := enrolled(t, e, "owner", "owner-code-0001")
+	enrolled(t, e, "josh", "josh-code-0002")
+	for range issueBurst + 1 {
+		rec := c.post("/auth/invites", map[string]string{"operator": "josh"})
+		refusedWith(t, http.StatusForbidden, codeInviteForbidden, rec.Code, rec.Body.String())
+	}
+	for range issueBurst {
+		makeInvite(t, c, "owner")
+	}
+}
+
+func TestTheLimitCountsTheInviterNotTheInvited(t *testing.T) {
+	e := newEnv(t)
+	c, _ := enrolled(t, e, "owner", "owner-code-0001")
+	targets := []string{"owner", "josh"}
+	for i := range issueBurst {
+		makeInvite(t, c, targets[i%len(targets)])
+	}
+	rec := c.post("/auth/invites", map[string]string{"operator": targets[issueBurst%len(targets)]})
 	refusedWith(t, http.StatusTooManyRequests, "slow_down", rec.Code, rec.Body.String())
-	e.clk.advance(issueTotalRefill)
-	makeInvite(t, clients[ops-1], list[ops-1].ID)
 }
 
 func TestAnUnreadableIssuedFileDoesNotStopTheConsole(t *testing.T) {
