@@ -72,13 +72,11 @@ type navigator struct {
 	noGain    int
 	planCount int
 	held      int
-	// flight is the cell a leap under way is bound for. It outlives the plan:
-	// replanning over a gap would plan from the bottom of it.
-	flight *protocol.BlockPos
-	// flightY is the height the leap was taken from, and misses counts those
-	// that came down below it.
-	flightY float32
-	misses  int
+	// own holds the leap under way for an actuator that keeps none. It
+	// outlives the plan: replanning over a gap would plan from the bottom of it.
+	own act.Leap
+	// misses counts the leaps of this walk that came down short.
+	misses int
 }
 
 func newNavigator(world path.Blocks, goal protocol.BlockPos, within float64) *navigator {
@@ -100,21 +98,36 @@ func (n *navigator) step(a Actuator) (Status, error) {
 	if n.distance(p) <= n.within {
 		return Done, nil
 	}
-	if p.OnGround && n.flight != nil {
-		missed := p.Feet.Y() < n.flightY-levelSlack
-		n.flight = nil
-		if missed {
-			// Each miss can hurt, so a walk gives up well before that adds up.
-			if n.misses++; n.misses >= maxLeapMisses {
-				return Failed, fmt.Errorf("missed a jump %d times", n.misses)
+	j := leapOf(a)
+	if j == nil {
+		j = &n.own
+	}
+	if j.Under {
+		j.Seen = a.Ticks()
+	}
+	if p.OnGround && j.Under {
+		j.Under = false
+		if p.Feet.Y() < j.FromY-levelSlack {
+			// Each miss can hurt, so a walk gives up well before that adds up,
+			// and so does a unit that keeps being sent at the same gap by a
+			// new walk each time.
+			if j.Missed == nil {
+				j.Missed = map[protocol.BlockPos]int{}
+			}
+			j.Missed[j.To]++
+			n.misses++
+			if worst := max(n.misses, j.Missed[j.To]); worst >= maxLeapMisses {
+				delete(j.Missed, j.To)
+				return Failed, fmt.Errorf("missed a jump %d times", worst)
 			}
 			n.plan = nil
+		} else if cellOf(p.Feet) == j.To {
+			delete(j.Missed, j.To)
 		}
 	}
-	if !p.OnGround && n.flight != nil && (n.plan == nil || n.onWaypt >= n.patience()) && n.held < holdTicks {
+	if !p.OnGround && j.Under && (n.plan == nil || n.onWaypt >= n.patience()) && n.held < holdTicks {
 		n.held++
-		c := centre(*n.flight)
-		return n.tick(a, act.Input{Forward: 1, Yaw: float32(math.Atan2(-float64(c.X()-p.Feet.X()), float64(c.Z()-p.Feet.Z())) * 180 / math.Pi)})
+		return n.tick(a, towardLeap(p, j))
 	}
 	if n.plan == nil || n.onWaypt >= n.patience() || (p.OnGround && n.straying(p)) {
 		// A plan made from part way up a ladder starts at its foot, and
@@ -187,9 +200,9 @@ func (n *navigator) step(a Actuator) (Status, error) {
 		in.Jump = p.OnGround && dist <= leapReach && dist >= leapPast
 		switch {
 		case in.Jump:
-			n.flight, n.flightY = &wp, p.Feet.Y()
-		case !p.OnGround && n.flight == nil:
-			n.flight, n.flightY = &wp, n.fromY
+			j.Under, j.To, j.FromY, j.Took, j.Seen = true, wp, p.Feet.Y(), a.Ticks(), a.Ticks()
+		case !p.OnGround && !j.Under:
+			j.Under, j.To, j.FromY, j.Took, j.Seen = true, wp, n.fromY, a.Ticks(), a.Ticks()
 		}
 	} else {
 		in.Jump = p.OnGround && dist <= jumpReach && n.level(wp)-float64(p.Feet.Y()) > stepUp && n.needsJump(wp)

@@ -194,3 +194,80 @@ func TestANavigatorGivesUpAJumpItKeepsMissing(t *testing.T) {
 		t.Errorf("status %v, err %v, at %v", st, err, r.Pose().Feet)
 	}
 }
+
+// A skill that drops its navigator when it resumes, or swaps it as its goal
+// moves, must not drop the unit with it.
+func TestASkillResumedInALeapStillLandsIt(t *testing.T) {
+	for n := 1; n < 60; n++ {
+		w := platforms(3)
+		r := newRig(t, w, feetAt(10, 4, 3))
+		near := NewNear(w, r.self, protocol.BlockPos{10, 4, 11}, 3).(*Near)
+		ticks, lowest := 0, float32(4)
+		r.onTick = func() {
+			lowest = min(lowest, r.Pose().Feet.Y())
+			if ticks++; ticks == n {
+				near.Resume()
+			}
+		}
+		if st, err := r.run(near, 600); st != Done || lowest < 3.99 {
+			t.Errorf("interrupted at tick %d: status %v, err %v, lowest %v, at %v", n, st, err, lowest, r.Pose().Feet)
+		}
+	}
+}
+
+// A skill may act in place when it resumes, so the jump is finished for it.
+func TestFlyOnLandsALeapForASkillThatStandsStill(t *testing.T) {
+	flown := 0
+	for n := 1; n < 60; n++ {
+		w := platforms(3)
+		r := newRig(t, w, feetAt(10, 4, 3))
+		nav := NewNavigate(w, r.self, protocol.BlockPos{10, 4, 10}, 0.8)
+		lowest := float32(4)
+		r.onTick = func() { lowest = min(lowest, r.Pose().Feet.Y()) }
+		for range n {
+			if st, err := nav.Step(context.Background(), r); st != Running || err != nil {
+				break
+			}
+		}
+		for i := 0; i < holdTicks && FlyOn(r); i++ {
+			flown++
+		}
+		for range 40 {
+			p := r.Pose()
+			if err := r.Tick(act.Input{Yaw: p.Yaw}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if lowest < 3.99 {
+			t.Errorf("stopped at tick %d: lowest %v, at %v", n, lowest, r.Pose().Feet)
+		}
+	}
+	if flown == 0 {
+		t.Error("no interruption landed mid-jump")
+	}
+}
+
+// Following swaps the navigator every few ticks, which must not reset the
+// count of a jump that keeps being missed.
+func TestAMissedLeapIsCountedAcrossNewNavigators(t *testing.T) {
+	w := stepCourse()
+	body := stepCourse()
+	body.fill("stone", 8, 5, 10, 8, 5, 12)
+	feet := feetAt(1, 1, 11)
+	r := newRig(t, w, feet)
+	r.Actuator = act.New(r, 1, act.Pose{Feet: feet, OnGround: true}, path.NewSolid(body))
+	var nav Skill
+	var err error
+	for i := range 3000 {
+		if i%10 == 0 {
+			nav = NewNavigate(w, r.self, protocol.BlockPos{9, 4, 11}, 0.8)
+		}
+		var st Status
+		if st, err = nav.Step(context.Background(), r); st != Running {
+			break
+		}
+	}
+	if err == nil || !strings.Contains(err.Error(), "missed a jump 3 times") {
+		t.Errorf("err %v, at %v", err, r.Pose().Feet)
+	}
+}

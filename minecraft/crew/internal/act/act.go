@@ -93,6 +93,7 @@ type Actuator struct {
 	tick                  uint64
 	lastStepUp            bool
 	skill                 string
+	leap                  Leap
 	correctionLogger      CorrectionLogger
 	blockNames            BlockNames
 	lastCorrectionLog     time.Time
