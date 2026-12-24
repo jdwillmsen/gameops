@@ -1,6 +1,8 @@
 package main
 
 import (
+	"time"
+
 	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
@@ -248,6 +250,28 @@ func unitReflex(lf *life.Life, idle *afk.Reflex) task.Reflex {
 		return idle
 	}
 	return lf
+}
+
+// workTally hears how the unit's tasks end, which decides whether a unit that
+// has drifted out of reach of its work is walked home.
+type workTally interface {
+	TaskDone()
+	TaskOutOfReach()
+}
+
+// newUnitRunner is the unit's task runner. The tally is wired here so that no
+// runner reaches the unit without it.
+func newUnitRunner(newSkills func(task.Template) ([]skill.Skill, error), self func() belief.Snapshot, timeout time.Duration, log skill.Logger, tally workTally) *task.Runner {
+	r := task.NewRunner(newSkills, nil, self, timeout, log)
+	r.SetOutcome(func(state, reason string) {
+		switch {
+		case state == task.Done:
+			tally.TaskDone()
+		case reason == task.ReasonNoReachableTarget:
+			tally.TaskOutOfReach()
+		}
+	})
+	return r
 }
 
 // lifeConfig maps the settings onto what the unit does on its own. The kit is

@@ -147,7 +147,7 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 	if err != nil {
 		log.Error("scaffold_record_unreadable", logging.Fields{"error": err.Error()})
 	}
-	runner := task.NewRunner(func(t task.Template) ([]skill.Skill, error) {
+	runner := newUnitRunner(func(t task.Template) ([]skill.Skill, error) {
 		opts := []skill.Option{skill.WithLogger(logAdapter{log}), skill.WithGuard(guard)}
 		if journal != nil {
 			opts = append(opts, skill.WithScaffold(journal))
@@ -156,7 +156,7 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 			opts = append(opts, skill.WithHome(protocol.BlockPos{h[0], h[1], h[2]}))
 		}
 		return task.Expand(t, world, tracker.Snapshot, opts...)
-	}, nil, tracker.Snapshot, time.Duration(cfg.TaskTimeoutS)*time.Second, logAdapter{log})
+	}, tracker.Snapshot, time.Duration(cfg.TaskTimeoutS)*time.Second, logAdapter{log}, lf)
 	runner.SetRole(string(cfg.Role))
 	// An idle unit never breaks a block, whatever an earlier mode left on disk.
 	if journal != nil && !cfg.Idle() {
@@ -234,14 +234,6 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 		log.Warn("squad_off", logging.Fields{"note": "CREW_ROLE is set but CONTROL_URL is not; the warrior leads itself and hears no orders"})
 	}
 	runner.SetReflex(unitReflex(lf, idle))
-	runner.SetOutcome(func(state, reason string) {
-		switch {
-		case state == task.Done:
-			lf.TaskDone()
-		case reason == task.ReasonNoReachableTarget:
-			lf.TaskOutOfReach()
-		}
-	})
 	go runner.Run(ctx)
 	plan, err := task.ParsePlan(cfg.WorkPlan)
 	if err != nil {
