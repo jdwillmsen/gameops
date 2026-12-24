@@ -6,6 +6,8 @@ import (
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 )
 
 // towerBuild is a survival unit with a column of planks to stamp, taller than
@@ -154,5 +156,102 @@ func TestBuildClimbsAPillarFromASplitStack(t *testing.T) {
 	}
 	if midClimb != 0 {
 		t.Error("the rest of the stack was moved up after the climb had started")
+	}
+}
+
+// A unit knocked off a tall pillar cannot break its top from the ground, so it
+// has to climb back beside it.
+func TestTeardownClimbsBackToATallPillarsTop(t *testing.T) {
+	r, w, _ := towerBuild(t, 0, 1)
+	j := record(t)
+	for y := int32(1); y <= 12; y++ {
+		c := protocol.BlockPos{5, y, 5}
+		w[c] = "netherrack"
+		if err := j.Add(0, c, "netherrack"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.give(0, idNetherrack, 32)
+	if st, err := r.run(NewTeardown(w, r.self, j), 8000); st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if n := blocksOf(w, "netherrack"); n != 0 || len(j.Standing(0)) != 0 {
+		t.Errorf("%d netherrack left, %d recorded", n, len(j.Standing(0)))
+	}
+}
+
+func TestBuildTakesDownATallPillar(t *testing.T) {
+	r, w, b := towerBuild(t, 64, 16)
+	if st, err := r.run(b, 20000); st != Done || err != nil {
+		t.Fatalf("status %v, err %v, report %+v", st, err, b.Report())
+	}
+	if n := blocksOf(w, "netherrack"); b.Report().Placed != 16 || n != 0 {
+		t.Errorf("placed %d, %d netherrack left", b.Report().Placed, n)
+	}
+}
+
+// The middle of a wide roof is too far from any pillar outside it, so the unit
+// steps off its pillar onto the roof, and back to take the pillar down.
+func TestBuildWalksOnTheStructureToAMiddleNoPillarReaches(t *testing.T) {
+	const off, side = 8, 11
+	w := flatWorld(off*2 + side)
+	for x := int32(0); x < off*2+side; x++ {
+		for z := int32(0); z < off*2+side; z++ {
+			for y := int32(7); y <= 12; y++ {
+				w[protocol.BlockPos{x, y, z}] = "air"
+			}
+		}
+	}
+	w.fill("cobblestone", off, 1, off, off+side-1, 8, off+side-1)
+	middle := protocol.BlockPos{off + side/2, 8, off + side/2}
+	w[middle] = "air"
+	w[chestPos] = "chest"
+	r := newRig(t, w, feetAt(1, 1, 1))
+	r.chest[0] = slotStack{idOakPlanks, 1, 501}
+	r.chest[1] = slotStack{idNetherrack, 64, 502}
+	cells := []BuildCell{{Pos: middle, Block: "oak_planks"}, {Pos: protocol.BlockPos{off, 1, off}, Block: "cobblestone"}}
+	for x := int32(off); x < off+side; x++ {
+		cells = append(cells, BuildCell{Pos: protocol.BlockPos{x, 8, off}, Block: "cobblestone"})
+	}
+	chest := chestPos
+	b := NewBuild(w, r.self, BuildSpec{Cells: cells, Materials: &chest}, WithScaffold(record(t)))
+	if st, err := r.run(b, 20000); st != Done || err != nil {
+		t.Fatalf("status %v, err %v, report %+v", st, err, b.Report())
+	}
+	if w[middle] != "oak_planks" || blocksOf(w, "netherrack") != 0 {
+		t.Errorf("middle %q, %d netherrack left", w[middle], blocksOf(w, "netherrack"))
+	}
+}
+
+// Ledges nothing walks up to rank above the ground for the cells they reach,
+// and must not use up the searches for a base that can be walked to.
+func TestAPillarBaseOnTheGroundIsFoundPastUnreachableLedges(t *testing.T) {
+	w := flatWorld(14)
+	w.fill("cobblestone", 3, 7, 3, 9, 7, 9)
+	var found []pillarChoice
+	for x := int32(3); x <= 9; x++ {
+		for z := int32(3); z <= 9; z++ {
+			found = append(found, pillarChoice{base: protocol.BlockPos{x, 8, z}, height: 1, cells: []int{0, 1}})
+		}
+	}
+	ground := protocol.BlockPos{1, 1, 2}
+	found = append(found, pillarChoice{base: ground, height: 7, cells: []int{0}})
+	b := &Build{world: w}
+	c, ok := b.reachable(act.Pose{Feet: feetAt(1, 1, 1), OnGround: true}, found)
+	if !ok || c.base != ground {
+		t.Fatalf("chose %v, %v; want the base on the ground", c.base, ok)
+	}
+}
+
+// A walk from a pillar's top could climb onto the structure and leave the
+// pillar impossible to take down underfoot.
+func TestAPerchedUnitDoesNotWalkToACell(t *testing.T) {
+	r, _, b := towerBuild(t, 0, 9)
+	b.stage, b.cur = bsApproach, 8
+	b.perch = &perch{base: protocol.BlockPos{1, 1, 1}, up: true}
+	before := r.Actuator.Pose().Feet
+	b.approach(r)
+	if len(b.perch.held) != 1 || r.Actuator.Pose().Feet != before || b.nav != nil {
+		t.Errorf("held %v, nav %v", b.perch.held, b.nav)
 	}
 }

@@ -98,6 +98,8 @@ const (
 	bsScaffoldSupply
 	bsScaffoldWalk
 	bsScaffoldClimb
+	bsScaffoldLedge
+	bsScaffoldBack
 	bsTeardown
 	bsStart
 	bsReturn
@@ -209,6 +211,10 @@ func (b *Build) Step(ctx context.Context, a Actuator) (Status, error) {
 			o = b.scaffoldWalk(a)
 		case bsScaffoldClimb:
 			o = b.scaffoldClimb(a)
+		case bsScaffoldLedge:
+			o = b.scaffoldStep(a, *b.perch.stand, pillarArrive, bsPick)
+		case bsScaffoldBack:
+			o = b.scaffoldStep(a, b.perch.top(), topArrive, bsTeardown)
 		case bsTeardown:
 			o = b.takeDown(a)
 		case bsStart:
@@ -573,6 +579,9 @@ func sum(m map[string]int) int {
 func (b *Build) pick() outcome {
 	if len(b.queue) == 0 && b.perched() {
 		b.stage = bsTeardown
+		if b.perch.stand != nil {
+			b.nav, b.stage = nil, bsScaffoldBack
+		}
 		return next
 	}
 	if len(b.queue) == 0 {
@@ -655,9 +664,18 @@ func (b *Build) read(a Actuator) outcome {
 func (b *Build) approach(a Actuator) outcome {
 	c := b.cell()
 	pose := a.Pose()
-	if centre(c.Pos).Sub(eyeOf(pose.Feet)).Len() <= placeReach-arriveSlack {
+	reach := float32(placeReach - arriveSlack)
+	if b.perched() {
+		reach = perchReach
+	}
+	if centre(c.Pos).Sub(eyeOf(pose.Feet)).Len() <= reach {
 		b.approached, b.nav, b.stage = true, nil, bsRead
 		return next
+	}
+	// A walk from a pillar could climb onto the structure, from where the
+	// pillar cannot be taken down underfoot.
+	if b.perched() {
+		return b.giveUp(a, errReach)
 	}
 	if b.nav == nil {
 		stand, ok := standNear(b.world, c.Pos, pose, 0)
@@ -707,6 +725,9 @@ func (b *Build) stepOff(a Actuator) outcome {
 		b.nav, b.stage = nil, bsPlace
 		return next
 	}
+	if b.perched() {
+		return b.giveUp(a, errReach)
+	}
 	if b.nav == nil {
 		stand, ok := standNear(b.world, c.Pos, pose, stepOffApart)
 		if !ok {
@@ -738,6 +759,9 @@ func (b *Build) placeCell(a Actuator) outcome {
 	}
 	if b.place == nil {
 		b.place = newPlaceAs(b.world, b.self, c.Pos, blueprint.Item(c.Block), c.Block, WithLogger(b.log))
+		if b.perched() {
+			b.place.(*Place).ap.reach, b.place.(*Place).ap.stay = perchReach, true
+		}
 	}
 	st, err := b.place.Step(context.Background(), a)
 	switch st {

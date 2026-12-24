@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
@@ -16,18 +18,34 @@ import (
 )
 
 const (
-	// pillarMax is the tallest pillar whose top can still be broken from the
-	// ground by a unit that died or was knocked off it.
-	pillarMax = 5
+	// pillarMax reaches the top of the tallest blueprint in the library. A unit
+	// on it takes it down underfoot; one that fell off has to climb again.
+	pillarMax = 16
+	// groundReach is how high a stamp may rise above its lowest cell and still
+	// be built without scaffolding.
+	groundReach = 4
+	// perchReach allows for how far off the middle of its pillar a unit may
+	// stand. A pillar leaves no room to step closer, so it cannot afford the
+	// slack a walking arrival needs.
+	perchReach = placeReach - pillarArrive
 	// scaffoldLoad is what one trip to the chest takes: broken by hand a
 	// scaffold block drops nothing, so every pillar uses its blocks up.
 	scaffoldLoad = 32
 	// pillarSpan is how far outside the stamp's footprint a pillar may stand.
 	pillarSpan = 4
-	// pillarPaths bounds the path searches one choice of pillar may spend.
-	pillarPaths = 12
+	// pillarPaths and levelPaths bound the path searches one choice of pillar
+	// may spend, in all and on bases of one height: the structure's own ledges
+	// reach the most cells and mostly cannot be walked to, and must not use up
+	// the searches the ground needs.
+	pillarPaths = 32
+	levelPaths  = 6
+	// ledgeSpan bounds how far a unit walks from its pillar's top.
+	ledgeSpan = 6
 	// pillarArrive is close enough to a base cell to be inside it.
 	pillarArrive = 0.4
+	// topArrive keeps the whole body over the pillar, or breaking the block
+	// underfoot would leave the unit resting on the ledge beside it.
+	topArrive = 0.15
 )
 
 // errReach marks a cell the unit could not get near enough to, the one failure
@@ -64,6 +82,9 @@ type perch struct {
 	before int
 	why    error
 	cl     *climber
+	// stand is a spot on the built structure the cells are placed from, level
+	// with the top, when no pillar alone reaches them.
+	stand *protocol.BlockPos
 	// refused and pause track getting the scaffold block to the hotbar.
 	refused, pause int
 }
@@ -102,7 +123,7 @@ func (b *Build) mayClimb() bool {
 	for _, c := range b.spec.Cells {
 		lo, hi = min(lo, c.Pos.Y()), max(hi, c.Pos.Y())
 	}
-	return hi-lo >= pillarMax
+	return hi-lo > groundReach
 }
 
 // adoptScaffolding drops the record of any block standing where the stamp asks
@@ -146,13 +167,13 @@ func (b *Build) planPerch(a Actuator, why error) bool {
 	}
 	pending := append(append([]int{b.cur}, b.queue...), b.deferred...)
 	slices.Sort(pending)
-	base, height, cells, ok := b.choosePillar(a, pending)
+	c, ok := b.choosePillar(a, pending)
 	if !ok {
 		return false
 	}
-	p := &perch{base: base, height: height, block: block, cells: cells, before: b.Progress(), why: why}
+	p := &perch{base: c.base, height: c.height, stand: c.stand, block: block, cells: c.cells, before: b.Progress(), why: why}
 	for _, i := range pending {
-		if !slices.Contains(cells, i) {
+		if !slices.Contains(c.cells, i) {
 			p.held = append(p.held, i)
 		}
 	}
@@ -170,9 +191,10 @@ type pillarChoice struct {
 	height int
 	cells  []int
 	dist   float32
+	stand  *protocol.BlockPos
 }
 
-func (b *Build) choosePillar(a Actuator, pending []int) (protocol.BlockPos, int, []int, bool) {
+func (b *Build) choosePillar(a Actuator, pending []int) (pillarChoice, bool) {
 	lo, hi := b.spec.Cells[0].Pos, b.spec.Cells[0].Pos
 	for _, c := range b.spec.Cells {
 		for i := range 3 {
@@ -185,33 +207,51 @@ func (b *Build) choosePillar(a Actuator, pending []int) (protocol.BlockPos, int,
 	}
 	target := b.cell().Pos
 	pose := a.Pose()
-	var found []pillarChoice
-	for x := lo.X() - pillarSpan; x <= hi.X()+pillarSpan; x++ {
-		for z := lo.Z() - pillarSpan; z <= hi.Z()+pillarSpan; z++ {
-			if dx, dz := x-target.X(), z-target.Z(); dx*dx+dz*dz > placeSpan*placeSpan {
-				continue
+	within := func(eye mgl32.Vec3) []int {
+		var cells []int
+		for _, i := range pending {
+			c := b.spec.Cells[i].Pos
+			if centre(c).Sub(eye).Len() <= perchReach && c != cellOf(eye) {
+				cells = append(cells, i)
 			}
+		}
+		return cells
+	}
+	var direct, walked []pillarChoice
+	span := int32(pillarSpan)
+	for x := lo.X() - span; x <= hi.X()+span; x++ {
+		for z := lo.Z() - span; z <= hi.Z()+span; z++ {
 			for y := lo.Y() - 1; y <= hi.Y(); y++ {
 				base := protocol.BlockPos{x, y, z}
 				if !path.Standable(b.world, base) {
 					continue
 				}
 				for h := 1; h <= pillarMax && b.pillarClear(base, h, wanted); h++ {
-					eye := standEye(protocol.BlockPos{x, y + int32(h), z})
-					if centre(target).Sub(eye).Len() > placeReach-arriveSlack {
+					top := protocol.BlockPos{x, y + int32(h), z}
+					eye := standEye(top)
+					dist := centre(base).Sub(pose.Feet).LenSqr()
+					if centre(target).Sub(eye).Len() <= perchReach {
+						direct = append(direct, pillarChoice{base: base, height: h, dist: dist, cells: within(eye)})
 						continue
 					}
-					c := pillarChoice{base: base, height: h, dist: centre(base).Sub(pose.Feet).LenSqr()}
-					for _, i := range pending {
-						if centre(b.spec.Cells[i].Pos).Sub(eye).Len() <= placeReach-arriveSlack {
-							c.cells = append(c.cells, i)
-						}
+					if stand, ok := b.ledge(top, target); ok {
+						walked = append(walked, pillarChoice{base: base, height: h, dist: dist, cells: within(standEye(stand)), stand: &stand})
 					}
-					found = append(found, c)
 				}
 			}
 		}
 	}
+	// Walking about up there is for what no pillar reaches by itself.
+	for _, found := range [][]pillarChoice{direct, walked} {
+		if c, ok := b.reachable(pose, found); ok {
+			return c, true
+		}
+	}
+	return pillarChoice{}, false
+}
+
+// reachable is the best of the choices whose pillar can be walked to.
+func (b *Build) reachable(pose act.Pose, found []pillarChoice) (pillarChoice, bool) {
 	slices.SortStableFunc(found, func(p, q pillarChoice) int {
 		if n := len(q.cells) - len(p.cells); n != 0 {
 			return n
@@ -222,20 +262,73 @@ func (b *Build) choosePillar(a Actuator, pending []int) (protocol.BlockPos, int,
 		return cmp.Compare(p.dist, q.dist)
 	})
 	searched := map[protocol.BlockPos]bool{}
+	levels := map[int32]int{}
 	for _, c := range found {
-		if searched[c.base] {
+		if searched[c.base] || levels[c.base.Y()] == levelPaths {
 			continue
 		}
 		if len(searched) == pillarPaths {
 			break
 		}
 		searched[c.base] = true
+		levels[c.base.Y()]++
 		if _, err := path.FindFromPos(b.world, pose.Feet.X(), pose.Feet.Y(), pose.Feet.Z(), c.base, 0); err != nil {
 			continue
 		}
-		return c.base, c.height, c.cells, true
+		return c, true
 	}
-	return protocol.BlockPos{}, 0, nil, false
+	return pillarChoice{}, false
+}
+
+// ledge is a spot on the structure, walked to on the level from a pillar's
+// top, from which target is within reach. A walk that dropped on the way could
+// not be retraced to take the pillar down.
+func (b *Build) ledge(top, target protocol.BlockPos) (protocol.BlockPos, bool) {
+	for _, d := range [4][2]int32{{1, 0}, {-1, 0}, {0, 1}, {0, -1}} {
+		first := protocol.BlockPos{top.X() + d[0], top.Y(), top.Z() + d[1]}
+		if !path.Standable(b.world, first) {
+			continue
+		}
+		seen := map[protocol.BlockPos]bool{first: true, top: true}
+		for queue := []protocol.BlockPos{first}; len(queue) > 0; queue = queue[1:] {
+			c := queue[0]
+			if centre(target).Sub(standEye(c)).Len() <= perchReach && (c.X() != target.X() || c.Z() != target.Z()) {
+				return c, true
+			}
+			for _, e := range [4][2]int32{{1, 0}, {-1, 0}, {0, 1}, {0, -1}} {
+				n := protocol.BlockPos{c.X() + e[0], c.Y(), c.Z() + e[1]}
+				if seen[n] || abs32(n.X()-top.X()) > ledgeSpan || abs32(n.Z()-top.Z()) > ledgeSpan || !path.Standable(b.world, n) {
+					continue
+				}
+				seen[n] = true
+				queue = append(queue, n)
+			}
+		}
+	}
+	return protocol.BlockPos{}, false
+}
+
+// scaffoldStep walks between the pillar's top and the spot the cells are
+// placed from.
+func (b *Build) scaffoldStep(a Actuator, to protocol.BlockPos, within float32, then buildStage) outcome {
+	feet := a.Pose().Feet
+	off := math.Hypot(float64(feet.X()-centre(to).X()), float64(feet.Z()-centre(to).Z()))
+	if cellOf(feet) == to && a.Pose().OnGround && off <= float64(within) {
+		b.nav, b.stage = nil, then
+		return next
+	}
+	if b.nav == nil {
+		b.nav = newNavigator(b.world, to, float64(within))
+	}
+	st, err := b.nav.step(a)
+	switch st {
+	case Running:
+		return outcome{st: Running}
+	case Done:
+		b.nav, b.stage = nil, then
+		return outcome{st: Running}
+	}
+	return outcome{st: Failed, err: fmt.Errorf("walking on the structure: %w", err)}
 }
 
 // pillarClear says a pillar of h blocks on base, with the unit on top, would
@@ -359,6 +452,9 @@ func (b *Build) scaffoldClimb(a Actuator) outcome {
 	b.rep.Pillars++
 	b.queue = slices.Clone(p.cells)
 	b.stage = bsPick
+	if p.stand != nil {
+		b.stage = bsScaffoldLedge
+	}
 	return next
 }
 
