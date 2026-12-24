@@ -22,6 +22,8 @@ type worldClock struct {
 	known   bool
 	ticks   int32
 	stopped bool
+	// paused is the clock's own pause, apart from the day cycle rule.
+	paused bool
 }
 
 type biomeDef struct {
@@ -47,7 +49,7 @@ func (h *Hub) setClockLocked(c worldClock) {
 		return
 	}
 	h.clock = c
-	h.pushOrderedLocked(encodeTime(c.ticks, c.stopped))
+	h.pushOrderedLocked(encodeTime(c.ticks, c.stopped || c.paused))
 }
 
 func (h *Hub) setTime(p *packet.SetTime) {
@@ -55,6 +57,18 @@ func (h *Hub) setTime(p *packet.SetTime) {
 	defer h.mu.Unlock()
 	c := h.clock
 	c.known, c.ticks = true, p.Time
+	h.setClockLocked(c)
+}
+
+func (h *Hub) syncClocks(p *packet.SyncWorldClocks) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	ticks, paused, ok := h.clocks.Read(p)
+	if !ok {
+		return
+	}
+	c := h.clock
+	c.known, c.ticks, c.paused = true, ticks, paused
 	h.setClockLocked(c)
 }
 
@@ -150,7 +164,7 @@ func (h *Hub) heldBiomes(col [2]int32) []byte {
 func (h *Hub) skyHeadLocked() [][]byte {
 	var out [][]byte
 	if h.clock.known {
-		out = append(out, encodeTime(h.clock.ticks, h.clock.stopped))
+		out = append(out, encodeTime(h.clock.ticks, h.clock.stopped || h.clock.paused))
 	}
 	if h.biomeTable != nil {
 		out = append(out, h.biomeTable)
