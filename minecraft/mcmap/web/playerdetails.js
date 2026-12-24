@@ -786,6 +786,8 @@
     document.body.classList.add('player-shown');
     view.dialog.scrollTop = 0;
     drawSheet();
+    // So that an age it gives does not stand still.
+    timer = setInterval(() => { if (sheet === next) drawSheet(); }, REFRESH_MS);
     return {
       shown: () => sheet === next,
       update: () => { if (sheet === next) drawSheet(); },

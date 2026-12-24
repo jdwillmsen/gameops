@@ -10,6 +10,8 @@
 
   const HALF = 27;
   const ROW = 9;
+  // Where the panel and the player list are both sheets from the bottom.
+  const STACKED = '(max-width: 720px), (max-height: 480px)';
 
   let admin = false;
   // Which asking who this is was the latest, so that an answer overtaken by
@@ -43,7 +45,7 @@
 
   const REFUSED = 'Only the map’s admins may look inside a container.';
   const FAILED = {
-    401: REFUSED,
+    401: 'Your session has ended. Log in again to look inside.',
     403: REFUSED,
     404: 'There is no chest, barrel or shulker box there in the last snapshot. It may have been broken since.',
     422: 'This container’s record cannot be read.',
@@ -126,6 +128,8 @@
       draw,
     });
     shown = sheet;
+    // The list comes after the panel in the page, and would cover it.
+    if (app.roster && matchMedia(STACKED).matches) app.roster.shut();
     fetchIt(where, state, sheet);
     return true;
   }
