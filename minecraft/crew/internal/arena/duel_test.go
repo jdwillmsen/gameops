@@ -513,13 +513,68 @@ func TestDuelInterruptEndsTheRoundAndCleansUp(t *testing.T) {
 	}
 }
 
-func TestDuelRenewsTheKitPackHoldThroughALongRound(t *testing.T) {
+// A real console is a kubectl exec and a log read, so every command costs time,
+// and no gap between holds may reach what one hold lasts.
+func TestDuelKitPackHoldNeverLapsesOnASlowConsole(t *testing.T) {
+	for _, delay := range []time.Duration{500 * time.Millisecond, 3 * time.Second} {
+		r := newDuelRig()
+		r.d.Rounds, r.d.RoundTimeout = 1, 3*time.Minute
+		sim := r.f.Respond
+		last := map[string]time.Time{}
+		var worst time.Duration
+		r.f.Respond = func(cmd string) (string, error) {
+			r.clock.Sleep(delay)
+			if name, ok := strings.CutPrefix(cmd, `scoreboard players set @a[name="`); ok {
+				name, steps, _ := strings.Cut(name, `"] kitwait `)
+				if before, held := last[name]; held {
+					worst = max(worst, r.clock.Now().Sub(before))
+				}
+				if last[name] = r.clock.Now(); steps == "0" {
+					delete(last, name)
+				}
+			}
+			return sim(cmd)
+		}
+		rounds := r.run(t)
+		if worst >= kitHoldLasts {
+			t.Errorf("%s a command: %s between holds, which lasts %s", delay, worst, kitHoldLasts)
+		}
+		if rounds[0].KitHoldLapsed {
+			t.Errorf("%s a command: the round is marked as lapsed", delay)
+		}
+	}
+}
+
+func TestDuelRetriesAFailedHoldAtOnce(t *testing.T) {
+	r := newDuelRig()
+	r.d.Rounds = 1
+	sim, failed := r.f.Respond, false
+	r.f.Respond = func(cmd string) (string, error) {
+		if strings.HasSuffix(cmd, `"Rusty"] kitwait 30`) && !failed {
+			failed = true
+			return "", errors.New("exec failed")
+		}
+		return sim(cmd)
+	}
+	rounds := r.run(t)
+	i := slices.Index(r.f.Cmds, `scoreboard players set @a[name="Rusty"] kitwait 30`)
+	if r.f.Cmds[i+1] != r.f.Cmds[i] || rounds[0].KitHoldLapsed {
+		t.Errorf("after a failed hold came %q, lapsed %v", r.f.Cmds[i+1], rounds[0].KitHoldLapsed)
+	}
+}
+
+func TestDuelMarksARoundWhoseHoldLapsed(t *testing.T) {
 	r := newDuelRig()
 	r.d.Rounds, r.d.RoundTimeout = 1, 2*time.Minute
-	r.run(t)
-	// Once before the clear, then every 30 s of the two minutes.
-	if n := r.f.Count(`@a[name="Rusty"] kitwait 30`); n < 4 {
-		t.Errorf("hold set %d times in a two minute round", n)
+	sim := r.f.Respond
+	r.f.Respond = func(cmd string) (string, error) {
+		if r.s.armed && strings.HasSuffix(cmd, "kitwait 30") {
+			return "", errors.New("exec failed")
+		}
+		return sim(cmd)
+	}
+	if rounds := r.run(t); !rounds[0].KitHoldLapsed {
+		t.Errorf("round = %+v, want it marked", rounds[0])
 	}
 }
 
