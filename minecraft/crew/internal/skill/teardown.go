@@ -23,6 +23,8 @@ const (
 	// standBelow is how far under a block the ground it is broken from may
 	// lie; no pillar is built taller than can be taken down from there.
 	standBelow = 6
+	// standAbove lets a block down a hole be broken from the rim.
+	standAbove = 3
 	standAside = 4
 	// tripBeyond is how near, over the ground, a hop-wise walk brings the unit
 	// before an ordinary path takes over.
@@ -217,7 +219,7 @@ func (t *Teardown) Step(ctx context.Context, a Actuator) (Status, error) {
 		return t.climbAgain(a)
 	}
 	if t.nav == nil {
-		stand, ok := standUnder(t.world, pos, pose)
+		stand, ok := standUnder(t.world, pos, pose, t.canLeave(pose))
 		if !ok {
 			if t.again = t.helperFor(a, pos, pose); t.again != nil {
 				return Running, a.Tick(idle)
@@ -289,6 +291,7 @@ func (t *Teardown) helperFor(a Actuator, pos protocol.BlockPos, pose act.Pose) *
 		limit = pillarMax
 	}
 	var out *reclimb
+	leaves := t.canLeave(pose)
 	for dx := int32(-1); dx <= 1; dx++ {
 		for dz := int32(-1); dz <= 1; dz++ {
 			if dx == 0 && dz == 0 {
@@ -303,7 +306,7 @@ func (t *Teardown) helperFor(a Actuator, pos protocol.BlockPos, pose act.Pose) *
 				}
 				// Two below the block puts the eye about level with it.
 				h := int(pos.Y()-y) - 2
-				if h > limit || !clearAbove(t.world, base, h+1) {
+				if h > limit || !clearAbove(t.world, base, h+1) || !leaves(base) {
 					break
 				}
 				if _, err := path.FindFromPos(t.world, pose.Feet.X(), pose.Feet.Y(), pose.Feet.Z(), base, 0); err != nil {
@@ -411,13 +414,61 @@ func (t *Teardown) climbAgain(a Actuator) (Status, error) {
 	return Running, nil
 }
 
+// canLeave says whether the unit could walk back from a cell once everything
+// recorded is down. A drop it cannot climb would strand it where the pillar it
+// is there to remove got it out from. A unit already standing on the record is
+// on its way down, and is not held to that.
+func (t *Teardown) canLeave(pose act.Pose) func(protocol.BlockPos) bool {
+	from := cellOf(pose.Feet)
+	gone := without{Blocks: t.world, cells: map[protocol.BlockPos]bool{}}
+	for _, b := range t.journal.Standing(t.self().Dimension) {
+		gone.cells[protocol.BlockPos{b.Pos[0], b.Pos[1], b.Pos[2]}] = true
+	}
+	for dy := int32(0); dy <= 1; dy++ {
+		if gone.cells[protocol.BlockPos{from.X(), from.Y() - dy, from.Z()}] {
+			return func(protocol.BlockPos) bool { return true }
+		}
+	}
+	return func(c protocol.BlockPos) bool {
+		// Only a way down can be a way in with none out.
+		if c.Y() >= from.Y() {
+			return true
+		}
+		mid := centre(c)
+		_, err := path.FindFromPos(gone, mid.X(), float32(c.Y()), mid.Z(), from, 0)
+		return err == nil
+	}
+}
+
+// without is the world as it would be with some cells cleared.
+type without struct {
+	path.Blocks
+	cells map[protocol.BlockPos]bool
+}
+
+func (w without) Block(p protocol.BlockPos) (string, bool) {
+	if w.cells[p] {
+		return "air", true
+	}
+	return w.Blocks.Block(p)
+}
+
+func (w without) State(p protocol.BlockPos) (string, map[string]any, bool) {
+	if s, ok := w.Blocks.(path.States); ok && !w.cells[p] {
+		return s.State(p)
+	}
+	name, known := w.Block(p)
+	return name, nil, known
+}
+
 // standPaths bounds the path searches spent looking for a spot that can be
 // walked to.
 const standPaths = 8
 
-// standUnder is the nearest standable cell the unit can walk to, beside a
-// block or below it, from which the block is within reach.
-func standUnder(world path.Blocks, t protocol.BlockPos, pose act.Pose) (protocol.BlockPos, bool) {
+// standUnder is the nearest standable cell the unit can walk to and leave
+// again, beside a block, below it or a little above, from which the block is
+// within reach.
+func standUnder(world path.Blocks, t protocol.BlockPos, pose act.Pose, leaves func(protocol.BlockPos) bool) (protocol.BlockPos, bool) {
 	var found []protocol.BlockPos
 	for dx := int32(-standAside); dx <= standAside; dx++ {
 		for dz := int32(-standAside); dz <= standAside; dz++ {
@@ -426,7 +477,7 @@ func standUnder(world path.Blocks, t protocol.BlockPos, pose act.Pose) (protocol
 			if dx == 0 && dz == 0 {
 				continue
 			}
-			for dy := int32(-standBelow); dy <= 0; dy++ {
+			for dy := int32(-standBelow); dy <= standAbove; dy++ {
 				c := protocol.BlockPos{t.X() + dx, t.Y() + dy, t.Z() + dz}
 				if centre(t).Sub(standEye(c)).Len() > scaffoldReach-arriveSlack || !path.Standable(world, c) {
 					continue
@@ -439,7 +490,16 @@ func standUnder(world path.Blocks, t protocol.BlockPos, pose act.Pose) (protocol
 		return cmp.Compare(centre(p).Sub(pose.Feet).LenSqr(), centre(q).Sub(pose.Feet).LenSqr())
 	})
 	// The nearest spot may be the far side of a wall from the unit.
-	return firstWalkable(world, pose, found[:min(len(found), standPaths)])
+	var kept []protocol.BlockPos
+	for _, c := range found {
+		if len(kept) == standPaths {
+			break
+		}
+		if leaves(c) {
+			kept = append(kept, c)
+		}
+	}
+	return firstWalkable(world, pose, kept)
 }
 
 // firstWalkable is the first of cells the unit can walk to. A unit caught in a
