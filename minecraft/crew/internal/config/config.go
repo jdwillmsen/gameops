@@ -76,6 +76,12 @@ type Config struct {
 	TasksToken   string
 	TaskTimeoutS int
 
+	// DNSEvictDir is a size-limited volume the unit overfills to have its pod
+	// replaced when it has never resolved a name; empty leaves that off.
+	// DNSEvictRecord outlives the pod and limits how often.
+	DNSEvictDir    string
+	DNSEvictRecord string
+
 	// ControlURL and ControlToken connect the unit to crew-control; both are
 	// set or neither.
 	ControlURL   *url.URL
@@ -422,6 +428,9 @@ func Load() (Config, error) {
 		CameraMaxViewers: cameraMaxViewers,
 		CameraAtlasDir:   stringDefault("CAMERA_ATLAS_DIR", "/data/atlas"),
 		CameraPackDir:    strings.TrimSpace(os.Getenv("CAMERA_PACK_DIR")),
+
+		DNSEvictDir:    strings.TrimSpace(os.Getenv("DNS_EVICT_DIR")),
+		DNSEvictRecord: stringDefault("DNS_EVICT_RECORD", "/data/dns-eviction-"+unitID),
 
 		TasksToken:   strings.TrimSpace(os.Getenv("TASKS_TOKEN")),
 		TaskTimeoutS: taskTimeout,
