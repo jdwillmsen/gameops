@@ -210,8 +210,8 @@ type Status struct {
 type StatusSnapshot struct {
 	SnapshotAt time.Time
 	RenderedAt map[string]time.Time
-	// Problem is which stage the last cycle failed in, "snapshot" or
-	// "render", or empty. The detail goes to the log only: it names internal
+	// Problem is which stage the last cycle failed in: "renderer" (it could
+	// not be made ready), "snapshot" or "render", or empty. The detail goes to the log only: it names internal
 	// addresses and paths, and this value is served to browsers.
 	Problem string
 }
@@ -397,7 +397,7 @@ func (w *Worker) Cycle(ctx context.Context, now time.Time) Outcome {
 	if err := w.Renderer.Prepare(ctx); err != nil {
 		metricSnapshots.WithLabelValues("failed").Inc()
 		w.Logger.Error("renderer unavailable; not taking a snapshot it could not use", "error", err)
-		w.Status.MarkProblem("render")
+		w.Status.MarkProblem("renderer")
 		return Failed
 	}
 

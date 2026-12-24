@@ -34,7 +34,7 @@ const drawnAt = (levels, times) => levels.map((l) => ({ ...l, renderedAt: times[
 // says the nether has, storage what the browser already holds, link a
 // view the address carries after its place, and biomes the listing a
 // server with biomes gives, which loads the biomes' script.
-async function load(hash, { levels = LEVELS, storage = new Map(), link = '', biomes = null } = {}) {
+async function load(hash, { levels = LEVELS, storage = new Map(), link = '', biomes = null, map: said = null } = {}) {
   const p = page(storage, { files: ['settings.js'] });
   const { win, doc } = p;
   const found = doc.getElementById;
@@ -70,7 +70,7 @@ async function load(hash, { levels = LEVELS, storage = new Map(), link = '', bio
     fetch: async (address) => {
       const nether = { id: 'nether', ...EXTENT, renderedAt: state.renderedAt, ...(state.levels ? { levels: state.levels } : {}) };
       if (address.startsWith('api/biomes?')) return biomes ? { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(biomes)) } : { ok: false, status: 404 };
-      const body = address === 'api/map' ? { world: 'w', refreshSeconds: 600, dimensions: [{ id: 'overworld', ...EXTENT }, nether] } : {};
+      const body = address === 'api/map' ? { world: 'w', refreshSeconds: 600, dimensions: [{ id: 'overworld', ...EXTENT }, nether], ...said } : {};
       return { ok: true, status: 200, headers: { get: () => '' }, json: async () => body, text: async () => JSON.stringify(body) };
     },
   });
@@ -327,6 +327,14 @@ test('the status line says when the level drawn was rendered', async () => {
   assert.equal(p.status(), 'rendered before the last restart', 'a level with no time known does not borrow the nether\'s');
   await p.press('Top');
   assert.equal(p.status(), 'updated 3 h ago');
+});
+
+test('a map with nothing drawn and a failed refresh does not say its first render is running', async () => {
+  const none = ['overworld', 'nether', 'end'].map((id) => ({ id, rendered: false }));
+  const waiting = await load('', { map: { dimensions: none } });
+  assert.equal(waiting.status(), 'the first render is still running; this page updates when it is done');
+  const failed = await load('', { map: { dimensions: none, problem: 'renderer' } });
+  assert.equal(failed.status(), 'nothing has been drawn yet: the last refresh failed, and the map service\'s log says why');
 });
 
 test('a level taken away while it is drawn gives way to the default cut, and comes back when it does', async () => {
