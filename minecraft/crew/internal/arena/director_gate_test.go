@@ -166,7 +166,8 @@ func TestGateWaitsForTheGatewayToEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if asked != 3 || f.Count(gateClose) != 1 || !before(f.Cmds, gatewayQuery, gateClose) {
+	// Two occupied reads, then the empty ones it takes to believe.
+	if asked != 2+zeroReads || f.Count(gateClose) != 1 || !before(f.Cmds, gatewayQuery, gateClose) {
 		t.Errorf("asked %d times, closed %d", asked, f.Count(gateClose))
 	}
 }
@@ -189,5 +190,27 @@ func TestGateStaysOpenWhileOccupiedOrUnread(t *testing.T) {
 		if f.Count("tickingarea remove crew-arena-run-0") != 1 {
 			t.Errorf("%s: cleanup did not finish", name)
 		}
+	}
+}
+
+// Another session's empty reply must not close the gate on a unit: one, then
+// the unit seen again, starts the count over.
+func TestGateDoesNotTrustALoneEmptyRead(t *testing.T) {
+	asked := 0
+	f, err := gateRun(t, func(cmd string) (string, error, bool) {
+		if cmd != gatewayQuery {
+			return "", nil, false
+		}
+		asked++
+		if asked == 1 {
+			return "ERROR: No targets matched selector", nil, true
+		}
+		return "Found Rusty", nil, true
+	}, nil)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if f.Count(gateClose) != 0 {
+		t.Error("one empty read closed the gate")
 	}
 }

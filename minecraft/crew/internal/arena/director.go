@@ -829,16 +829,23 @@ func filledNothing(out string) bool {
 const gatewayWaits = 10
 
 // gatewayEmptied waits until no player is in the gate box, so bars are never
-// filled in around a unit. A read that fails or answers neither way counts as
-// occupied: an open gate is only a repair, a unit inside bars is stuck.
+// filled in around a unit. As with a mob count, a single "nobody there" may be
+// another session's reply, so it must repeat. A read that fails or answers
+// neither way counts as occupied: an open gate is only a repair, a unit inside
+// bars is stuck.
 func (d *Director) gatewayEmptied() bool {
+	empty := 0
 	for i := 0; ; i++ {
 		out, err := d.exec(gatewayCommand(d.Layout.StartGate.Gate))
 		if err == nil && strings.Contains(out, "No targets matched") && !strings.Contains(out, "Found ") {
-			return true
-		}
-		if i >= gatewayWaits {
-			return false
+			if empty++; empty >= zeroReads {
+				return true
+			}
+		} else {
+			empty = 0
+			if i >= gatewayWaits {
+				return false
+			}
 		}
 		d.sleep(time.Second)
 	}
