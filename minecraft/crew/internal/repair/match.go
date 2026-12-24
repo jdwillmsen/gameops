@@ -81,7 +81,9 @@ func RenderStates(m map[string]any) map[string]string {
 // sorted states, which will not equal any planned block.
 func (m *Matcher) Canonical(name string, states map[string]string) string {
 	name = strings.TrimPrefix(name, "minecraft:")
-	if a, ok := aliases[name]; ok {
+	// A twin the plan names itself keeps its own name, or the planned cell
+	// could never match.
+	if a, ok := aliases[name]; ok && m.variants[name] == nil {
 		name = a
 	}
 	for _, v := range m.variants[name] {
