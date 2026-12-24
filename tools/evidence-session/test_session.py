@@ -1,10 +1,38 @@
 """Run as: python3 tools/evidence-session/test_session.py"""
+import contextlib
 import io
 import json
+import tempfile
 import unittest
+from pathlib import Path
 
 import cut
 import session
+
+
+class CommandLine(unittest.TestCase):
+    def main(self, *args):
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return session.main(["--player", "P", *args])
+
+    def test_no_other_world_or_console_can_be_named(self):
+        for args in (["--world", "fwb"], ["--world", "seed"], ["--console", "tools/mc fwb cmd"]):
+            with self.assertRaises(SystemExit):
+                self.main("--dry-run", *args)
+
+    def test_dry_run_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "run"
+            self.assertEqual(self.main("--dry-run", "--out", str(out)), 0)
+            self.assertFalse(out.exists())
+
+    def test_an_existing_timeline_is_never_overwritten(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            timeline = Path(tmp) / "timeline.jsonl"
+            timeline.write_text("kept")
+            with self.assertRaises(SystemExit):
+                self.main("--out", tmp)
+            self.assertEqual(timeline.read_text(), "kept")
 
 
 class Timeline(unittest.TestCase):
@@ -23,8 +51,19 @@ class Timeline(unittest.TestCase):
             self.assertTrue(any(f"summon gameops:{animal} " in c for c in sent))
             self.assertIn(animal, [e["scenario"] for e in events if e["event"] == "end"])
         self.assertEqual(sum(c.startswith(f"kill @e[tag={session.TAG}]") for c in sent), 2)
-        # Nothing may remove animals the session did not summon.
-        self.assertFalse(any(c.startswith("kill") and session.TAG not in c for c in sent))
+        # Nothing may remove mobs the session did not summon.
+        self.assertFalse([c for c in sent if "kill " in c and f"tag={session.TAG}" not in c])
+
+    def test_only_summoned_mobs_are_tagged(self):
+        sent, _ = self.run_session(["lion"])
+        tagging = [c for c in sent if f"add {session.TAG}" in c]
+        self.assertEqual(len(tagging), 2)
+        for command in tagging:
+            self.assertIn(f"tag=!{session.PRESENT}", command)
+        for entity in ("gameops:lion", "zombie"):
+            mark = sent.index(f"tag @e[type={entity}] add {session.PRESENT}")
+            made = next(i for i, c in enumerate(sent) if f"summon {entity} " in c)
+            self.assertLess(mark, made)
 
     def test_cleanup_runs_when_a_step_fails(self):
         sent = []
