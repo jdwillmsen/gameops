@@ -15,7 +15,6 @@ const (
 	// A session is renewed once less than half its lifetime is left, so the
 	// cookie is not rewritten on every poll.
 	renewBelow = sessionTTL / 2
-	maxRevoked = 256
 )
 
 func (s session) started() int64 {
@@ -26,7 +25,9 @@ func (s session) started() int64 {
 }
 
 // revocations remembers signed-out sessions until they would have expired
-// anyway. It is kept on disk so a restart does not bring a signed-out
+// anyway. It has no size cap, since dropping a live entry would revive its
+// cookie; only a completed sign-in can add one, and each leaves within
+// sessionMax. It is kept on disk so a restart does not bring a signed-out
 // cookie back to life.
 type revocations struct {
 	mu   sync.Mutex
@@ -71,17 +72,6 @@ func (r *revocations) add(sid string, exp int64) {
 		if v <= now {
 			delete(r.sids, k)
 		}
-	}
-	// Past the cap the oldest entry goes: it is the one closest to expiring.
-	for len(r.sids) >= maxRevoked {
-		oldest, at := "", int64(0)
-		for k, v := range r.sids {
-			if oldest == "" || v < at {
-				oldest, at = k, v
-			}
-		}
-		log.Printf("auth: signed-out list full, dropping a live sign-out")
-		delete(r.sids, oldest)
 	}
 	r.sids[sid] = exp
 	if raw, err := json.Marshal(r.sids); err == nil {

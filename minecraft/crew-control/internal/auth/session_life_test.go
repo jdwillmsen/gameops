@@ -2,7 +2,9 @@ package auth
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -120,5 +122,23 @@ func TestMeReportsExpiry(t *testing.T) {
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.Expires != e.clk.now().Add(sessionTTL).Unix() {
 		t.Fatalf("expires = %d, err %v", got.Expires, err)
+	}
+}
+
+func TestManySignOutsNeverReviveTheFirst(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	path := filepath.Join(t.TempDir(), "signed-out.json")
+	r := loadRevocations(path, func() time.Time { return now })
+	for i := range 300 {
+		r.add(fmt.Sprintf("sid-%d", i), now.Add(sessionMax).Unix()+int64(i))
+	}
+	if !r.has("sid-0") || !loadRevocations(path, r.now).has("sid-0") {
+		t.Fatal("the first sign-out was forgotten")
+	}
+	// Past their lifetime they are dropped at the next sign-out.
+	now = now.Add(sessionMax + time.Hour)
+	r.add("late", now.Add(sessionMax).Unix())
+	if len(r.sids) != 1 {
+		t.Fatalf("%d entries kept, want only the live one", len(r.sids))
 	}
 }
