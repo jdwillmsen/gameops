@@ -1,0 +1,312 @@
+#!/usr/bin/env python3
+"""Holds one crew lab unit stuck and times the stuck alert against the poller's event.
+
+A shelter task during a frozen night is the hold: once the walls are up the unit
+neither moves nor makes progress until dawn, which never comes. The unit's build
+needs the shelter task.
+
+On the lab the unit and crew-control are reached through kubectl. With --local
+they are processes on this machine beside a throwaway server container, started
+with TASKS_TOKEN set in the environment here too.
+"""
+import argparse
+import base64
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+
+# The most the shelter task accepts, so the wait outlasts any run of this tool.
+MAX_TICKS = 24000
+DIRT = 32
+UNIT_PORT, CONTROL_PORT = 18236, 18237
+ALERT_LIMIT_S = 10
+# The poller calls a task stuck after this long without progress or movement.
+STUCK_AFTER_S = 90
+TIME_SYNC_S = 30
+ITEMS_SYNC_S = 5
+
+
+class Failure(Exception):
+    pass
+
+
+def parse_time(value: str) -> datetime:
+    """RFC 3339 as Go writes it, which may carry more fraction digits than Python reads."""
+    m = re.match(r"(.*?T\d\d:\d\d:\d\d)(?:\.(\d+))?(Z|[+-]\d\d:\d\d)$", value)
+    if not m:
+        raise Failure(f"unreadable time: {value}")
+    base, frac, zone = m.groups()
+    return datetime.fromisoformat(f"{base}.{(frac or '0')[:6].ljust(6, '0')}{'+00:00' if zone == 'Z' else zone}")
+
+
+def sse_events(lines):
+    """Yields (name, data) from a server-sent event stream given as lines of text."""
+    name, data = None, []
+    for line in lines:
+        line = line.rstrip("\r\n")
+        if not line:
+            if name and data:
+                yield name, "\n".join(data)
+            name, data = None, []
+        elif line.startswith("event:"):
+            name = line[6:].strip()
+        elif line.startswith("data:"):
+            data.append(line[5:].lstrip())
+
+
+def stuck_event(events, unit: str, after: datetime):
+    """The first stuck event for the unit raised after the hold began, or None."""
+    for e in events:
+        if e.get("unit") == unit and e.get("kind") == "stuck" and parse_time(e["at"]) >= after:
+            return e
+    return None
+
+
+def stuck_alert(payload: dict, unit: str, after: datetime):
+    for a in payload.get("alerts", []):
+        if a.get("id") == f"unit_stuck.{unit}" and a.get("state") == "firing" and parse_time(a["since"]) >= after:
+            return a
+    return None
+
+
+def gamerule_value(log: str, rule: str):
+    found = re.findall(rf"\b{rule} = (true|false)\b", log, re.IGNORECASE)
+    return found[-1] if found else None
+
+
+def daytime_value(log: str):
+    found = re.findall(r"Daytime is (\d+)", log)
+    return int(found[-1]) if found else None
+
+
+def run(*cmd) -> str:
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    if r.returncode != 0:
+        raise Failure(f"{' '.join(cmd[:4])} failed: {r.stderr.strip()[:300]}")
+    return r.stdout
+
+
+class Server:
+    """A Bedrock console that answers only into its log."""
+
+    def send(self, *args):
+        raise NotImplementedError
+
+    def log(self) -> str:
+        raise NotImplementedError
+
+    def ask(self, parse, *args):
+        self.send(*args)
+        for _ in range(10):
+            time.sleep(0.5)
+            got = parse(self.log())
+            if got is not None:
+                return got
+        raise Failure(f"no answer to {' '.join(args)}")
+
+    def close(self):
+        pass
+
+
+class Lab(Server):
+    def __init__(self, namespace: str, unit: str):
+        self.ns = namespace
+        self.forwards = []
+        pods = run("kubectl", "-n", namespace, "get", "pods", "-o", "name").split()
+        servers = [p[4:] for p in pods if p.endswith("crew-lab-prd-minecraft-bedrock-0")]
+        if len(servers) != 1:
+            raise Failure(f"expected one crew lab server pod in {namespace}, found {len(servers)}")
+        self.pod = servers[0]
+        self.container = run("kubectl", "-n", namespace, "get", "pod", self.pod,
+                             "-o", "jsonpath={.spec.containers[0].name}")
+        deploy = json.loads(run("kubectl", "-n", namespace, "get", "deploy", unit, "-o", "json"))
+        env = deploy["spec"]["template"]["spec"]["containers"][0]["env"]
+        self.name = next((e.get("value") for e in env if e["name"] == "MC_USERNAME"), None)
+        if not self.name:
+            raise Failure(f"{unit} has no MC_USERNAME")
+        self.token = base64.b64decode(run("kubectl", "-n", namespace, "get", "secret", "crew-tasks",
+                                          "-o", "jsonpath={.data.token}")).decode()
+        self.unit_url = self.forward(f"deploy/{unit}", UNIT_PORT)
+        self.control_url = self.forward("svc/crew-control", CONTROL_PORT)
+
+    def send(self, *args):
+        run("kubectl", "-n", self.ns, "exec", self.pod, "-c", self.container, "--", "send-command", *args)
+
+    def log(self):
+        return run("kubectl", "-n", self.ns, "logs", self.pod, "-c", self.container, "--since=15s")
+
+    def forward(self, target: str, local: int) -> str:
+        p = subprocess.Popen(["kubectl", "-n", self.ns, "port-forward", "--address", "127.0.0.1", target,
+                              f"{local}:8080"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.forwards.append(p)
+        if "Forwarding from" not in p.stdout.readline():
+            raise Failure(f"port-forward to {target} failed; is local port {local} free?")
+        return f"http://127.0.0.1:{local}"
+
+    def close(self):
+        for p in self.forwards:
+            p.terminate()
+
+
+class Local(Server):
+    def __init__(self, container: str, name: str, unit_url: str, control_url: str):
+        self.container, self.name = container, name
+        self.unit_url, self.control_url = unit_url.rstrip("/"), control_url.rstrip("/")
+        self.token = os.environ.get("TASKS_TOKEN", "")
+        if not self.token:
+            raise Failure("set TASKS_TOKEN to the local unit's task token")
+
+    def send(self, *args):
+        # The image's send-command helper does not find the server in a plain container.
+        pid = next((line.split()[0] for line in run("docker", "top", self.container, "-eo", "pid,args").splitlines()
+                    if "bedrock_server" in line), None)
+        if not pid:
+            raise Failure(f"no bedrock_server in {self.container}")
+        subprocess.run(["sudo", "-n", "tee", f"/proc/{pid}/fd/0"], input=" ".join(args) + "\n", text=True,
+                       stdout=subprocess.DEVNULL, check=True, timeout=30)
+
+    def log(self):
+        r = subprocess.run(["docker", "logs", "--since", "15s", self.container], capture_output=True, text=True,
+                           timeout=60, check=True)
+        return r.stdout + r.stderr
+
+
+def call(base: str, path: str, token: str = "", body=None):
+    req = urllib.request.Request(f"{base}{path}",
+                                 data=None if body is None else json.dumps(body).encode(),
+                                 method="GET" if body is None else "POST")
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        raise Failure(f"{path} answered {e.code}: {e.read().decode(errors='replace').strip()[:200]}") from e
+    except OSError as e:
+        raise Failure(f"cannot reach {base}{path}: {e}") from e
+
+
+def event_backlog(base: str) -> list:
+    """The poller's recent events, which every new stream is sent first."""
+    try:
+        with urllib.request.urlopen(f"{base}/v1/units/stream", timeout=10) as r:
+            for name, data in sse_events(line.decode() for line in r):
+                if name == "events":
+                    return json.loads(data)
+    except OSError as e:
+        raise Failure(f"cannot read {base}/v1/units/stream: {e}") from e
+    raise Failure("the unit stream closed before sending its events")
+
+
+def wait_for_night(unit_url: str, unit: str):
+    """A unit refuses to shelter until it has itself seen that it is dark."""
+    deadline = time.time() + TIME_SYNC_S
+    while True:
+        phase = call(unit_url, "/v1/state").get("state", {}).get("env", {}).get("day_phase", "")
+        # A unit that has not been told the time yet shelters as if it were dark.
+        if phase in ("night", ""):
+            return
+        if time.time() >= deadline:
+            raise Failure(f"{unit} still reads the time as {phase or 'unknown'} after {TIME_SYNC_S}s")
+        time.sleep(1)
+
+
+def hold(lab: Server, unit: str, timeout: int) -> int:
+    name, token = lab.name, lab.token
+    state = call(lab.unit_url, "/v1/state")
+    tasks = state["tasks"]
+    if tasks.get("current"):
+        raise Failure(f"{unit} is busy with a task; pick an idle unit")
+    cycle = lab.ask(lambda log: gamerule_value(log, "dodaylightcycle"), "gamerule", "dodaylightcycle")
+    daytime = lab.ask(daytime_value, "time", "query", "daytime")
+    task_id = None
+    running = False
+    try:
+        # A unit learns the time from the server's periodic update, which a
+        # stopped daylight cycle no longer sends, so the time is set first.
+        lab.send("time", "set", "midnight")
+        wait_for_night(lab.unit_url, unit)
+        lab.send("gamerule", "dodaylightcycle", "false")
+        lab.send("give", f'"{name}"', "dirt", str(DIRT))
+        # The task refuses to start until the unit has been told it holds the blocks.
+        time.sleep(ITEMS_SYNC_S)
+        started = datetime.now(timezone.utc)
+        task_id = call(lab.unit_url, "/v1/tasks", token, {"template": "shelter", "max_ticks": MAX_TICKS})["id"]
+        running = True
+        print(f"unit: {unit}\ntask: {task_id}\nstarted: {started.isoformat()}", flush=True)
+        event = alert = None
+        deadline = time.time() + timeout
+        while time.time() < deadline and not (event and alert):
+            time.sleep(3)
+            event = event or stuck_event(event_backlog(lab.control_url), unit, started)
+            alert = alert or stuck_alert(call(lab.control_url, "/v1/alerts"), unit, started)
+            current = call(lab.unit_url, "/v1/state")["tasks"].get("current")
+            if not current or current["id"] != task_id:
+                running = False
+                raise Failure(f"the shelter task ended before the unit went stuck; see {unit}'s recent tasks")
+        if not (event and alert):
+            raise Failure(f"after {timeout}s: stuck event {'seen' if event else 'missing'}, "
+                          f"alert {'firing' if alert else 'missing'}")
+        delta = (parse_time(alert["since"]) - parse_time(event["at"])).total_seconds()
+        ok = abs(delta) <= ALERT_LIMIT_S
+        print(f"stuck_event_at: {event['at']}\nstuck_event: {event['text']}\nalert_since: {alert['since']}\n"
+              f"alert_minus_event_s: {delta:.3f}\nresult: {'pass' if ok else 'fail'}")
+        return 0 if ok else 1
+    finally:
+        # Each step on its own: a failed cancel must not leave the world at night.
+        for step in (
+            lambda: running and call(lab.unit_url, f"/v1/tasks/{task_id}/cancel", token, {}),
+            lambda: lab.send("time", "set", str(daytime)),
+            lambda: lab.send("gamerule", "dodaylightcycle", cycle),
+        ):
+            try:
+                step()
+            except (Failure, OSError, subprocess.SubprocessError) as e:
+                print(f"cleanup_error: {e}", file=sys.stderr)
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("unit", help="an idle unit's deployment name, for example crew-04")
+    ap.add_argument("--namespace", default="jdwillmsen-prd")
+    ap.add_argument("--timeout", type=int, default=STUCK_AFTER_S + 120, help="seconds to wait for the alert")
+    local = ap.add_argument_group("local mode")
+    local.add_argument("--local", metavar="CONTAINER", help="the throwaway Bedrock server container")
+    local.add_argument("--name", help="the unit's in-game name")
+    local.add_argument("--unit-url", help="the unit's status and task API")
+    local.add_argument("--control-url", help="crew-control")
+    args = ap.parse_args(argv)
+    if not re.fullmatch(r"crew-\d+", args.unit):
+        ap.error("unit must look like crew-04")
+    if args.local and not (args.name and args.unit_url and args.control_url):
+        ap.error("--local needs --name, --unit-url and --control-url")
+
+    def stop(*_):
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, stop)
+    server = None
+    try:
+        server = (Local(args.local, args.name, args.unit_url, args.control_url) if args.local
+                  else Lab(args.namespace, args.unit))
+        return hold(server, args.unit, args.timeout)
+    except Failure as e:
+        print(f"error: {e}")
+        return 1
+    except KeyboardInterrupt:
+        print("error: interrupted")
+        return 130
+    finally:
+        if server:
+            server.close()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
