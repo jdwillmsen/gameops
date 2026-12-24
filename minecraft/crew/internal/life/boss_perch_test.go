@@ -166,6 +166,22 @@ func TestWarriorsClimbToAPerchedDragon(t *testing.T) {
 	}
 }
 
+// The top of the perch's pillar is in reach of the dragon but no walk ends
+// there, so it must not be chosen.
+func TestThePillarTopIsNotAStrikeCell(t *testing.T) {
+	const tall = 8
+	perch := arena.Add(mgl32.Vec3{0, tall + 1, 0})
+	r := newDragonWarrior(t, "vanguard", arena.Sub(mgl32.Vec3{4, 0, 0}), perch)
+	r.w.sky = 24
+	c := cellOf(arena)
+	for dy := int32(0); dy < tall; dy++ {
+		r.w.over[protocol.BlockPos{c.X(), c.Y() + dy, c.Z()}] = "minecraft:bedrock"
+	}
+	if cell, ok := r.l.strikeCell(r.a.Pose(), belief.Entity{Pos: perch}); ok {
+		t.Errorf("chose %v, on top of a pillar with no ground beside it", cell)
+	}
+}
+
 func TestSwingsAreMeasuredEyeToOriginInThreeDimensions(t *testing.T) {
 	e := belief.Entity{Pos: arena}
 	for _, tc := range []struct {
