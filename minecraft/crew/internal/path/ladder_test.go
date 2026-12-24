@@ -46,3 +46,34 @@ func TestALedgeWithoutAWholeLadderOrHeadroomIsNotClimbed(t *testing.T) {
 		}
 	}
 }
+
+func TestALadderIsAWayDownAsWellAsUp(t *testing.T) {
+	// A tower in the middle with the ladder on one face, for each face.
+	for facing, out := range map[int32][2]int32{2: {0, -1}, 3: {0, 1}, 4: {-1, 0}, 5: {1, 0}} {
+		for _, h := range []int32{2, 8, 31} {
+			w := stated{}
+			for x := int32(0); x < 9; x++ {
+				for z := int32(0); z < 9; z++ {
+					w.set(x, 0, z, "stone", nil)
+					for y := int32(1); y <= h+3; y++ {
+						name := "air"
+						if x >= 3 && x <= 5 && z >= 3 && z <= 5 && y <= h {
+							name = "stone"
+						}
+						w.set(x, y, z, name, nil)
+					}
+				}
+			}
+			for y := int32(1); y <= h; y++ {
+				w.set(4+2*out[0], y, 4+2*out[1], "ladder", map[string]any{"facing_direction": facing})
+			}
+			top, foot := protocol.BlockPos{4, h + 1, 4}, protocol.BlockPos{4 + 4*out[0], 1, 4 + 4*out[1]}
+			if _, err := Find(w, foot, top, 0); err != nil {
+				t.Errorf("facing %d up %d: %v", facing, h, err)
+			}
+			if _, err := Find(w, top, foot, 0); err != nil {
+				t.Errorf("facing %d down %d: %v", facing, h, err)
+			}
+		}
+	}
+}

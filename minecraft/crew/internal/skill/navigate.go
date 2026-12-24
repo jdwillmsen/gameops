@@ -25,6 +25,8 @@ const (
 	// Braking this far from the last waypoint leaves the unit's leftover
 	// momentum to carry it onto the waypoint.
 	brakeDistance = 0.4
+	// ladderTicksPerBlock covers the slide down, the slower way along a ladder.
+	ladderTicksPerBlock = 8
 	// A level mismatch tolerated at a waypoint, in blocks.
 	levelSlack = 0.3
 	// What a grounded unit rises onto without a jump; a jump is only worth
@@ -78,7 +80,13 @@ func (n *navigator) step(a Actuator) (Status, error) {
 	if n.distance(p) <= n.within {
 		return Done, nil
 	}
-	if n.plan == nil || n.onWaypt >= waitTicks || (p.OnGround && n.straying(p)) {
+	if n.plan == nil || n.onWaypt >= n.patience() || (p.OnGround && n.straying(p)) {
+		// A plan made from part way up a ladder starts at its foot, and
+		// walking it from here would leave the ladder into a long fall. Let go
+		// and slide down first.
+		if !p.OnGround && n.onLadder(p) {
+			return n.tick(a, act.Input{Yaw: p.Yaw})
+		}
 		if err := n.replan(p); err != nil {
 			return Failed, err
 		}
@@ -123,6 +131,18 @@ func (n *navigator) step(a Actuator) (Status, error) {
 	in.Jump = p.OnGround && dist <= jumpReach && n.level(wp)-float64(p.Feet.Y()) > stepUp && n.needsJump(wp)
 	n.onWaypt++
 	return n.tick(a, in)
+}
+
+// patience is how many ticks a waypoint may take, longer for one at the far
+// end of a ladder.
+func (n *navigator) patience() int {
+	rise := int(n.plan[n.idx].Y() - n.from.Y())
+	return waitTicks + ladderTicksPerBlock*max(rise, -rise)
+}
+
+func (n *navigator) onLadder(p act.Pose) bool {
+	name, known := n.world.Block(cellOf(p.Feet))
+	return known && name == "ladder"
 }
 
 // level is the height the unit's feet rest at in a waypoint's cell, which a
