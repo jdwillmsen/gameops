@@ -29,6 +29,14 @@ func renderName(name string, props map[string]any) string {
 	case strings.HasSuffix(base, "_stairs"), strings.HasSuffix(base, "_trapdoor"), base == "trapdoor",
 		strings.HasSuffix(base, "_door"):
 		boxes = shape.Boxes(base, props)
+	case base == "fence_gate", strings.HasSuffix(base, "_fence_gate"):
+		boxes = gateBoxes(props)
+	case base == "fence", strings.HasSuffix(base, "_fence"):
+		boxes = fenceBoxes(props)
+	case strings.HasSuffix(base, "_pane"), strings.HasSuffix(base, "_bars"):
+		boxes = paneBoxes(props)
+	case strings.HasSuffix(base, "_wall"):
+		boxes = wallBoxes(props)
 	case base == "snow_layer":
 		// The collision box is a layer lower than the picture.
 		h := stateInt(props, "height")

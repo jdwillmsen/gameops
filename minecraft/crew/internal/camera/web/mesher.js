@@ -282,7 +282,9 @@ function info(id) {
   if (blk && (base === 'ladder' || RAIL.test(base))) quads = flatPlane(base, boxText, blk);
   else if (blk && base !== 'sea_lantern' && (LANTERN.test(base) || CHAIN.test(base) || ROD.test(base))) quads = thinModel(base, boxText, blk);
   if (quads) { shape = 'quads'; for (const q of quads) q.shade = q.both ? 1 : shadeOf(q.p); }
-  if (custom && shape !== 'skip') { shape = 'boxes'; boxes = custom; }
+  // The table has no model for the newer bars, so the flat list hides them.
+  const bars = base.endsWith('_bars');
+  if (custom && (shape !== 'skip' || bars)) { shape = 'boxes'; boxes = custom; }
   // Some of these the flat list marks as non-cube, which hid them while there
   // was no shape to draw them in.
   else if ((shape === 'cube' || blk?.model === 'cube') && Object.hasOwn(SHAPED, base)) { shape = 'boxes'; boxes = SHAPED[base]; }
@@ -291,7 +293,7 @@ function info(id) {
   const opaque = shape === 'cube' && !trans && !leaves;
   const water = !!m && WATER.test(base);
   r = {
-    m, blk, shape, boxes, quads, trans, leaves, opaque, water, fire: !!blk && FIRE.test(base),
+    m, blk, shape, boxes, quads, trans, pane: bars || base.endsWith('_pane'), leaves, opaque, water, fire: !!blk && FIRE.test(base),
     tint: blk && atlas.tints[blk.tint] || null,
     tintKind: blk && blk.tint || '',
     // Water is clear but for its biome colour; the pack's texture alone is too
@@ -679,6 +681,7 @@ function mesh(key) {
           if (n === -1) continue;                        // unloaded: hide until it arrives
           if (n === id && inf.shape === 'cube' && !inf.leaves) continue;
           if (n !== 0 && info(n).opaque) continue;       // opaque neighbour
+          if (inf.pane && n !== 0 && info(n).pane) continue; // no seam inside a run of panes
         }
         const pos = [], st = [];
         for (const q of f.c) {
