@@ -46,6 +46,10 @@ type Recorder struct {
 	// unit stood outside the overworld. It runs on the sampling loop and must
 	// not block.
 	OnDrop func(telemetry.Position)
+	// OnError, when set before Run, hears of the first failed write of each
+	// run of failures.
+	OnError func(error)
+	failing bool
 }
 
 func NewRecorder(store Store) *Recorder { return &Recorder{store: store, seen: map[string]last{}} }
@@ -95,10 +99,18 @@ func (r *Recorder) Run(ctx context.Context, src Source, every time.Duration) {
 			return
 		case now := <-t.C:
 			if batch := r.Sample(src, now); len(batch) > 0 {
-				actx, cancel := context.WithTimeout(ctx, queryTimeout)
-				_ = r.store.Append(actx, batch)
-				cancel()
+				r.write(ctx, batch)
 			}
 		}
 	}
+}
+
+func (r *Recorder) write(ctx context.Context, batch []Sample) {
+	actx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
+	err := r.store.Append(actx, batch)
+	if err != nil && !r.failing && ctx.Err() == nil && r.OnError != nil {
+		r.OnError(err)
+	}
+	r.failing = err != nil
 }

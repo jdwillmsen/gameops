@@ -246,6 +246,9 @@ func main() {
 	go heatmap.Run(ctx, poller, heatEvery(log))
 	positionRecorder := replay.NewRecorder(positions)
 	positionRecorder.OnDrop = func(p telemetry.Position) { fleet.PositionDropped(metrics.StoreReplay, p) }
+	positionRecorder.OnError = func(err error) {
+		log.Error("replay_append_failed", logging.Fields{"error": err.Error()})
+	}
 	go positionRecorder.Run(ctx, poller, replay.DefaultEvery)
 
 	pollDone := make(chan struct{})
