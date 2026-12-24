@@ -46,6 +46,9 @@ type Teardown struct {
 	waited int
 	// stuck counts the ticks in which no way to the block was found.
 	stuck int
+	// ignore holds blocks already known to be stuck, which are not this run's
+	// to report.
+	ignore map[scaffold.Block]bool
 	// left holds the blocks this run could not get to.
 	left map[scaffold.Block]bool
 }
@@ -87,7 +90,7 @@ func (t *Teardown) Step(ctx context.Context, a Actuator) (Status, error) {
 		return Running, a.Tick(idle)
 	}
 	if !t.busy {
-		standing := t.journal.Standing(t.self().Dimension)
+		standing := slices.DeleteFunc(t.journal.Standing(t.self().Dimension), func(b scaffold.Block) bool { return t.ignore[b] })
 		found := false
 		for _, b := range standing {
 			if !t.left[b] {
@@ -98,9 +101,6 @@ func (t *Teardown) Step(ctx context.Context, a Actuator) (Status, error) {
 		if !found {
 			if len(standing) == 0 {
 				return Done, nil
-			}
-			if err := t.journal.Failed(); err != nil {
-				return Failed, err
 			}
 			return Failed, fmt.Errorf("%d scaffold blocks could not be removed", len(standing))
 		}

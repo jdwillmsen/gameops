@@ -40,6 +40,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/sessiondiag"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/sessionid"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/skill"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/statusapi"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/task"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/unitevent"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/world/blocks"
@@ -151,12 +152,17 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 		return task.Expand(t, world, tracker.Snapshot, opts...)
 	}, nil, tracker.Snapshot, time.Duration(cfg.TaskTimeoutS)*time.Second, logAdapter{log})
 	runner.SetRole(string(cfg.Role))
-	if journal != nil {
+	// An idle unit never breaks a block, whatever an earlier mode left on disk.
+	if journal != nil && !cfg.Idle() {
 		runner.SetCleanup(func() (skill.Skill, bool) {
 			if !journal.Due(tracker.Snapshot().Dimension) {
 				return nil, false
 			}
 			return skill.NewTeardown(world, tracker.Snapshot, journal), true
+		}, func() {
+			if err := journal.Failed(); err != nil {
+				log.Error("scaffold_record_unwritable", logging.Fields{"error": err.Error()})
+			}
 		})
 	}
 	task.EnableHarness(cfg.Harness)
@@ -165,7 +171,7 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 	// otherwise be restarted before it ever answered. /readyz stays 503 until
 	// the unit is in the world.
 	tactView := tacticsView(cfg, lf)
-	srv := &http.Server{Addr: cfg.StatusAddr, Handler: statusHandler(tracker, version, unitInfo(cfg), hub, runner, cfg.TasksToken, statusOptions(lf, tactView, cfg.Harness)...), ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{Addr: cfg.StatusAddr, Handler: statusHandler(tracker, version, unitInfo(cfg), hub, runner, cfg.TasksToken, scaffoldOptions(statusOptions(lf, tactView, cfg.Harness), journal, tracker)...), ReadHeaderTimeout: 5 * time.Second}
 	var statusFailed atomic.Bool
 	go func() {
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -335,6 +341,17 @@ func dialServer(ctx context.Context, cfg config.Config, auth authn, unitSkin ski
 		return nil, nil, fmt.Errorf("dial: %w", err)
 	}
 	return conn, leave, nil
+}
+
+// scaffoldOptions adds what the unit still has standing to its state.
+func scaffoldOptions(opts []statusapi.Option, journal *scaffold.Journal, tracker *belief.Tracker) []statusapi.Option {
+	if journal == nil {
+		return opts
+	}
+	return append(opts, statusapi.WithScaffold(func() statusapi.Scaffold {
+		dim := tracker.Snapshot().Dimension
+		return statusapi.Scaffold{Standing: len(journal.Standing(dim)), GaveUp: journal.GaveUp(dim)}
+	}))
 }
 
 func session(ctx context.Context, cfg config.Config, auth authn, tracker *belief.Tracker, world *blocks.Store, hub *camera.Hub, runner *task.Runner, journal *scaffold.Journal, lf *life.Life, idle *afk.Reflex, beginSession func(ctx context.Context, addr string), spawned func(), log *logging.Logger) error {

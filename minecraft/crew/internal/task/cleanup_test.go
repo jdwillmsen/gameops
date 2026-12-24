@@ -17,7 +17,7 @@ func TestADueCleanupRunsAheadOfTheQueueAndIsATask(t *testing.T) {
 		}
 		due = false
 		return cleanup, true
-	})
+	}, nil)
 	if _, err := h.r.Submit(Template{Template: "gather_and_deposit"}); err != nil {
 		t.Fatal(err)
 	}
@@ -32,5 +32,36 @@ func TestADueCleanupRunsAheadOfTheQueueAndIsATask(t *testing.T) {
 	}
 	if !seen {
 		t.Errorf("no finished cleanup among %+v", h.r.List())
+	}
+}
+
+func TestACleanupThatIsCancelledOrTimesOutIsCounted(t *testing.T) {
+	for name, end := range map[string]func(h *harness){
+		"cancel": func(h *harness) {
+			for _, x := range h.r.List() {
+				if _, err := h.r.Cancel(x.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+		},
+		"timeout": func(h *harness) { h.r.timeout = 0 },
+		"death":   func(h *harness) { h.r.Died() },
+		"session": func(h *harness) { h.r.SessionEnded() },
+	} {
+		h := newHarness(t, time.Hour, 0)
+		due, counted := true, 0
+		h.r.SetCleanup(func() (skill.Skill, bool) {
+			if !due {
+				return nil, false
+			}
+			due = false
+			return &fakeSkill{name: "remove_scaffold", order: &h.order, steps: 100}, true
+		}, func() { counted++ })
+		h.tick(2)
+		end(h)
+		h.tick(2)
+		if counted != 1 {
+			t.Errorf("%s: counted %d times", name, counted)
+		}
 	}
 }

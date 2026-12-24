@@ -136,6 +136,8 @@ type Runner struct {
 	pending skill.Stopper
 	reflex  Reflex
 	cleanup func() (skill.Skill, bool)
+	// uncleaned hears of a cleanup that ended without finishing.
+	uncleaned func()
 	// resetReflex defers Reset to the stepping goroutine, which owns the
 	// reflex's state; the read loop only raises the flag.
 	resetReflex bool
@@ -165,9 +167,11 @@ func (r *Runner) SetActuator(a skill.Actuator) {
 
 // SetCleanup gives the runner work of the unit's own that goes ahead of the
 // queue whenever it is due, such as taking down scaffolding left standing.
-func (r *Runner) SetCleanup(due func() (skill.Skill, bool)) {
+// unfinished is called however else than done such a task ends: a failure, a
+// timeout, a cancel, a death or the end of the session.
+func (r *Runner) SetCleanup(due func() (skill.Skill, bool), unfinished func()) {
 	r.mu.Lock()
-	r.cleanup = due
+	r.cleanup, r.uncleaned = due, unfinished
 	r.mu.Unlock()
 }
 
@@ -637,6 +641,9 @@ func (r *Runner) finish(e *entry, state, reason string) {
 	e.skills = nil
 	if r.cur == e {
 		r.cur = nil
+		if e.Template == removeScaffoldTemplate && state != Done && r.uncleaned != nil {
+			r.uncleaned()
+		}
 	}
 	r.logEvent("task_finished", e)
 	r.notify(e)

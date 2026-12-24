@@ -97,3 +97,26 @@ func TestAnUnreadableRecordIsAnErrorAndIsKept(t *testing.T) {
 		t.Fatal("a broken record opened as empty")
 	}
 }
+
+func TestTheFailureCountHoldsWhenTheRecordCannotBeWritten(t *testing.T) {
+	dir := t.TempDir()
+	j := open(t, filepath.Join(dir, "sub", "unit.json"), "lab")
+	if err := j.Add(0, [3]int32{}, "netherrack"); err != nil {
+		t.Fatal(err)
+	}
+	// A file where the directory was makes every later write fail.
+	if err := os.RemoveAll(filepath.Join(dir, "sub")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "sub"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for range MaxFailures {
+		if err := j.Failed(); err == nil {
+			t.Fatal("the write was expected to fail")
+		}
+	}
+	if !j.GaveUp(0) {
+		t.Error("the count was lost with the write")
+	}
+}

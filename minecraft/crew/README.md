@@ -1095,16 +1095,20 @@ own task API and crew-control both take it.
 A stamp reaches cells that are too high from the ground by jumping a pillar of
 netherrack (or sandstone, when the blueprint uses netherrack) up to 5 blocks
 tall, one at a time, and digging it out before it moves on. A unit outside
-creative mode takes those blocks from the materials chest, so put a few in.
+creative mode takes those blocks from the materials chest and uses them up (by
+hand they drop nothing), so put 32 or more in.
 
 Temporary blocks are recorded in `SCAFFOLD_FILE`, with their world and
 dimension, before they are placed; at most 32 stand at once. While any are
 recorded and no task is running, the unit starts a `remove_scaffold` task of its
 own, ahead of the queue, so a cancel, a death or a restart is cleaned up once
 the unit is back. A block is broken only while the world still shows what was
-recorded there. A task that cannot reach one fails saying how many are left;
-after three such failures the unit stops trying until `{"template":
-"remove_scaffold"}` is submitted.
+recorded there. A cleanup that fails, times out, is cancelled or is cut off by a
+death or a lost session counts against it, the next waits 30 seconds, and after
+three the unit stops trying. A stamp then builds around what is left and reports
+it as `scaffold_left`, and `/v1/state` shows `scaffold` while anything stands.
+Submit `{"template": "remove_scaffold"}` to try again, or add `"forget": true`
+to drop the record and leave the blocks. An idle unit never starts a cleanup.
 
 `blueprint` is a file name in `blueprints/` without `.json`. `at` is the
 minimum corner of the footprint after rotation. `rotation` is 0, 90, 180 or 270

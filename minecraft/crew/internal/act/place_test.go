@@ -415,3 +415,22 @@ func TestAPlacementThatCannotGoAheadOpensNoScreen(t *testing.T) {
 		t.Errorf("sent %d packets for a placement that could not go ahead", len(s.got))
 	}
 }
+
+func TestPlaceBlockEmptiesASlotOfAFullHotbarBeforeMovingTheStackUp(t *testing.T) {
+	target := protocol.BlockPos{1, 1, 2}
+	a, s := newPlacer(stoneBelow(target), mgl32.Vec3{1.5, 1, 2.5}, 20, cobbleInstance(16, 9))
+	for slot := 0; slot < hotbarSlots; slot++ {
+		a.Apply(&packet.InventorySlot{WindowID: 0, Slot: uint32(slot), NewItem: protocol.ItemInstance{
+			StackNetworkID: int32(100 + slot),
+			Stack:          protocol.ItemStack{ItemType: protocol.ItemType{NetworkID: cobblestone + 1}, Count: 5},
+		}})
+	}
+	if err := a.PlaceBlock(target, "cobblestone"); !errors.Is(err, ErrItemMoving) {
+		t.Fatalf("err = %v, want ErrItemMoving", err)
+	}
+	moves := stackRequests(s)
+	move := moves[len(moves)-1].Requests[0].Actions[0].(*protocol.PlaceStackRequestAction)
+	if move.Source.Slot != 8 || move.Source.StackNetworkID != 108 || move.Destination.Slot != 9 || move.Count != 5 {
+		t.Errorf("stow = %+v", move)
+	}
+}

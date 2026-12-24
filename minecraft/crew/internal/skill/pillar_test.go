@@ -97,3 +97,18 @@ func TestBuildReturnsScaffoldingThatWouldCrowdTheHotbarOut(t *testing.T) {
 		t.Errorf("still carrying %d netherrack", n)
 	}
 }
+
+func TestBuildCarriesOnAroundAScaffoldBlockThatCannotBeHad(t *testing.T) {
+	r, w, b := towerBuild(t, 16, 9)
+	stuck := protocol.BlockPos{2, 15, 2}
+	w[stuck] = "netherrack"
+	if err := b.journal.Add(0, [3]int32(stuck), "netherrack"); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := r.run(b, 12000); st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if rep := b.Report(); rep.Placed != 9 || rep.ScaffoldLeft != 1 {
+		t.Errorf("report %+v", rep)
+	}
+}

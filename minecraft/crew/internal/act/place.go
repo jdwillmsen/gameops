@@ -177,6 +177,16 @@ func (a *Actuator) stockCreative(item string) error {
 	return a.TakeCreative(item)
 }
 
+// Hold brings a stack of the item to the hotbar without placing it, so that a
+// caller can do so while standing still. ErrItemMoving means ask again.
+func (a *Actuator) Hold(item string) error {
+	defer a.screenForMove(item)()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	_, _, err := a.holdItem(item)
+	return err
+}
+
 // screenForMove opens the inventory screen when holding item means moving a
 // stack up from the main inventory: the server refuses any stack request on
 // the unit's own slots while that screen is shut. The returned func closes
@@ -207,7 +217,10 @@ func (a *Actuator) moveNeededLocked(item string) bool {
 	}
 	for _, s := range a.inv[hotbarSlots:inventorySlots] {
 		if s.Stack.NetworkID == id && s.Stack.Count > 0 {
-			_, _, room := a.hotbarDest(id, int(s.Stack.Count))
+			if _, _, room := a.hotbarDest(id, int(s.Stack.Count)); room {
+				return true
+			}
+			_, _, room := a.stowDest()
 			return room
 		}
 	}
@@ -371,7 +384,13 @@ func (a *Actuator) hotbarHolding(id int32) (slot int, held protocol.ItemInstance
 func (a *Actuator) moveToHotbar(from int, s protocol.ItemInstance) error {
 	to, dst, ok := a.hotbarDest(s.Stack.NetworkID, int(s.Stack.Count))
 	if !ok {
-		return errors.New("no hotbar slot free for the item")
+		// A full hotbar is emptied by one stack first; the next attempt then
+		// finds the slot free.
+		victim, empty, room := a.stowDest()
+		if !room {
+			return errors.New("no hotbar slot free for the item")
+		}
+		from, s, to, dst = victim, a.inv[victim], empty, 0
 	}
 	move := &protocol.PlaceStackRequestAction{}
 	move.Count = byte(s.Stack.Count)
@@ -398,6 +417,25 @@ func (a *Actuator) moveToHotbar(from int, s protocol.ItemInstance) error {
 	a.move = req
 	a.moveTick = a.tick
 	return ErrItemMoving
+}
+
+// stowDest picks the hotbar stack to put away and the empty slot behind the
+// hotbar it goes to. A single item is likely a tool in use, so a stack of
+// several is preferred.
+func (a *Actuator) stowDest() (victim, empty int, ok bool) {
+	victim = hotbarSlots - 1
+	for s := hotbarSlots - 1; s >= 0; s-- {
+		if a.inv[s].Stack.Count > 1 {
+			victim = s
+			break
+		}
+	}
+	for s := hotbarSlots; s < inventorySlots; s++ {
+		if a.inv[s].Stack.Count == 0 {
+			return victim, s, true
+		}
+	}
+	return 0, 0, false
 }
 
 // hotbarDest is where a stack of n of the item lands: the first empty hotbar

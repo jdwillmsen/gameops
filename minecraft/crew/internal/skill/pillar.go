@@ -9,14 +9,19 @@ import (
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/blueprint"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/scaffold"
 )
 
 const (
 	// pillarMax is the tallest pillar whose top can still be broken from the
 	// ground by a unit that died or was knocked off it.
 	pillarMax = 5
+	// scaffoldLoad is what one trip to the chest takes: broken by hand a
+	// scaffold block drops nothing, so every pillar uses its blocks up.
+	scaffoldLoad = 32
 	// pillarSpan is how far outside the stamp's footprint a pillar may stand.
 	pillarSpan = 4
 	// pillarPaths bounds the path searches one choice of pillar may spend.
@@ -33,6 +38,16 @@ var errReach = errors.New("out of reach")
 // by hand and neither turning into anything else where it stands.
 var scaffoldBlocks = []string{"netherrack", "sandstone"}
 
+const (
+	// holdTries and holdPause bound and space the asks for the scaffold block
+	// to be brought to the hotbar.
+	holdTries = 5
+	holdPause = 10
+)
+
+// holder is implemented by an actuator that can ready an item for placing.
+type holder interface{ Hold(item string) error }
+
 // perch is one temporary pillar and the cells it is for.
 type perch struct {
 	base   protocol.BlockPos
@@ -47,6 +62,8 @@ type perch struct {
 	before int
 	why    error
 	cl     *climber
+	// refused and pause track getting the scaffold block to the hotbar.
+	refused, pause int
 }
 
 func (p *perch) top() protocol.BlockPos {
@@ -84,6 +101,14 @@ func (b *Build) mayClimb() bool {
 		lo, hi = min(lo, c.Pos.Y()), max(hi, c.Pos.Y())
 	}
 	return hi-lo >= pillarMax
+}
+
+// leaveStanding accepts what is recorded now as stuck for this stamp.
+func (b *Build) leaveStanding() {
+	b.stuck = map[scaffold.Block]bool{}
+	for _, s := range b.journal.Standing(b.self().Dimension) {
+		b.stuck[s] = true
+	}
 }
 
 // planPerch chooses the pillar that brings the current cell and the most
@@ -226,7 +251,7 @@ func (b *Build) scaffoldSupply(a Actuator) outcome {
 		if !ok {
 			return outcome{st: Failed, err: errors.New("the world cannot open a chest")}
 		}
-		b.fetch = NewWithdrawChest(world, b.self, *b.spec.Materials, want, WithLogger(b.log))
+		b.fetch = NewWithdrawChest(world, b.self, *b.spec.Materials, want, WithLogger(b.log), Anywhere(p.block))
 	}
 	st, err := b.fetch.Step(context.Background(), a)
 	switch st {
@@ -243,11 +268,38 @@ func (b *Build) scaffoldSupply(a Actuator) outcome {
 	return next
 }
 
+// stand sends the tick's one input and stays where the unit is.
+func (b *Build) stand(a Actuator) outcome {
+	pose := a.Pose()
+	if err := a.Tick(act.Input{Yaw: pose.Yaw, Pitch: pose.Pitch}); err != nil {
+		return outcome{st: Failed, err: tickError{err}}
+	}
+	return outcome{st: Running}
+}
+
 // scaffoldWalk takes the unit into the cell the pillar starts in.
 func (b *Build) scaffoldWalk(a Actuator) outcome {
 	p := b.perch
 	pose := a.Pose()
 	if cellOf(pose.Feet) == p.base && pose.OnGround {
+		// The block goes to the hotbar now: mid-jump there is no time to move
+		// it, and no screen to move it through.
+		if h, ok := a.(holder); ok && b.survival() {
+			if p.pause > 0 {
+				p.pause--
+				return b.stand(a)
+			}
+			switch err := h.Hold(p.block); {
+			case errors.Is(err, act.ErrItemMoving):
+				return b.stand(a)
+			case err != nil:
+				if p.refused++; p.refused >= holdTries {
+					return outcome{st: Failed, err: fmt.Errorf("readying %s for scaffolding: %w", p.block, err)}
+				}
+				p.pause = holdPause
+				return b.stand(a)
+			}
+		}
 		b.nav, b.stage = nil, bsScaffoldClimb
 		journal, dim := b.journal, b.self().Dimension
 		p.cl = &climber{world: b.world, self: b.self, log: b.log, block: p.block, height: p.height,
@@ -322,13 +374,19 @@ func (b *Build) abandonPerch() {
 func (b *Build) takeDown(a Actuator) outcome {
 	if b.teardown == nil {
 		b.teardown = NewTeardown(b.world, b.self, b.journal)
+		b.teardown.ignore = b.stuck
 	}
 	st, err := b.teardown.Step(context.Background(), a)
 	switch st {
 	case Running:
 		return outcome{st: Running}
 	case Failed:
-		return outcome{st: Failed, err: err}
+		// Its own pillar left standing ends the stamp. An older block that
+		// cannot be had is reported and built around.
+		if b.perch != nil {
+			return outcome{st: Failed, err: err}
+		}
+		b.leaveStanding()
 	}
 	b.teardown = nil
 	if p := b.perch; p != nil {
