@@ -895,3 +895,11 @@ func TestFailedInputKeepsTheTeleportAck(t *testing.T) {
 		t.Error("the ack was lost with the failed input")
 	}
 }
+
+func TestChangeDimensionMovesThePoseToTheNewPlace(t *testing.T) {
+	a, _ := newAct(flat(), Pose{Feet: mgl32.Vec3{500, 70, 500}})
+	a.Apply(&packet.ChangeDimension{Dimension: packet.DimensionEnd, Position: mgl32.Vec3{100, 64 + eyeHeight, 0}})
+	if got := a.Pose().Feet; got.Sub(mgl32.Vec3{100, 64, 0}).Len() > 0.01 {
+		t.Errorf("feet = %v, want 100 64 0", got)
+	}
+}

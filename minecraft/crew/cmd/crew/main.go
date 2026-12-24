@@ -339,7 +339,7 @@ func session(ctx context.Context, cfg config.Config, auth authn, tracker *belief
 	tracker.SetUniqueID(gd.EntityUniqueID)
 	seedClock(tracker.SetClock, gd.GameRules, gd.DayCycleLockTime)
 	tracker.ItemNames(gd.Items)
-	world.Reset()
+	world.SetDimension(gd.Dimension)
 	defer world.Reset()
 	stats := sessiondiag.NewStats(time.Now)
 	u := newUnit(gd.EntityRuntimeID, tracker, world, hub, runner, lf, stats.Count(conn))
@@ -382,6 +382,13 @@ func session(ctx context.Context, cfg config.Config, auth authn, tracker *belief
 		stats.PacketRead()
 		if err := u.apply(pk); err != nil {
 			return fmt.Errorf("start acting: %w", err)
+		}
+
+		if cd, ok := pk.(*packet.ChangeDimension); ok {
+			if err := arrive(conn, gd.EntityRuntimeID, cd); err != nil {
+				return fmt.Errorf("finish dimension change: %w", err)
+			}
+			log.Info("changed_dimension", logging.Fields{"session_id": sessionid.Current(), "dimension": cd.Dimension})
 		}
 
 		// A dead unit stays connected and spawned; only the respawn

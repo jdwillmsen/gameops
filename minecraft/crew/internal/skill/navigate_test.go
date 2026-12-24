@@ -194,3 +194,18 @@ func TestNavigateReachesAGoalThatHangsOverAHole(t *testing.T) {
 		t.Fatalf("status %v, err %v", st, err)
 	}
 }
+
+func TestNavigateWalksInTheEndButNotTheNether(t *testing.T) {
+	w := flatWorld(12)
+	r := newRig(t, w, feetAt(1, 1, 1))
+	nav := NewNavigate(w, r.self, protocol.BlockPos{9, 1, 4}, 0.8)
+	snap := r.self()
+	snap.Dimension = packet.DimensionNether
+	if err := nav.Ready(snap); err == nil {
+		t.Error("navigation accepted the Nether")
+	}
+	snap.Dimension = packet.DimensionEnd
+	if err := nav.Ready(snap); err != nil {
+		t.Errorf("navigation refused the End: %v", err)
+	}
+}

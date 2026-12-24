@@ -59,6 +59,22 @@ func newUnit(runtimeID uint64, tracker *belief.Tracker, world *blocks.Store, hub
 	return &unit{runtimeID: runtimeID, tracker: tracker, world: world, hub: hub, runner: runner, life: lf, conn: conn, book: craft.NewBook()}
 }
 
+// arrive tells the server the unit has finished loading the dimension it was
+// moved to. Until then the server holds it behind a loading screen, as at
+// spawn, and drops every action.
+func arrive(w packetWriter, runtimeID uint64, cd *packet.ChangeDimension) error {
+	for _, pk := range []packet.Packet{
+		&packet.ServerBoundLoadingScreen{Type: packet.LoadingScreenTypeStart, LoadingScreenID: cd.LoadingScreenID},
+		&packet.PlayerAction{EntityRuntimeID: runtimeID, ActionType: protocol.PlayerActionDimensionChangeDone},
+		&packet.ServerBoundLoadingScreen{Type: packet.LoadingScreenTypeEnd, LoadingScreenID: cd.LoadingScreenID},
+	} {
+		if err := w.WritePacket(pk); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (u *unit) actuator() *act.Actuator { return u.act }
 
 // apply is the read loop's per-packet fan-out.

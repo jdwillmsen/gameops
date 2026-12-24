@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
+	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
@@ -164,7 +165,10 @@ type Equipper interface {
 	Equip(from belief.Item, armourSlot int) (int32, error)
 }
 
-var errOverworld = errors.New("only the overworld is supported")
+var (
+	errOverworld = errors.New("only the overworld is supported")
+	errDimension = errors.New("only the overworld and the End are supported")
+)
 
 const (
 	eyeHeight = 1.62
@@ -174,6 +178,16 @@ const (
 	// loaded server answers late; only silence for this long is a fault.
 	answerTicks = 300
 )
+
+// walkable guards a skill that only moves: the Overworld and the End, whose
+// terrain the unit holds and can plan across. Skills that act on the world stay
+// Overworld only.
+func walkable(s belief.Snapshot) error {
+	if s.Dimension != packet.DimensionOverworld && s.Dimension != packet.DimensionEnd {
+		return errDimension
+	}
+	return nil
+}
 
 func overworld(s belief.Snapshot) error {
 	if s.Dimension != 0 {
