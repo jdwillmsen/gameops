@@ -30,8 +30,9 @@ func TestClimbStillJumpsWhenWalkingToTheCentreGetsNowhere(t *testing.T) {
 	r := newRig(t, w, at)
 	r.give(1, idCobblestone, 16)
 	h := held{r, at}
-	// A goal in mid air, so no walking path ends the climb early.
-	c := &climber{world: w, self: r.self, goal: protocol.BlockPos{25, 20, 3}}
+	// A goal on a ledge in mid air, so the climb does not end before it starts.
+	w[protocol.BlockPos{26, 3, 3}] = "stone"
+	c := &climber{world: w, self: r.self, goal: protocol.BlockPos{26, 4, 3}}
 	for i := 0; r.jumps == 0; i++ {
 		if i > 1000 {
 			t.Fatal("never jumped")

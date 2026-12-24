@@ -15,6 +15,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/inventory"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/scaffold"
 )
 
 const (
@@ -205,6 +206,8 @@ type MineShaft struct {
 	climbs    int
 	climbThen shaftPhase
 	cl        *climber
+	// journal records the climb's blocks, so they are taken down again.
+	journal *scaffold.Journal
 
 	// torchFrom is the stand the unit just left, the cell a torch goes on.
 	torchFrom protocol.BlockPos
@@ -237,7 +240,7 @@ func NewMineShaft(world ChestWorld, self func() belief.Snapshot, spec ShaftSpec,
 	for _, f := range opts {
 		f(&o)
 	}
-	m := &MineShaft{world: world, self: self, spec: spec, log: o.log, at: spec.Entrance, phase: shArm}
+	m := &MineShaft{world: world, self: self, spec: spec, log: o.log, journal: o.scaffold, at: spec.Entrance, phase: shArm}
 	if len(spec.Ores) > 0 {
 		m.oreBlocks, m.oreSkip, m.floors = map[string]OreKind{}, map[protocol.BlockPos]bool{}, plannedFloors(spec)
 		for _, k := range spec.Ores {
@@ -414,6 +417,10 @@ func (m *MineShaft) walk(a Actuator, to protocol.BlockPos, within float64, then 
 		// the stair, as after a knockback into a cave beneath it. Build its way up.
 		m.climbs++
 		m.cl = &climber{world: m.world, self: m.self, goal: to, log: m.log}
+		if journal := m.journal; journal != nil {
+			dim := m.self().Dimension
+			m.cl.record = func(c protocol.BlockPos, name string) error { return journal.Add(dim, c, name) }
+		}
 		m.climbThen, m.phase = m.phase, shClimb
 		return next
 	}

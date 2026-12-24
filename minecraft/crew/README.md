@@ -876,7 +876,12 @@ pickaxe on the hotbar and is lab-only by construction:
 ```
 
 A unit knocked somewhere with no walking path out jumps and places cobblestone
-under itself, up to 8 blocks. Under a roof two blocks above its feet it cannot
+under itself, up to 8 blocks, and stops at the first height with a walking path
+on. When no height would give one, as with the ground gone from round the
+entrance, it places nothing and fails with `no walking path from here or from
+any height up to 8 blocks above`. The blocks are recorded as temporary, so a
+scaffold cleanup (below) takes them down, including from under a unit left on
+top of them. Under a roof two blocks above its feet it cannot
 rise far enough: the climb then fails with `no headroom to jump and place a
 block`, and the `climb_place_failed` event carries the roof's block name as
 `above`. Digging up through the roof is not done yet.
@@ -1142,6 +1147,10 @@ waits 30 seconds, and after three counts the unit stops trying. A stamp then bui
 it as `scaffold_left`, and `/v1/state` shows `scaffold` while anything stands.
 Submit `{"template": "remove_scaffold"}` to try again, or add `"forget": true`
 to drop the record and leave the blocks. An idle unit never starts a cleanup.
+
+The blocks `mine_shaft` climbed on are cleaned up the same way, with the
+pickaxe in hand. One below the unit's feet that it cannot get to, as at the
+bottom of a hole, is dropped from the record and left there.
 
 `blueprint` is a file name in `blueprints/` without `.json`. `at` is the
 minimum corner of the footprint after rotation. `rotation` is 0, 90, 180 or 270
