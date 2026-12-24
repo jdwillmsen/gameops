@@ -140,6 +140,12 @@ type Worker struct {
 	// Lead is how long before a quiet window the map already stays away: the
 	// longest a snapshot started now could still be holding the world.
 	Lead time.Duration
+	// LastJoin, if set, is when a player last joined. A cycle is held back
+	// until JoinSettle after it, by no more than maxSettle however often
+	// players come and go.
+	LastJoin   func() time.Time
+	JoinSettle time.Duration
+	maxSettle  time.Duration
 	// RenderTimeout bounds one dimension's render; zero means no bound.
 	RenderTimeout time.Duration
 	// NetherLevels are extra cuts of the nether, each rendered into a
@@ -245,6 +251,37 @@ func (o Outcome) String() string {
 	return [...]string{"applied", "quiet", "busy", "failed"}[o]
 }
 
+// defaultMaxSettle is the longest joins hold a refresh back: a player whose
+// client keeps reconnecting must not stop the map being refreshed.
+const defaultMaxSettle = 5 * time.Minute
+
+// settle waits out the time after a join, and says false if ctx ended first.
+func (w *Worker) settle(ctx context.Context) bool {
+	if w.LastJoin == nil {
+		return true
+	}
+	limit := w.maxSettle
+	if limit == 0 {
+		limit = defaultMaxSettle
+	}
+	deadline := time.Now().Add(limit)
+	for waited := false; ; waited = true {
+		last := w.LastJoin()
+		wait := min(time.Until(last.Add(w.JoinSettle)), time.Until(deadline))
+		if last.IsZero() || wait <= 0 {
+			return true
+		}
+		if !waited {
+			w.Logger.Info("refresh held back: a player has just joined")
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(wait):
+		}
+	}
+}
+
 // retryAfter is how soon a cycle that mirrored nothing is tried again.
 const retryAfter = time.Minute
 
@@ -253,6 +290,9 @@ const retryAfter = time.Minute
 func (w *Worker) Run(ctx context.Context, interval time.Duration) {
 	failures := 0
 	for {
+		if !w.settle(ctx) {
+			return
+		}
 		outcome := w.Cycle(ctx, time.Now())
 		if outcome == Failed {
 			failures++

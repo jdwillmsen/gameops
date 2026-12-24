@@ -266,12 +266,16 @@ func run(logger *slog.Logger) error {
 		w.History = past
 	}
 	var wg sync.WaitGroup
+	layer, seen := startLive(ctx, cfg, logger, &wg, biomeStore)
+	if seen != nil {
+		// A snapshot pauses saving, which a player still loading in feels.
+		w.LastJoin, w.JoinSettle = seen.LastJoin, time.Minute
+	}
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		w.Run(ctx, cfg.Refresh)
 	}()
-	layer, seen := startLive(ctx, cfg, logger, &wg, biomeStore)
 
 	app := &server.Server{
 		Renderer:    renderer,
