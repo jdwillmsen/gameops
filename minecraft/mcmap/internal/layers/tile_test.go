@@ -230,3 +230,22 @@ func TestTile_TheFloorStyleDimsRockAndShowsASpace(t *testing.T) {
 		t.Errorf("rock %v is not much dimmer than a floor %v", rock, space)
 	}
 }
+
+// A record too long to be a slice is as unreadable as a garbled one, and
+// has to be counted: a chunk that merely looks empty reads as deleted.
+func TestTile_AnOversizeRecordIsCountedAndTheRestIsDrawn(t *testing.T) {
+	f := newFake(t)
+	f.chunk(chunks.Pos{Dim: chunks.Overworld, X: 0, Z: 0}, 20, upTo(20, "stone"))
+	over := chunks.Pos{Dim: chunks.Overworld, X: 2, Z: 0}
+	f.put(over, 0, make([]byte, maxRecord+1))
+	data, tm, ok, err := renderer(f).Tile(Spec{Dim: chunks.Overworld, Cut: 20, Thickness: 40}, 0, 0, 0)
+	if err != nil || !ok {
+		t.Fatalf("ok %v, error %v", ok, err)
+	}
+	if tm.Unreadable != 1 || len(tm.Damaged) != 1 || tm.Damaged[0] != over {
+		t.Errorf("unreadable %d at %v, want %v", tm.Unreadable, tm.Damaged, over)
+	}
+	if got := decodeTile(t, data).NRGBAAt(3, 3); got.A != 255 {
+		t.Errorf("the good chunk is %v", got)
+	}
+}

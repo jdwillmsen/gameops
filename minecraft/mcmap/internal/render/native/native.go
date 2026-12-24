@@ -17,6 +17,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"time"
@@ -200,18 +201,17 @@ func (r *Renderer) draw(ctx context.Context, drawer *layers.Renderer, spec layer
 	for range max(r.Workers, 1) {
 		wg.Go(func() {
 			for at := range jobs {
-				data, timings, ok, err := drawer.Tile(spec, 0, at.X, at.Y)
+				data, timings, ok, err := tile(drawer, spec, at)
 				keep := false
 				switch {
 				case err != nil:
 				case ok:
 					err = write(tilePath(out, 0, at), data)
 				case slices.ContainsFunc(timings.Damaged, func(p chunks.Pos) bool { return tileOf(p) == at }):
-					_, serr := os.Stat(tilePath(out, 0, at))
-					keep = serr == nil
-					if serr != nil && !errors.Is(serr, fs.ErrNotExist) {
-						err = serr
-					}
+					// One that does not decode is no picture to keep, and
+					// would stop every zoom built over it.
+					_, rerr := read(tilePath(out, 0, at))
+					keep = rerr == nil
 				}
 				mu.Lock()
 				for _, p := range timings.Damaged {
@@ -251,6 +251,17 @@ send:
 		return sum, failed
 	}
 	return sum, ctx.Err()
+}
+
+// tile draws one zoom-0 tile. A record the reader did not expect costs
+// this render and not the process.
+func tile(drawer *layers.Renderer, spec layers.Spec, at image.Point) (data []byte, t layers.Timings, ok bool, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("drawing tile %d,%d panicked: %v\n%s", at.X, at.Y, p, debug.Stack())
+		}
+	}()
+	return drawer.Tile(spec, 0, at.X, at.Y)
 }
 
 // tileOf is the zoom-0 tile a chunk is drawn on.

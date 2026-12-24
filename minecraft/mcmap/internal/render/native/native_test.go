@@ -8,12 +8,14 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/df-mc/goleveldb/leveldb"
 	"github.com/df-mc/goleveldb/leveldb/util"
 
 	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/chunks"
+	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/layers"
 	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/layers/layerstest"
 	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/render"
 )
@@ -325,5 +327,60 @@ func TestRender_FailsWhenNothingCanBeReadThoughTilesAreThere(t *testing.T) {
 	}
 	if got := pixel(t, r, out, 0, 0, 0, 8, 8); got.A == 0 {
 		t.Error("the last good tile was lost")
+	}
+}
+
+func TestRender_DropsAKeptTileThatDoesNotDecode(t *testing.T) {
+	chunksMade := []made{flat(chunks.Overworld, 0, 0, 64, "stone"), flat(chunks.Overworld, 100, 100, 64, "stone")}
+	r, out := newRenderer(t), t.TempDir()
+	if err := r.Render(context.Background(), world(t, chunksMade...), "overworld", out, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(r.TilePath(out, format, 0, 6, 6), 0); err != nil {
+		t.Fatal(err)
+	}
+	damaged := world(t, chunksMade...)
+	damage(t, damaged, chunks.Pos{Dim: chunks.Overworld, X: 100, Z: 100})
+	if err := r.Render(context.Background(), damaged, "overworld", out, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(r.TilePath(out, format, 0, 6, 6)); !os.IsNotExist(err) {
+		t.Errorf("the empty file is still there: %v", err)
+	}
+}
+
+// Damage next door is no reason to keep a picture of ground that is gone:
+// the tile reads the chunks to its north and west only to light its edge.
+func TestRender_DoesNotKeepATileForDamageBesideIt(t *testing.T) {
+	west, far := flat(chunks.Overworld, 15, 0, 64, "stone"), flat(chunks.Overworld, 100, 100, 64, "stone")
+	r, out := newRenderer(t), t.TempDir()
+	before := world(t, west, flat(chunks.Overworld, 16, 0, 64, "stone"), far)
+	if err := r.Render(context.Background(), before, "overworld", out, 0); err != nil {
+		t.Fatal(err)
+	}
+	after := world(t, west, flat(chunks.Overworld, 16, 0, 64, "air"), far)
+	damage(t, after, west.pos)
+	if err := r.Render(context.Background(), after, "overworld", out, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(r.TilePath(out, format, 0, 1, 0)); !os.IsNotExist(err) {
+		t.Errorf("the tile of ground now empty was kept: %v", err)
+	}
+	if _, err := os.Stat(r.TilePath(out, format, 0, 0, 0)); err != nil {
+		t.Errorf("the damaged chunk's own tile was not: %v", err)
+	}
+}
+
+// A decoder that panics on some record must cost a render, not the process.
+func TestDraw_TurnsAPanicIntoAnError(t *testing.T) {
+	r := newRenderer(t)
+	spec, err := r.spec(chunks.Overworld, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	drawer := &layers.Renderer{Biomes: func() layers.Biomes { panic("boom") }}
+	_, err = r.draw(context.Background(), drawer, spec, map[image.Point]bool{{}: true}, t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Errorf("err = %v", err)
 	}
 }

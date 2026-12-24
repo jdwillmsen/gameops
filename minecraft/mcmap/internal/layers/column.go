@@ -148,8 +148,11 @@ func (c *Column) begin(pos chunks.Pos) bool {
 // with a hole where it was, not refused whole.
 func (c *Column) load(reg *Registry, h int, data []byte) error {
 	i := h - c.lowest
-	if i < 0 || i >= c.count || len(data) > maxRecord {
+	if i < 0 || i >= c.count {
 		return nil
+	}
+	if len(data) > maxRecord {
+		return errSlice
 	}
 	if c.slots[i].present {
 		c.Slices--
