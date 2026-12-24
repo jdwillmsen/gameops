@@ -286,12 +286,12 @@ func TestInteractiveBlocksAreNotSupport(t *testing.T) {
 	for _, name := range []string{"lit_smoker", "smoker", "lit_blast_furnace", "loom", "grindstone",
 		"stonecutter_block", "cartography_table", "smithing_table", "brewing_stand", "beacon",
 		"lectern", "crafter", "white_bed", "chipped_anvil"} {
-		if !interactive(name) {
+		if !Interactive(name) {
 			t.Errorf("%s is clicked as support, but clicking it opens it", name)
 		}
 	}
 	for _, name := range []string{"stone", "dirt", "oak_planks", "cobblestone"} {
-		if interactive(name) {
+		if Interactive(name) {
 			t.Errorf("%s is refused as support", name)
 		}
 	}

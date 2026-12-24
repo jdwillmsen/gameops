@@ -220,6 +220,8 @@ type rig struct {
 	// onTick runs after each input the rig has answered, outside the
 	// actuator's lock, so it may send packets back.
 	onTick func()
+	// onPlaced sees each block a click put down, with the click and the look.
+	onPlaced func(u *protocol.UseItemTransactionData, at protocol.BlockPos, yaw float32)
 }
 
 // timedFill puts a stack in a chest slot once the unit has sent that many
@@ -680,6 +682,9 @@ func (r *rig) onPlace(u *protocol.UseItemTransactionData) {
 	}
 	r.world[at] = name
 	r.placed++
+	if r.onPlaced != nil {
+		r.onPlaced(u, at, pose.Yaw)
+	}
 	if rise := pose.Feet.Y() - float32(at.Y()); rise > r.maxRise {
 		r.maxRise = rise
 	}

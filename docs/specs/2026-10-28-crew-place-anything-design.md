@@ -1,6 +1,6 @@
 # Placing any block correctly
 
-**Status:** phases 0 and 0b done (findings below), phase 1 on
+**Status:** phases 0 and 0b done (findings below), phase 1 built (not yet run against a server), phase 2 on
 **Date:** 2026-10-28
 **Builds on:** [creative menders and builders](2026-10-28-crew-creative-menders-and-builders-design.md) (`Build`, `Repair`, `act.PlaceBlock`, `internal/blueprint`, `internal/repair`)
 
