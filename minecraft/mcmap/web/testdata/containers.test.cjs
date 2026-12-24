@@ -47,8 +47,12 @@ async function load({ admin = true, answer = CHEST, status = 200 } = {}) {
     return { ok: state.status === 200, status: state.status, json: async () => state.answer };
   };
   win.AbortController = AbortController;
-  win.setInterval = () => 1;
-  win.clearInterval = () => {};
+  const ticking = new Map();
+  let id = 0;
+  win.setInterval = (fn) => { ticking.set(++id, fn); return id; };
+  win.clearInterval = (n) => { ticking.delete(n); };
+  const narrow = { matches: false };
+  win.matchMedia = () => narrow;
   win.mcmap = {
     icons: { keyOf: (sort, o) => `${sort}/${o.kind || o.colour}`, picture: () => doc.createElement('canvas'), paint() {} },
     names: { tidy: (id) => String(id).split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ') },
@@ -60,7 +64,7 @@ async function load({ admin = true, answer = CHEST, status = 200 } = {}) {
   const body = made.get('player-body');
   const open = async (where = WHERE) => { const did = app.containers.open(where); await tick(); await tick(); return did; };
   const groups = () => body.querySelectorAll('div').filter((d) => d.getAttribute('role') === 'group');
-  return { win, doc, app, dialog, made, body, asked, state, open, groups, words: () => body.textContent };
+  return { win, doc, app, dialog, made, body, asked, state, open, groups, words: () => body.textContent, ticking, narrow };
 }
 
 test('an admin is shown the container, asked for by a POST that keeps the place out of the address', async () => {
@@ -162,6 +166,35 @@ test('a container that cannot be read just now can be asked for again', async ()
   await tick();
   assert.equal(t.asked.length, 2);
   assert.ok(t.words().includes('slots filled'));
+});
+
+test('the age it gives goes on counting while the panel is open, and stops when it shuts', async () => {
+  const t = await load();
+  await t.open();
+  const real = Date.now;
+  t.win.Date.now = () => real() + 3_600_000;
+  for (const fn of [...t.ticking.values()]) fn();
+  t.win.Date.now = real;
+  assert.ok(t.words().includes('snapshot 1 h 10 min ago'), t.words());
+  t.dialog.close();
+  assert.equal(t.ticking.size, 0);
+});
+
+test('on a narrow screen the player list gives way to it', async () => {
+  for (const narrow of [true, false]) {
+    const t = await load();
+    let shuts = 0;
+    t.app.roster = { shut: () => { shuts += 1; } };
+    t.narrow.matches = narrow;
+    await t.open();
+    assert.equal(shuts, narrow ? 1 : 0);
+  }
+});
+
+test('a session that ran out is said to be that', async () => {
+  const t = await load({ status: 401 });
+  await t.open();
+  assert.ok(t.words().includes('Log in again'));
 });
 
 test('a logout takes what was shown with it', async () => {
