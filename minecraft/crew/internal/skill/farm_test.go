@@ -39,6 +39,9 @@ type farmSim struct {
 	// breaking is the cell whose break was started and never aborted. The
 	// server holds it open, and destroys whatever turns up there.
 	breaking *protocol.BlockPos
+	// seedless is a cell whose crop drops no seed, and whose neighbour may
+	// drop the seed for both.
+	seedless *protocol.BlockPos
 }
 
 var farmPlot = Area{Min: protocol.BlockPos{8, 1, 9}, Max: protocol.BlockPos{13, 1, 11}}
@@ -110,7 +113,14 @@ func (f *farmSim) tick() {
 		c := f.r.cleared[f.seen]
 		at := centre(c)
 		at[1] = float32(c.Y())
-		f.r.drops = append(f.r.drops, drop{at: at, item: idWheat}, drop{at: at, item: idWheatSeeds})
+		f.r.drops = append(f.r.drops, drop{at: at, item: idWheat})
+		if f.seedless != nil && *f.seedless == c {
+			continue
+		}
+		f.r.drops = append(f.r.drops, drop{at: at, item: idWheatSeeds})
+		if f.seedless != nil {
+			f.r.drops = append(f.r.drops, drop{at: at, item: idWheatSeeds})
+		}
 	}
 	for _, pk := range f.plant {
 		u := pk.(*packet.InventoryTransaction).TransactionData.(*protocol.UseItemTransactionData)
@@ -282,6 +292,25 @@ func TestFarmSowsBareFarmlandOfAnEarlierRun(t *testing.T) {
 	}
 	if f.w.simWorld[protocol.BlockPos{9, 1, 10}] != "wheat" || len(f.r.cleared) != 0 {
 		t.Errorf("broke %v", f.r.cleared)
+	}
+}
+
+// A cell cut with no seed to hand is sown once a later harvest brings one,
+// with the crop it was growing: the task names none.
+func TestFarmSowsACutCellWithTheCropItRemembers(t *testing.T) {
+	f := newFarmSim(t)
+	first := protocol.BlockPos{9, 1, 9}
+	f.seedless = &first
+	f.crop(9, 9, 7)
+	f.crop(12, 11, 7)
+	f.fill()
+	s := f.skill()
+	f.finish(t, s)
+	if f.w.simWorld[first] != "wheat" {
+		t.Fatalf("cut cell = %q, sown %v, %q", f.w.simWorld[first], f.sown, report(s))
+	}
+	if len(f.sown) != 2 || f.sown[1] != first {
+		t.Errorf("sown %v, want the seedless cell last", f.sown)
 	}
 }
 
