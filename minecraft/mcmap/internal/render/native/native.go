@@ -141,13 +141,16 @@ func (r *Renderer) Render(ctx context.Context, world, dimension, out string, top
 	for at := range wanted {
 		sig := seen.signature(spec, at)
 		was, ok := before.Tiles[key(at)]
-		there := false
+		var there bool
+		var since int64
 		if ok && was.Signature == sig {
-			if there, err = whole(tilePath(out, 0, at)); err != nil {
+			if since, there, err = whole(tilePath(out, 0, at)); err != nil {
 				return err
 			}
 		}
-		if ok && was.Signature == sig && was.Drawn == there {
+		// A file written since is another render's, which leaves this
+		// record behind it: an older build does, after a rollback.
+		if ok && was.Signature == sig && was.Drawn == there && was.Written == since {
 			now.Tiles[key(at)] = was
 			if was.Drawn {
 				unchanged[at] = true
@@ -172,7 +175,13 @@ func (r *Renderer) Render(ctx context.Context, world, dimension, out string, top
 	}
 	for at := range stale {
 		state := now.Tiles[key(at)]
-		state.Drawn = sum.drawn[at]
+		if state.Drawn = sum.drawn[at]; state.Drawn {
+			info, err := os.Stat(tilePath(out, 0, at))
+			if err != nil {
+				return err
+			}
+			state.Written = info.ModTime().UnixNano()
+		}
 		now.Tiles[key(at)] = state
 	}
 	// A tile with ground that would not read is looked at again next time,
@@ -356,11 +365,12 @@ func shrink(ctx context.Context, out string, zoom int, children, changed map[ima
 		stale[parentOf(at)] = true
 	}
 	for at := range parents {
-		there, err := whole(tilePath(out, zoom, at))
-		if err != nil {
-			return nil, nil, err
+		// One that is to be put together anyway need not be readable, and
+		// one that cannot be read is put together again from its children.
+		if stale[at] {
+			continue
 		}
-		if !there {
+		if _, there, err := whole(tilePath(out, zoom, at)); err != nil || !there {
 			stale[at] = true
 		}
 	}

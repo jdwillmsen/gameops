@@ -3,6 +3,7 @@ package native
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"image"
@@ -17,6 +18,7 @@ import (
 	"github.com/df-mc/goleveldb/leveldb"
 	"github.com/df-mc/goleveldb/leveldb/util"
 
+	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/biomes"
 	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/chunks"
 	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/layers"
 	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/layers/layerstest"
@@ -349,36 +351,34 @@ func rewrite(t *testing.T, dir string, chunksMade ...made) {
 	}
 }
 
-// age sets every tile under out to long ago, so that a later look at its
-// time says whether it has been written since.
-func age(t *testing.T, r *Renderer, out string) {
+// files is every tile under out as the file it is now: a redrawn tile is a
+// new file put in the old one's place.
+func files(t *testing.T, r *Renderer, out string) map[render.Tile]os.FileInfo {
 	t.Helper()
-	if err := r.Tiles(out, format, func(_ render.Tile, path string) error {
-		return os.Chtimes(path, longAgo, longAgo)
-	}); err != nil {
-		t.Fatal(err)
-	}
-}
-
-var longAgo = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
-
-func written(t *testing.T, r *Renderer, out string) map[render.Tile]bool {
-	t.Helper()
-	got := map[render.Tile]bool{}
+	got := map[render.Tile]os.FileInfo{}
 	if err := r.Tiles(out, format, func(tile render.Tile, path string) error {
 		info, err := os.Stat(path)
-		if err != nil {
-			return err
-		}
-		if !info.ModTime().Equal(longAgo) {
-			got[tile] = true
-		}
-		return nil
+		got[tile] = info
+		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
 	return got
 }
+
+// written is the tiles that are not the files they were.
+func written(t *testing.T, r *Renderer, out string, were map[render.Tile]os.FileInfo) map[render.Tile]bool {
+	t.Helper()
+	got := map[render.Tile]bool{}
+	for tile, info := range files(t, r, out) {
+		if !os.SameFile(were[tile], info) {
+			got[tile] = true
+		}
+	}
+	return got
+}
+
+var longAgo = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 
 func TestRender_RedrawsOnlyWhatChanged(t *testing.T) {
 	// Chunk 15 is the eastern edge of the first tile and chunk 16 the
@@ -399,15 +399,15 @@ func TestRender_RedrawsOnlyWhatChanged(t *testing.T) {
 	render1(w)
 	lit := pixel(t, r, out, 0, 1, 0, 0, 8)
 
-	age(t, r, out)
+	were := files(t, r, out)
 	render1(w)
-	if got := written(t, r, out); len(got) != 0 {
+	if got := written(t, r, out, were); len(got) != 0 {
 		t.Errorf("an unchanged world rewrote %v", got)
 	}
 
 	rewrite(t, w, flat(chunks.Overworld, 15, 0, 70, "sand"))
 	render1(w)
-	got := written(t, r, out)
+	got := written(t, r, out, were)
 	for _, tile := range []render.Tile{{Zoom: 0}, {Zoom: 0, X: 1}, {Zoom: -1}, {Zoom: -6}} {
 		if !got[tile] {
 			t.Errorf("%+v was not redrawn", tile)
@@ -666,8 +666,13 @@ func pictures(t *testing.T, r *Renderer, out string) map[render.Tile]string {
 // asFull compares what is under out with a first render of the same world.
 func asFull(t *testing.T, w, out string) {
 	t.Helper()
+	asFullOf(t, w, out, "overworld", 0)
+}
+
+func asFullOf(t *testing.T, w, out, dimension string, topY int) {
+	t.Helper()
 	r, full := newRenderer(t), t.TempDir()
-	if err := r.Render(context.Background(), w, "overworld", full, 0); err != nil {
+	if err := r.Render(context.Background(), w, dimension, full, topY); err != nil {
 		t.Fatal(err)
 	}
 	got, want := pictures(t, r, out), pictures(t, r, full)
@@ -699,12 +704,163 @@ func remove(t *testing.T, dir string, pos chunks.Pos) {
 	}
 }
 
+// inBiome stores one biome for the whole of a chunk.
+func inBiome(t *testing.T, dir string, pos chunks.Pos, id uint32) {
+	t.Helper()
+	db, err := leveldb.OpenFile(filepath.Join(dir, "db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	// A heightmap, then one storage that is all one palette entry.
+	record := binary.LittleEndian.AppendUint32(append(make([]byte, 512), 1), id)
+	if err := db.Put(chunks.RecordKey(pos, biomes.TagData3D), record, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Each edit is one a tile could miss: across a border that only lights it,
+// of biomes and no block, or of ground that goes away.
 func TestRender_AChangedOnlyRenderMatchesAFullOne(t *testing.T) {
-	w := world(t,
-		flat(chunks.Overworld, 0, 0, 64, "stone"), flat(chunks.Overworld, 16, 0, 64, "stone"),
-		flat(chunks.Overworld, 15, 15, 64, "sand"), flat(chunks.Overworld, -1, -1, 64, "stone"),
-		flat(chunks.Overworld, 100, 100, 64, "stone"),
-	)
+	at := func(x, z int32) chunks.Pos { return chunks.Pos{Dim: chunks.Overworld, X: x, Z: z} }
+	grass := func(x, z int32, top int) made { return flat(chunks.Overworld, x, z, top, "grass_block") }
+	w := world(t, grass(5, 15, 64), grass(5, 16, 64), grass(15, 40, 64), grass(16, 40, 64), grass(100, 100, 64))
+	const plains, desert = 1, 2
+	inBiome(t, w, at(100, 100), plains)
+	r, out := newRenderer(t), t.TempDir()
+	for _, step := range []struct {
+		name string
+		edit func()
+	}{
+		{"the first render", func() {}},
+		{"a change in the last row north of a tile", func() { rewrite(t, w, grass(5, 15, 70)) }},
+		{"a change in the last column west of a tile", func() { rewrite(t, w, grass(15, 40, 70)) }},
+		{"a change of biome and nothing else", func() { inBiome(t, w, at(100, 100), desert) }},
+		{"ground that goes", func() { remove(t, w, at(100, 100)) }},
+	} {
+		step.edit()
+		if err := r.Render(context.Background(), w, "overworld", out, 0); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if asFull(t, w, out); t.Failed() {
+			t.Fatalf("after %s", step.name)
+		}
+	}
+}
+
+func TestRender_DrawsAgainWhenTheCutMoves(t *testing.T) {
+	column := func(_, y, _ int) string {
+		switch {
+		case y <= 30:
+			return "soul_sand"
+		case y >= 80 && y <= 120:
+			return "netherrack"
+		}
+		return "air"
+	}
+	w := world(t, made{pos: chunks.Pos{Dim: chunks.Nether}, top: 120, blocks: column})
+	r, out := newRenderer(t), t.TempDir()
+	for _, top := range []int{100, 60} {
+		if err := r.Render(context.Background(), w, "nether", out, top); err != nil {
+			t.Fatal(err)
+		}
+	}
+	asFullOf(t, w, out, "nether", 60)
+}
+
+// A render that stops part way leaves tiles that are no longer what the
+// last record says, so it must leave no record.
+func TestRender_AFailedRenderLeavesNoRecord(t *testing.T) {
+	w := world(t, flat(chunks.Overworld, 0, 0, 64, "stone"))
+	r, out := newRenderer(t), t.TempDir()
+	if err := r.Render(context.Background(), w, "overworld", out, 0); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := r.Render(ctx, w, "overworld", out, 0); err == nil {
+		t.Fatal("a cancelled render succeeded")
+	}
+	if _, err := os.Stat(filepath.Join(out, stateFile)); !os.IsNotExist(err) {
+		t.Errorf("the record is still there: %v", err)
+	}
+}
+
+func TestRender_GoesOnCountingGroundItCannotRead(t *testing.T) {
+	w := world(t, flat(chunks.Overworld, 0, 0, 64, "stone"), flat(chunks.Overworld, 1, 0, 64, "stone"))
+	damage(t, w, chunks.Pos{Dim: chunks.Overworld, X: 1})
+	r, out := newRenderer(t), t.TempDir()
+	for range 2 {
+		if err := r.Render(context.Background(), w, "overworld", out, 0); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := os.ReadFile(filepath.Join(out, propertiesFile))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var said result
+		if err := json.Unmarshal(raw, &said); err != nil || said.UnreadableChunks != 1 {
+			t.Errorf("result = %+v, %v; want one unreadable chunk", said, err)
+		}
+	}
+}
+
+// With no record there is no knowing which zooms are behind, and a tile
+// kept over unreadable ground is not one that gets drawn again.
+func TestRender_RebuildsEveryZoomWithNoRecord(t *testing.T) {
+	w := world(t, flat(chunks.Overworld, 0, 0, 64, "stone"), flat(chunks.Overworld, 100, 100, 64, "stone"))
+	r, out := newRenderer(t), t.TempDir()
+	again := func() {
+		t.Helper()
+		if err := r.Render(context.Background(), w, "overworld", out, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	again()
+	parent := r.TilePath(out, format, -1, 3, 3)
+	want, err := os.ReadFile(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := os.ReadFile(r.TilePath(out, format, -1, 0, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	damage(t, w, chunks.Pos{Dim: chunks.Overworld, X: 100, Z: 100})
+	if err := errors.Join(write(parent, other), os.Remove(filepath.Join(out, stateFile))); err != nil {
+		t.Fatal(err)
+	}
+	again()
+	if got, err := os.ReadFile(parent); err != nil || !bytes.Equal(got, want) {
+		t.Errorf("the zoom over the kept tile was not rebuilt: %v", err)
+	}
+}
+
+// A zoomed-out tile left with nothing under it is taken away, and what it
+// was part of has to be put together again without it.
+func TestRender_RebuildsAboveAZoomedOutTileItRemoves(t *testing.T) {
+	w := world(t, flat(chunks.Overworld, 0, 0, 64, "stone"), flat(chunks.Overworld, 32, 0, 64, "stone"))
+	r, out := newRenderer(t), t.TempDir()
+	if err := r.Render(context.Background(), w, "overworld", out, 0); err != nil {
+		t.Fatal(err)
+	}
+	// As a render stopped between two zooms leaves it: the tile gone, the
+	// one over it not.
+	if err := os.Remove(r.TilePath(out, format, 0, 2, 0)); err != nil {
+		t.Fatal(err)
+	}
+	remove(t, w, chunks.Pos{Dim: chunks.Overworld, X: 32})
+	if err := r.Render(context.Background(), w, "overworld", out, 0); err != nil {
+		t.Fatal(err)
+	}
+	asFull(t, w, out)
+}
+
+func TestRender_ReplacesAZoomedOutTileItCannotOpen(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root opens a file of any mode")
+	}
+	w := world(t, flat(chunks.Overworld, 0, 0, 64, "stone"))
 	r, out := newRenderer(t), t.TempDir()
 	again := func() {
 		t.Helper()
@@ -714,11 +870,43 @@ func TestRender_AChangedOnlyRenderMatchesAFullOne(t *testing.T) {
 		asFull(t, w, out)
 	}
 	again()
-	rewrite(t, w, flat(chunks.Overworld, 0, 0, 80, "sand"), flat(chunks.Overworld, 40, 40, 64, "stone"))
-	again()
-	remove(t, w, chunks.Pos{Dim: chunks.Overworld, X: 100, Z: 100})
-	remove(t, w, chunks.Pos{Dim: chunks.Overworld, X: 40, Z: 40})
-	again()
+	for _, edit := range []func(){
+		func() {},
+		func() { rewrite(t, w, flat(chunks.Overworld, 0, 0, 70, "sand")) },
+		func() {
+			if err := os.Remove(filepath.Join(out, stateFile)); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		if err := os.Chmod(r.TilePath(out, format, -1, 0, 0), 0); err != nil {
+			t.Fatal(err)
+		}
+		edit()
+		again()
+	}
+}
+
+// Another build of the service redraws the tiles and leaves the record as
+// it was; going back to this one must not take the record's word.
+func TestRender_DrawsAgainATileThatSomethingElseDrew(t *testing.T) {
+	w := world(t, flat(chunks.Overworld, 0, 0, 64, "stone"), flat(chunks.Overworld, 100, 100, 64, "sand"))
+	r, out := newRenderer(t), t.TempDir()
+	if err := r.Render(context.Background(), w, "overworld", out, 0); err != nil {
+		t.Fatal(err)
+	}
+	theirs, err := os.ReadFile(r.TilePath(out, format, 0, 6, 6))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine := r.TilePath(out, format, 0, 0, 0)
+	if err := errors.Join(write(mine, theirs), os.Chtimes(mine, longAgo, longAgo)); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Render(context.Background(), w, "overworld", out, 0); err != nil {
+		t.Fatal(err)
+	}
+	asFull(t, w, out)
 }
 
 // A tile drawn over ground that would not read is not remembered; when it
@@ -766,14 +954,14 @@ func TestRender_DrawsEverythingWhenTheRecordCannotBeUsed(t *testing.T) {
 		if err := r.Render(context.Background(), w, "overworld", out, 0); err != nil {
 			t.Fatal(err)
 		}
-		age(t, r, out)
+		were := files(t, r, out)
 		if err := spoil(filepath.Join(out, stateFile)); err != nil {
 			t.Fatal(err)
 		}
 		if err := r.Render(context.Background(), w, "overworld", out, 0); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if got, all := len(written(t, r, out)), len(pictures(t, r, out)); got != all {
+		if got, all := len(written(t, r, out, were)), len(pictures(t, r, out)); got != all {
 			t.Errorf("record %s: %d of %d tiles drawn again", name, got, all)
 		}
 	}
