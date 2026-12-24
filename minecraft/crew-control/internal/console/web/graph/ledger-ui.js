@@ -5,6 +5,7 @@ import { h } from '../kit/dom.js';
 // failure states, a periodic refresh that patches in place) and the layout
 // choice between the layered auto layout and the map.
 
+import { stateView } from '../kit/states.js';
 import { createDagGraph } from './graph.js';
 import { ledgerModel, mapPlace, legendChips, staleChip, EDGE_WORDS } from './ledger.js';
 
@@ -57,9 +58,9 @@ export function initLedgerGraph(host, { now = Date.now, refreshMs = REFRESH_MS }
     map.setAttribute('aria-pressed', String(layoutMode === 'map'));
   }
 
-  function say(text) {
-    empty.hidden = !text;
-    empty.textContent = text;
+  function say(content) {
+    empty.hidden = !content;
+    empty.replaceChildren(content);
   }
 
   function clearGraph() {
@@ -96,13 +97,13 @@ export function initLedgerGraph(host, { now = Date.now, refreshMs = REFRESH_MS }
       selected = '';
       clearGraph();
       paintStatus();
-      say('Sign in to see the world ledger.');
+      say(stateView('signedOut', { what: 'see the world ledger' }));
       return;
     }
     if (!places) {
       clearGraph();
       paintStatus();
-      say(failure || 'loading the ledger…');
+      say(failure ? stateView('error', { message: `Could not load the ledger. ${failure}`, retry: load }) : stateView('loading'));
       return;
     }
     paintStatus();
@@ -134,8 +135,7 @@ export function initLedgerGraph(host, { now = Date.now, refreshMs = REFRESH_MS }
       failure = '';
       fetchedAt = new Date(now());
     } else {
-      failure = r.status === 503 ? 'the ledger is unavailable (no database connected)'
-        : `could not load the ledger (${r.status || 'no connection'})`;
+      failure = r.status === 503 ? 'The ledger is unavailable (no database connected).' : `Failed (${r.status || 0}).`;
     }
     update();
   }

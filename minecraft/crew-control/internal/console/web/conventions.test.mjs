@@ -33,3 +33,11 @@ test('every confirmDialog call site awaits the answer', () => {
   assert.ok(calls.length >= 2);
   assert.deepEqual(calls.filter(([, l]) => !/await confirmDialog\(/.test(l)), []);
 });
+
+// The four states have one wording and one set of roles, built by kit/states.js;
+// a view that hands kit/table.js its messages is left out.
+test('no view words its own loading or sign-in state', () => {
+  const views = [...files('.', '.js', f => f.startsWith('signin')), ...files('graph', '.js', f => f.endsWith('fake-dom.mjs') || f === 'demo.js')];
+  const own = /'(?:loading|Reading)[^']*(?:…|\.\.\.)'|`(?:loading|Reading)[^`]*(?:…|\.\.\.)`|'Sign in (?:as|to) (?:see|replay)[^']*'\s*\}/;
+  assert.deepEqual(views.filter(f => own.test(read(f)) && !read(f).includes('kit/table.js')), []);
+});

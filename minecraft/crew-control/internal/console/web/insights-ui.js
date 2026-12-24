@@ -3,6 +3,7 @@ import { h } from './kit/dom.js';
 // insight rows) and the Why panel on the unit detail page. Both read public
 // routes that carry no coordinates, so they work signed out; evidence ids
 // appear only when the server sends them to a signed-in session.
+import { stateView } from './kit/states.js';
 import { capacityTiles, templateRows, insightRows } from './insights.js';
 import { renderWhy } from './why.js';
 
@@ -72,9 +73,9 @@ export function createInsightStrip() {
       btn.addEventListener('click', async () => {
         if (!why.hidden) { why.hidden = true; open.delete(i.id); return; }
         why.hidden = false;
-        why.textContent = 'Reading…';
+        why.replaceChildren(stateView('loading'));
         const r = await explain(i.unit);
-        const node = r ? renderWhy(r) : h('p', { textContent: 'The explanation could not be read.' });
+        const node = r ? renderWhy(r) : stateView('error', { message: 'Could not read the explanation.' });
         open.set(i.id, node);
         why.replaceChildren(node);
       });
@@ -108,11 +109,11 @@ export function createWhyPanel() {
     const my = ++seq;
     const r = await explain(unit);
     if (my !== seq) return;
-    body.replaceChildren(r ? renderWhy(r) : h('p', { textContent: 'The explanation could not be read.' }));
+    body.replaceChildren(r ? renderWhy(r) : stateView('error', { message: 'Could not read the explanation.' }));
   });
   return {
     el: root,
-    start(id) { unit = id; body.textContent = 'Reading…'; p.start(); },
+    start(id) { unit = id; body.replaceChildren(stateView('loading')); p.start(); },
     stop() { seq++; p.stop(); root.remove(); },
   };
 }

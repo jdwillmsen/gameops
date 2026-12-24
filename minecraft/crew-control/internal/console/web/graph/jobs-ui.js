@@ -5,6 +5,7 @@ import { h } from '../kit/dom.js';
 // never re-lays out, moves focus or drops the operator's selection), the
 // details panel and the deep link (?view=jobs&job=<id>).
 
+import { stateView } from '../kit/states.js';
 import { jobList, jobRow, jobModel, pickJob, taskText, stepChip } from './jobs.js';
 import { createDagGraph } from './graph.js';
 
@@ -101,9 +102,9 @@ export function initJobGraph(host) {
     cancelMsg.textContent = '';
   }
 
-  function say(text) {
+  function say(content) {
     empty.hidden = false;
-    empty.textContent = text;
+    empty.replaceChildren(content);
   }
 
   function update() {
@@ -116,7 +117,7 @@ export function initJobGraph(host) {
       clearGraph();
       clearHead();
       buildList([]);
-      say('Sign in to see jobs.');
+      say(stateView('signedOut', { what: 'see jobs' }));
       return;
     }
     const wanted = host.state().job || '';
@@ -193,7 +194,7 @@ export function initJobGraph(host) {
     const gone = job.fetching && lookups.get(job.id)?.state === 'missing';
     const word = row.chip && row.chip.word ? row.chip.word : (gone ? 'missing' : 'loading');
     const cls = row.chip && row.chip.word ? `dg-chip dg-${row.chip.tone}` : 'dg-chip';
-    setText(r.name, gone ? 'that job is not available' : (row.title ?? 'loading…'));
+    setText(r.name, gone ? 'that job is not available' : (row.title ?? 'Loading...'));
     if (r.chip.className !== cls) r.chip.className = cls;
     setText(r.chip, word);
     setText(r.count, row.progress);
@@ -332,8 +333,8 @@ export function initJobGraph(host) {
       lookups.set(id, e = { state: 'loading', tries: 0, timer: null });
       fetchJob(id, e);
     }
-    say(e.state === 'missing' ? 'job not found'
-      : e.state === 'retry' ? 'could not load that job — trying again…' : 'loading that job…');
+    say(e.state === 'missing' ? stateView('empty', { message: 'Job not found.' })
+      : e.state === 'retry' ? stateView('error', { message: 'Could not load that job. Trying again...' }) : stateView('loading'));
   }
 
   async function fetchJob(id, e) {

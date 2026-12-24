@@ -2,6 +2,7 @@ import { h } from './kit/dom.js';
 // The inventory history panel on the unit detail page: the net change over a
 // window, then each recorded change. It reads an operator-only route, so a
 // signed-out read says to sign in rather than showing an empty history.
+import { stateView } from './kit/states.js';
 import { DAY_CHOICES, netRows, entryRows, summary } from './invhistory.js';
 import { ageText } from './detail.js';
 
@@ -26,8 +27,8 @@ export function createInventoryHistoryPanel() {
   let seq = 0;
   let timer = 0;
 
-  function paintError(text) {
-    body.replaceChildren(h('p', { className: 'dt-none', textContent: text }));
+  function paintError(view) {
+    body.replaceChildren(view);
   }
 
   function paint(report) {
@@ -60,8 +61,8 @@ export function createInventoryHistoryPanel() {
     const my = ++seq;
     const r = await read(unit, days);
     if (my !== seq) return;
-    if (r.signedOut) paintError('Sign in to see what this unit gained and lost.');
-    else if (r.failed) paintError('The inventory history could not be read.');
+    if (r.signedOut) paintError(stateView('signedOut', { what: 'see what this unit gained and lost' }));
+    else if (r.failed) paintError(stateView('error', { message: 'Could not read the inventory history.', retry: load }));
     else paint(r.report);
   }
 
@@ -70,7 +71,7 @@ export function createInventoryHistoryPanel() {
     start(id) {
       this.stop();
       unit = id;
-      body.textContent = 'Reading…';
+      body.replaceChildren(stateView('loading'));
       load();
       timer = setInterval(() => { if (document.visibilityState === 'visible') load(); }, POLL_MS);
     },
