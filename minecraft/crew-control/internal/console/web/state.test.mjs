@@ -233,3 +233,19 @@ test('a bad farm plot is refused', () => {
   assert.match(taskBody({ ...form, chest: p('', 64, 0) }).error, /whole numbers/);
   assert.match(taskBody({ ...form, crop: 'melon' }).error, /crop/);
 });
+
+test('build body names the blueprint, its corner and only a filled-in chest', () => {
+  const form = { template: 'build', blueprint: 'starter_hut', at: p(10, 64, -20), rotation: '90', chest: p('', ' ', '') };
+  const body = { template: 'build_blueprint', blueprint: 'starter_hut', at: { x: 10, y: 64, z: -20 }, rotation: 90 };
+  assert.deepEqual(taskBody(form), { body });
+  assert.deepEqual(taskBody({ ...form, chest: p(8, 64, -20) }), { body: { ...body, materials: { x: 8, y: 64, z: -20 } } });
+});
+
+test('a bad build is refused', () => {
+  const form = { template: 'build', blueprint: 'wall_gate', at: p(0, 64, 0), rotation: '0', chest: p('', '', '') };
+  assert.ok(taskBody(form).body);
+  assert.match(taskBody({ ...form, blueprint: 'castle' }).error, /blueprint/);
+  assert.match(taskBody({ ...form, rotation: '45' }).error, /rotation/);
+  assert.match(taskBody({ ...form, at: p(500, 64, 0) }).error, /-500 to 499/);
+  assert.match(taskBody({ ...form, chest: p(1, '', 0) }).error, /whole numbers/);
+});

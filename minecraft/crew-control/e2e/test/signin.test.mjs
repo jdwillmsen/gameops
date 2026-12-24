@@ -249,7 +249,7 @@ test('the appearance choice follows the signed-in operator', async () => {
   }
 });
 
-test('a signed-in operator sends a unit to a player and home', async () => {
+test('a signed-in operator sends a unit to a player, home and to build', async () => {
   const { context, page } = await newSession();
   const errors = [];
   page.on('pageerror', e => errors.push(String(e)));
@@ -271,6 +271,14 @@ test('a signed-in operator sends a unit to a player and home', async () => {
     await page.click('#return-home');
     await says('Return home queued.');
     for (const task of ['come to Alex', 'follow Alex', 'return home']) await queued(task);
+
+    assert.equal(await page.isVisible('#queue-form [aria-label="Low corner x"]'), false);
+    await page.selectOption('#template', 'build');
+    assert.equal(await page.isVisible('#queue-form [aria-label="Quantity"]'), false);
+    for (const [axis, v] of [['x', '0'], ['y', '64'], ['z', '0']]) await page.fill(`#queue-form [aria-label="Low corner ${axis}"]`, v);
+    await page.click('#queue-form [type=submit]');
+    await says('Queued.');
+    await queued('build starter_hut');
     assert.deepEqual(errors, []);
   } finally {
     await context.close();
