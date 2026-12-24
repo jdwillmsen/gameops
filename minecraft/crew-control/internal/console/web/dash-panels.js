@@ -36,7 +36,7 @@ export function twoPoints(m) {
 
 const lineChart = (opts, to = m => m) => (host, { height }) => {
   const chart = new LineChart(host, { height, brush: false, registry: createRegistry(), ...opts });
-  return wrap(chart, { update: m => chart.update(twoPoints(to(m))) });
+  return wrap(chart, { update: m => chart.update(twoPoints(to(m))), zoomed: () => !!chart.range.get(), key: ev => chart.onKey(ev) });
 };
 
 // A bar chart with nothing to plot cannot lay out an axis, so the panel says

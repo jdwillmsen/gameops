@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { panelToClose } from './panels.js';
+import { closePanel, panelToClose } from './panels.js';
 
 const panel = (hidden, ...held) => ({ el: { hidden, contains: n => held.includes(n) } });
 
@@ -24,8 +24,28 @@ test('closed panels answer nothing', () => {
   assert.equal(panelToClose([panel(true, 'x'), panel(true)], 'x'), null);
 });
 
+test('closing a panel returns focus only when focus was inside it', () => {
+  const focus = { count: 0, focus() { this.count++; } };
+  let closed = 0;
+  const jobs = { el: { hidden: false, contains: target => target === 'inside' }, toggle: focus, close: () => closed++ };
+  assert.equal(closePanel({ target: 'inside' }, [jobs], 'inside'), true);
+  assert.equal(closed, 1);
+  assert.equal(focus.count, 1);
+  assert.equal(closePanel({ target: 'outside' }, [jobs], 'outside'), true);
+  assert.equal(focus.count, 1);
+});
+
+test('a prevented Escape is left for native field popups', () => {
+  let closed = 0;
+  const jobs = { el: { hidden: false, contains: () => true }, toggle: { focus() {} }, close: () => closed++ };
+  assert.equal(closePanel({ target: 'inside', defaultPrevented: true }, [jobs], 'inside', true), false);
+  assert.equal(closed, 0);
+});
+
 test('the console gives Escape to a panel', () => {
   const src = readFileSync(new URL('./console.js', import.meta.url), 'utf8');
-  assert.match(src, /ev\.key === 'Escape' && closePanel\(ev, true\)/);
+  assert.ok(src.indexOf("ev.key === 'Escape' && !ev.ctrlKey && !ev.metaKey && !ev.altKey && closePanel(ev, true)") < src.indexOf('if (isTyping(ev.target)) return;'));
   assert.match(src, /ev\.key === 'Escape' && closePanel\(ev\)/);
+  assert.match(src, /if \(jobsOpen\) closePanel\(ev, false, 'jobs'\)/);
+  assert.match(src, /if \(squadOpen\) closePanel\(ev, false, 'squads'\)/);
 });

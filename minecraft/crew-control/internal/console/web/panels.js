@@ -4,7 +4,18 @@
 // panels: [{ el, ... }], the one Escape should close first at the end.
 // target is where the key was pressed; with insideOnly, only the panel that
 // holds it answers.
-export function panelToClose(panels, target, insideOnly = false) {
+export function panelToClose(panels, target, insideOnly = false, id = '') {
   const open = panels.filter(p => !p.el.hidden);
-  return open.find(p => p.el.contains(target)) || (insideOnly ? null : open[open.length - 1] || null);
+  const eligible = id ? open.filter(p => p.id === id) : open;
+  return eligible.find(p => p.el.contains(target)) || (insideOnly ? null : eligible[eligible.length - 1] || null);
+}
+
+export function closePanel(ev, panels, active, insideOnly = false, id = '') {
+  if (ev.defaultPrevented) return false;
+  const panel = panelToClose(panels, ev.target, insideOnly, id);
+  if (!panel) return false;
+  const held = panel.el.contains(active);
+  panel.close();
+  if (held) panel.toggle.focus();
+  return true;
 }
