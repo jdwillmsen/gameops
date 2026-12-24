@@ -55,7 +55,8 @@ type Auth struct {
 	xbox    *xboxLogin
 	revoked *revocations
 
-	issueLimit *bucket
+	issueLimit map[string]*bucket // by operator, filled at start and only read after
+	issueTotal *bucket
 
 	cmu sync.Mutex
 	cer map[string]*ceremony
@@ -118,7 +119,10 @@ func New(cfg Config) (*Auth, error) {
 	}
 	a := &Auth{enabled: true, origin: cfg.Origin, rpID: u.Host, ops: ops, key: key, keys: keys, invites: invites, wa: wa,
 		now: now, log: cfg.Log, reports: &reportLimit{now: now}, xbox: login, revoked: loadRevocations(filepath.Join(dir, "signed-out.json"), now, cfg.Log), cer: map[string]*ceremony{},
-		issueLimit: &bucket{burst: issueBurst, refill: issueRefill}}
+		issueLimit: map[string]*bucket{}, issueTotal: &bucket{burst: issueTotalBurst, refill: issueTotalRefill}}
+	for _, o := range ops {
+		a.issueLimit[o.ID] = &bucket{burst: issueBurst, refill: issueRefill}
+	}
 	invites.stands = a.inviteStands
 	return a, nil
 }
