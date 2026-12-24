@@ -73,7 +73,7 @@ func (r *Renderer) Prepare(context.Context) error {
 
 // Render draws one dimension of world into out. A tile is drawn again only
 // if a chunk it shows has changed since it was.
-func (r *Renderer) Render(ctx context.Context, world, dimension, out string, topY int) error {
+func (r *Renderer) Render(ctx context.Context, world, dimension, out string, topY int) (err error) {
 	dim, ok := dimensions[dimension]
 	if !ok {
 		return fmt.Errorf("unknown dimension %q", dimension)
@@ -84,13 +84,24 @@ func (r *Renderer) Render(ctx context.Context, world, dimension, out string, top
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	// The reading is as large as the world and is only worth holding for the
+	// next map of the same snapshot, which a failed render does not promise.
+	defer func() {
+		if err != nil {
+			r.last = nil
+		}
+	}()
 
+	stamp, err := stampOf(filepath.Join(world, "db"))
+	if err != nil {
+		return err
+	}
 	db, done, err := chunks.OpenView(filepath.Join(world, "db"), r.WorkDir)
 	if err != nil {
 		return err
 	}
 	defer done()
-	seen, err := r.scan(ctx, db, filepath.Join(world, "db"))
+	seen, err := r.scan(ctx, db, stamp)
 	if err != nil {
 		return err
 	}

@@ -545,3 +545,66 @@ func TestRender_DropsAKeptTileThatWasCutShort(t *testing.T) {
 		t.Errorf("half a picture is still there: %v", err)
 	}
 }
+
+// Two snapshots must not share a stamp for want of either: the names and
+// sizes of a database's files are alike from one world to another, and a
+// file can be rewritten at the size it was.
+func TestStampOf_NamesTheDirectoryAndTheFilesTimes(t *testing.T) {
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	make1 := func() string {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "000001.ldb")
+		if err := os.WriteFile(path, []byte("same"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	stamp := func(dir string) string {
+		t.Helper()
+		s, err := stampOf(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	one, other := make1(), make1()
+	first := stamp(one)
+	if stamp(one) != first {
+		t.Error("the same files were stamped differently")
+	}
+	if stamp(other) == first {
+		t.Error("another directory of like files has the same stamp")
+	}
+	later := at.Add(time.Second)
+	if err := os.Chtimes(filepath.Join(one, "000001.ldb"), later, later); err != nil {
+		t.Fatal(err)
+	}
+	if stamp(one) == first {
+		t.Error("a file rewritten at the same size has the same stamp")
+	}
+}
+
+func TestRender_HoldsOnlyWhatItDrawsWithAndNothingAfterAFailure(t *testing.T) {
+	w := world(t, flat(chunks.Overworld, 0, 0, 64, "stone"))
+	r, out := newRenderer(t), t.TempDir()
+	if err := r.Render(context.Background(), w, "overworld", out, 0); err != nil {
+		t.Fatal(err)
+	}
+	if r.last == nil {
+		t.Fatal("nothing held for the next map of the snapshot")
+	}
+	if r.last.biomes.Heights() != nil {
+		t.Error("surface heights are held and nothing here uses them")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := r.Render(ctx, w, "overworld", t.TempDir(), 0); err == nil {
+		t.Fatal("a cancelled render succeeded")
+	}
+	if r.last != nil {
+		t.Error("the reading is still held after a cancelled render")
+	}
+}

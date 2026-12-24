@@ -27,13 +27,23 @@ const maxRecord = 1 << 20
 // surface heights in the same pass: reading the world again for them would
 // cost as much as this does.
 func Scan(ctx context.Context, db *leveldb.DB, at time.Time, censusChunks int) (*World, error) {
+	return scan(ctx, db, at, censusChunks, heights.NewBuilder(at, censusChunks))
+}
+
+// ScanBiomes is Scan for a caller that wants the biomes alone, and would
+// otherwise hold every chunk's surface heights for nothing.
+func ScanBiomes(ctx context.Context, db *leveldb.DB, at time.Time) (*World, error) {
+	return scan(ctx, db, at, -1, nil)
+}
+
+// scan reads the biomes, and the surface heights into surfaces if it is set.
+func scan(ctx context.Context, db *leveldb.DB, at time.Time, censusChunks int, surfaces *heights.Builder) (*World, error) {
 	w := &World{SnapshotAt: at, CensusChunks: censusChunks}
 	room := MaxChunks
 	var builders [3]*builder
 	for i := range builders {
 		builders[i] = newBuilder(&w.Stats, &room)
 	}
-	surfaces := heights.NewBuilder(at, censusChunks)
 	it := db.NewIterator(nil, nil)
 	defer it.Release()
 	var columns [Columns]uint32
@@ -54,7 +64,9 @@ func Scan(ctx context.Context, db *leveldb.DB, at time.Time, censusChunks int) (
 		}
 		builders[pos.Dim].add(pos.X, pos.Z, &columns)
 		// A record that parsed as biomes is longer than its heightmap.
-		_ = surfaces.Add(pos.Dim, pos.X, pos.Z, v)
+		if surfaces != nil {
+			_ = surfaces.Add(pos.Dim, pos.X, pos.Z, v)
+		}
 	}
 	if err := it.Error(); err != nil {
 		return nil, fmt.Errorf("read world: %w", err)
@@ -65,7 +77,9 @@ func Scan(ctx context.Context, db *leveldb.DB, at time.Time, censusChunks int) (
 	for i, b := range builders {
 		w.layers[i] = b.layer
 	}
-	w.heights = surfaces.Map()
+	if surfaces != nil {
+		w.heights = surfaces.Map()
+	}
 	w.finish()
 	return w, nil
 }
