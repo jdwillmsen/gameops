@@ -101,7 +101,7 @@ func (s *Server) handlePasskeyFinish(w http.ResponseWriter, r *http.Request) {
 		// A fault of the map's own, such as a store that could not be
 		// written: nobody is let in on it, and it is not the caller's
 		// refusal to count.
-		s.log().Error("map passkey login failed", "err", err)
+		s.log().Error("map passkey login failed", "error_class", "fault")
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "fault"})
 		return
 	}

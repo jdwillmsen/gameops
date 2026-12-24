@@ -284,7 +284,12 @@ func TestPasskeyLogin_AFailedStoreWriteIssuesNoSession(t *testing.T) {
 		_ = f.Close()
 		t.Skip("the directory is writable even when made read-only")
 	}
+	var log bytes.Buffer
+	s.Log = slog.New(slog.NewJSONHandler(&log, nil))
 	rec := passkeyLogin(t, s, d)
+	if line := log.String(); !strings.Contains(line, `"error_class":"fault"`) || strings.Contains(line, dir) {
+		t.Errorf("the fault logged %q, want its class and not the raw error", line)
+	}
 	if rec.Code != http.StatusInternalServerError || cookie(rec, "__Host-mcmap_session") != nil {
 		t.Errorf("a login whose count could not be stored = %d, session cookie %v", rec.Code, cookie(rec, "__Host-mcmap_session"))
 	}
