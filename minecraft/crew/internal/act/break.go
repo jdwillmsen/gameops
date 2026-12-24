@@ -12,8 +12,9 @@ const (
 	BreakStart BreakPhase = iota
 	// BreakContinue is optional: the break finishes without it.
 	BreakContinue
-	// BreakAbort cancels a break in progress. The server keeps the session
-	// open after a block breaks, so only a skill that gives up needs it.
+	// BreakAbort ends a break. The server keeps it open after the block is
+	// gone and destroys what is put back there, so a skill sends this when it
+	// gives up and before it places into the cell it broke.
 	BreakAbort
 )
 
