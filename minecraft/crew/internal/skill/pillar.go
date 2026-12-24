@@ -46,7 +46,9 @@ const (
 )
 
 // holder is implemented by an actuator that can ready an item for placing.
-type holder interface{ Hold(item string) error }
+type holder interface {
+	Hold(item string, n int) error
+}
 
 // perch is one temporary pillar and the cells it is for.
 type perch struct {
@@ -310,7 +312,7 @@ func (b *Build) scaffoldWalk(a Actuator) outcome {
 				p.pause--
 				return b.stand(a)
 			}
-			switch err := h.Hold(p.block); {
+			switch err := h.Hold(p.block, p.height); {
 			case errors.Is(err, act.ErrItemMoving):
 				return b.stand(a)
 			case err != nil:

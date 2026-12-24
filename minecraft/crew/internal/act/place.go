@@ -107,7 +107,7 @@ func (a *Actuator) PlaceBlock(target protocol.BlockPos, item string) error {
 	if err != nil {
 		return err
 	}
-	defer a.screenForMove(item)()
+	defer a.screenForMove(item, 1)()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	against, face, hit, hash, err := a.placementLocked(target)
@@ -179,21 +179,63 @@ func (a *Actuator) stockCreative(item string) error {
 
 // Hold brings a stack of the item to the hotbar without placing it, so that a
 // caller can do so while standing still. ErrItemMoving means ask again.
-func (a *Actuator) Hold(item string) error {
-	defer a.screenForMove(item)()
+func (a *Actuator) Hold(item string, n int) error {
+	defer a.screenForMove(item, n)()
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	_, _, err := a.holdItem(item)
-	return err
+	// A move still on its way is waited for: holding the item already would
+	// otherwise drop it unanswered.
+	if a.move != 0 {
+		status, done := a.responses[a.move]
+		switch {
+		case done:
+			delete(a.responses, a.move)
+			a.move = 0
+			if status != StatusOK {
+				return fmt.Errorf("server refused the move to the hotbar with status %d", status)
+			}
+		case a.tick-a.moveTick >= moveWaitTicks:
+			a.abandonMove()
+		default:
+			return ErrItemMoving
+		}
+	}
+	if _, _, err := a.holdItem(item); err != nil {
+		return err
+	}
+	if from, short := a.shortOnHotbar(a.itemIDs[item], n); short {
+		return a.moveToHotbar(from, a.inv[from])
+	}
+	return nil
+}
+
+// shortOnHotbar says the hotbar has fewer than n of the item while the main
+// inventory has more, and in which slot.
+func (a *Actuator) shortOnHotbar(id int32, n int) (from int, short bool) {
+	have := 0
+	for _, s := range a.inv[:hotbarSlots] {
+		if s.Stack.NetworkID == id {
+			have += int(s.Stack.Count)
+		}
+	}
+	if have >= n {
+		return 0, false
+	}
+	for from := hotbarSlots; from < inventorySlots; from++ {
+		if s := a.inv[from]; s.Stack.NetworkID == id && s.Stack.Count > 0 {
+			return from, true
+		}
+	}
+	return 0, false
 }
 
 // screenForMove opens the inventory screen when holding item means moving a
 // stack up from the main inventory: the server refuses any stack request on
 // the unit's own slots while that screen is shut. The returned func closes
 // what was opened and is for the caller to run once the move has been sent.
-func (a *Actuator) screenForMove(item string) func() {
+func (a *Actuator) screenForMove(item string, n int) func() {
 	a.mu.Lock()
-	needed := a.moveNeededLocked(item)
+	needed := a.moveNeededLocked(item, n)
 	a.mu.Unlock()
 	if !needed || !a.openInventory(time.Now().Add(inventoryOpenIn)) {
 		return func() {}
@@ -202,13 +244,15 @@ func (a *Actuator) screenForMove(item string) func() {
 }
 
 // moveNeededLocked says whether holdItem is about to send a move for item.
-func (a *Actuator) moveNeededLocked(item string) bool {
+func (a *Actuator) moveNeededLocked(item string, n int) bool {
 	id, ok := a.itemIDs[item]
 	if !ok {
 		return false
 	}
 	if _, _, held := a.hotbarHolding(id); held {
-		return false
+		if _, short := a.shortOnHotbar(id, n); !short {
+			return false
+		}
 	}
 	if a.move != 0 {
 		if _, done := a.responses[a.move]; done || a.tick-a.moveTick < moveWaitTicks {
@@ -220,7 +264,7 @@ func (a *Actuator) moveNeededLocked(item string) bool {
 			if _, _, room := a.hotbarDest(id, int(s.Stack.Count)); room {
 				return true
 			}
-			_, _, room := a.stowDest()
+			_, _, room := a.stowDest(id)
 			return room
 		}
 	}
@@ -390,7 +434,7 @@ func (a *Actuator) moveToHotbar(from int, s protocol.ItemInstance) error {
 	if !ok {
 		// A full hotbar is emptied by one stack first; the next attempt then
 		// finds the slot free.
-		victim, empty, room := a.stowDest()
+		victim, empty, room := a.stowDest(s.Stack.NetworkID)
 		if !room {
 			return errors.New("no hotbar slot free for the item")
 		}
@@ -426,13 +470,23 @@ func (a *Actuator) moveToHotbar(from int, s protocol.ItemInstance) error {
 // stowDest picks the hotbar stack to put away and the empty slot behind the
 // hotbar it goes to. A single item is likely a tool in use, so a stack of
 // several is preferred.
-func (a *Actuator) stowDest() (victim, empty int, ok bool) {
-	victim = hotbarSlots - 1
+func (a *Actuator) stowDest(keep int32) (victim, empty int, ok bool) {
+	// Stowing a stack of the item being brought up would undo the move.
+	victim = -1
 	for s := hotbarSlots - 1; s >= 0; s-- {
+		if a.inv[s].Stack.NetworkID == keep {
+			continue
+		}
+		if victim < 0 {
+			victim = s
+		}
 		if a.inv[s].Stack.Count > 1 {
 			victim = s
 			break
 		}
+	}
+	if victim < 0 {
+		return 0, 0, false
 	}
 	for s := hotbarSlots; s < inventorySlots; s++ {
 		if a.inv[s].Stack.Count == 0 {

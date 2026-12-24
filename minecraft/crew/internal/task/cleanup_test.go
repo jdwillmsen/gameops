@@ -35,7 +35,7 @@ func TestADueCleanupRunsAheadOfTheQueueAndIsATask(t *testing.T) {
 	}
 }
 
-func TestACleanupThatIsCancelledOrTimesOutIsCounted(t *testing.T) {
+func TestOnlyACleanupThatCouldNotBeDoneIsCounted(t *testing.T) {
 	for name, end := range map[string]func(h *harness){
 		"cancel": func(h *harness) {
 			for _, x := range h.r.List() {
@@ -60,8 +60,12 @@ func TestACleanupThatIsCancelledOrTimesOutIsCounted(t *testing.T) {
 		h.tick(2)
 		end(h)
 		h.tick(2)
-		if counted != 1 {
-			t.Errorf("%s: counted %d times", name, counted)
+		want := 0
+		if name == "cancel" || name == "timeout" {
+			want = 1
+		}
+		if counted != want {
+			t.Errorf("%s: counted %d times, want %d", name, counted, want)
 		}
 	}
 }

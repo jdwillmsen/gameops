@@ -357,8 +357,8 @@ func (r *rig) stock(item string) {
 	}
 }
 
-func (r *rig) Hold(item string) error {
-	err := r.Actuator.Hold(item)
+func (r *rig) Hold(item string, n int) error {
+	err := r.Actuator.Hold(item, n)
 	r.pump()
 	return err
 }

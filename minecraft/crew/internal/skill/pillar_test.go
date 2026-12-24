@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
+	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 )
 
 // towerBuild is a survival unit with a column of planks to stamp, taller than
@@ -126,5 +127,32 @@ func TestBuildKeepsARecordedBlockTheStampAsksFor(t *testing.T) {
 	}
 	if w[wanted] != "netherrack" || len(j.Standing(0)) != 0 {
 		t.Errorf("cell is %q with %d recorded", w[wanted], len(j.Standing(0)))
+	}
+}
+
+// Only the hotbar can be placed from mid-jump, so a pillar's blocks are all
+// brought up before the first one.
+func TestBuildClimbsAPillarFromASplitStack(t *testing.T) {
+	r, w, b := towerBuild(t, 0, 9)
+	b.journal = record(t)
+	r.give(0, idNetherrack, 1)
+	r.give(20, idNetherrack, 31)
+	midClimb := 0
+	r.onWrite = func(pk packet.Packet) bool {
+		if req, ok := pk.(*packet.ItemStackRequest); ok && blocksOf(w, "netherrack") > 0 {
+			if move, ok := req.Requests[0].Actions[0].(*protocol.PlaceStackRequestAction); ok && move.Source.Slot == 20 {
+				midClimb++
+			}
+		}
+		return false
+	}
+	if st, err := r.run(b, 8000); st != Done || err != nil {
+		t.Fatalf("status %v, err %v, report %+v", st, err, b.Report())
+	}
+	if n := blocksOf(w, "netherrack"); n != 0 || b.Report().Placed != 9 {
+		t.Errorf("%d netherrack left, report %+v", n, b.Report())
+	}
+	if midClimb != 0 {
+		t.Error("the rest of the stack was moved up after the climb had started")
 	}
 }
