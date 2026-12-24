@@ -31,7 +31,7 @@ function worker(names, kinds, extra = {}) {
   const send = m => sandbox.onmessage({ data: m });
   send({ t: 'mats', replace: true, mats: names.map((n, i) => [i + 1, entry(n)]) });
   Object.assign(blocks, extra.blocks);
-  send({ t: 'atlas', atlas: { table: { blocks }, tiles: {}, tints: extra.tints || {}, waterAlpha: extra.waterAlpha } });
+  if (!extra.noAtlas) send({ t: 'atlas', atlas: { table: { blocks }, tiles: {}, tints: extra.tints || {}, waterAlpha: extra.waterAlpha } });
   return {
     biomeTable(table) { send({ t: 'biomes', table }); },
     biome(cx, cz, id) { send({ t: 'biome', cx, cz, ids: new Uint16Array(256).fill(id) }); },
@@ -362,3 +362,16 @@ test('an open-topped block has no lid', async () => {
     assert.ok(!(Math.min(...xs) < 5.5 && Math.max(...xs) > 5.5 && Math.min(...zs) < 5.5 && Math.max(...zs) > 5.5), 'a face covers the opening');
   }
 });
+
+// Until the atlas arrives every block is a flat colour, and the shapes that
+// need no texture still apply: dust drawn as a cube would be a solid block.
+for (const [name, height] of [['redstone_wire', 1], ['chest', 14], ['bed', 9], ['farmland', 15], ['grass_path', 15], ['soul_sand', 14], ['cactus', 16]]) {
+  test(`${name} keeps its shape with no atlas`, async () => {
+    const w = worker([name], kinds, { noAtlas: true });
+    w.set('0,0,0', (c, put) => put(5, 5, 5, 1));
+    const parts = (await w.meshes()).get('0,0,0');
+    const top = Math.max(...parts.map(p => p.box[4])), west = Math.min(...parts.map(p => p.box[0]));
+    assert.ok(Math.abs(top - (5 + height / 16)) < 1e-6, `top at ${top}`);
+    if (name === 'cactus') assert.ok(Math.abs(west - (5 + 1 / 16)) < 1e-6, `west face at ${west}`);
+  });
+}
