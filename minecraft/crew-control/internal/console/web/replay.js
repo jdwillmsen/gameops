@@ -92,6 +92,20 @@ export function advance(time, wallMs, speed, end) {
   return next >= end ? { time: end, ended: true } : { time: next, ended: false };
 }
 
+export function recordedTimes(tracks) {
+  return [...new Set([...tracks.values()].flatMap(tr => tr.t))].sort((a, b) => a - b);
+}
+
+export function snapTime(times, time) {
+  let lo = 0, hi = times.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (times[mid] <= time) lo = mid + 1;
+    else hi = mid;
+  }
+  return times[Math.max(0, lo - 1)] ?? time;
+}
+
 export function boundsOf(tracks, boxes = []) {
   let { minX, maxX, minZ, maxZ } = LAB;
   for (const tr of tracks.values()) {

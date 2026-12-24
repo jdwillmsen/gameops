@@ -7,7 +7,7 @@ import { themeColor, isLight } from './kit/theme.js';
 import { stateView } from './kit/states.js';
 import {
   SPEEDS, WINDOWS, windowOf, buildTracks, phaseMarks, phaseAt, frameAt, trailOf, advance, boundsOf, fit, eventsUpTo, withMs, positionsQuery, eventsQuery,
-  fetchAll, summary, clock, MAX_POSITION_PAGES, MAX_EVENT_PAGES, TRAIL_MS,
+  fetchAll, summary, clock, recordedTimes, snapTime, MAX_POSITION_PAGES, MAX_EVENT_PAGES, TRAIL_MS,
 } from './replay.js';
 
 
@@ -38,6 +38,7 @@ export function initReplay(host) {
   let lastFrame = 0;
   let sel = { window: '10m', unit: '' };
   let data = null;
+  let steps = [];
   let places = [];
   let ui = null;
   let proj = null;
@@ -81,6 +82,7 @@ export function initReplay(host) {
       return;
     }
     const tracks = buildTracks(pos.rows);
+    steps = recordedTimes(tracks);
     const events = evs.rows.map(withMs);
     // An events failure leaves the map usable; the list says why it is empty.
     data = { tracks, events, marks: phaseMarks(events), since, until, truncated: pos.truncated || evs.truncated, eventsError: evs.error || '' };
@@ -253,7 +255,7 @@ export function initReplay(host) {
     if (!playing) return;
     const step = advance(time, now - lastFrame, speed, data.until);
     lastFrame = now;
-    time = step.time;
+    time = matchMedia('(prefers-reduced-motion: reduce)').matches ? snapTime(steps, step.time) : step.time;
     if (step.ended) playing = false;
     paint();
     if (playing) raf = requestAnimationFrame(tick);
@@ -281,6 +283,7 @@ export function initReplay(host) {
     mount(into) {
       mounted = true;
       data = null;
+      steps = [];
       into.append(root);
       showState(stateView('loading'));
       load();
