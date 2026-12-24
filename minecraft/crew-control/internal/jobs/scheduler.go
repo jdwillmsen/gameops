@@ -26,6 +26,9 @@ type Config struct {
 	Now    func() time.Time
 	// Notify is called with the id of a job that changed.
 	Notify func(job uuid.UUID)
+	// Declared reports whether a unit still exists. Work on one that does not
+	// will never be reported on. Nil treats every unit as declared.
+	Declared func(unit string) bool
 	// NotifyWork is called with a unit whose work the scheduler changed.
 	NotifyWork func(unit string)
 	Log        *logging.Logger
@@ -162,6 +165,10 @@ func (s *Scheduler) advance(ctx context.Context, id uuid.UUID) error {
 	return passErr
 }
 
+// ReasonUnitRemoved ends the work of a unit that was taken out of the
+// declaration.
+const ReasonUnitRemoved = "unit removed from the registry"
+
 // pass is one visit to one locked job.
 type pass struct {
 	s       *Scheduler
@@ -243,6 +250,13 @@ func (p *pass) run() error {
 		case err != nil:
 			p.err = err
 			return nil
+		}
+		if d := p.s.cfg.Declared; d != nil && !d(it.Unit) && (it.State == work.Queued || it.State == work.Delivered || it.State == work.Running) {
+			if it, err = p.s.cfg.Work.Apply(p.ctx, it.Unit, it.ID, work.Failed, it.Progress, ReasonUnitRemoved); err != nil {
+				p.err = err
+				return nil
+			}
+			p.s.cfg.NotifyWork(it.Unit)
 		}
 		// Work the job did not cancel but somebody else did is a failure of
 		// the attempt: a cancelled job is never visited here.

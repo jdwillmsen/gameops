@@ -595,12 +595,39 @@ func TestAUnitOffTheRosterStopsFiring(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := NewEngine(cfg, start)
+	declared := true
+	e.Declared = func(string) bool { return declared }
 	e.Poll(start.Add(time.Hour), []telemetry.Status{{ID: "crew-01", Name: "Agate"}}, nil)
 	if l := e.List(); len(l) != 1 || l[0].State != StateFiring {
 		t.Fatalf("setup = %+v", l)
 	}
+	declared = false
 	e.Poll(start.Add(time.Hour+time.Second), nil, nil)
 	if l := e.List(); len(l) != 1 || l[0].State != StateResolved {
 		t.Fatalf("after removal = %+v", l)
+	}
+}
+
+func TestRestoredAlertsSurviveAPollWithoutTheirUnit(t *testing.T) {
+	start := time.Unix(1000, 0)
+	cfg, err := ParseConfig("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := NewEngine(cfg, start)
+	e.Declared = func(id string) bool { return id == "crew-01" }
+	e.Restore([]Alert{
+		{ID: "unit_died.crew-01", Rule: RuleDied, Unit: "crew-01", State: StateFiring, Since: start},
+		{ID: "unit_died.crew-02", Rule: RuleDied, Unit: "crew-02", State: StateFiring, Since: start},
+	}, start)
+	// Nothing polled, then only some other unit: neither says crew-01 is gone.
+	e.Poll(start.Add(time.Second), nil, nil)
+	e.Poll(start.Add(2*time.Second), []telemetry.Status{{ID: "crew-03", Online: true}}, nil)
+	got := map[string]string{}
+	for _, a := range e.List() {
+		got[a.ID] = a.State
+	}
+	if got["unit_died.crew-01"] != StateFiring || got["unit_died.crew-02"] != StateResolved {
+		t.Fatalf("states = %v", got)
 	}
 }
