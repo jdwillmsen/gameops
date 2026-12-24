@@ -1,6 +1,7 @@
 package native
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -192,8 +193,28 @@ func point(k string) (image.Point, bool) {
 	return p, err == nil
 }
 
-// exists is whether a tile's file is there with anything in it.
-func exists(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.Size() > 0
+// pngEnd is the chunk every whole PNG finishes with.
+var pngEnd = []byte{0, 0, 0, 0, 'I', 'E', 'N', 'D', 0xae, 0x42, 0x60, 0x82}
+
+// whole is whether a tile's file is there from start to end, told from its
+// last bytes: decoding every tile that is reused would cost more than the
+// drawing saved. A file that cannot be opened or read to tell is an error.
+func whole(path string) (bool, error) {
+	f, err := os.Open(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || info.Size() < int64(len(pngEnd)) {
+		return false, err
+	}
+	end := make([]byte, len(pngEnd))
+	if _, err := f.ReadAt(end, info.Size()-int64(len(end))); err != nil {
+		return false, err
+	}
+	return bytes.Equal(end, pngEnd), nil
 }

@@ -141,7 +141,13 @@ func (r *Renderer) Render(ctx context.Context, world, dimension, out string, top
 	for at := range wanted {
 		sig := seen.signature(spec, at)
 		was, ok := before.Tiles[key(at)]
-		if ok && was.Signature == sig && was.Drawn == exists(tilePath(out, 0, at)) {
+		there := false
+		if ok && was.Signature == sig {
+			if there, err = whole(tilePath(out, 0, at)); err != nil {
+				return err
+			}
+		}
+		if ok && was.Signature == sig && was.Drawn == there {
 			now.Tiles[key(at)] = was
 			if was.Drawn {
 				unchanged[at] = true
@@ -352,7 +358,11 @@ func shrink(ctx context.Context, out string, zoom int, children, changed map[ima
 		stale[parentOf(at)] = true
 	}
 	for at := range parents {
-		if !exists(tilePath(out, zoom, at)) {
+		there, err := whole(tilePath(out, zoom, at))
+		if err != nil {
+			return nil, nil, err
+		}
+		if !there {
 			stale[at] = true
 		}
 	}

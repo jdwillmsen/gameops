@@ -608,3 +608,43 @@ func TestRender_HoldsOnlyWhatItDrawsWithAndNothingAfterAFailure(t *testing.T) {
 		t.Error("the reading is still held after a cancelled render")
 	}
 }
+
+// A tile is reused only if it is a whole picture, and one that cannot be
+// opened to see is a failed render and not a tile to drop.
+func TestRender_ReusesOnlyWholeTiles(t *testing.T) {
+	w := world(t, flat(chunks.Overworld, 0, 0, 64, "stone"))
+	r, out := newRenderer(t), t.TempDir()
+	again := func() error { return r.Render(context.Background(), w, "overworld", out, 0) }
+	if err := again(); err != nil {
+		t.Fatal(err)
+	}
+	for _, zoom := range []int{0, -3} {
+		path := r.TilePath(out, format, zoom, 0, 0)
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Truncate(path, info.Size()/2); err != nil {
+			t.Fatal(err)
+		}
+		if err := again(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := read(path); err != nil {
+			t.Errorf("zoom %d was not drawn again: %v", zoom, err)
+		}
+	}
+	if os.Geteuid() == 0 {
+		return
+	}
+	path := r.TilePath(out, format, 0, 0, 0)
+	if err := os.Chmod(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := again(); !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("err = %v, want the refusal to open the tile", err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Errorf("the tile was pruned: %v", err)
+	}
+}
