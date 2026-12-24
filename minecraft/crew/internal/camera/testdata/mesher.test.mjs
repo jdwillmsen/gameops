@@ -675,3 +675,22 @@ test('a lily pad lies flat on the water, tinted green', async () => {
   assert.ok(p.box[4] - 5 < .05 && p.box[3] - p.box[0] === 1);
   assert.ok(p.c[1] > p.c[0] * 3, `colour ${[...p.c.slice(0, 3)]}`);
 });
+
+test('a wall sign hangs on the wall behind the way it faces', async () => {
+  for (const [facing, axis, at] of [[3, 2, 0], [2, 2, 1], [5, 0, 0], [4, 0, 1]]) {
+    const pts = await corners(`wall_sign@${facing}`);
+    assert.ok(Math.abs(mean(pts, axis) - (at ? 1 - .75 / 16 : .75 / 16)) < 1e-4, `${facing}: ${mean(pts, axis)}`);
+  }
+});
+
+test('a standing sign turns in sixteenths and keeps its board above its post', async () => {
+  const wide = async (d, k) => { const pts = await corners(`standing_sign@${d}`); return Math.max(...pts.map(v => v[k])) - Math.min(...pts.map(v => v[k])); };
+  assert.ok(Math.abs(await wide(0, 0) - 1) < 1e-4);
+  assert.ok(Math.abs(await wide(4, 2) - 1) < 1e-4);
+  assert.ok((await wide(2, 0)) < .85, 'a diagonal board spans less of each axis');
+});
+
+test('a head sits on the floor or against its wall', async () => {
+  assert.ok(Math.max(...(await corners('zombie_head@1')).map(v => v[1])) === .5);
+  assert.ok(Math.min(...(await corners('zombie_head@3')).map(v => v[2])) < 1e-4);
+});
