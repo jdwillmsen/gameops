@@ -12,7 +12,7 @@ The unit's id is not a label: a scrape of the pod supplies it.
 
 | Name | Labels | Unit | Meaning |
 |---|---|---|---|
-| `crew_tasks_finished_total` | `kind` (task template), `outcome` (`done`, `failed`, `cancelled`) | tasks | Tasks that ended |
+| `crew_tasks_finished_total` | `kind` (task template), `outcome` (`done`, `failed`, `cancelled`, `idle`) | tasks | Tasks that ended. `idle` is a haul that succeeded within 2 s, having found nothing to move; `done` leaves it out |
 | `crew_task_failures_total` | `kind`, `reason` (closed reason code) | tasks | Tasks that failed |
 | `crew_items_crafted_total` | `item` | items | Items the unit crafted |
 | `crew_travel_blocks_total` | none | blocks | Horizontal distance moved by the unit's own inputs; teleports and rides add nothing |
