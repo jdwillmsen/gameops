@@ -1053,12 +1053,21 @@ observation goes only to the controller, never to the public task record.
 builder would: it walks within reach of each cell in build order, breaks a wrong
 block, and places the right one from the creative inventory. Only a unit whose
 `CREW_ROLE` is `builder` takes it; any other gets 409. The unit must be in
-creative mode, or the task fails (a `dry_run` needs no mode):
+creative mode or be given a `materials` chest (below), or the task fails (a
+`dry_run` needs neither):
 
 ```json
 {"template": "build_blueprint", "blueprint": "small_house",
  "at": {"x": 0, "y": 64, "z": 0}, "rotation": 90, "dry_run": false}
 ```
+
+A `builder` that is not in creative mode builds from a chest instead: add
+`"materials": {"x": 0, "y": 64, "z": 0}`, a chest outside the footprint. The
+unit takes only what the cells still need, goes back for more when a load runs
+out, and fails with `the materials chest has no <block>` when the chest is
+short. It fails before touching anything when the stamp needs more kinds of
+block than its hotbar has room for. crew-control does not accept `materials`
+yet, so only the unit's own task API takes it.
 
 `blueprint` is a file name in `blueprints/` without `.json`. `at` is the
 minimum corner of the footprint after rotation. `rotation` is 0, 90, 180 or 270

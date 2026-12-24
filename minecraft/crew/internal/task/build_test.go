@@ -139,3 +139,19 @@ func TestTaskRecordCarriesTheBuildReport(t *testing.T) {
 		t.Errorf("record = %+v, build %+v", got, got.Build)
 	}
 }
+
+func TestBuildBlueprintTakesAMaterialsChestOutsideItsFootprint(t *testing.T) {
+	tpl, err := ParseTemplate([]byte(`{"template":"build_blueprint","blueprint":"small_house","at":{"x":10,"y":64,"z":-300},"materials":{"x":9,"y":64,"z":-300}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tpl.Materials == nil || *tpl.Materials != (Chest{X: 9, Y: 64, Z: -300}) {
+		t.Fatalf("materials %+v", tpl.Materials)
+	}
+	for name, at := range map[string]string{"inside the footprint": `{"x":12,"y":65,"z":-298}`, "outside the lab": `{"x":900,"y":64,"z":0}`} {
+		_, err := ParseTemplate([]byte(`{"template":"build_blueprint","blueprint":"small_house","at":{"x":10,"y":64,"z":-300},"materials":` + at + `}`))
+		if err == nil || strings.ContainsAny(err.Error(), "0123456789") {
+			t.Errorf("%s: err %v", name, err)
+		}
+	}
+}

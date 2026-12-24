@@ -63,8 +63,10 @@ func loadBlueprint(name string) (*blueprint.Blueprint, error) {
 }
 
 // parseBuild reads {"template":"build_blueprint","blueprint":"<name>",
-// "at":{x,y,z},"rotation":0,"dry_run":false}. At is the footprint's minimum
-// corner after rotation. The qty is the blocks to stamp.
+// "at":{x,y,z},"rotation":0,"dry_run":false,"materials":{x,y,z}}. At is the
+// footprint's minimum corner after rotation; materials is optional and names
+// the chest a unit outside creative mode builds from. The qty is the blocks
+// to stamp.
 func parseBuild(body []byte) (Template, error) {
 	var raw struct {
 		Template  string `json:"template"`
@@ -72,6 +74,7 @@ func parseBuild(body []byte) (Template, error) {
 		At        *Chest `json:"at"`
 		Rotation  int    `json:"rotation"`
 		DryRun    bool   `json:"dry_run"`
+		Materials *Chest `json:"materials"`
 	}
 	if err := decodeStrict(body, &raw); err != nil {
 		return Template{}, err
@@ -96,8 +99,17 @@ func parseBuild(body []byte) (Template, error) {
 	if !raw.At.inLab() || !far.inLab() {
 		return Template{}, errors.New("blueprint does not fit the allowed area")
 	}
+	if m := raw.Materials; m != nil {
+		if !m.inLab() {
+			return Template{}, errors.New("materials chest is outside the allowed area")
+		}
+		// A chest inside the footprint would be broken to make way for a block.
+		if m.X >= raw.At.X && m.X <= far.X && m.Y >= raw.At.Y && m.Y <= far.Y && m.Z >= raw.At.Z && m.Z <= far.Z {
+			return Template{}, errors.New("materials chest is inside the blueprint's footprint")
+		}
+	}
 	return Template{Template: raw.Template, Blueprint: raw.Blueprint, At: raw.At, Rotation: raw.Rotation,
-		DryRun: raw.DryRun, Qty: len(bp.Cells(raw.Rotation))}, nil
+		DryRun: raw.DryRun, Materials: raw.Materials, Qty: len(bp.Cells(raw.Rotation))}, nil
 }
 
 func expandBuild(t Template, world skill.ChestWorld, self func() belief.Snapshot, opts []skill.Option) ([]skill.Skill, error) {
@@ -106,10 +118,14 @@ func expandBuild(t Template, world skill.ChestWorld, self func() belief.Snapshot
 		return nil, err
 	}
 	min := protocol.BlockPos{t.At.X, t.At.Y, t.At.Z}
-	return []skill.Skill{skill.NewBuild(world, self, skill.BuildSpec{
+	spec := skill.BuildSpec{
 		Cells:  skill.BlueprintCells(bp, min, t.Rotation),
 		DryRun: t.DryRun,
-	}, opts...)}, nil
+	}
+	if m := t.Materials; m != nil {
+		spec.Materials = &protocol.BlockPos{m.X, m.Y, m.Z}
+	}
+	return []skill.Skill{skill.NewBuild(world, self, spec, opts...)}, nil
 }
 
 // noteBuild copies a stamp's report onto the task record and says whether it
