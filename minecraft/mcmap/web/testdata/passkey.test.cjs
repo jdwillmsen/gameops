@@ -465,6 +465,22 @@ test('a pending passkey error from register options offers the cancel button', a
   assert.equal(e.el('admin-cancel').hidden, true);
 });
 
+test('a sixth passkey is told what to do, whether it is refused at the start or the finish', async () => {
+  const full = /already have five passkeys\. Remove one, then/;
+  for (const [step, signal] of [['options', true], ['finish', true], ['finish', false]]) {
+    const e = adding({ signal, answers: { [`POST auth/passkey/register/${step}`]: json(409, { error: 'too_many' }) } });
+    await e.win.mcmapPasskey.ready;
+    e.el('admin-label').value = 'Phone';
+    e.el('admin-add').click();
+    for (let i = 0; i < 5; i++) await tick();
+    const note = e.el('admin-note').textContent;
+    const name = `${step}, signal ${signal}`;
+    assert.match(note, full, name);
+    assert.equal(e.signalled.length, step === 'finish' && signal ? 1 : 0, name);
+    assert.equal(/may be left/.test(note), !signal, name);
+  }
+});
+
 async function main() {
   let failed = 0;
   for (const [name, fn] of tests) {
