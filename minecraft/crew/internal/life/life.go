@@ -182,8 +182,11 @@ type Life struct {
 	// working is whether a task was running at the last Tending, for Tend.
 	working bool
 	kit     kitState
-	rec     recoverState
-	inv     invState
+	// kitSettled is KitSettled's answer, kept for readers off the stepping
+	// goroutine.
+	kitSettled atomic.Bool
+	rec        recoverState
+	inv        invState
 	// night is the night's bed or shelter, and home the walk back to base.
 	night nightState
 	home  homeState
@@ -235,6 +238,7 @@ func New(cfg Config, world path.Blocks, self func() belief.Snapshot, log skill.L
 // fight and walk state alone, which belongs to the goroutine that steps the
 // life; Reset clears that.
 func (l *Life) Spawn(runtimeID uint64) {
+	l.kitSettled.Store(false)
 	l.ents.Spawn(runtimeID)
 	l.tel.spawn()
 	if l.watch != nil {

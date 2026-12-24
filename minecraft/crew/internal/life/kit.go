@@ -127,6 +127,9 @@ type kitState struct {
 	retryTries int
 	// fails counts the failed visits in a row, until one completes.
 	fails int
+	// failed says the last finished visit ended in an error, and short that it
+	// ran and the chest still left something missing.
+	failed, short bool
 	// asked is what the visit under way was started for.
 	asked kitMissing
 }
@@ -209,6 +212,37 @@ func hotbarFree(s belief.Snapshot) bool {
 		}
 	}
 	return used < hotbarSlots
+}
+
+// KitSettled reports whether the unit holds what it can get of its kit: it
+// lacks nothing, or what it lacks is not to be had. A failed visit is not
+// settled, since the next one may bring it. It is safe from any goroutine.
+func (l *Life) KitSettled() bool { return l.kitSettled.Load() }
+
+func (l *Life) kitSettledNow(s belief.Snapshot) bool {
+	if l.cfg.Kit == nil {
+		return true
+	}
+	m := l.missing(s)
+	if !m.any() {
+		return true
+	}
+	k := &l.kit
+	if k.visit != nil || k.failed {
+		return false
+	}
+	if k.short {
+		return true
+	}
+	// A unit just spawned has no inventory yet, so it is given the settle time
+	// before what keeps it from the chest is believed.
+	if !k.needing || l.tick-k.needSince < kitSettleTicks {
+		return false
+	}
+	if !hotbarFree(s) {
+		m.weapon, m.food = false, false
+	}
+	return !m.any() || !l.kitInReach(s)
 }
 
 // kitWants says whether the unit should go to the kit now. working says a
@@ -302,6 +336,7 @@ func (l *Life) endKit(err error) {
 	k := &l.kit
 	full, _ := k.visit.(interface{ Full() bool })
 	k.visit = nil
+	k.failed, k.short = err != nil, false
 	if err != nil {
 		code := task.KitReasonCode(err)
 		metricKitFailures.WithLabelValues(code).Inc()
@@ -345,6 +380,7 @@ func (l *Life) endKit(err error) {
 		event = "kit_no_room"
 	}
 	l.logEvent(event, map[string]any{"missing": missing})
+	k.short = true
 	k.blockedUntil = l.tick + kitEmptyBackoff
 }
 

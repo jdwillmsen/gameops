@@ -106,3 +106,23 @@ func TestPlannerPausesWhenItsTaskIsStopped(t *testing.T) {
 		t.Fatalf("after the pause: %+v", l)
 	}
 }
+
+func TestPlannerWaitsForItsGate(t *testing.T) {
+	h := newHarness(t, time.Minute, 0)
+	plan, err := ParsePlan(planJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := NewPlanner(h.r, plan)
+	open := false
+	p.Gate = func() bool { return open }
+	p.Step()
+	if l := h.r.List(); len(l) != 0 {
+		t.Fatalf("submitted while shut: %+v", l)
+	}
+	open = true
+	p.Step()
+	if l := h.r.List(); len(l) != 1 {
+		t.Fatalf("after opening: %+v", l)
+	}
+}

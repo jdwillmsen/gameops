@@ -15,6 +15,7 @@ import (
 	"slices"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -163,6 +164,11 @@ type Client struct {
 	// one, and a redelivered cancel_task must not hit a task of the same id
 	// that control has since sent again.
 	stopped []string
+
+	// life is nil for a client that registers nothing.
+	life    *Lifecycle
+	kitted  func() bool
+	rehello atomic.Bool
 }
 
 func New(base *url.URL, unit, token string, r Runner, log Logger) *Client {
@@ -225,6 +231,13 @@ func (c *Client) Run(ctx context.Context) {
 		defer wg.Done()
 		c.sendUnitEvents(ctx)
 	}()
+	if c.life != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c.reportLifecycle(ctx)
+		}()
+	}
 	unitevent.SetSink(c.queueUnitEvent)
 	defer wg.Wait()
 	defer unitevent.SetSink(nil)
@@ -263,6 +276,7 @@ func (c *Client) Run(ctx context.Context) {
 		}
 		b.reset()
 		if down || !seen {
+			c.rehello.Store(true)
 			c.log.Info("control_connected", nil)
 		}
 		down, seen = false, true
@@ -312,6 +326,14 @@ func (c *Client) poll(ctx context.Context, kinds string) (*workItem, error) {
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
+	// The heartbeat. A controller that predates it ignores the headers.
+	if c.life != nil {
+		phase, _ := c.life.snapshot()
+		req.Header.Set("X-Crew-Phase", phase)
+		if s := sessionid.Current(); s != "" {
+			req.Header.Set("X-Crew-Session", s)
+		}
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return nil, err

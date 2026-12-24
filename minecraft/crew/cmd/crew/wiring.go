@@ -1,6 +1,7 @@
 package main
 
 import (
+	"runtime/debug"
 	"time"
 
 	"github.com/go-gl/mathgl/mgl32"
@@ -12,6 +13,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/camera"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/config"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/control"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/craft"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/inventory"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/life"
@@ -323,6 +325,35 @@ var (
 // crew-control already reads from each unit.
 func unitInfo(cfg config.Config) statusapi.Unit {
 	return statusapi.Unit{ID: cfg.UnitID, Name: cfg.Username, Role: string(cfg.Role)}
+}
+
+// identityOf is what the unit claims to be in its hello.
+func identityOf(cfg config.Config) control.Identity {
+	return control.Identity{Name: cfg.Username, Role: cfg.SkinRole, Squad: cfg.Squad, World: cfg.World}
+}
+
+// factsOf is what the hello says of this build and the server it joined.
+func factsOf(cfg config.Config, serverVersion string, protocolID int32, uniqueID int64) control.Facts {
+	// What this build can do; the controller cuts it to what the role allows.
+	caps := []string{"mine", "fell", "haul", "shaft", "deposit", "fight", "repair", "build"}
+	if cfg.CameraEnabled {
+		caps = append(caps, "camera")
+	}
+	return control.Facts{CrewVersion: version, Build: buildRevision(), KitRev: cfg.KitRev,
+		ServerVersion: serverVersion, Protocol: protocolID, UniqueID: uniqueID, Capabilities: caps}
+}
+
+// buildRevision is the commit the binary was built from, empty when the build
+// did not record it.
+func buildRevision() string {
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range info.Settings {
+			if s.Key == "vcs.revision" {
+				return s.Value
+			}
+		}
+	}
+	return ""
 }
 
 func warriorRole(r config.Role) string {
