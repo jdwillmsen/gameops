@@ -92,6 +92,7 @@ func (t *Tracker) applyInventoryLocked(pk packet.Packet) bool {
 			}
 			return true
 		}
+		t.s.InventoryPending = false
 		t.inv = [inventorySize]stackRef{}
 		for i := 0; i < len(p.Content) && i < inventorySize; i++ {
 			t.inv[i] = refOf(p.Content[i])

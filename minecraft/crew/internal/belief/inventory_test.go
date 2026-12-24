@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 )
@@ -359,5 +360,17 @@ func TestAStackTheUnitPutInAnEmptySlotIsBelieved(t *testing.T) {
 	tr.Placed(4, 7, 4, 90)
 	if got := tr.inv[4]; got.itemID != 7 || got.count != 4 || got.stackID != 90 || got.wire == nil {
 		t.Errorf("slot 4 = %+v, want 4 of item 7 under stack 90", got)
+	}
+}
+
+func TestTheInventoryIsPendingFromSpawnUntilTheServerSendsIt(t *testing.T) {
+	tr := New(time.Now)
+	tr.Spawn(1, mgl32.Vec3{}, 0, 0, 0)
+	if !tr.Snapshot().InventoryPending {
+		t.Fatal("inventory taken as known before it was sent")
+	}
+	tr.Apply(&packet.InventoryContent{WindowID: 0})
+	if tr.Snapshot().InventoryPending {
+		t.Error("inventory still pending once sent, even though it is empty")
 	}
 }

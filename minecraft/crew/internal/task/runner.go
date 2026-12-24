@@ -476,7 +476,9 @@ func (r *Runner) work(ctx context.Context) (skill.Actuator, uint64) {
 		return a, before
 	}
 	if r.cur == nil {
-		if r.cur = r.dueCleanup(); r.cur == nil {
+		// A task judged against an inventory not yet sent fails for want of
+		// tools the unit is carrying.
+		if r.cur = r.dueCleanup(); r.cur == nil && !snap.InventoryPending {
 			r.cur = r.nextQueued()
 		}
 		if r.cur == nil {
