@@ -77,7 +77,10 @@ func TestAStandCellIsStillChosenToGetOutOfAHazard(t *testing.T) {
 	pose := act.Pose{Feet: feetAt(10, 1, 10), OnGround: true}
 	block := protocol.BlockPos{10, 1, 20}
 	for name, choose := range map[string]func(path.Blocks, protocol.BlockPos, act.Pose) (protocol.BlockPos, bool){
-		"under": standUnder, "level": standLevel,
+		"under": func(w path.Blocks, b protocol.BlockPos, p act.Pose) (protocol.BlockPos, bool) {
+			return standUnder(w, b, p, func(protocol.BlockPos) bool { return true })
+		},
+		"level": standLevel,
 	} {
 		if c, ok := choose(w, block, pose); !ok {
 			t.Errorf("%s: no choice, so the unit stays in the lava", name)

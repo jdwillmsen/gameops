@@ -152,3 +152,34 @@ func TestTeardownKeepsTheRecordOfAClimbItCannotSeeYet(t *testing.T) {
 		t.Errorf("status %v with %d still recorded, want the cleanup to fail and keep all 3", st, n)
 	}
 }
+
+// A unit that has walked away from the pit it climbed out of must not drop back
+// in to take the pillar down.
+func TestCleanupBreaksAPitPillarFromTheRimAndStaysOut(t *testing.T) {
+	for _, depth := range []int32{2, 4} {
+		w := flatWorld(24)
+		w.fill("stone", 0, -depth, 0, 23, 0, 23)
+		w.fill("air", 4, 1-depth, 4, 7, 0, 7)
+		j := emptyJournal(t)
+		for y := 1 - depth; y < 0; y++ {
+			p := protocol.BlockPos{4, y, 4}
+			w[p] = "cobblestone"
+			if err := j.Add(0, [3]int32(p), "cobblestone"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r := withPickaxe(newRig(t, w, feetAt(12, 1, 4)))
+
+		st, err := r.run(NewTeardown(w, r.self, j), 8000)
+
+		if st != Done || err != nil || len(j.Standing(0)) != 0 {
+			t.Errorf("depth %d: status %v, err %v, %d still recorded", depth, st, err, len(j.Standing(0)))
+		}
+		if y := r.Pose().Feet.Y(); y < 0.9 {
+			t.Errorf("depth %d: the cleanup left the unit down at %v", depth, r.Pose().Feet)
+		}
+		if n := w.count("cobblestone"); depth == 2 && n != 0 {
+			t.Errorf("%d blocks left in a shallow pit", n)
+		}
+	}
+}
