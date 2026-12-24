@@ -366,6 +366,12 @@ func (d *Duel) round(ctx context.Context, h *Director, round int, runStart time.
 	roster := Roster{Red: red.names, Blue: blue.names}
 	everyone := append(slices.Clone(red.names), blue.names...)
 	defer d.endRound(everyone)
+	if len(d.Kits) > 0 {
+		// Under a kit below tier 5 the pack sees no netherite chestplate and
+		// would hand that warrior its own mid-round, so it is held off until
+		// the round ends, however it ends.
+		defer d.holdKitPack(everyone, 0)
+	}
 
 	for _, n := range everyone {
 		cmd, err := warriorCommand(n)
@@ -442,6 +448,7 @@ func (d *Duel) round(ctx context.Context, h *Director, round int, runStart time.
 	}
 
 	checked := d.now()
+	held := d.now()
 	beatMisses := 0
 	for {
 		if err := d.wait(ctx, d.pollEvery()); err != nil {
@@ -463,6 +470,12 @@ func (d *Duel) round(ctx context.Context, h *Director, round int, runStart time.
 			if err := CheckAlone(d.Console, d.CrewNames); err != nil {
 				return finish(DuelAborted, "", err)
 			}
+		}
+		// The hold counts down on the server, so that a killed director cannot
+		// leave the pack off; a round outlasts it.
+		if len(d.Kits) > 0 && d.now().Sub(held) >= kitHoldRenew {
+			held = d.now()
+			d.holdKitPack(everyone, kitPackHold)
 		}
 		if err := d.observe(h, units, &red, &blue); err != nil {
 			return finish(DuelAborted, "", err)
@@ -557,7 +570,6 @@ func (d *Duel) setup(ctx context.Context, red, blue duelSide) error {
 		// A duel kit may be another role's than the warrior's own, and the
 		// lab's unit-kit pack removes such pieces until they are worn.
 		everyone := append(slices.Clone(red.names), blue.names...)
-		defer d.holdKitPack(everyone, 0)
 		d.holdKitPack(everyone, kitPackHold)
 		for _, s := range []duelSide{red, blue} {
 			for _, n := range s.names {

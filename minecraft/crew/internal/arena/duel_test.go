@@ -234,6 +234,16 @@ func TestDuelHoldsTheUnitKitPackOffWhileKitting(t *testing.T) {
 	if !before(r.f.Cmds, hold, `clear "Rusty"`) || !before(r.f.Cmds, `@a[name="Agate"] at @s run function`, release) {
 		t.Errorf("commands:\n%s", strings.Join(r.f.Cmds, "\n"))
 	}
+	// Nothing releases it while the round is still being polled.
+	last := 0
+	for i, c := range r.f.Cmds {
+		if strings.HasPrefix(c, `testfor @a[name="Rusty"`) {
+			last = i
+		}
+	}
+	if first := slices.Index(r.f.Cmds, release); first < last {
+		t.Errorf("released at command %d, before the last poll at %d", first, last)
+	}
 }
 
 func TestDuelKitFollowsTheSlotAcrossTheSwap(t *testing.T) {
@@ -497,6 +507,19 @@ func TestDuelInterruptEndsTheRoundAndCleansUp(t *testing.T) {
 	}
 	if r.policy.Calls[len(r.policy.Calls)-1] != "disarm" || r.f.Count("tickingarea remove") == 0 {
 		t.Error("an interrupt left the duel armed or the areas loaded")
+	}
+	if r.f.Count(`@a[name="Rusty"] kitwait 0`) != 1 {
+		t.Error("an interrupt left the unit-kit pack held off")
+	}
+}
+
+func TestDuelRenewsTheKitPackHoldThroughALongRound(t *testing.T) {
+	r := newDuelRig()
+	r.d.Rounds, r.d.RoundTimeout = 1, 2*time.Minute
+	r.run(t)
+	// Once before the clear, then every 30 s of the two minutes.
+	if n := r.f.Count(`@a[name="Rusty"] kitwait 30`); n < 4 {
+		t.Errorf("hold set %d times in a two minute round", n)
 	}
 }
 
