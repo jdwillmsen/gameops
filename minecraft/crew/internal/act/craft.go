@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 
@@ -56,6 +58,11 @@ const (
 	inventoryOpenIn = time.Second
 )
 
+var metricCrafted = promauto.NewCounterVec(prometheus.CounterOpts{
+	Name: "crew_items_crafted_total",
+	Help: "Items the unit crafted, by item.",
+}, []string{"item"})
+
 // Crafting gives the actuator the session's recipe book and a read of the
 // unit's inventory, which between them decide what can be made.
 func (a *Actuator) Crafting(b *craft.Book, inv func() []belief.Item) {
@@ -103,6 +110,8 @@ func (a *Actuator) Craft(item string, times int) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("crafting from the grid: %w", err)
 	}
+	// Only an item the server's recipe book holds gets this far.
+	metricCrafted.WithLabelValues(item).Add(float64(made))
 	return made, nil
 }
 

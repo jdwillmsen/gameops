@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
@@ -631,5 +632,34 @@ func TestTaskCarriesWhatItsSkillObserved(t *testing.T) {
 	}
 	if b, _ := json.Marshal(done); strings.Contains(string(b), "BgA=") {
 		t.Errorf("the public record leaks the observation: %s", b)
+	}
+}
+
+func TestFinishedTasksAreCountedByKindAndOutcome(t *testing.T) {
+	kind := tpl().Template
+	count := func(outcome string) float64 {
+		return testutil.ToFloat64(metricTasksFinished.WithLabelValues(kind, outcome))
+	}
+	done, failed, cancelled := count(Done), count(Failed), count(Cancelled)
+	lost := testutil.ToFloat64(metricTaskFailures.WithLabelValues(kind, ReasonSessionLost))
+
+	h := newHarness(t, time.Minute, 1)
+	first, _ := h.r.Submit(tpl())
+	h.tick(10)
+	second, _ := h.r.Submit(tpl())
+	queued, _ := h.r.Submit(tpl())
+	h.tick(1)
+	if _, err := h.r.Cancel(queued.ID); err != nil {
+		t.Fatal(err)
+	}
+	h.r.SessionEnded()
+	if a, b := stateOf(t, h.r, first.ID).State, stateOf(t, h.r, second.ID).State; a != Done || b != Failed {
+		t.Fatalf("states = %s, %s", a, b)
+	}
+	if count(Done)-done != 1 || count(Failed)-failed != 1 || count(Cancelled)-cancelled != 1 {
+		t.Errorf("done %v failed %v cancelled %v", count(Done)-done, count(Failed)-failed, count(Cancelled)-cancelled)
+	}
+	if got := testutil.ToFloat64(metricTaskFailures.WithLabelValues(kind, ReasonCode("session ended"))) - lost; got != 1 {
+		t.Errorf("session failures = %v", got)
 	}
 }

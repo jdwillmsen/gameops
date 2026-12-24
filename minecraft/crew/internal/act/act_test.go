@@ -911,3 +911,18 @@ func TestEnteringTheNetherKeepsThePose(t *testing.T) {
 		t.Errorf("feet = %v, want the pose left alone", got)
 	}
 }
+
+func TestTravelCountsTheGroundCoveredByItsOwnInputs(t *testing.T) {
+	a, _ := newAct(flat(), Pose{OnGround: true})
+	before := testutil.ToFloat64(metricTravel)
+	for range 20 {
+		if err := a.Tick(Input{Forward: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	end := a.Pose().Feet
+	want := math.Hypot(float64(end.X()), float64(end.Z()))
+	if got := testutil.ToFloat64(metricTravel) - before; want < 1 || math.Abs(got-want) > 0.01 {
+		t.Errorf("travel = %v, walked %v", got, want)
+	}
+}
