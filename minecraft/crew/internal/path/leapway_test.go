@@ -171,3 +171,26 @@ func BenchmarkStepCourse(b *testing.B) {
 		})
 	}
 }
+
+// A hole over a wide closed floor is weighed from every side of it. That must
+// not leave nothing for the one crossing that is on the way.
+func TestOneBadHoleDoesNotSpendTheWholeWayBackBudget(t *testing.T) {
+	w := open(40)
+	// A deck three over the floor, with a hole near the start and a trench
+	// across the route.
+	w.box("stone", 0, 3, 0, 39, 3, 39)
+	w.box("air", 10, 3, 10, 10, 3, 10)
+	w.box("air", 0, 3, 32, 39, 3, 32)
+	// A wall under the deck shuts the floor below the hole off from the trench,
+	// which has steps back up.
+	w.box("stone", 0, 1, 28, 39, 2, 28)
+	w.box("stone", 8, 1, 32, 8, 1, 32)
+	w.box("stone", 9, 1, 32, 9, 2, 32)
+	// The far side is a block higher, so only a jump from the near one gets
+	// onto it.
+	w.box("stone", 0, 4, 33, 39, 4, 39)
+	from, to := protocol.BlockPos{10, 4, 5}, protocol.BlockPos{10, 5, 36}
+	if plan, err := Find(w, from, to, 0); err != nil {
+		t.Errorf("no crossing: plan %v, err %v", plan, err)
+	}
+}
