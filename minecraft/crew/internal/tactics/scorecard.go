@@ -34,6 +34,9 @@ type Scorecard struct {
 	DamageDealt float64        `json:"damageDealt"`
 	DamageTaken float64        `json:"damageTaken"`
 	Seed        int64          `json:"seed,omitempty"`
+	// KitHoldLapsed marks a duel whose sides may not have carried the same
+	// kits, so its result says nothing about the profiles.
+	KitHoldLapsed bool `json:"kitHoldLapsed,omitempty"`
 }
 
 // TotalDeaths sums the per-unit death counts.

@@ -323,6 +323,7 @@ func (d *Duel) Run(ctx context.Context) ([]DuelRound, error) {
 	d.hold = &kitHold{Console: console, logf: d.logf, now: d.now}
 	d.Console = d.hold
 	defer func() { d.Console = console }()
+	defer d.hold.watch(d.Policy)()
 	if err := CheckAlone(d.Console, d.CrewNames); err != nil {
 		return nil, err
 	}
@@ -465,6 +466,7 @@ func (d *Duel) round(ctx context.Context, h *Director, round int, runStart time.
 		}
 		for _, pair := range [][2]duelSide{{red, blue}, {blue, red}} {
 			card := pair[0].scorecard(d.RunID, startTS, secs, cardOutcome(pair[0]), pair[1], growth)
+			card.KitHoldLapsed = rd.KitHoldLapsed
 			if rerr := d.Sink.Record(card); rerr != nil {
 				err = errors.Join(err, rerr)
 			}
