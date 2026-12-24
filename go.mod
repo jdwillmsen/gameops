@@ -18,7 +18,8 @@ require (
 	github.com/prometheus/common v0.75.0
 	github.com/sandertv/go-raknet v1.15.2
 	github.com/sandertv/gophertunnel v1.64.1
-	go.yaml.in/yaml/v3 v3.0.6
+	go.yaml.in/yaml/v3 v3.0.5
+	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/oauth2 v0.38.0
 )
 
