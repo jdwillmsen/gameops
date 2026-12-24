@@ -43,6 +43,15 @@ for pin in "${pins[@]}"; do
 done
 
 raknet=github.com/sandertv/go-raknet
+# The patch applies to shifted lines without a word, so a new release has to be
+# looked at by hand: it may handle the wrap itself, or compare counters in a
+# place the patch does not reach.
+patched=v1.15.2
+got="$(go list -m -f '{{.Version}}' "$raknet")"
+if [[ "$got" != "$patched" ]]; then
+  echo "go.sh: $raknet is $got, but go-raknet-wrap.patch was written for $patched. Check the patch against $got, then set patched in go.sh, or delete the patch if the release handles the wrap." >&2
+  exit 1
+fi
 go mod download "$raknet"
 cp -R "$(go list -m -f '{{.Dir}}' "$raknet")" "$work/go-raknet"
 # The module cache is read-only, which would also stop the cleanup above.
