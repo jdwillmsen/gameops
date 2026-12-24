@@ -248,7 +248,7 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 	if cfg.ControlURL != nil && !cfg.Idle() {
 		lc = control.NewLifecycle(identityOf(cfg))
 		client := control.New(cfg.ControlURL, cfg.UnitID, cfg.ControlToken, runner, logAdapter{log})
-		client.Report(lc, lf.KitSettled)
+		client.Report(lc, lf)
 		if planner != nil {
 			planner.Gate = lc.PlanAllowed
 		}
@@ -441,7 +441,7 @@ func session(ctx context.Context, cfg config.Config, auth authn, tracker *belief
 	log.Info("spawned", spawnedFields(conn.IdentityData().XUID, cfg.ViewDistance))
 	spawned()
 	if lc != nil {
-		lc.Spawned(factsOf(cfg, gd.BaseGameVersion, conn.Proto().ID(), gd.EntityUniqueID))
+		lc.Spawned(factsOf(cfg, serverVersion(ctx, addr), conn.Proto().ID(), gd.EntityUniqueID))
 		defer lc.Left()
 	}
 

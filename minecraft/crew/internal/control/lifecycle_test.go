@@ -24,9 +24,14 @@ type registrar struct {
 	heads  []string
 }
 
+type stubKit struct{ settled, failed func() bool }
+
+func (k stubKit) KitSettled() bool { return k.settled() }
+func (k stubKit) KitFailed() bool  { return k.failed() }
+
 // register runs a client's reporting against a controller that answers each
 // leaf with codes in turn, then 200.
-func register(t *testing.T, codes map[string][]int, kitted func() bool) (*registrar, *Lifecycle, *Client) {
+func register(t *testing.T, codes map[string][]int, kitted func() bool, failed ...func() bool) (*registrar, *Lifecycle, *Client) {
 	t.Helper()
 	g := &registrar{codes: codes}
 	mux := http.NewServeMux()
@@ -57,7 +62,11 @@ func register(t *testing.T, codes map[string][]int, kitted func() bool) (*regist
 	base, _ := url.Parse(srv.URL)
 	c := New(base, unit, token, &stubRunner{}, &capLog{})
 	l := NewLifecycle(Identity{Name: "Agate", Role: "miner"})
-	c.Report(l, kitted)
+	kit := stubKit{settled: kitted, failed: func() bool { return false }}
+	if len(failed) > 0 {
+		kit.failed = failed[0]
+	}
+	c.Report(l, kit)
 	c.sleep = func(ctx context.Context, _ time.Duration) bool { return realSleep(ctx, time.Millisecond) }
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -147,5 +156,28 @@ func TestThePollCarriesTheHeartbeat(t *testing.T) {
 	want := []string{"joining " + session, "ready " + session, "joining " + session}
 	if !slices.Equal(g.heads, want) {
 		t.Errorf("headers = %q, want %q", g.heads, want)
+	}
+}
+
+func TestAUnitKeptFromItsKitIsReadyAnyway(t *testing.T) {
+	never := func() bool { return false }
+	for name, failed := range map[string]bool{"busy": false, "failed visit": true} {
+		sessionid.Begin()
+		var clock atomic.Int64
+		g, l, _ := register(t, nil, never, func() bool { return failed })
+		l.mu.Lock()
+		l.now = func() time.Time { return time.Unix(clock.Load(), 0) }
+		l.mu.Unlock()
+		l.Spawned(Facts{ServerVersion: "*"})
+		g.settles(t, "hello kitting")
+		clock.Store(int64(kitWait / time.Second))
+		if failed {
+			g.settles(t, "hello kitting")
+		} else {
+			g.settles(t, "hello kitting", "phase ready")
+		}
+		if v := g.hellos[0].Server.Version; v != "" {
+			t.Errorf("%s: version %q would have the hello refused", name, v)
+		}
 	}
 }

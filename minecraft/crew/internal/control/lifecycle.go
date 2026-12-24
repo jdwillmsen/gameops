@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strconv"
 	"sync"
 	"time"
@@ -20,6 +21,11 @@ const (
 	phaseReady   = "ready"
 
 	reportEvery = time.Second
+	// kitWait is how long a unit may be kept from checking its kit, by a task,
+	// a fight or the night, before it is ready anyway. It is under the
+	// controller's three minute kit budget, so that only a kit visit that
+	// failed can run it out.
+	kitWait = 2 * time.Minute
 )
 
 // Identity is who the unit claims to be; the controller refuses a claim that
@@ -36,6 +42,26 @@ type Facts struct {
 	Capabilities                              []string
 }
 
+// Kit is what a unit knows of its own kit. Both are read off the reporting
+// goroutine.
+type Kit interface {
+	// KitSettled says the unit holds what it can get of its kit.
+	KitSettled() bool
+	// KitFailed says the last visit to the kit ended in an error.
+	KitFailed() bool
+}
+
+// labelShape is the controller's rule for a version string; one field it
+// refuses would refuse the whole hello.
+var labelShape = regexp.MustCompile(`^[A-Za-z0-9._+-]{0,64}$`)
+
+func label(s string) string {
+	if labelShape.MatchString(s) {
+		return s
+	}
+	return ""
+}
+
 // Lifecycle is where the unit has got to in coming into service. The game
 // session moves it and the client reports it.
 type Lifecycle struct {
@@ -44,18 +70,20 @@ type Lifecycle struct {
 	mu    sync.Mutex
 	facts *Facts
 	ready bool
+	since time.Time
+	now   func() time.Time
 	// open lifts the standing plan's gate for a controller that will never
 	// hear this unit out.
 	open bool
 }
 
-func NewLifecycle(id Identity) *Lifecycle { return &Lifecycle{id: id} }
+func NewLifecycle(id Identity) *Lifecycle { return &Lifecycle{id: id, now: time.Now} }
 
 // Spawned records that the unit is in the world, its kit not yet checked.
 func (l *Lifecycle) Spawned(f Facts) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.facts, l.ready = &f, false
+	l.facts, l.ready, l.since = &f, false, l.now()
 }
 
 // Left records that the session ended.
@@ -72,12 +100,13 @@ func (l *Lifecycle) PlanAllowed() bool {
 	return l.ready || l.open
 }
 
-// check makes a spawned unit ready once its kit is settled. It stays ready for
-// the rest of the session, whatever it uses up afterwards.
-func (l *Lifecycle) check(kitted func() bool) {
+// check makes a spawned unit ready once its kit is settled, or once it has
+// been kept from it long enough. It stays ready for the rest of the session,
+// whatever it uses up afterwards.
+func (l *Lifecycle) check(kit Kit) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.facts != nil && !l.ready && kitted() {
+	if l.facts != nil && !l.ready && (kit.KitSettled() || !kit.KitFailed() && l.now().Sub(l.since) >= kitWait) {
 		l.ready = true
 	}
 }
@@ -101,10 +130,9 @@ func (l *Lifecycle) setOpen(open bool) {
 }
 
 // Report has the client register the unit, heartbeat and report its phases.
-// kitted says whether the unit holds what it can get of its kit. It must be
-// called before Run.
-func (c *Client) Report(l *Lifecycle, kitted func() bool) {
-	c.life, c.kitted = l, kitted
+// It must be called before Run.
+func (c *Client) Report(l *Lifecycle, kit Kit) {
+	c.life, c.kit = l, kit
 }
 
 type helloBody struct {
@@ -129,8 +157,8 @@ type helloBody struct {
 
 func helloOf(id Identity, session, phase string, f Facts) helloBody {
 	b := helloBody{World: id.World, Name: id.Name, Role: id.Role, Squad: id.Squad, SessionID: session,
-		CrewVersion: f.CrewVersion, Build: f.Build, KitRev: f.KitRev, Phase: phase, Capabilities: f.Capabilities}
-	b.Server.Version, b.Server.Protocol = f.ServerVersion, f.Protocol
+		CrewVersion: label(f.CrewVersion), Build: label(f.Build), KitRev: label(f.KitRev), Phase: phase, Capabilities: f.Capabilities}
+	b.Server.Version, b.Server.Protocol = label(f.ServerVersion), f.Protocol
 	b.Player.UniqueID = strconv.FormatInt(f.UniqueID, 10)
 	return b
 }
@@ -146,7 +174,7 @@ func (c *Client) reportLifecycle(ctx context.Context) {
 	)
 	for c.sleep(ctx, wait) {
 		wait = reportEvery
-		c.life.check(c.kitted)
+		c.life.check(c.kit)
 		if c.rehello.Swap(false) {
 			hello = ""
 		}
