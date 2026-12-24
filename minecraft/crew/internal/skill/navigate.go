@@ -22,6 +22,13 @@ const (
 	// takeoffs landed cleanly from there, and a takeoff after the wall has
 	// already stopped the unit was corrected.
 	jumpReach = 1.5
+	// A jump over a gap is taken between these distances of the far cell's
+	// centre: any earlier the unit has too little speed to clear it, any later
+	// it has walked off the edge.
+	leapReach = 1.75
+	leapPast  = 1.4
+	// The unit lines up this closely with the takeoff cell before a leap.
+	leapLineUp = 0.25
 	// Braking this far from the last waypoint leaves the unit's leftover
 	// momentum to carry it onto the waypoint.
 	brakeDistance = 0.4
@@ -103,7 +110,12 @@ func (n *navigator) step(a Actuator) (Status, error) {
 	dist := math.Hypot(dx, dz)
 	last := n.idx == len(n.plan)-1
 
-	if !last && dist <= waypointReach {
+	reach := waypointReach
+	if !last && leap(wp, n.plan[n.idx+1]) {
+		reach = leapLineUp
+	}
+	// Mid-flight the unit is not yet on the ledge it is leaping to.
+	if !last && dist <= reach && (p.OnGround || !leap(n.from, wp)) {
 		if math.Abs(float64(p.Feet.Y())-n.level(wp)) > levelSlack {
 			// A unit still above the waypoint has a drop to make, and walking
 			// on is how it makes it; only one that came down short of the
@@ -144,9 +156,19 @@ func (n *navigator) step(a Actuator) (Status, error) {
 	if last && dist < brakeDistance && !(below && p.OnGround) {
 		in.Forward = 0
 	}
-	in.Jump = p.OnGround && dist <= jumpReach && n.level(wp)-float64(p.Feet.Y()) > stepUp && n.needsJump(wp)
+	if leap(n.from, wp) {
+		in.Jump = p.OnGround && dist <= leapReach && dist >= leapPast
+	} else {
+		in.Jump = p.OnGround && dist <= jumpReach && n.level(wp)-float64(p.Feet.Y()) > stepUp && n.needsJump(wp)
+	}
 	n.onWaypt++
 	return n.tick(a, in)
+}
+
+// leap reports whether a move of a plan jumps over a cell.
+func leap(from, to protocol.BlockPos) bool {
+	dx, dz := to.X()-from.X(), to.Z()-from.Z()
+	return dx*dx+dz*dz == 4 && (dx == 0 || dz == 0)
 }
 
 // patience is how many ticks a waypoint may take, longer for one at the far
