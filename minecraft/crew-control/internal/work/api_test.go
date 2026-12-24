@@ -631,8 +631,10 @@ func TestBlocksForAnotherUnitsItemAreDropped(t *testing.T) {
 
 func TestAMountedUnitRouteIsGuardedAndPollsAreReported(t *testing.T) {
 	r := newRig(t, NewMemory())
-	var got [][3]string
-	r.api.OnPoll = func(unit, session, phase string) { got = append(got, [3]string{unit, session, phase}) }
+	var got [][4]string
+	r.api.OnPoll = func(unit, session, phase, degraded string) {
+		got = append(got, [4]string{unit, session, phase, degraded})
+	}
 	r.api.HandleUnit("POST /v1/units/{id}/hello", func(w http.ResponseWriter, _ *http.Request, _ string) {
 		w.WriteHeader(http.StatusNoContent)
 	})
@@ -650,8 +652,8 @@ func TestAMountedUnitRouteIsGuardedAndPollsAreReported(t *testing.T) {
 			t.Errorf("%s: status %d, want %d", name, resp.StatusCode, c.want)
 		}
 	}
-	r.do(t, "GET", "/v1/units/crew-01/work?wait=1s", "", map[string]string{"X-Crew-Session": "aaaaaaaaaaaa", "X-Crew-Phase": "ready"})
-	if want := [][3]string{{"crew-01", "aaaaaaaaaaaa", "ready"}}; !slices.Equal(got, want) {
+	r.do(t, "GET", "/v1/units/crew-01/work?wait=1s", "", map[string]string{"X-Crew-Session": "aaaaaaaaaaaa", "X-Crew-Phase": "ready", "X-Crew-Degraded": "kit_no_path"})
+	if want := [][4]string{{"crew-01", "aaaaaaaaaaaa", "ready", "kit_no_path"}}; !slices.Equal(got, want) {
 		t.Errorf("polls = %v", got)
 	}
 }

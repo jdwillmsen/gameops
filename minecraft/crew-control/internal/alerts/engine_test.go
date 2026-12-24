@@ -649,3 +649,22 @@ func TestAUnitOutOfRetriesAlertsUntilItComesBack(t *testing.T) {
 		t.Fatalf("alert = %+v", a)
 	}
 }
+
+func TestADegradedUnitRaisesTheSameRuleAsAWarning(t *testing.T) {
+	now := time.Unix(1_000_000, 0)
+	e := NewEngine(Config{Failures: 3, SilentFor: time.Minute}, now)
+	degraded := true
+	e.Failed = func(string) (string, bool) { return "", false }
+	e.Degraded = func(string) (string, bool) { return "kit_no_path", degraded }
+	units := []telemetry.Status{st("crew-01", true, nil, now)}
+	e.Poll(now, units, nil)
+	a := find(e, RuleFailed+".crew-01")
+	if a == nil || a.State != StateFiring || a.Severity != SevWarn || !strings.Contains(a.Text, "kit_no_path") {
+		t.Fatalf("alert = %+v", a)
+	}
+	degraded = false
+	e.Poll(now.Add(time.Second), units, nil)
+	if a := find(e, RuleFailed+".crew-01"); a == nil || a.State != StateResolved {
+		t.Fatalf("alert = %+v", a)
+	}
+}

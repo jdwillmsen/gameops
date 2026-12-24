@@ -44,6 +44,8 @@ type sim struct {
 	now   time.Time
 	units []Unit
 	log   []Change
+	// degraded is the kit failure the unit reports.
+	degraded string
 	// others is what the other units' polls say.
 	others map[string]Reading
 }

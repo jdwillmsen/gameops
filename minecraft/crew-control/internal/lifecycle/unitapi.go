@@ -82,6 +82,7 @@ type helloBody struct {
 	CrewVersion  string   `json:"crew_version"`
 	Build        string   `json:"build"`
 	Phase        Phase    `json:"phase"`
+	ReasonCode   string   `json:"reason_code"`
 	Capabilities []string `json:"capabilities"`
 	KitRev       string   `json:"kit_rev"`
 	Server       struct {
@@ -99,6 +100,18 @@ type answer struct {
 	HeartbeatS  int    `json:"heartbeat_s"`
 	Drain       bool   `json:"drain"`
 	RegistryRev string `json:"registry_rev"`
+	// WasReady tells a restarted unit that it has been in service before, so
+	// a failed kit visit need not keep it out.
+	WasReady bool `json:"was_ready"`
+}
+
+// Code is a unit's reason code, one outside the catalogue read as other so
+// that nothing a unit sends is stored or shown as is.
+func Code(s string) string {
+	if s == "" || events.KnownReasonCode(s) {
+		return s
+	}
+	return "other"
 }
 
 // read decodes one report. Unknown fields are ignored, so that a unit newer
@@ -173,7 +186,7 @@ func (a *UnitAPI) hello(w http.ResponseWriter, r *http.Request, unit string) {
 	if differs(in.KitRev, d.KitRev) && a.Log != nil {
 		a.Log.Warn("kit_rev_mismatch", logging.Fields{"unit": unit, "unit_rev": in.KitRev, "world_rev": strconv.Quote(d.KitRev)})
 	}
-	state, err := a.Tracker.Hello(unit, in.SessionID, in.Phase, Facts{
+	state, err := a.Tracker.Hello(unit, in.SessionID, in.Phase, Code(in.ReasonCode), Facts{
 		CrewVersion: events.CleanVersion(in.CrewVersion), Build: in.Build, KitRev: in.KitRev,
 		ServerVersion: in.Server.Version, Protocol: in.Server.Protocol, PlayerID: in.Player.UniqueID,
 		Capabilities: allowed(d.Role, in.Capabilities),
@@ -199,7 +212,7 @@ func (a *UnitAPI) phase(w http.ResponseWriter, r *http.Request, unit string) {
 		http.NotFound(w, r)
 		return
 	}
-	state, err := a.Tracker.Phase(unit, in.SessionID, in.Phase, time.Now())
+	state, err := a.Tracker.Phase(unit, in.SessionID, in.Phase, Code(in.ReasonCode), time.Now())
 	a.answer(w, d, state, err)
 }
 
@@ -215,6 +228,7 @@ func (a *UnitAPI) answer(w http.ResponseWriter, d Declaration, state State, err 
 	if state.InService() && a.Wake != nil {
 		a.Wake(d.ID)
 	}
-	reply(w, http.StatusOK, answer{State: state, World: d.World,
+	rec, _ := a.Tracker.Get(d.ID)
+	reply(w, http.StatusOK, answer{State: state, World: d.World, WasReady: rec.EverReady,
 		HeartbeatS: int(HeartbeatEvery / time.Second), RegistryRev: d.Rev})
 }

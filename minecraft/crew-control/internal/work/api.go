@@ -67,9 +67,9 @@ type API struct {
 	// Held reports a unit that is to be handed no tasks, only commands. Nil
 	// holds nothing.
 	Held func(unit string) bool
-	// OnPoll receives the session and phase a unit put on a poll, both empty
-	// from a unit that sends neither.
-	OnPoll func(unit, session, phase string)
+	// OnPoll receives the session, phase and kit failure a unit put on a poll,
+	// all empty from a unit that sends none.
+	OnPoll func(unit, session, phase, degraded string)
 
 	mux   *http.ServeMux
 	mu    sync.Mutex
@@ -182,7 +182,7 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, unit string) {
 	}
 	// On arrival, so that a poll held open counts from when the unit sent it.
 	if a.OnPoll != nil {
-		a.OnPoll(unit, r.Header.Get("X-Crew-Session"), r.Header.Get("X-Crew-Phase"))
+		a.OnPoll(unit, r.Header.Get("X-Crew-Session"), r.Header.Get("X-Crew-Phase"), r.Header.Get("X-Crew-Degraded"))
 	}
 	timer := time.NewTimer(parseWait(r.URL.Query().Get("wait")))
 	defer timer.Stop()

@@ -21,6 +21,8 @@ type unitView struct {
 	ReasonCode string    `json:"reason_code,omitempty"`
 	Since      time.Time `json:"since,omitzero"`
 	Parked     bool      `json:"parked,omitempty"`
+	// Degraded is the kit failure a working unit is working with.
+	Degraded string `json:"degraded,omitempty"`
 }
 
 type transitionView struct {
@@ -88,7 +90,7 @@ func (a *API) units(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		out = append(out, unitView{ID: rec.ID, Name: rec.Name, World: rec.World, Role: rec.Role, Squad: rec.Squad,
-			State: rec.State, ReasonCode: rec.Reason, Since: rec.Since, Parked: rec.Parked})
+			State: rec.State, ReasonCode: rec.Reason, Since: rec.Since, Parked: rec.Parked, Degraded: rec.Degraded})
 	}
 	reply(w, http.StatusOK, out)
 }

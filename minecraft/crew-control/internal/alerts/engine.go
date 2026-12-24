@@ -70,6 +70,10 @@ type Engine struct {
 	// none. It is set before the first Poll.
 	Failed func(unit string) (string, bool)
 
+	// Degraded reports a unit working without its kit, and why. It raises the
+	// same rule as Failed, at a lower severity. It is set as Failed is.
+	Degraded func(unit string) (string, bool)
+
 	cfg Config
 
 	mu      sync.Mutex
@@ -139,8 +143,15 @@ func (e *Engine) Poll(now time.Time, statuses []telemetry.Status, states []telem
 	for _, s := range statuses {
 		e.names[s.ID] = s.Name
 		if e.Failed != nil {
-			reason, failed := e.Failed(s.ID)
-			set(RuleFailed, s, failed, SevCrit, "could not come into service: "+reason)
+			active, sev, msg := false, SevCrit, ""
+			if reason, failed := e.Failed(s.ID); failed {
+				active, msg = true, "could not come into service: "+reason
+			} else if e.Degraded != nil {
+				if reason, degraded := e.Degraded(s.ID); degraded {
+					active, sev, msg = true, SevWarn, "working without its kit: "+reason
+				}
+			}
+			set(RuleFailed, s, active, sev, msg)
 		}
 		set(RuleDied, s, state[s.ID] == telemetry.StateDead, SevCrit, "died")
 

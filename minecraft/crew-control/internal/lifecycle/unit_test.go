@@ -29,7 +29,7 @@ func (s *sim) withNeighbour() {
 func (s *sim) beating(d time.Duration, r Reading, session string, phase Phase) {
 	for i := range int(d / time.Second) {
 		if i%int(HeartbeatEvery/time.Second) == 0 {
-			s.tr.Beat("crew-01", session, phase, s.now)
+			s.tr.Beat("crew-01", session, phase, s.degraded, s.now)
 		}
 		s.run(time.Second, r)
 	}
@@ -38,7 +38,7 @@ func (s *sim) beating(d time.Duration, r Reading, session string, phase Phase) {
 // hello brings the unit under test into service the way a current build does.
 func (s *sim) hello(session string, phase Phase) State {
 	s.t.Helper()
-	got, err := s.tr.Hello("crew-01", session, phase, Facts{CrewVersion: "1.2.3", KitRev: "r1", PlayerID: "-12"}, s.now)
+	got, err := s.tr.Hello("crew-01", session, phase, s.degraded, Facts{CrewVersion: "1.2.3", KitRev: "r1", PlayerID: "-12"}, s.now)
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestHelloAndPhasesWalkTheStates(t *testing.T) {
 	if r, _ := s.tr.Get("crew-01"); !r.Held() {
 		t.Fatal("a kitting unit is handed tasks")
 	}
-	if _, err := s.tr.Phase("crew-01", sessionA, PhaseReady, s.now); err != nil {
+	if _, err := s.tr.Phase("crew-01", sessionA, PhaseReady, "", s.now); err != nil {
 		t.Fatal(err)
 	}
 	if want := []State{Requested, Provisioning, Joining, Kitting, Ready}; !slices.Equal(s.path(), want) {
@@ -164,7 +164,7 @@ func TestAUnitRolledBackToNoHelloIsInferredAgain(t *testing.T) {
 func TestPhaseNeedsAHelloForTheSession(t *testing.T) {
 	s := newSim(t)
 	s.run(2*time.Second, Reading{Reached: true})
-	if _, err := s.tr.Phase("crew-01", sessionA, PhaseReady, s.now); err != ErrNoHello {
+	if _, err := s.tr.Phase("crew-01", sessionA, PhaseReady, "", s.now); err != ErrNoHello {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -219,7 +219,7 @@ func TestHelloRoute(t *testing.T) {
 	}
 	code, got := post("/v1/units/crew-01/hello", body(`"world":"crew-lab","role":"miner","kit_rev":"r1",
 		"capabilities":["mine","fell","camera"],"player":{"unique_id":"-99"},"later":true`))
-	if code != http.StatusOK || got != `{"state":"ready","world":"crew-lab","heartbeat_s":15,"drain":false,"registry_rev":"abc"}` {
+	if code != http.StatusOK || got != `{"state":"ready","world":"crew-lab","heartbeat_s":15,"drain":false,"registry_rev":"abc","was_ready":true}` {
 		t.Fatalf("hello = %d %s", code, got)
 	}
 	if !slices.Equal(woken, []string{"crew-01"}) {
@@ -256,5 +256,70 @@ func TestAHelloBeforeAdoptionIsNotAdoptedAsReady(t *testing.T) {
 	s.beating(time.Minute, inWorld, sessionA, PhaseKitting)
 	if s.state() != Kitting {
 		t.Fatalf("state = %s", s.state())
+	}
+}
+
+// A unit that has worked before says ready with what it lacks; one that never
+// has keeps saying kitting and is held.
+func TestAFailedKitVisitDegradesAUnitThatHasWorkedAndHoldsOneThatHasNot(t *testing.T) {
+	s := inService(t)
+	s.log = nil
+	s.beating(time.Second, Reading{Reached: true}, sessionB, PhaseJoining)
+	s.degraded = "kit_no_path"
+	s.hello(sessionB, PhaseReady)
+	r, _ := s.tr.Get("crew-01")
+	if r.State != Ready || r.Held() || r.Degraded != "kit_no_path" {
+		t.Fatalf("record = %+v", r)
+	}
+	if last := s.log[len(s.log)-1]; last.Reason != "kit_no_path" || Event(last).Severity != events.SevWarn {
+		t.Errorf("change = %+v", last)
+	}
+	// It lasts through a reconnect and a restart of this service.
+	s.degraded = ""
+	s.beating(time.Second, Reading{Reached: true}, sessionA+"0", PhaseJoining)
+	fresh := New(nil)
+	fresh.Restore([]Change{s.log[len(s.log)-1]}, s.now)
+	if got, _ := fresh.Get("crew-01"); got.Degraded != "kit_no_path" || !got.EverReady {
+		t.Errorf("restored = %+v", got)
+	}
+	// A visit that succeeds clears it.
+	s.beating(time.Second, inWorld, sessionA+"0", PhaseReady)
+	if got, _ := s.tr.Get("crew-01"); got.Degraded != "" {
+		t.Errorf("degraded = %q", got.Degraded)
+	}
+
+	s = newSim(t)
+	s.run(2*time.Second, Reading{Reached: true})
+	s.hello(sessionA, PhaseKitting)
+	s.beating(kitBudget+2*time.Second, inWorld, sessionA, PhaseKitting)
+	r, _ = s.tr.Get("crew-01")
+	if r.State != Failed || r.Reason != ReasonKitTimeout || !r.Held() || r.EverReady {
+		t.Fatalf("never ready: record = %+v", r)
+	}
+}
+
+func TestHistoryFromBeforeTheFlagStillSaysAUnitHasWorked(t *testing.T) {
+	store := events.NewMemory()
+	at := time.Unix(1000, 0)
+	for i, c := range []Change{
+		{Unit: "crew-01", From: Provisioning, To: Ready},
+		{Unit: "crew-01", From: Failed, To: Provisioning},
+		{Unit: "crew-02", From: Requested, To: Provisioning},
+	} {
+		c.At = at.Add(time.Duration(i) * time.Second)
+		if err := store.Append(context.Background(), []events.Event{Event(c)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := Latest(context.Background(), store.Query, []string{"crew-01", "crew-02"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ever := map[string]bool{}
+	for _, c := range got {
+		ever[c.Unit] = c.EverReady
+	}
+	if !ever["crew-01"] || ever["crew-02"] {
+		t.Errorf("ever ready = %v", ever)
 	}
 }
