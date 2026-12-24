@@ -232,3 +232,29 @@ func TestHelloRoute(t *testing.T) {
 		t.Errorf("history = %s", history)
 	}
 }
+
+func TestAParkedUnitThatWasLostIsBackWhenHeard(t *testing.T) {
+	s := inService(t)
+	s.beating(time.Second, Reading{Reached: true}, sessionB, PhaseParked)
+	s.run(LostAfter+2*time.Second, Reading{Reached: true})
+	if s.state() != Failed {
+		t.Fatalf("state = %s", s.state())
+	}
+	s.beating(time.Second, Reading{Reached: true}, sessionB, PhaseParked)
+	if s.state() != Provisioning {
+		t.Fatalf("state = %s", s.state())
+	}
+}
+
+func TestAHelloBeforeAdoptionIsNotAdoptedAsReady(t *testing.T) {
+	s := newSim(t)
+	s.tr.Restore(nil, s.now)
+	s.run(2*time.Second, Reading{Reached: true})
+	if got := s.hello(sessionA, PhaseKitting); got != Kitting {
+		t.Fatalf("state = %q", got)
+	}
+	s.beating(time.Minute, inWorld, sessionA, PhaseKitting)
+	if s.state() != Kitting {
+		t.Fatalf("state = %s", s.state())
+	}
+}

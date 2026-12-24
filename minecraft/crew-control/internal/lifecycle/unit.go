@@ -129,16 +129,21 @@ func (t *Tracker) apply(r *Record, phase Phase, now time.Time) {
 		return
 	}
 	r.phase = phase
-	if phase == PhaseParked {
-		return
-	}
 	if r.State == Failed {
-		// A unit that was only lost is back by being heard. One that failed
-		// to join or kit is believed once it says it has managed it.
+		// A unit that was only lost is back by being heard, parked or not. One
+		// that failed to join or kit is believed once it says it has managed it.
 		if limited(r.Reason) && phase != PhaseReady {
 			return
 		}
 		t.move(r, Provisioning, ReasonRetry, now)
+	}
+	if phase == PhaseParked {
+		return
+	}
+	// A unit with no history is otherwise left for the poll to adopt as ready,
+	// which one that says it is not must not be.
+	if r.State == none && phase != PhaseReady {
+		t.move(r, Requested, ReasonDeclared, now)
 	}
 	if r.State == Requested {
 		t.move(r, Provisioning, "", now)
