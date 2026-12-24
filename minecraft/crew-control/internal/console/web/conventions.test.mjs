@@ -44,3 +44,9 @@ test('no view words its own loading or sign-in state', () => {
   const own = /'(?:loading|Reading)[^']*(?:…|\.\.\.)'|`(?:loading|Reading)[^`]*(?:…|\.\.\.)`|'Sign in (?:as|to) (?:see|replay)[^']*'\s*\}/;
   assert.deepEqual(views.filter(f => own.test(read(f)) && !read(f).includes('kit/table.js')), []);
 });
+
+// The theme is set once on the page; a view that pins its own would ignore it.
+test('no view pins its own theme', () => {
+  const views = [...files('.', '.js'), ...files('graph', '.js', f => f === 'demo.js' || f.endsWith('fake-dom.mjs'))];
+  assert.deepEqual(views.filter(f => /setAttribute\('data-theme'/.test(read(f))), []);
+});
