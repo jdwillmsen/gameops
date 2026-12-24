@@ -41,7 +41,8 @@ type (
 	}
 	storedEntities struct {
 		EntityTable
-		Sheet string `json:"sheet,omitempty"`
+		Sheet  string `json:"sheet,omitempty"`
+		Extras int    `json:"extras,omitempty"`
 	}
 )
 
@@ -71,7 +72,7 @@ func (a *Atlas) Save(dir string) error {
 	}
 	if a.entitiesErr == nil {
 		if err := saveSheet(dir, entPNGFile, entTableFile, a.entPNG, func(sheet string) any {
-			return storedEntities{a.entities, sheet}
+			return storedEntities{a.entities, sheet, entityExtras}
 		}); err != nil {
 			return err
 		}
@@ -180,10 +181,11 @@ func LoadAtlas(dir string) (*Atlas, error) {
 	}
 	a := &Atlas{png: img, table: t}
 	a.itemPNG, a.items, a.itemsErr = loadItems(dir)
-	a.entPNG, a.entities, a.entitiesErr = loadEntities(dir)
+	var extras int
+	a.entPNG, a.entities, extras, a.entitiesErr = loadEntities(dir)
 	// A table from before armour still draws every model, so it is served
 	// while the current one is rebuilt.
-	a.entitiesOld = a.entitiesErr == nil && a.entities.Version < entityTableVersion
+	a.entitiesOld = a.entitiesErr == nil && (a.entities.Version < entityTableVersion || extras < entityExtras)
 	if a.entitiesErr != nil {
 		_, err := os.Stat(filepath.Join(dir, entFailedFile))
 		a.entitiesFailed = err == nil
@@ -191,24 +193,24 @@ func LoadAtlas(dir string) (*Atlas, error) {
 	return a, nil
 }
 
-func loadEntities(dir string) ([]byte, EntityTable, error) {
+func loadEntities(dir string) ([]byte, EntityTable, int, error) {
 	doc, err := os.ReadFile(filepath.Join(dir, entTableFile))
 	if err != nil {
-		return nil, EntityTable{}, fmt.Errorf("atlas: no cached entity sheet: %w", err)
+		return nil, EntityTable{}, 0, fmt.Errorf("atlas: no cached entity sheet: %w", err)
 	}
 	var stored storedEntities
 	if err := json.Unmarshal(doc, &stored); err != nil {
-		return nil, EntityTable{}, fmt.Errorf("atlas: decode entities: %w", err)
+		return nil, EntityTable{}, 0, fmt.Errorf("atlas: decode entities: %w", err)
 	}
 	t := stored.EntityTable
 	if t.Version < 1 || t.Version > entityTableVersion {
-		return nil, EntityTable{}, fmt.Errorf("atlas: cached entity table version %d, want %d", t.Version, entityTableVersion)
+		return nil, EntityTable{}, 0, fmt.Errorf("atlas: cached entity table version %d, want %d", t.Version, entityTableVersion)
 	}
 	img, err := readSheet(dir, entPNGFile, stored.Sheet)
 	if err != nil {
-		return nil, EntityTable{}, fmt.Errorf("atlas: no cached entity sheet: %w", err)
+		return nil, EntityTable{}, 0, fmt.Errorf("atlas: no cached entity sheet: %w", err)
 	}
-	return img, t, nil
+	return img, t, stored.Extras, nil
 }
 
 func loadItems(dir string) ([]byte, ItemTable, error) {

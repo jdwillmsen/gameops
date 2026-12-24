@@ -23,6 +23,11 @@ import (
 // table changes.
 const entityTableVersion = 3
 
+// entityExtras counts the additions to the sheet that an older reader can
+// ignore. Raising it rebuilds a cached sheet that lacks them without making an
+// older image, which may share the cache, reject or rebuild the new one.
+const entityExtras = 1
+
 // Bounds on what the entity build reads and produces.
 const (
 	maxEntityDefs     = 1000
@@ -58,6 +63,10 @@ type EntityTable struct {
 	// TrimPalettes maps a trim material ("quartz", "iron_darker") to its eight
 	// colours, lightest first.
 	TrimPalettes map[string][][3]uint8 `json:"trim_palettes,omitempty"`
+	// Banners maps a banner cloth ("base") or pattern ("creeper") to its rect
+	// on the sheet, laid out as a 64x64 banner skin in white, to be dyed by
+	// whoever draws it.
+	Banners map[string][4]float32 `json:"banners,omitempty"`
 }
 
 // ShieldModel is the key of the shield in Models. A shield is held, not an
@@ -680,6 +689,55 @@ func (eb *entityBuilder) trimPalettes() map[string][][3]uint8 {
 	return out
 }
 
+// bannerDir holds the banner cloth and pattern pictures, each named
+// "banner_<key>". The other pictures beside them are not read.
+const (
+	bannerDir    = "textures/entity/banner"
+	bannerPrefix = "banner_"
+	// The game has about forty-five.
+	maxBanners = 96
+	// maxBannerSide keeps a pack with huge pictures from crowding the mobs off
+	// the sheet; the vanilla ones are 64.
+	maxBannerSide = 256
+)
+
+// bannerTextures adds each banner picture to used and returns their paths by
+// key.
+func (eb *entityBuilder) bannerTextures(used map[string]*image.NRGBA) map[string]string {
+	entries, err := os.ReadDir(filepath.Join(eb.b.dir, filepath.FromSlash(bannerDir)))
+	if err != nil {
+		return nil
+	}
+	out := map[string]string{}
+	for _, e := range entries {
+		key, ok := bannerKey(e.Name())
+		if !ok || e.IsDir() || len(out) >= maxBanners {
+			continue
+		}
+		p := bannerDir + "/" + bannerPrefix + key
+		img := eb.b.loadImage(p)
+		if img == nil || img.Bounds().Dx() > maxBannerSide || img.Bounds().Dy() > maxBannerSide {
+			continue
+		}
+		used[p], out[key] = img, p
+	}
+	return out
+}
+
+// bannerKey is the key of a file in bannerDir, if it is a banner picture and
+// not one of the lighting maps beside them.
+func bannerKey(name string) (string, bool) {
+	stem, ok := strings.CutSuffix(name, ".png")
+	if !ok {
+		stem, ok = strings.CutSuffix(name, ".tga")
+	}
+	if !ok || strings.HasSuffix(stem, "_mers") {
+		return "", false
+	}
+	key, ok := strings.CutPrefix(stem, bannerPrefix)
+	return key, ok && key != "mers"
+}
+
 // shieldTexture is the shield's picture in the pack.
 const shieldTexture = "textures/entity/shield"
 
@@ -872,10 +930,11 @@ func (eb *entityBuilder) sheet(models map[string]EntityModel, withWorn bool) ([]
 			}
 		}
 	}
-	var armorPaths, trimPaths map[string]string
+	var armorPaths, trimPaths, bannerPaths map[string]string
 	if withWorn {
 		armorPaths = eb.armorTextures(used)
 		trimPaths = eb.trimTextures(used)
+		bannerPaths = eb.bannerTextures(used)
 	}
 	width, height, at, err := packTextures(used)
 	if err != nil {
@@ -912,6 +971,13 @@ func (eb *entityBuilder) sheet(models map[string]EntityModel, withWorn bool) ([]
 			tbl.Trims[key] = [4]float32{float32(pl.x), float32(pl.y), float32(pl.x + pl.w), float32(pl.y + pl.h)}
 		}
 		tbl.TrimPalettes = eb.trimPalettes()
+	}
+	if len(bannerPaths) > 0 {
+		tbl.Banners = make(map[string][4]float32, len(bannerPaths))
+		for key, p := range bannerPaths {
+			pl := at[p]
+			tbl.Banners[key] = [4]float32{float32(pl.x), float32(pl.y), float32(pl.x + pl.w), float32(pl.y + pl.h)}
+		}
 	}
 	doc, err := json.Marshal(tbl)
 	if err != nil {
