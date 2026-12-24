@@ -39,9 +39,18 @@ in the image: the service downloads it on first use, checks it against
 `UNMINED_SHA256`, and keeps it under `DATA_DIR/tools`.
 
 The download address always serves the newest build, so the pinned digest
-stops matching the day a new one is published. An installed copy keeps
-working; only a fresh volume needs the pin moved, after checking the new
-build renders correctly. The refusal names the digest it was served.
+stops matching the day a new one is published. A volume that holds the pinned
+build keeps working; one that does not, because it is new, was wiped, or has
+just been given a release with a new pin, installs nothing and draws nothing,
+and takes no snapshot either. The log names the digest it was served, and
+`/internal/v1/status` reports the problem as `renderer`.
+
+So before releasing a new pin to a volume that is working, check that the
+address still serves it (`curl -sSL "$UNMINED_URL" | sha256sum`), and move the
+pin only after checking the new build renders correctly. Each build installs
+into a directory of its own under `tools/unmined`, and the older ones are
+left there, about 85 MB each. A new build keeps the tiles already drawn and
+draws again only what the world has changed.
 
 Two things about this renderer are handled in `internal/render`:
 
@@ -5261,7 +5270,7 @@ script error and `follow-player` a player 5 pixels off the middle.
 | `POST /auth/passkey/register/options`, `POST /auth/passkey/register/finish`, `POST /auth/passkey/register/confirm`, `POST /auth/passkey/register/cancel` | An admin's session; 403 for anyone else. Adding a passkey: options (a `label`), the new credential held as pending with its fingerprint, the code from the game, and cancelling a pending one. Only with passkeys on |
 | `GET /api/passkeys`, `DELETE /api/passkeys/{id}` | A player's session; 403 for a service session. The caller's own passkeys (label, created, last used, pending or not), and removing one, which ends its sessions. Only with passkeys on |
 | `POST /api/logout-all` | A player's session; 403 for a service session. The revocation `!map logout` makes, which also removes the caller's passkeys. Only with passkeys on |
-| `GET /api/map` | Session required. World name, refresh interval (`refreshSeconds`), when the last snapshot was taken (`snapshotAt`, absent before the first), each dimension's extent and last render time (the nether also `levels`, each an `id`, `y`, `label` and `renderedAt`, that level's own last render time, absent where it is not known, the default first, when it has an extra level that has been drawn), `live` (whether there is a live stream to open), and `problem` (`snapshot` or `render`) while the last cycle failed |
+| `GET /api/map` | Session required. World name, refresh interval (`refreshSeconds`), when the last snapshot was taken (`snapshotAt`, absent before the first), each dimension's extent and last render time (the nether also `levels`, each an `id`, `y`, `label` and `renderedAt`, that level's own last render time, absent where it is not known, the default first, when it has an extra level that has been drawn), `live` (whether there is a live stream to open), and `problem` (`renderer`, `snapshot` or `render`; `renderer` means it could not be installed or started, and nothing was copied) while the last cycle failed |
 | `GET /tiles/{dimension}/{zoom}/{x}/{y}.webp` | Session required. One 256-pixel tile. Zoom 0 is one block per pixel; each step below halves the scale. 404 where the world has no chunks. `?level=<id>` on the nether names one of its extra levels, as `/api/map` lists them; 404 for an id that is not configured and for any other dimension |
 | `GET /api/live?dimension=<id>` | Session required. Server-sent events: one frame at once and one per sample, each the whole of that dimension as `at`, `serverNow`, `players`, `mobs` (each entity `i`, `n`, `t`, `x`, `y`, `z`, `r`, and `s`, the surface under it, where known and outside the nether), `more`, `stale` and `ttlSeconds`. 400 for an unknown dimension, 503 when too many streams are open. Not served with `LIVE_ENABLED=false` |
 | `GET /api/markers?dimension=<id>` | Session required. That dimension's `beds`, `containers` and `mobs`, each `x`, `y`, `z` with `k` (a container's kind or a mob's type), `n` (a name, where there is one), `c` (a bed's or shulker box's colour, `undyed` for a shulker box nobody dyed, absent when not known), `t` (true on a trapped chest), `b` (true on a baby mob) and `i` (a named mob's own id, the `i` the live stream gives the same mob while it is loaded; absent where the world does not say) and `s` (the y of the highest block of its column: absent where not known, in the nether, and where the service has no biomes); `at`, the snapshot they were read from; and `more`, how many of each were left out at the limit. Carries an `ETag`, which changes with the reading the surfaces are of, and answers 304 to a matching `If-None-Match`. 400 for an unknown dimension. Not served with `MARKERS_ENABLED=false` |

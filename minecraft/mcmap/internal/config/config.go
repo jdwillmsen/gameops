@@ -37,7 +37,7 @@ const (
 
 const (
 	DefaultUnminedURL    = "https://unmined.net/download/unmined-cli-linux-x64-dev/"
-	DefaultUnminedSHA256 = "a47ec942a6d4a0f2e68323ed6c4da3221fe9d09353c2132188042776f96e47d7"
+	DefaultUnminedSHA256 = "2e557e28bc507acc0c0327f676f243f18133dc05e5840ba3fd9317ffb76234b2"
 )
 
 // The revision of Mojang's published samples the mob icons are read from:

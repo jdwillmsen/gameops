@@ -558,7 +558,9 @@
     } else if (past) {
       el.status.textContent = `as it was on ${past.day}`;
     } else if (!d || !d.rendered) {
-      el.status.textContent = 'the first render is still running; this page updates when it is done';
+      el.status.textContent = info.problem
+        ? 'nothing has been drawn yet: the last refresh failed, and the map service\'s log says why'
+        : 'the first render is still running; this page updates when it is done';
     } else {
       const at = drawnOf(current).renderedAt;
       const when = at ? `updated ${ago(at)}` : 'rendered before the last restart';

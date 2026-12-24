@@ -288,8 +288,8 @@ func TestCycle_RendererThatCannotRunMeansNoSnapshot(t *testing.T) {
 	if s.calls != 0 || len(r.rendered) != 0 {
 		t.Errorf("%d syncs and %v rendered with a renderer that cannot run", s.calls, r.rendered)
 	}
-	if snap := w.Status.Snapshot(); snap.Problem != "render" {
-		t.Errorf("problem = %q, want render", snap.Problem)
+	if snap := w.Status.Snapshot(); snap.Problem != "renderer" {
+		t.Errorf("problem = %q, want renderer", snap.Problem)
 	}
 }
 
