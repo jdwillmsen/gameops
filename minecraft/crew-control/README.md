@@ -1035,7 +1035,7 @@ Label values are closed sets, never a raw string a unit sent:
 - `dim`: `nether`, `end` or `other`, from the unit's dimension id; ids other than 0, 1 and 2 are `other`.
 - `state`: `working`, `idle`, `stuck`, `dead`, `offline`. Offline wins, then dead, then stuck, then working, else idle.
 - `outcome`: `done`, `failed`, `cancelled`, `unknown` (the unit's recent list no longer held the verdict), `idle` (a successful finish of an idle-eligible template within 2 s, the rule the history's idle roll-up uses; it is the idle-poll count).
-- `template`: the twelve crew templates (`gather_and_deposit`, `haul`, `withdraw`, `deposit`, `mine_shaft`, `goto`, `inspect`, `observe_blocks`, `place_block`, `craft`, `repair_build`, `build_blueprint`), else `other`.
+- `template`: the crew's task templates (`gather_and_deposit`, `haul`, `withdraw`, `deposit`, `mine_shaft`, `goto`, `inspect`, `observe_blocks`, `place_block`, `craft`, `repair_build`, `build_blueprint`, `remove_scaffold`, `come`, `follow`, `return_home`, `plant_trees`, `use_bed`, `shelter`, `farm`, `bootstrap`, `mine_ore`, `smelt`, `iron_age`, `enchanting_table`, `interact_entity`, `attack_entity`, `equip_item`), else `other`.
 - `reason`: below. A unit's failure text is free text, so it is matched, case-insensitively, against phrases; the first row to match wins, and no match is `other`. A new failure shows up under `other` until a row is added in `internal/metrics/reason.go`.
 
 | `reason` | Matches (phrases) | Seen as |

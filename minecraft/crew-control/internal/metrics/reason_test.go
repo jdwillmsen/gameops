@@ -86,6 +86,11 @@ func TestTemplateIsClosed(t *testing.T) {
 	if Template("plant_trees") != "plant_trees" || Template("repair_build") != "repair_build" || Template("build_blueprint") != "build_blueprint" || Template("use_bed") != "use_bed" {
 		t.Fatal("the mender and builder templates must pass through")
 	}
+	for _, s := range []string{"farm", "bootstrap", "mine_ore", "smelt", "iron_age", "enchanting_table", "interact_entity", "attack_entity", "equip_item"} {
+		if got := Template(s); got != s {
+			t.Errorf("Template(%q) = %q", s, got)
+		}
+	}
 	for _, s := range []string{"", "HAUL", "haul ", "build_castle", strings.Repeat("a", 1000)} {
 		if got := Template(s); got != TemplateOther {
 			t.Errorf("Template(%q) = %q, want %q", s, got, TemplateOther)
