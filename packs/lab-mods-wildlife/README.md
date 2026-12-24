@@ -22,7 +22,7 @@ These names are stable, because tamed pets saved in a world depend on them; neve
 - Component groups `gameops:wild`, `gameops:tamed`, `gameops:tamed_active`, `gameops:sitting`, `gameops:baby`, and `gameops:ability_ready`, `gameops:ability_active`, `gameops:ability_tired` (tiger and cheetah only).
 - Events `gameops:on_tamed`, `gameops:on_sit`, `gameops:on_stand`, `gameops:as_baby`, `gameops:grow_up`, and `gameops:ability_ready`, `gameops:ability_active`, `gameops:ability_tired` (same two species).
 - Entity property `gameops:sitting` (bool), mirrored by the sit and stand events because script cannot read the sittable state.
-- Dynamic property `gameops:owner` (the owner's player id), written by script when the tame event fires. `minecraft:tameable` leaves with the wild group, so the owner cannot be read later. Pets tamed before this property existed have none: they keep every self and pet aura, but the lion roar and the bear guard have no owner to buff until the pet is tamed again.
+- Dynamic property `gameops:owner` (the owner's player id), written by script when the tame event fires, from the tameable component or, for feeding, from the player who just fed the animal. `minecraft:tameable` leaves with the wild group, so the owner cannot be read later. Pets tamed before this property existed have none: they keep every self and pet aura, but the lion roar and the bear guard have no owner to buff until the pet is tamed again.
 
 Tamed state for the auras is the `minecraft:is_tamed` marker in `gameops:tamed`.
 
