@@ -1,7 +1,9 @@
 package atlas
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -127,6 +129,42 @@ func TestEnsureWaitsForALiveHolderUntilTheContextEnds(t *testing.T) {
 	}
 	if _, err := os.Stat(lock); err != nil {
 		t.Errorf("a live lock was removed: %v", err)
+	}
+}
+
+// A unit that already has an atlas draws with it instead of waiting out another
+// unit's rebuild, and says so, which is what makes its caller try again.
+func TestEnsureServesTheCachedAtlasWhileAnotherUnitRebuilds(t *testing.T) {
+	gh := fixtureGitHub(t)
+	cache := t.TempDir()
+	f := gh.fetcher()
+	a, pack, err := Ensure(context.Background(), f, "1.26.52.3", cache, Options{TileSize: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Without its item sheet the entry is unfinished, so it is due a rebuild.
+	if err := os.Remove(filepath.Join(cache, pack.Tag, atlasSubdir, itemsTableFile)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(cache, lockName), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	before := gh.requests.Load()
+	var held error
+	got, _, err := Ensure(ctx, f, "1.26.52.3", cache, Options{TileSize: 4, OnFallback: func(err error) { held = err }})
+	if err != nil {
+		t.Fatalf("while the lock is held: %v", err)
+	}
+	if !bytes.Equal(got.PNG(), a.PNG()) {
+		t.Error("did not serve the cached atlas")
+	}
+	if !errors.Is(held, errBuildHeld) {
+		t.Errorf("OnFallback got %v", held)
+	}
+	if n := gh.requests.Load() - before; n != 0 {
+		t.Errorf("made %d requests while another unit was building", n)
 	}
 }
 
