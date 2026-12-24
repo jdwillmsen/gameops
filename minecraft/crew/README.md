@@ -56,6 +56,7 @@ standing rules: `docs/specs/2026-10-14-crew-design.md`.
 | `INV_REACH` | `96` | How far from the chest, in blocks, a unit still sets out for it (8 to 160) |
 | `NIGHT_SHELTER` | `false` | From dusk the unit spends the night safely and carries on at dawn: in its bed when it has one, else walled in where it stands (see Nights and home) |
 | `HOME_POS` | unset | `x,y,z` of the unit's base. After a join or a death puts it at the world spawn it walks there on its own before it resumes its work (see Nights and home); unset leaves it where it is |
+| `SCAFFOLD_FILE` | `/data/scaffold/<CREW_ID>.json` | Record of the temporary blocks the unit has placed. Keep it on a disk that outlives the process |
 | `WORK_PLAN` | unset | Standing work: a JSON array of 1 to 8 task bodies, as the Task API takes them, run in rotation whenever the unit has nothing queued or running. A failed step is skipped and the next one waits 30 s. Work from the Task API or crew-control cancels a running plan task and goes first. Stopping a plan task (a crew-control stop or a Task API cancel) pauses the plan for 10 minutes |
 | `JOIN_DELAY_S` | `0` | Seconds to wait before the first connect (0 to 600), so a rollout of many units staggers its logins |
 | `FACING` | unset | Idle mode only: the yaw held every tick, `north`, `south`, `east`, `west` or degrees in [0, 360) (0 south, 90 west). Unset keeps the rotation the server gave the unit |
@@ -1088,6 +1089,17 @@ out, and fails with `the materials chest has no <block>` when the chest is
 short. It fails before touching anything when the stamp needs more kinds of
 block than its hotbar has room for. The unit's
 own task API and crew-control both take it.
+
+#### Scaffold cleanup
+
+Temporary blocks are recorded in `SCAFFOLD_FILE`, with their world and
+dimension, before they are placed; at most 32 stand at once. While any are
+recorded and no task is running, the unit starts a `remove_scaffold` task of its
+own, ahead of the queue, so a cancel, a death or a restart is cleaned up once
+the unit is back. A block is broken only while the world still shows what was
+recorded there. A task that cannot reach one fails saying how many are left;
+after three such failures the unit stops trying until `{"template":
+"remove_scaffold"}` is submitted.
 
 `blueprint` is a file name in `blueprints/` without `.json`. `at` is the
 minimum corner of the footprint after rotation. `rotation` is 0, 90, 180 or 270

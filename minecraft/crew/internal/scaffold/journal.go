@@ -1,0 +1,194 @@
+// Package scaffold records the temporary blocks a unit places to reach high
+// work, on disk, so that whatever interrupts the work the unit still knows
+// which blocks in the world are its own to take down.
+package scaffold
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+)
+
+const (
+	// MaxBlocks caps what may stand at once, over every world.
+	MaxBlocks = 32
+	// MaxFailures is how many cleanups may fail in a row before the unit
+	// stops starting them on its own.
+	MaxFailures = 3
+)
+
+// ErrFull says no more blocks may be recorded until some are taken down.
+var ErrFull = errors.New("too many scaffold blocks are still standing")
+
+// Block is one recorded scaffold block.
+type Block struct {
+	World     string   `json:"world"`
+	Dimension int32    `json:"dimension"`
+	Pos       [3]int32 `json:"pos"`
+	Name      string   `json:"block"`
+}
+
+type contents struct {
+	Blocks   []Block `json:"blocks"`
+	Failures int     `json:"failures,omitempty"`
+}
+
+// Journal is the record, safe for concurrent use. It names no block until
+// SetWorld has said which world the unit is in.
+type Journal struct {
+	mu    sync.Mutex
+	path  string
+	world string
+	c     contents
+}
+
+// Open reads the record at path, which need not exist yet. A record that
+// cannot be read is an error and is left as it is: treating it as empty would
+// forget blocks still standing.
+func Open(path string) (*Journal, error) {
+	j := &Journal{path: path}
+	raw, err := os.ReadFile(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return j, nil
+	case err != nil:
+		return nil, fmt.Errorf("scaffold record: %w", err)
+	}
+	if err := json.Unmarshal(raw, &j.c); err != nil {
+		return nil, fmt.Errorf("scaffold record: %w", err)
+	}
+	return j, nil
+}
+
+// SetWorld names the world the unit is in. It must not carry anything secret:
+// it is written to disk beside each block.
+func (j *Journal) SetWorld(world string) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.world = world
+}
+
+// Add records a block about to be placed. It must succeed before the block is
+// sent to the server, so that nothing can stand unrecorded.
+func (j *Journal) Add(dimension int32, pos [3]int32, name string) error {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.world == "" {
+		return errors.New("scaffold record: the world is not known yet")
+	}
+	b := Block{World: j.world, Dimension: dimension, Pos: pos, Name: name}
+	if slices.Contains(j.c.Blocks, b) {
+		return nil
+	}
+	if len(j.c.Blocks) >= MaxBlocks {
+		return ErrFull
+	}
+	next := j.c
+	next.Blocks = append(slices.Clone(j.c.Blocks), b)
+	return j.save(next)
+}
+
+// Remove forgets a block that is down, or that something else has replaced.
+func (j *Journal) Remove(b Block) error {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	next := j.c
+	next.Blocks = slices.DeleteFunc(slices.Clone(j.c.Blocks), func(x Block) bool { return x == b })
+	if len(next.Blocks) == 0 {
+		next.Failures = 0
+	}
+	return j.save(next)
+}
+
+// Standing is what is recorded in this world and dimension, highest first,
+// which is the order it can be taken down in.
+func (j *Journal) Standing(dimension int32) []Block {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	var out []Block
+	for _, b := range j.c.Blocks {
+		if b.World == j.world && b.Dimension == dimension {
+			out = append(out, b)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b Block) int { return int(b.Pos[1]) - int(a.Pos[1]) })
+	return out
+}
+
+// Due says a cleanup should start on its own.
+func (j *Journal) Due(dimension int32) bool {
+	if len(j.Standing(dimension)) == 0 {
+		return false
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.c.Failures < MaxFailures
+}
+
+// Failed counts a cleanup that left blocks standing.
+func (j *Journal) Failed() error {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	next := j.c
+	next.Failures++
+	return j.save(next)
+}
+
+// Retry lets cleanups start again after they were given up.
+func (j *Journal) Retry() error {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	next := j.c
+	next.Failures = 0
+	return j.save(next)
+}
+
+// save makes the record durable before it is believed: written whole, synced
+// and renamed into place. It must be called with mu held.
+func (j *Journal) save(next contents) error {
+	if err := write(j.path, next); err != nil {
+		return fmt.Errorf("scaffold record: %w", err)
+	}
+	j.c = next
+	return nil
+}
+
+func write(path string, c contents) error {
+	raw, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".scaffold-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	_, err = tmp.Write(raw)
+	if err == nil {
+		err = tmp.Sync()
+	}
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return err
+	}
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.Sync()
+}

@@ -36,6 +36,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/config"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/control"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/life"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/scaffold"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/sessiondiag"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/sessionid"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/skill"
@@ -133,14 +134,31 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 	lf := life.New(lifeConfig(cfg, world), world, tracker.Snapshot, logAdapter{log}, rand.New(rand.NewSource(time.Now().UnixNano())))
 	idle := newIdleReflex(cfg, tracker, lf, logAdapter{log})
 	guard := skill.Guard{Each: lf.EachEntity, Threat: life.Threat, Crew: arena.DefaultCrewNames}
+	// A record that cannot be read leaves the unit without scaffolding rather
+	// than forgetting what may still stand.
+	journal, err := scaffold.Open(cfg.ScaffoldFile)
+	if err != nil {
+		log.Error("scaffold_record_unreadable", logging.Fields{"error": err.Error()})
+	}
 	runner := task.NewRunner(func(t task.Template) ([]skill.Skill, error) {
 		opts := []skill.Option{skill.WithLogger(logAdapter{log}), skill.WithGuard(guard)}
+		if journal != nil {
+			opts = append(opts, skill.WithScaffold(journal))
+		}
 		if h := cfg.Home; h != nil {
 			opts = append(opts, skill.WithHome(protocol.BlockPos{h[0], h[1], h[2]}))
 		}
 		return task.Expand(t, world, tracker.Snapshot, opts...)
 	}, nil, tracker.Snapshot, time.Duration(cfg.TaskTimeoutS)*time.Second, logAdapter{log})
 	runner.SetRole(string(cfg.Role))
+	if journal != nil {
+		runner.SetCleanup(func() (skill.Skill, bool) {
+			if !journal.Due(tracker.Snapshot().Dimension) {
+				return nil, false
+			}
+			return skill.NewTeardown(world, tracker.Snapshot, journal), true
+		})
+	}
 	task.EnableHarness(cfg.Harness)
 	// Before anything that waits on the network: the liveness probe hits this
 	// server, and a unit whose sign-in or control-plane lookup is slow would
@@ -227,7 +245,7 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 		},
 		gate,
 		func(ctx context.Context, spawned func()) error {
-			return session(ctx, cfg, auth, tracker, world, hub, runner, lf, idle, beginSession, spawned, log)
+			return session(ctx, cfg, auth, tracker, world, hub, runner, journal, lf, idle, beginSession, spawned, log)
 		},
 		tracker.Reset,
 		logAdapter{log},
@@ -319,7 +337,7 @@ func dialServer(ctx context.Context, cfg config.Config, auth authn, unitSkin ski
 	return conn, leave, nil
 }
 
-func session(ctx context.Context, cfg config.Config, auth authn, tracker *belief.Tracker, world *blocks.Store, hub *camera.Hub, runner *task.Runner, lf *life.Life, idle *afk.Reflex, beginSession func(ctx context.Context, addr string), spawned func(), log *logging.Logger) error {
+func session(ctx context.Context, cfg config.Config, auth authn, tracker *belief.Tracker, world *blocks.Store, hub *camera.Hub, runner *task.Runner, journal *scaffold.Journal, lf *life.Life, idle *afk.Reflex, beginSession func(ctx context.Context, addr string), spawned func(), log *logging.Logger) error {
 	unitSkin := unitSkinFor(cfg, log)
 	addr := cfg.Address()
 
@@ -344,6 +362,11 @@ func session(ctx context.Context, cfg config.Config, auth authn, tracker *belief
 	seedClock(tracker.SetClock, gd.GameRules, gd.DayCycleLockTime)
 	tracker.ItemNames(gd.Items)
 	world.SetDimension(gd.Dimension)
+	if journal != nil {
+		// The server and the level's name tell one world from another; the
+		// seed would too, and must never be written anywhere.
+		journal.SetWorld(addr + "/" + gd.WorldName)
+	}
 	defer world.Reset()
 	stats := sessiondiag.NewStats(time.Now)
 	u := newUnit(gd.EntityRuntimeID, tracker, world, hub, runner, lf, stats.Count(conn))

@@ -135,6 +135,7 @@ type Runner struct {
 	// anything else uses the actuator.
 	pending skill.Stopper
 	reflex  Reflex
+	cleanup func() (skill.Skill, bool)
 	// resetReflex defers Reset to the stepping goroutine, which owns the
 	// reflex's state; the read loop only raises the flag.
 	resetReflex bool
@@ -160,6 +161,35 @@ func (r *Runner) SetActuator(a skill.Actuator) {
 	r.mu.Lock()
 	r.act = a
 	r.mu.Unlock()
+}
+
+// SetCleanup gives the runner work of the unit's own that goes ahead of the
+// queue whenever it is due, such as taking down scaffolding left standing.
+func (r *Runner) SetCleanup(due func() (skill.Skill, bool)) {
+	r.mu.Lock()
+	r.cleanup = due
+	r.mu.Unlock()
+}
+
+// dueCleanup adds the cleanup task when one is due. It must be called with mu
+// held.
+func (r *Runner) dueCleanup() *entry {
+	if r.cleanup == nil {
+		return nil
+	}
+	sk, due := r.cleanup()
+	if !due {
+		return nil
+	}
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return nil
+	}
+	now := r.now()
+	e := &entry{Task: Task{ID: hex.EncodeToString(b[:]), Template: removeScaffoldTemplate, State: Queued, Created: now, Updated: now}, skills: []skill.Skill{sk}}
+	r.entries = append(r.entries, e)
+	r.logEvent("task_submitted", e)
+	return e
 }
 
 // SetReflex gives the runner the unit's own behaviour. Without one a unit with
@@ -420,7 +450,9 @@ func (r *Runner) work(ctx context.Context) (skill.Actuator, uint64) {
 		return a, before
 	}
 	if r.cur == nil {
-		r.cur = r.nextQueued()
+		if r.cur = r.dueCleanup(); r.cur == nil {
+			r.cur = r.nextQueued()
+		}
 		if r.cur == nil {
 			x := r.reflex
 			setActuatorSkill(a, "idle")
