@@ -3,6 +3,7 @@ package markers
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -45,10 +46,10 @@ func TestOpenReadsOneContainerAndOnlyThatOne(t *testing.T) {
 		len(got.Items) != 1 || got.Items[0].Name != "apple" || got.Items[0].Slot != 2 {
 		t.Fatalf("%+v, %v", got, err)
 	}
-	if got, err := r.Open(context.Background(), chunks.Nether, 5, 60, 4); err != nil || got.Kind != "shulker" || len(got.Items) != 0 || got.Unopened {
+	if got, err := r.Open(context.Background(), chunks.Nether, 5, 60, 4); err != nil || got.Kind != "shulker" || len(got.Items) != 0 || got.Unopened != nil {
 		t.Errorf("an empty box = %+v, %v", got, err)
 	}
-	if got, err := r.Open(context.Background(), chunks.Nether, 6, 60, 4); err != nil || !got.Unopened || len(got.Items) != 0 {
+	if got, err := r.Open(context.Background(), chunks.Nether, 6, 60, 4); err != nil || !slices.Equal(got.Unopened, []int{0}) || len(got.Items) != 0 {
 		t.Errorf("an unopened barrel = %+v, %v", got, err)
 	}
 	for name, at := range map[string][3]int32{"nothing": {9, 60, 9}, "a furnace": {7, 60, 4}, "another chunk": {99, 60, 99}} {
@@ -94,6 +95,32 @@ func TestOpenPutsTheLeadHalfFirst(t *testing.T) {
 			if err != nil || len(got.Items) != 2 || got.Items[0].Name != want || got.Items[0].Slot != 0 || got.Items[1].Slot != 27 {
 				t.Errorf("%s leads, asked at %d: %+v, %v", name, x, got, err)
 			}
+		}
+	}
+}
+
+// A half nobody has opened is named, so that it is not taken for an empty one.
+func TestOpenSaysWhichHalfOfALargeChestIsUnopened(t *testing.T) {
+	for name, tc := range map[string]struct {
+		leadUnopened, otherUnopened bool
+		want                        []int
+	}{
+		"the lead half": {true, false, []int{0}},
+		"the other":     {false, true, []int{27}},
+		"both":          {true, true, []int{0, 27}},
+		"neither":       {false, false, nil},
+	} {
+		half := func(x, other int32, lead uint8, unopened bool) map[string]any {
+			m := chestAt(x, 64, 2, map[string]any{"pairx": other, "pairz": int32(2), "pairlead": lead, "Items": holding()})
+			if unopened {
+				m["LootTable"] = "loot_tables/x"
+			}
+			return m
+		}
+		r := contentsReader(t, blockEntities(t, 0, 0, 0, half(2, 3, 1, tc.leadUnopened), half(3, 2, 0, tc.otherUnopened)))
+		got, err := r.Open(context.Background(), chunks.Overworld, 3, 64, 2)
+		if err != nil || got.Slots != 54 || len(got.Items) != 0 || !slices.Equal(got.Unopened, tc.want) {
+			t.Errorf("%s unopened: %+v, %v", name, got, err)
 		}
 	}
 }
