@@ -1019,7 +1019,7 @@ fixed list and never sends PromQL.
 | `deaths` | deaths in the window | unit |
 | `units_online` | units online | one series |
 
-`range` is `15m` to `168h` (default `24h`), `step` at least `1m` and at most
+`range` is `15m` to `168h` (default `24h`), `step` from `1m` to the range, giving at most
 500 points (default chosen to fit), and `unit` filters the per-unit metrics.
 The window is the larger of the step and 5 minutes. It answers
 `{metric, step_s, series: [{labels, points: [[unix_ms, value]]}]}`. Travel

@@ -76,6 +76,8 @@ func TestQueryRefusals(t *testing.T) {
 		"metric=throughput&range=720h":         400,
 		"metric=throughput&step=1s":            400,
 		"metric=throughput&range=168h&step=1m": 400,
+		"metric=throughput&range=1h&step=2h":   400,
+		"metric=throughput&step=876000h":       400,
 		"metric=throughput&range=nope":         400,
 	} {
 		if rec := ask("http://prom", true, q); rec.Code != want {
