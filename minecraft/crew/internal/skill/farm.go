@@ -70,8 +70,15 @@ type Farm struct {
 	planted int
 	// owed says the cell in hand has been cut and not yet sown, and aside
 	// that the unit has already stepped off it.
-	owed    bool
-	aside   bool
+	owed  bool
+	aside bool
+	// cutting says the cell in hand has a break started and not yet counted,
+	// and open that the server still holds that break.
+	cutting bool
+	open    bool
+	// sowing is the second pass, over farmland standing empty.
+	sowing  bool
+	left    int
 	lastErr error
 }
 
@@ -91,12 +98,12 @@ func (f *Farm) Progress() int { return f.harvest }
 
 // Report says what the run did.
 func (f *Farm) Report() (string, bool) {
-	if f.harvest == 0 {
+	if f.harvest == 0 && f.planted == 0 && f.left == 0 {
 		return "nothing was ripe", true
 	}
 	msg := fmt.Sprintf("harvested %d, replanted %d", f.harvest, f.planted)
-	if bare := f.harvest - f.planted; bare > 0 {
-		msg += fmt.Sprintf(", left %d bare", bare)
+	if f.left > 0 {
+		msg += fmt.Sprintf(", left %d bare", f.left)
 	}
 	return msg, true
 }
@@ -182,6 +189,20 @@ func (f *Farm) ripe(c protocol.BlockPos) (string, bool) {
 	return name, growth >= ripeGrowth
 }
 
+// Stop ends a break the server still holds, which would otherwise go on to
+// destroy the block and anything put back there.
+func (f *Farm) Stop(a Actuator) {
+	if f.open {
+		_ = f.abort(a)
+	}
+}
+
+func (f *Farm) abort(a Actuator) error {
+	f.open = false
+	p := a.Pose()
+	return a.Tick(act.Input{Yaw: p.Yaw, Pitch: p.Pitch, Break: &act.BreakAction{Pos: f.cell, Phase: act.BreakAbort}})
+}
+
 // Resume walks back to the cell in hand. One already harvested is still owed
 // its seed.
 func (f *Farm) Resume() {
@@ -223,23 +244,110 @@ func (f *Farm) Step(ctx context.Context, a Actuator) (Status, error) {
 	}
 }
 
-// pick moves on to the next ripe crop.
+// pick moves on to the next ripe crop, and once those are done to the next
+// empty farmland, which an interrupted or seedless run leaves behind.
 func (f *Farm) pick() outcome {
-	for f.idx < len(f.cells) {
-		c := f.cells[f.idx]
-		f.idx++
-		if crop, ok := f.ripe(c); ok {
-			f.cell, f.crop, f.phase, f.nav, f.aside = c, crop, fmWalk, nil, false
-			return next
+	for {
+		for f.idx < len(f.cells) {
+			c := f.cells[f.idx]
+			f.idx++
+			var crop string
+			var ok bool
+			if f.sowing {
+				crop, ok = f.sowable(c)
+			} else {
+				crop, ok = f.ripe(c)
+			}
+			if ok {
+				f.cell, f.crop, f.phase, f.nav, f.aside = c, crop, fmWalk, nil, false
+				f.owed, f.cutting = f.sowing, false
+				return next
+			}
+		}
+		if f.sowing {
+			break
+		}
+		f.sowing, f.idx = true, 0
+	}
+	for _, c := range f.cells {
+		if f.bare(c) {
+			f.left++
 		}
 	}
-	if f.harvest == 0 && f.lastErr != nil {
+	if f.harvest == 0 && f.planted == 0 && f.lastErr != nil {
 		return outcome{st: Failed, err: fmt.Errorf("farming: %w", f.lastErr)}
 	}
 	if f.log != nil {
-		f.log.Info("farm_done", map[string]any{"harvested": f.harvest, "replanted": f.planted})
+		f.log.Info("farm_done", map[string]any{"harvested": f.harvest, "replanted": f.planted, "bare": f.left})
 	}
 	return outcome{st: Done}
+}
+
+func (f *Farm) bare(c protocol.BlockPos) bool {
+	name, known := f.world.Block(c)
+	return known && name == "air" && f.farmland(below(c))
+}
+
+// sowable is the crop to sow in an empty cell, if the unit carries its seed.
+func (f *Farm) sowable(c protocol.BlockPos) (string, bool) {
+	if !f.bare(c) {
+		return "", false
+	}
+	snap := f.self()
+	crop := f.cropFor(c, snap)
+	if crop == "" || (!snap.Creative && count(snap, cropSeeds[crop]) < 1) {
+		f.crop = crop
+		f.leftBare("no seed for it")
+		return "", false
+	}
+	return crop, true
+}
+
+// cropFor reads what belongs in an empty cell from the plot around it: the
+// crop of a row or column through the cell that holds only one kind, else the
+// nearest crop. A plot with none takes the only kind of seed the unit carries.
+func (f *Farm) cropFor(c protocol.BlockPos, snap belief.Snapshot) string {
+	var line [2]struct {
+		crop  string
+		n     int
+		mixed bool
+	}
+	nearest, best := "", int32(math.MaxInt32)
+	for _, o := range f.cells {
+		name, known := f.world.Block(o)
+		if _, crop := cropSeeds[name]; !known || !crop || o.Y() != c.Y() {
+			continue
+		}
+		dx, dz := o.X()-c.X(), o.Z()-c.Z()
+		if d := max(dx, -dx) + max(dz, -dz); d < best {
+			nearest, best = name, d
+		}
+		for i, on := range [2]bool{dz == 0, dx == 0} {
+			if l := &line[i]; on {
+				l.mixed = l.mixed || (l.crop != "" && l.crop != name)
+				l.crop, l.n = name, l.n+1
+			}
+		}
+	}
+	row, col := line[0], line[1]
+	switch {
+	case row.n > 0 && !row.mixed && (col.mixed || row.n >= col.n):
+		return row.crop
+	case col.n > 0 && !col.mixed:
+		return col.crop
+	case nearest != "":
+		return nearest
+	}
+	var carried []string
+	for crop, seed := range cropSeeds {
+		if count(snap, seed) > 0 {
+			carried = append(carried, crop)
+		}
+	}
+	if len(carried) == 1 {
+		return carried[0]
+	}
+	return ""
 }
 
 func (f *Farm) walk(a Actuator) outcome {
@@ -259,11 +367,11 @@ func (f *Farm) walk(a Actuator) outcome {
 	f.nav = nil
 	if st == Failed {
 		// One cell out of reach must not end the harvest.
-		f.lastErr, f.phase, f.owed = err, fmNext, false
+		f.lastErr, f.phase, f.owed, f.cutting = err, fmNext, false, false
 		return next
 	}
 	switch _, ripe := f.ripe(f.cell); {
-	case ripe:
+	case ripe, f.cutting:
 		f.phase, f.waited = fmBreak, 0
 	case f.owed:
 		f.phase = fmPlant
@@ -276,11 +384,10 @@ func (f *Farm) walk(a Actuator) outcome {
 func (f *Farm) cut(a Actuator) outcome {
 	if name, known := f.world.Block(f.cell); known && name != f.crop {
 		f.harvest++
-		f.phase, f.waited, f.owed = fmPickup, 0, true
+		f.phase, f.waited, f.owed, f.cutting = fmPickup, 0, true, false
 		// The server holds a finished break open, and would destroy the crop
 		// sown back into this cell.
-		p := a.Pose()
-		if err := a.Tick(act.Input{Yaw: p.Yaw, Pitch: p.Pitch, Break: &act.BreakAction{Pos: f.cell, Phase: act.BreakAbort}}); err != nil {
+		if err := f.abort(a); err != nil {
 			return outcome{st: Failed, err: err}
 		}
 		return outcome{st: Running}
@@ -290,9 +397,13 @@ func (f *Farm) cut(a Actuator) outcome {
 	in := act.Input{Yaw: yaw, Pitch: pitch}
 	if f.waited == 0 {
 		in.Break = &act.BreakAction{Pos: f.cell, Face: faceToward(f.cell, eyeOf(p.Feet)), Phase: act.BreakStart}
+		f.cutting, f.open = true, true
 	} else if f.waited > breakTicks {
-		f.lastErr, f.phase = errors.New("a crop did not break"), fmNext
-		return next
+		f.lastErr, f.phase, f.cutting = errors.New("a crop did not break"), fmNext, false
+		if err := f.abort(a); err != nil {
+			return outcome{st: Failed, err: err}
+		}
+		return outcome{st: Running}
 	}
 	f.waited++
 	if err := a.Tick(in); err != nil {
