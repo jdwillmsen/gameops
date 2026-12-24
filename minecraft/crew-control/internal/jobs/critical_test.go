@@ -32,6 +32,9 @@ func TestCriticalPath(t *testing.T) {
 		{"unknown duration is never critical and does not lengthen the job",
 			[]PathStep{ps("a", 2), unknown, ps("b", 3, "a")},
 			[]string{"a", "b"}, 5 * time.Second, map[string]time.Duration{"a": 0, "b": 0}},
+		{"the chain carries on behind an unknown step",
+			[]PathStep{ps("a", 2), unknown, ps("b", 3, "u")},
+			[]string{"a", "b"}, 5 * time.Second, map[string]time.Duration{"a": 0, "b": 0}},
 		{"empty", nil, nil, 0, map[string]time.Duration{}},
 	}
 	for _, c := range cases {
