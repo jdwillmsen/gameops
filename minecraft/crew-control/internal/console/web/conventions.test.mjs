@@ -50,3 +50,10 @@ test('no view pins its own theme', () => {
   const views = [...files('.', '.js'), ...files('graph', '.js', f => f === 'demo.js' || f.endsWith('fake-dom.mjs'))];
   assert.deepEqual(views.filter(f => /setAttribute\('data-theme'/.test(read(f))), []);
 });
+
+test('the sign-in script imports no name it does not use', () => {
+  const source = read('signin.js');
+  const body = source.replace(/^import\b[^;]*;/gm, '');
+  const names = [...source.matchAll(/^import\s*\{([^}]*)\}/gm)].flatMap(m => m[1].split(',').map(n => n.trim()).filter(Boolean));
+  assert.deepEqual(names.filter(n => !body.includes(n)), []);
+});
