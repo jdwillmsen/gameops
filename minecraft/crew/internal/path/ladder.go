@@ -43,6 +43,38 @@ func climbs(v *view, at *node) []move {
 	return out
 }
 
+// descents are the moves off a ledge and down a ladder that backs onto it, to
+// the floor at the ladder's foot. The unit walks off and slides, so the way
+// back down is one move too.
+func descents(v *view, at *node) []move {
+	var out []move
+	for _, d := range dirs[:4] {
+		col := protocol.BlockPos{at.pos.X() + d[0], floor32(at.y+slack) - 1, at.pos.Z() + d[1]}
+		back := [2]int32{-d[0], -d[1]}
+		if wall, ok := v.ladder(col); !ok || wall != back {
+			continue
+		}
+		x, z := centre(col.X()), centre(col.Z())
+		for k := int32(1); k <= maxClimb; k++ {
+			foot := protocol.BlockPos{col.X(), col.Y() + 1 - k, col.Z()}
+			if wall, ok := v.ladder(foot); !ok || wall != back {
+				break
+			}
+			y, ok := v.footing(foot)
+			if !ok {
+				continue
+			}
+			// The body needs the whole column, up to where it stepped off.
+			column := v.gather(1, x, z, x, z, foot.Y(), floor32(at.y)+2)
+			if clearIn(column, x, z, y, at.y+bodyH) {
+				out = append(out, move{foot, y, float64(1 + k)})
+			}
+			break
+		}
+	}
+	return out
+}
+
 // ladder reports whether c holds a ladder, and the step from it to its wall.
 func (v *view) ladder(c protocol.BlockPos) ([2]int32, bool) {
 	name, known := v.b.Block(c)
