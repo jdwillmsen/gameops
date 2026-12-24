@@ -68,3 +68,22 @@ func readLines(t *testing.T, path string) []string {
 	}
 	return strings.Split(strings.TrimSpace(string(b)), "\n")
 }
+
+func TestLapsedDuelIsNotScored(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "scores.jsonl")
+	if err := (fileSink{path: path}).Record(tactics.Scorecard{Profile: "a", Outcome: tactics.OutcomeWin, KitHoldLapsed: true}); err != nil {
+		t.Fatalf("Record: %v", err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if !strings.Contains(string(raw), `"outcome":"aborted"`) || !strings.Contains(string(raw), `"kitHoldLapsed":true`) {
+		t.Errorf("card = %s", raw)
+	}
+	var out strings.Builder
+	noteLapsed(&out, []arena.DuelRound{{KitHoldLapsed: true}, {}})
+	if !strings.Contains(out.String(), "1 of 2 rounds not scored") {
+		t.Errorf("note = %q", out.String())
+	}
+}

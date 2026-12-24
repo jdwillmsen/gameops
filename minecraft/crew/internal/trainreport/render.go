@@ -12,6 +12,7 @@ import (
 func Render(w io.Writer, rep *Report, cmp *Compare) {
 	if len(rep.Rows) == 0 {
 		fmt.Fprintln(w, "no fights recorded")
+		renderLapsed(w, rep)
 		return
 	}
 	fmt.Fprintf(w, "%-10s %-18s %6s %5s %6s %-17s %7s %6s\n",
@@ -22,6 +23,7 @@ func Render(w io.Writer, rep *Report, cmp *Compare) {
 			scoreCell(r), r.MeanDeaths, r.MeanSeconds)
 	}
 	fmt.Fprintf(w, "\n(%d fights read, %d aborted skipped)\n", rep.FightsRead, rep.AbortedSkipped)
+	renderLapsed(w, rep)
 	if cmp != nil {
 		fmt.Fprintln(w)
 		renderCompare(w, cmp)
@@ -40,6 +42,12 @@ func Render(w io.Writer, rep *Report, cmp *Compare) {
 			}
 			fmt.Fprintln(w, strings.Join(parts, " | "))
 		}
+	}
+}
+
+func renderLapsed(w io.Writer, rep *Report) {
+	if rep.LapsedSkipped > 0 {
+		fmt.Fprintf(w, "%d fights left out: the kit pack hold may have lapsed\n", rep.LapsedSkipped)
 	}
 }
 

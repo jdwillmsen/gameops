@@ -160,3 +160,29 @@ func TestRenderAllAbortedIsEmpty(t *testing.T) {
 		t.Fatalf("all-aborted state %q", sb.String())
 	}
 }
+
+func TestLapsedHoldFightsAreLeftOutAndCounted(t *testing.T) {
+	good := tactics.Scorecard{Profile: "a", Seed: 1, Outcome: tactics.OutcomeLoss}
+	lapsed := tactics.Scorecard{Profile: "a", Seed: 2, Outcome: tactics.OutcomeWin, KitHoldLapsed: true}
+	// A card the duel already marked aborted counts as lapsed, not as both.
+	marked := lapsed
+	marked.Outcome = tactics.OutcomeAborted
+	cards := []tactics.Scorecard{good, lapsed, marked}
+
+	rep := Build(cards, Options{})
+	if rep.FightsRead != 3 || rep.LapsedSkipped != 2 || rep.AbortedSkipped != 0 {
+		t.Fatalf("counts = %d read, %d lapsed, %d aborted", rep.FightsRead, rep.LapsedSkipped, rep.AbortedSkipped)
+	}
+	if len(rep.Rows) != 1 || rep.Rows[0].Fights != 1 || rep.Rows[0].Wins != 0 {
+		t.Errorf("rows = %+v", rep.Rows)
+	}
+	other := tactics.Scorecard{Profile: "b", Seed: 2, Outcome: tactics.OutcomeLoss}
+	if cmp := CompareProfiles([]tactics.Scorecard{lapsed, other}, "a", "b"); cmp.Pairs != 0 {
+		t.Errorf("a lapsed fight was paired: %+v", cmp)
+	}
+	var out strings.Builder
+	Render(&out, Build([]tactics.Scorecard{lapsed}, Options{}), nil)
+	if !strings.Contains(out.String(), "1 fights left out") {
+		t.Errorf("render = %q", out.String())
+	}
+}

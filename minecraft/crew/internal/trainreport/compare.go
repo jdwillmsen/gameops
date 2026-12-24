@@ -29,7 +29,7 @@ func CompareProfiles(cards []tactics.Scorecard, profileA, profileB string) *Comp
 	}
 	unpaired := 0
 	for _, c := range cards {
-		if c.Outcome == tactics.OutcomeAborted {
+		if !scored(c) {
 			continue
 		}
 		s, ok := sides[c.Profile]
