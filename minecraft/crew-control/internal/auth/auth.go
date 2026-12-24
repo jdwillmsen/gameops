@@ -203,6 +203,11 @@ func rejectStateChanging(w http.ResponseWriter, r *http.Request) {
 	fail(w, http.StatusForbidden, "bad_request")
 }
 
+// failedRead repeats the error that stopped a body being read early.
+type failedRead struct{ err error }
+
+func (f failedRead) Read([]byte) (int, error) { return 0, f.err }
+
 // Require lets a request through only as a signed-in operator's POST.
 func (a *Auth) Require(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -218,22 +223,22 @@ func (a *Auth) Require(h http.Handler) http.Handler {
 			fail(w, http.StatusUnauthorized, "signed_out")
 			return
 		}
-		// The body arrives at the caller's pace, so a sign-out can land while
-		// it is read: take it in, then look at the session again. Anything
-		// past maxBody is left for the handler's own limit to refuse.
+		// The body arrives at the caller's pace, so the session can end while
+		// it is read: take it in, then look again. Anything past maxBody, and
+		// any read error, still reaches the handler as it would have.
 		head, err := io.ReadAll(io.LimitReader(r.Body, maxBody))
-		if err != nil {
-			fail(w, http.StatusBadRequest, "bad_body")
-			return
-		}
 		if _, ok := a.Operator(r); !ok {
 			fail(w, http.StatusUnauthorized, "signed_out")
 			return
 		}
+		rest := io.Reader(r.Body)
+		if err != nil {
+			rest = failedRead{err}
+		}
 		r.Body = struct {
 			io.Reader
 			io.Closer
-		}{io.MultiReader(bytes.NewReader(head), r.Body), r.Body}
+		}{io.MultiReader(bytes.NewReader(head), rest), r.Body}
 		h.ServeHTTP(w, r)
 	})
 }
