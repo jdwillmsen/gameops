@@ -27,8 +27,12 @@ history** panel draws them for a signed-in operator.
 |---|---|---|
 | `throughput` | yes | Tasks done per minute |
 | `success_rate` | yes | Done over done plus failed |
-| `failures` | no, by reason | Failed tasks in each step |
-| `idle_time` | yes | Share of the step spent idle, 0 to 1 |
-| `items_gathered` | yes | Items gained while gathering, in each step |
-| `deaths` | yes | Deaths in each step |
+| `failures` | no, by reason | Failed tasks in the window |
+| `idle_time` | yes | Share of the window spent idle, 0 to 1 |
+| `items_gathered` | yes | Items gained while gathering, in the window |
+| `deaths` | yes | Deaths in the window |
 | `units_online` | no | Units online |
+
+Each point covers a window of the last 5 minutes or the step, whichever is
+longer, so where the step is shorter than 5 minutes neighbouring counts overlap
+and must not be added up.
