@@ -114,6 +114,12 @@ type LayerView interface {
 
 // FloorReader reads the floors of the Nether under each of its levels.
 // chunks is how many chunks the count found, or -1.
+// ContainerView reads single containers from whichever snapshot it was last
+// given.
+type ContainerView interface {
+	Refresh(dbDir string, at time.Time) error
+}
+
 type FloorReader interface {
 	Extract(ctx context.Context, dbDir string, at time.Time, chunks int) (layers.FloorStats, error)
 }
@@ -179,6 +185,9 @@ type Worker struct {
 	// History, if set, is offered the map after every cycle in which all
 	// of it was drawn.
 	History Historian
+	// Containers, if set, is pointed at every snapshot, for the reads made
+	// of single containers on request.
+	Containers ContainerView
 	// Layers, if set, is pointed at each snapshot that changed the world,
 	// which is a new version of every tile it has kept. Floors, if set,
 	// reads the Nether's floors after the biomes, gated as they are.
@@ -415,6 +424,7 @@ func (w *Worker) Cycle(ctx context.Context, now time.Time) Outcome {
 	w.mark(ctx, now)
 	w.players(ctx, now)
 	w.openLayers(stats, now)
+	w.openContainers(now)
 
 	problem := ""
 	for _, dimension := range render.Dimensions {
@@ -629,6 +639,17 @@ func (w *Worker) biomes(ctx context.Context, now time.Time, r chunks.Report, cou
 		"malformed", stats.Malformed, "out_of_range", stats.OutOfRange, "over_limit", stats.OverLimit,
 		"coarsened", stats.Coarsened, "kinds_left_out", stats.KindsLeftOut, "unindexed", stats.Unindexed,
 		"seconds", time.Since(started).Seconds())
+}
+
+// openContainers gives the container reader the snapshot just applied. One
+// it cannot open leaves it on the last.
+func (w *Worker) openContainers(now time.Time) {
+	if w.Containers == nil {
+		return
+	}
+	if err := w.Containers.Refresh(filepath.Join(w.MirrorDir, w.Level, "db"), now); err != nil {
+		w.Logger.Error("containers not opened on the new snapshot; they are read from the last", "error", err)
+	}
 }
 
 // openLayers gives the cave views the snapshot just applied. A snapshot

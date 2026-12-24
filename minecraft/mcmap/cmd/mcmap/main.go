@@ -165,6 +165,17 @@ func run(logger *slog.Logger) error {
 		marked = markers.NewStore()
 		w.Markers = &markers.Extractor{WorkDir: filepath.Join(cfg.DataDir, "markers"), Store: marked, Timeout: markerScanTimeout}
 	}
+	// Only admins may open a container, so with admin off nothing reads one.
+	var containers *markers.Reader
+	if cfg.Markers && cfg.Admin {
+		containers = &markers.Reader{WorkDir: filepath.Join(cfg.DataDir, "containers")}
+		defer containers.Close()
+		// What the mirror holds from before this start can be read at once.
+		if err := containers.Refresh(filepath.Join(mirrorDir, cfg.Level, "db"), time.Time{}); err != nil {
+			logger.Info("containers wait for the first snapshot", "reason", err.Error())
+		}
+		w.Containers = containers
+	}
 	// Cheap, so it needs no switch: it reads a few dozen small records.
 	playerStore := &players.Store{}
 	w.Players = &players.Extractor{WorkDir: filepath.Join(cfg.DataDir, "players"), Store: playerStore, Timeout: playerReadTimeout}
@@ -294,6 +305,9 @@ func run(logger *slog.Logger) error {
 	}
 	if marked != nil {
 		app.Markers = marked
+	}
+	if containers != nil {
+		app.Containers = containers
 	}
 	if cfg.AgentURL != "" {
 		app.Waypoints = markers.NewAgent(cfg.AgentURL, cfg.InternalToken)

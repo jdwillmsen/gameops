@@ -26,6 +26,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/biomes"
 	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/icons"
 	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/live"
+	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/markers"
 	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/players"
 	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/roster"
 )
@@ -49,6 +50,7 @@ func withService(t *testing.T) (*Server, *fakeWaypoints, *bytes.Buffer) {
 	s.Layers = &fakeLayers{version: "v1"}
 	trailed, _ := withTrails(t)
 	s.Trails = trailed.Trails
+	s.Containers = &markers.Reader{}
 	s.Players = &players.Store{}
 	s.Roster = &roster.Roster{}
 
@@ -133,6 +135,7 @@ var routes = map[string]struct{ gate, path string }{
 	"public GET /api/search":                                         {"gateViewer", "/api/search?dimension=overworld&x=0&z=0&q=a"},
 	"public GET /api/me":                                             {"gateViewer", "/api/me"},
 	"public GET /api/admin/status":                                   {"gateAdmin", "/api/admin/status"},
+	"public POST /api/admin/container":                               {"gateAdmin", "/api/admin/container"},
 	"public GET /api/waypoints":                                      {"gatePlayer", "/api/waypoints"},
 	// Registered only with passkeys on, as they are in withService.
 	"public GET /api/passkeys":         {"gatePlayer", "/api/passkeys"},
