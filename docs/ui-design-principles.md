@@ -79,6 +79,30 @@ Every view paints exactly these, in plain sentences, in the stage:
 - [ ] Letter keys are ignored while typing (`isTyping`) and with Ctrl/Cmd/Alt held.
 - [ ] Respects `prefers-reduced-motion`.
 
+### Audit, 2026-12-24
+
+Headless Chrome against a local crew-control with mock units: a Tab walk of the 11 views, three dialogs and three panels, and a contrast scan in dark, light and high contrast. The fixes are in #457 and #479. "No gap" means the audit reported none; items marked *read* were checked in the code, not in the browser.
+
+| Item | Result |
+|---|---|
+| Tab order, traps, focus return | Fixed: camera frames on the wall and the pinned tile are out of the Tab order, closing Alerts with its close button, or Jobs or Squads with Escape, returns focus to the toggle, and the focused camera shows a ring. Two gaps open, below |
+| Real controls | Fixed: an event feed row was clickable only; its unit name is now a button |
+| Names | Fixed: charts, sparklines and the radar had none |
+| `aria-sort`, `aria-pressed` | No gap |
+| Canvas and SVG text | Fixed: replay lists the positions it draws. The radar points to the fleet view, the heatmap lists its busiest cells, charts have a table |
+| Greyscale | No gap; wall tiles, radar marks and low meters got their words in #450 |
+| Contrast | Fixed: job graph chips, dashboard table heads and empty notes, and the fleet table's unit column |
+| Live updates | No gap; the states were unified in #444 |
+| Letter keys | *Read*: `onKey` returns early while typing or with a modifier held |
+| Reduced motion | *Read*: chart transitions stop on `prefers-reduced-motion`. Replay moves its dots only after Play is pressed, and does not check the setting |
+
+Open:
+
+- Shift-J and Shift-S close Jobs and Squads without returning focus when it was inside the panel.
+- Escape in a text field or select inside Jobs or Squads does not close the panel, because `onKey` returns early while typing.
+- In dashboard edit mode, one Escape both resets a zoomed line chart and leaves edit mode.
+- Not walked: the sign-in page (`signin.html`), and what was added after the audit: the custom theme and the farm form.
+
 ## Shared kit
 
 `web/kit/` holds the pieces every view used to rebuild: `h` (element builder; `aria-*`, `data-*`, `role` and `id` become attributes, `text` is `textContent`), `keepFocus` (redraw without losing the focused control, via `data-focus-key`), `stateView` and `errorText` (the four states above), and `createPanel` (title, optional close button, body that is content or a state, live region). New views use it; existing views move over as they are touched (decision and plan: `docs/specs/2026-10-27-console-ui-kit-adr.md`). Kit files are embedded and tested like any other module, import nothing from views, and its stylesheet `kit/kit.css` is linked from `index.html` by the first view that uses a kit component.
