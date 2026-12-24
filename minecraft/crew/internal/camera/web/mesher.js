@@ -188,7 +188,7 @@ function info(id) {
   if (custom && shape !== 'skip') { shape = 'boxes'; boxes = custom; }
   // Some of these the flat list marks as non-cube, which hid them while there
   // was no shape to draw them in.
-  else if (blk?.model === 'cube' && Object.hasOwn(SHAPED, base)) { shape = 'boxes'; boxes = SHAPED[base]; }
+  else if ((shape === 'cube' || blk?.model === 'cube') && Object.hasOwn(SHAPED, base)) { shape = 'boxes'; boxes = SHAPED[base]; }
   const trans = !!m && (m.alpha < 1 || BLENDED.test(base));
   const leaves = LEAVES.test(base);
   const opaque = shape === 'cube' && !trans && !leaves;
