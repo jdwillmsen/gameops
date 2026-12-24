@@ -1087,7 +1087,7 @@ caller sees.
 
 ### Rule catalogue
 
-The engine evaluates every 10 s over the last 45 minutes. One firing insight
+The engine evaluates every 10 s over the last 75 minutes. One firing insight
 exists per rule and unit; it resolves when the rule stops holding. Thresholds
 are in `insight.DefaultConfig`.
 
@@ -1095,8 +1095,8 @@ are in `insight.DefaultConfig`.
 | --- | --- | --- |
 | R1 zero success | 3 or more failures in a row with one reason code and no completed task for 5 minutes | A unit that never succeeds has a zero baseline, so no baseline rule can see it. In the motivating hour four units failed all hour unnoticed |
 | R2 throughput drop | An EWMA chart (lambda 0.2, k 3) on useful completions per minute falls below the unit's own median of the 20 minutes before the last 5. Sigma is 1.4826 x MAD, at least 0.5; fewer than 10 minutes of history gives no verdict | Catches a working unit slowing against itself. Baselines are per unit: a fleet-wide baseline flagged the haulers for being fast |
-| R3 long task | A running task has outlasted its template's `median + 3.5 x sigma`, sigma being MAD / 0.6745 floored at 5% of the median and at 1 s; needs 10 finished runs | The floor matters: a 0.2 s haul with zero MAD would otherwise flag a third of hauls |
-| R4 common mode | At least half the working units raised R2 within 2 minutes and at least 5 `session_error` events fell in that window | A server restart slows everyone at once. It raises one fleet insight and suppresses the per-unit R2s it explains |
+| R3 long task | A running task has outlasted its template's `median + 3.5 x sigma`, sigma being MAD / 0.6745 floored at 5% of the median and at 1 s; needs 10 finished runs. A task older than the 75 minutes stays watched until it ends, its unit starts another or disconnects | The floor matters: a 0.2 s haul with zero MAD would otherwise flag a third of hauls |
+| R4 common mode | At least half the working units, and at least 2, raised R2 within 2 minutes and at least 5 `session_error` events from working units fell in that window | A server restart slows everyone at once. It raises one fleet insight and suppresses the per-unit R2s it explains |
 | R6 world diverges | Over the last hour, per task type: a world's completions per connected unit-hour sit outside the median of the other worlds by more than half of it and by at least 1 per unit-hour. Needs 1 unit-hour in the world and in each other world, at least 5 completions of that task type in each other world, and at least two other worlds, else it stays silent | Worlds differ in task mix, so a rate over every task type would flag the mix; one task type at a time compares like with like, and a median of at least two others cannot be moved by one odd world. Connected time comes from `online` and `offline` events, a unit with none counting as connected throughout. The sentence names the task types and the direction and carries no number; the rates, the median and the unit-hours are in the signed-in `attrs` |
 
 Only completed, non-idle tasks count as throughput. Persisting insights in
@@ -1170,10 +1170,10 @@ proves nothing. A passing run is a sample, never a guarantee.
 
 `/v1/capacity` reports, per task type, arrivals per minute (completed plus
 failed), mean duration, and `L = lambda x W`, the mean number of busy units.
-Utilization is the sum of L over the units that completed anything in the
-window. Time in failed tasks is shown apart, and idle roll-ups are listed but
-never counted. Little's law needs a steady arrival rate: a type whose first and
-second half of the window differ more than 2x is flagged `non_stationary`, as
+Utilization is the sum of L over the units that finished a task, done or
+failed, in the window. Failed tasks are part of L, and their time is also shown
+apart. Idle roll-ups are listed but never counted. Little's law needs a steady arrival rate: a type whose first and
+second half of the window differ more than 2x, on at least 10 arrivals, is flagged `non_stationary`, as
 is the report, and the console says the numbers are rough. Tasks with no
 duration are counted in `unknown_durations` and pull the mean toward the
 known ones, so a high share makes the view unreliable.

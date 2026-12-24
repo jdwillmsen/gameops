@@ -85,25 +85,14 @@ func (a *API) scan(r *http.Request, win time.Duration) (anon.Reply, bool) {
 	from := to.Add(-win)
 	var es []unitlog.Event
 	truncated := false
-	for _, kind := range []string{unitlog.KindTaskDone, unitlog.KindTaskFailed} {
+	for _, kind := range []string{unitlog.KindTaskDone, unitlog.KindTaskFailed, unitlog.KindIdleRollup} {
 		q := events.Query{Kind: kind, Since: from, Until: to, Limit: pageSize}
-		var got []unitlog.Event
-		for i := 0; ; i++ {
-			page, err := a.store.Query(r.Context(), q)
-			if err != nil {
-				return failReply(http.StatusServiceUnavailable, "event store unavailable"), false
-			}
-			got = append(got, unitlog.FromAll(page.Events)...)
-			if page.Next == nil {
-				break
-			}
-			if i+1 >= maxPages {
-				truncated = true
-				break
-			}
-			q.Cursor = *page.Next
+		evs, cut, err := events.Scan(r.Context(), a.store, q, maxPages)
+		if err != nil {
+			return failReply(http.StatusServiceUnavailable, "event store unavailable"), false
 		}
-		es = append(es, got...)
+		truncated = truncated || cut
+		es = append(es, unitlog.FromAll(evs)...)
 	}
 	rep := Compute(from, to, es)
 	rep.Truncated = truncated

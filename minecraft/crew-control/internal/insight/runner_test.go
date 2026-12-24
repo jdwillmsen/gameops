@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/auth"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/events"
 )
@@ -200,5 +201,34 @@ func TestOncePassesTheRostersWorldsToR6(t *testing.T) {
 	}
 	if len(got) != 1 || got[0] != "delta" {
 		t.Fatalf("R6 insights = %v, want delta", got)
+	}
+}
+
+func TestLongTaskOutlivingTheLookbackStaysFlagged(t *testing.T) {
+	m := events.NewMemory()
+	start := stored("slow", t0, "task_started", "")
+	id := uuid.New()
+	start.TaskID = &id
+	start.Payload = json.RawMessage(`{"template":"goto"}`)
+	_ = m.Append(context.Background(), []events.Event{start})
+	r := NewRunner(m, NewTracker())
+	now := t0
+	r.Now = func() time.Time { return now }
+	for now = t0.Add(time.Minute); now.Before(t0.Add(2 * time.Hour)); now = now.Add(time.Minute) {
+		done := stored("other", now, "task_done", "")
+		done.Payload = json.RawMessage(`{"template":"goto","duration_ms":10000}`)
+		_ = m.Append(context.Background(), []events.Event{done})
+		r.Once(context.Background())
+	}
+	if got := countRules(r.Tracker.List(), StateFiring); got[RuleLongTask] != 1 {
+		t.Fatalf("firing = %v, want R3 after the start left the lookback", got)
+	}
+	end := stored("slow", now, "task_done", "")
+	end.TaskID = &id
+	_ = m.Append(context.Background(), []events.Event{end})
+	now = now.Add(time.Second)
+	r.Once(context.Background())
+	if got := countRules(r.Tracker.List(), StateFiring); got[RuleLongTask] != 0 {
+		t.Fatalf("firing = %v, want R3 resolved by the finish", got)
 	}
 }

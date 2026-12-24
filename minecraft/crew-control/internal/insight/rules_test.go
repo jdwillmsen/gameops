@@ -198,3 +198,34 @@ func TestEvaluateHaulersStayQuiet(t *testing.T) {
 		t.Fatalf("findings = %v", got)
 	}
 }
+
+func TestCommonModeNeedsMoreThanOneUnit(t *testing.T) {
+	g := &gen{}
+	es := g.steady("a", t0, t0.Add(25*time.Minute), 4)
+	now := t0.Add(30 * time.Minute)
+	for i := 0; i < 6; i++ {
+		es = append(es, g.ev("a", now.Add(-time.Duration(i)*10*time.Second), unitlog.KindSession, ""))
+	}
+	for _, f := range Evaluate(DefaultConfig(), Input{Now: now, Events: es}, nil) {
+		if f.Rule == RuleCommonMode {
+			t.Fatal("R4 from a single working unit")
+		}
+	}
+}
+
+func TestCommonModeIgnoresErrorsFromIdleUnits(t *testing.T) {
+	g := &gen{}
+	var es []unitlog.Event
+	for _, u := range []string{"a", "b", "c"} {
+		es = append(es, g.steady(u, t0, t0.Add(25*time.Minute), 4)...)
+	}
+	now := t0.Add(30 * time.Minute)
+	for i := 0; i < 6; i++ {
+		es = append(es, g.ev("parked", now.Add(-time.Duration(i)*10*time.Second), unitlog.KindSession, ""))
+	}
+	for _, f := range Evaluate(DefaultConfig(), Input{Now: now, Events: es}, nil) {
+		if f.Rule == RuleCommonMode {
+			t.Fatal("R4 from a unit that was not working")
+		}
+	}
+}
