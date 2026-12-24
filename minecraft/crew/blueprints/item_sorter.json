@@ -78,13 +78,16 @@
         "output_lit_bit": false,
         "output_subtract_bit": false
       }
+    },
+    {
+      "name": "glass"
     }
   ],
   "layers": [
     "111111111111111111",
-    "234000000000000000",
-    "005600007700007700",
-    "008070009A0000AA00",
+    "234010000000000000",
+    "115610007700007700",
+    "018D71009A0000AA00",
     "00B4C2000000000000"
   ],
   "materials": [
@@ -95,6 +98,10 @@
     {
       "item": "comparator",
       "count": 3
+    },
+    {
+      "item": "glass",
+      "count": 1
     },
     {
       "item": "hopper",
@@ -114,7 +121,7 @@
     },
     {
       "item": "smooth_stone",
-      "count": 18
+      "count": 24
     },
     {
       "item": "stone_bricks",

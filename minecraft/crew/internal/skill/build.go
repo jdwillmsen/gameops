@@ -131,6 +131,8 @@ type Build struct {
 	// after is the stage that trip leads on to.
 	returned bool
 	after    buildStage
+	// waits counts the turns a cell has waited for its support.
+	waits map[int]int
 
 	cur         int
 	nav         *navigator
