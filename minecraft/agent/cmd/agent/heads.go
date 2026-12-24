@@ -51,6 +51,13 @@ func headSkin(s protocol.Skin) heads.Skin {
 			Bytes:      len(a.ImageData),
 		}
 	}
+	var face *heads.Image
+	for _, a := range s.Animations {
+		if a.AnimationType == protocol.SkinAnimationHead {
+			face = &heads.Image{Width: a.ImageWidth, Height: a.ImageHeight, Data: a.ImageData}
+			break
+		}
+	}
 	tints := skin.Tints{Skin: s.SkinColour}
 	made := heads.Made{ID: s.SkinID, Premium: s.PremiumSkin, Hashed: s.ProfileHash != ""}
 	for _, p := range s.PersonaPieces {
@@ -70,6 +77,7 @@ func headSkin(s protocol.Skin) heads.Skin {
 		ResourcePatch: s.SkinResourcePatch,
 		Geometry:      s.SkinGeometry,
 		Animations:    animations,
+		Face:          face,
 		Tints:         tints,
 		Made:          made,
 	}

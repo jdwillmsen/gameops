@@ -115,6 +115,9 @@ func TestHeadSkin_CarriesTheModelTheColoursAndTheShapeOfTheRest(t *testing.T) {
 	if got.Tints.Skin != wire.SkinColour || got.Tints.Hair != (color.RGBA{40, 20, 90, 255}) {
 		t.Errorf("tints %+v", got.Tints)
 	}
+	if got.Face == nil || got.Face.Width != 32 || got.Face.Height != 64 || len(got.Face.Data) != 32*64*4 {
+		t.Errorf("face %+v", got.Face)
+	}
 	if len(got.Animations) != 1 || got.Animations[0] != (heads.Animation{Type: 1, Expression: 1, Width: 32, Height: 64, Frames: 2, Bytes: 32 * 64 * 4}) {
 		t.Errorf("animations %+v", got.Animations)
 	}

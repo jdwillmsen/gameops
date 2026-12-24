@@ -66,9 +66,12 @@ type Skin struct {
 	// Geometry is the JSON of the models the skin brings with it. A skin
 	// drawn on one of the game's own models brings none.
 	Geometry []byte
-	// Animations are the other images the skin brings. No head is taken
-	// from one; they are described in the log beside the model.
+	// Animations are the other images the skin brings, without their
+	// pixels; they are described in the log beside the model.
 	Animations []Animation
+	// Face is the image of a character-creator skin's animated face, which
+	// is where its head is drawn from. Nil for a skin without one.
+	Face *Image
 	// Tints are the colours a character-creator skin gives for its wearer.
 	Tints skin.Tints
 	// Made is the rest of what a character-creator skin says it is made
@@ -88,6 +91,13 @@ type Made struct {
 	// Premium is a skin bought from the marketplace. Hashed is one that
 	// carries the hash its appearance is filed under elsewhere.
 	Premium, Hashed bool
+}
+
+// Image is RGBA pixels, row-major. It may hold several animation frames,
+// one above the other.
+type Image struct {
+	Width, Height uint32
+	Data          []byte
 }
 
 // Animation is one of a skin's extra images, without its pixels.
@@ -225,6 +235,7 @@ func (w *Watch) Reskin(uuid string, s Skin) {
 const (
 	headReal      = "real"
 	headGeometry  = "geometry"
+	headFace      = "face"
 	headGenerated = "generated"
 )
 
@@ -313,6 +324,15 @@ func (w *Watch) modelled(xuid string, s Skin, name string, fields logging.Fields
 		return skip(skipImage)
 	}
 	at, err := g.Head(name, int(s.Width), int(s.Height))
+	// An empty head bone means another model of the file draws the head,
+	// which for a character-creator skin is the animated face.
+	if errors.Is(err, skin.ErrHeadEmpty) && s.Persona && s.Face != nil {
+		img, faceErr := face(g, s)
+		if faceErr != nil {
+			return skip(reason(faceErr))
+		}
+		return img, headFace
+	}
 	if err != nil {
 		return skip(reason(err))
 	}
@@ -322,6 +342,30 @@ func (w *Watch) modelled(xuid string, s Skin, name string, fields logging.Fields
 	}
 	fields["face"], fields["hat"] = at.Face.String(), at.Hat.String()
 	return img, headGeometry
+}
+
+// face is the head a character-creator skin draws from its face animation.
+func face(g *skin.Geometry, s Skin) (*image.NRGBA, error) {
+	if s.Face.Width > 1024 || s.Face.Height > 1024 {
+		return nil, skin.ErrHeadTexture
+	}
+	w, h := int(s.Face.Width), int(s.Face.Height)
+	at, err := g.MeshHead(slotsNamed(s.ResourcePatch)["animated_face"], w, h)
+	if err != nil {
+		return nil, err
+	}
+	// HeadAt draws every pixel solid, so a face that is only features over
+	// a transparent ground would come out as features on black.
+	if len(s.Face.Data) == w*h*4 {
+		for y := at.Face.Min.Y; y < at.Face.Max.Y; y++ {
+			for x := at.Face.Min.X; x < at.Face.Max.X; x++ {
+				if s.Face.Data[(y*w+x)*4+3] != 255 {
+					return nil, skin.ErrHeadEmpty
+				}
+			}
+		}
+	}
+	return skin.HeadAt(w, h, s.Face.Data, at)
 }
 
 // described is the shape of what a skin brought, as it is logged: which
@@ -375,6 +419,25 @@ func hex(c color.RGBA) string {
 // each is: a character-creator skin names one for the body and others for
 // the parts it animates.
 func slotsOf(patch []byte) map[string]string {
+	named := slotsNamed(patch)
+	if named == nil {
+		return nil
+	}
+	keys := make([]string, 0, len(named))
+	for k := range named {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	slots := map[string]string{}
+	for _, k := range keys[:min(len(keys), maxListed)] {
+		slots[skin.MaskName(k)] = skin.MaskName(named[k])
+	}
+	return slots
+}
+
+// slotsNamed is the model a patch names for each slot, "?" where the value
+// is not a name.
+func slotsNamed(patch []byte) map[string]string {
 	if len(patch) > maxPatch {
 		return nil
 	}
@@ -384,20 +447,15 @@ func slotsOf(patch []byte) map[string]string {
 	if err := json.Unmarshal(patch, &parsed); err != nil {
 		return nil
 	}
-	keys := make([]string, 0, len(parsed.Geometry))
-	for k := range parsed.Geometry {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	slots := map[string]string{}
-	for _, k := range keys[:min(len(keys), maxListed)] {
+	named := make(map[string]string, len(parsed.Geometry))
+	for k, v := range parsed.Geometry {
 		var name string
-		if json.Unmarshal(parsed.Geometry[k], &name) != nil {
+		if json.Unmarshal(v, &name) != nil {
 			name = "?"
 		}
-		slots[skin.MaskName(k)] = skin.MaskName(name)
+		named[k] = name
 	}
-	return slots
+	return named
 }
 
 // modelOf names the model a skin is drawn on and reports whether it is the
