@@ -45,6 +45,7 @@ async function load({ admin = true, answer = CHEST, status = 200, me = 200 } = {
   win.fetch = async (url, options = {}) => {
     if (url === 'api/me') {
       state.meAsked += 1;
+      if (state.held) return new Promise((answer, fail) => state.held.push({ answer, fail }));
       if (state.me === 0) throw new TypeError('Failed to fetch');
       return { ok: state.me === 200, status: state.me, json: async () => ({ gamertag: 'Sam', ...(state.admin ? { admin: true } : {}) }) };
     }
@@ -216,6 +217,36 @@ test('a logout ends the asking', async () => {
   await t.refresh();
   assert.equal(t.state.meAsked, 1);
   assert.equal(t.app.containers.allowed(), false);
+});
+
+test('an answer overtaken by a logout or a newer asking changes nothing', async () => {
+  const yes = { ok: true, status: 200, json: async () => ({ admin: true }) };
+  const no = { ok: true, status: 200, json: async () => ({}) };
+  const late = [(first) => first.answer(yes), (first) => first.fail(new TypeError('Failed to fetch'))];
+  for (const settle of late) {
+    const t = await load({ admin: false, me: 401 });
+    t.state.held = [];
+    t.doc.dispatchEvent({ type: 'mcmap:login' });
+    t.doc.body.classList.add('locked');
+    await t.refresh();
+    t.doc.body.classList.remove('locked');
+    settle(t.state.held[0]);
+    await tick();
+    await t.refresh();
+    assert.equal(t.app.containers.allowed(), false);
+    assert.equal(t.state.held.length, 1, 'a logout is not undone by a late failure');
+
+    t.state.held = [];
+    t.doc.dispatchEvent({ type: 'mcmap:login' });
+    t.doc.dispatchEvent({ type: 'mcmap:login' });
+    t.state.held[1].answer(no);
+    await tick();
+    settle(t.state.held[0]);
+    await tick();
+    await t.refresh();
+    assert.equal(t.app.containers.allowed(), false);
+    assert.equal(t.state.held.length, 2);
+  }
 });
 
 test('a refusal is said, and no more is offered after it', async () => {
