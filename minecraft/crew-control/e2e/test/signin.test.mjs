@@ -249,6 +249,34 @@ test('the appearance choice follows the signed-in operator', async () => {
   }
 });
 
+test('a signed-in operator sends a unit to a player and home', async () => {
+  const { context, page } = await newSession();
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  const says = text => page.waitForFunction(t => document.getElementById('panel-msg').textContent === t, text);
+  const queued = text => page.waitForFunction(t => document.getElementById('open-items').textContent.includes(t), text);
+  try {
+    await context.addCookies(signedInCookies());
+    await page.goto(`${ORIGIN}/?unit=crew-01&view=focus`);
+    await page.waitForSelector('#player-form');
+    await page.click('#player-form [type=submit]');
+    await says('player name is required');
+
+    await page.focus('#player-form input');
+    await page.keyboard.type('Alex');
+    await page.keyboard.press('Enter');
+    await says('Come queued.');
+    await page.click('#player-form [type=button]');
+    await says('Follow queued.');
+    await page.click('#return-home');
+    await says('Return home queued.');
+    for (const task of ['come to Alex', 'follow Alex', 'return home']) await queued(task);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
 test('the invite is single-use', async () => {
   const { context, page } = await newSession();
   try {

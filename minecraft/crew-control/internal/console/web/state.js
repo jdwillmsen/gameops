@@ -65,6 +65,19 @@ export function gotoBody(raw) {
   return r.error ? r : { body: r.point };
 }
 
+const PLAYER_NAME = 32;
+
+// template: 'come' or 'follow'. The unit's own distance and time limits apply.
+export function playerBody(template, name) {
+  const player = String(name ?? '').trim();
+  if (!player) return { error: 'player name is required' };
+  if ([...player].length > PLAYER_NAME || /\p{Cc}/u.test(player)) return { error: `player must be a name of 1 to ${PLAYER_NAME} characters` };
+  return { body: { template, player } };
+}
+
+// Home is the unit's own setting, so the task names no place.
+export const RETURN_HOME = { template: 'return_home' };
+
 // form: { min, max, chest } as raw points, crop '' to sow only what is harvested.
 function farmBody(form) {
   const min = readPoint(form.min), max = readPoint(form.max), chest = readPoint(form.chest);
@@ -122,6 +135,9 @@ export function describeItem(it) {
   if (b.template === 'haul') return 'haul ' + Object.entries(b.items || {}).map(([k, n]) => `${k} x${n}`).join(', ');
   if (b.template === 'farm') return b.crop ? `farm ${b.crop}` : 'farm';
   if (b.template === 'goto' && b.to) return `go to ${b.to.x} ${b.to.y} ${b.to.z}`;
+  if (b.template === 'come') return `come to ${b.player || 'a player'}`;
+  if (b.template === 'follow') return `follow ${b.player || 'a player'}`;
+  if (b.template === 'return_home') return 'return home';
   if (b.template === 'repair_build') return `repair ${b.plan || 'build'}${b.dry_run ? ' (dry run)' : ''}`;
   if (b.template === 'build_blueprint') return `build ${b.blueprint || 'blueprint'}${b.dry_run ? ' (dry run)' : ''}`;
   return b.template || 'task';
