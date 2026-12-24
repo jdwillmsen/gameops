@@ -1,7 +1,9 @@
 package native
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"image"
 	"image/color"
 	"os"
@@ -9,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/df-mc/goleveldb/leveldb"
+	"github.com/df-mc/goleveldb/leveldb/util"
 
 	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/chunks"
 	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/layers/layerstest"
@@ -252,5 +255,75 @@ func TestRender_ReadsASnapshotOnce(t *testing.T) {
 	}
 	if got := pixel(t, r, out, 0, 6, 6, 72, 72); got.A == 0 {
 		t.Error("the new ground is not on the map")
+	}
+}
+
+// damage writes over a chunk's lowest slice with something no reader of
+// this format can make sense of, and drops its other slices.
+func damage(t *testing.T, dir string, pos chunks.Pos) {
+	t.Helper()
+	db, err := leveldb.OpenFile(filepath.Join(dir, "db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	prefix := chunks.RecordKey(pos, tagSubChunk)
+	it := db.NewIterator(util.BytesPrefix(prefix), nil)
+	defer it.Release()
+	for it.Next() {
+		if err := db.Put(bytes.Clone(it.Key()), []byte{0xff, 0xff, 0xff}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestRender_KeepsTheTileOfGroundItCanNoLongerRead(t *testing.T) {
+	far := chunks.Pos{Dim: chunks.Overworld, X: 100, Z: 100}
+	chunksMade := []made{flat(chunks.Overworld, 0, 0, 64, "stone"), flat(chunks.Overworld, far.X, far.Z, 64, "stone")}
+	r, out := newRenderer(t), t.TempDir()
+	if err := r.Render(context.Background(), world(t, chunksMade...), "overworld", out, 0); err != nil {
+		t.Fatal(err)
+	}
+	was := pixel(t, r, out, 0, 6, 6, 72, 72)
+
+	damaged := world(t, chunksMade...)
+	damage(t, damaged, far)
+	if err := r.Render(context.Background(), damaged, "overworld", out, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := pixel(t, r, out, 0, 6, 6, 72, 72); got != was {
+		t.Errorf("tile of the damaged chunk = %v, want the last good %v", got, was)
+	}
+	if got := pixel(t, r, out, -1, 3, 3, 36, 36); got != was {
+		t.Errorf("one zoom out = %v, want %v", got, was)
+	}
+	raw, err := os.ReadFile(filepath.Join(out, propertiesFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result struct{ UnreadableChunks, KeptTiles int }
+	if err := json.Unmarshal(raw, &result); err != nil || result.UnreadableChunks != 1 || result.KeptTiles != 1 {
+		t.Errorf("result = %+v, %v; want one unreadable chunk and one kept tile", result, err)
+	}
+}
+
+// Old tiles must not make a save that reads as nothing look like a render.
+func TestRender_FailsWhenNothingCanBeReadThoughTilesAreThere(t *testing.T) {
+	r, out := newRenderer(t), t.TempDir()
+	m := flat(chunks.Overworld, 0, 0, 64, "stone")
+	if err := r.Render(context.Background(), world(t, m), "overworld", out, 0); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := r.RenderedAt(out)
+	damaged := world(t, m)
+	damage(t, damaged, m.pos)
+	if err := r.Render(context.Background(), damaged, "overworld", out, 0); err == nil {
+		t.Error("no error")
+	}
+	if after, _ := r.RenderedAt(out); !after.Equal(before) {
+		t.Error("reported as rendered again")
+	}
+	if got := pixel(t, r, out, 0, 0, 0, 8, 8); got.A == 0 {
+		t.Error("the last good tile was lost")
 	}
 }

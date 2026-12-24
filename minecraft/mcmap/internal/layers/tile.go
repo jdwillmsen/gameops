@@ -33,6 +33,8 @@ type Timings struct {
 	// Unreadable is how many chunks had a sub-chunk that would not read.
 	// The chunk is drawn from what did, and a tile is not refused for it.
 	Unreadable int
+	// Damaged is where those chunks are.
+	Damaged []chunks.Pos
 	// Read is the lookups and the decoding of the sub-chunks; Paint is
 	// working out what each column shows, lighting it and scaling it to
 	// the tile; Encode is the picture.
@@ -109,6 +111,7 @@ func (r *Renderer) Tile(spec Spec, zoom, tx, ty int) (data []byte, t Timings, ok
 			t.Slices += w.col.Slices
 			if err != nil {
 				t.Unreadable++
+				t.Damaged = append(t.Damaged, chunks.Pos{Dim: spec.Dim, X: int32(cx), Z: int32(cz)})
 			}
 			if !found {
 				continue

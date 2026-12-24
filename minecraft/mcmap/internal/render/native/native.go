@@ -102,7 +102,7 @@ func (r *Renderer) Render(ctx context.Context, world, dimension, out string, top
 	info := render.Info{MinZoom: minZoom, Format: format}
 	first := true
 	for pos := range present {
-		wanted[image.Pt(floorDiv(int(pos.X), tileChunks), floorDiv(int(pos.Z), tileChunks))] = true
+		wanted[tileOf(pos)] = true
 		x, z := floorDiv(int(pos.X), regionChunks), floorDiv(int(pos.Z), regionChunks)
 		if first {
 			info.MinRegionX, info.MaxRegionX, info.MinRegionZ, info.MaxRegionZ, first = x, x, z, z, false
@@ -116,18 +116,21 @@ func (r *Renderer) Render(ctx context.Context, world, dimension, out string, top
 		Reader: layers.Reader{DB: db, Registry: layers.NewRegistry()},
 		Biomes: func() layers.Biomes { return seen.biomes },
 	}
-	drawn, unreadable, err := r.draw(ctx, drawer, spec, wanted, out)
+	sum, err := r.draw(ctx, drawer, spec, wanted, out)
 	if err != nil {
 		return err
 	}
 	// Chunks with nothing drawn from any of them means a save this cannot
 	// read, and the last good map is better than a blank one.
-	if len(drawn) == 0 {
-		return fmt.Errorf("%d chunks and no tile with anything on it; %d chunks could not be read", len(present), unreadable)
+	if len(sum.drawn) == 0 {
+		return fmt.Errorf("%d chunks and no tile with anything on it; %d chunks could not be read", len(present), len(sum.damaged))
 	}
-	if unreadable > 0 {
-		r.log().Warn("chunks with a part that could not be read", "dimension", dimension, "chunks", unreadable)
+	if len(sum.damaged) > 0 {
+		r.log().Warn("chunks with a part that could not be read",
+			"dimension", dimension, "chunks", len(sum.damaged), "tiles kept", len(sum.kept))
 	}
+	drawn := sum.drawn
+	maps.Copy(drawn, sum.kept)
 	if err := prune(out, 0, drawn); err != nil {
 		return err
 	}
@@ -139,12 +142,30 @@ func (r *Renderer) Render(ctx context.Context, world, dimension, out string, top
 			return err
 		}
 	}
-	raw, err := json.Marshal(info)
+	raw, err := json.Marshal(result{Info: info, UnreadableChunks: len(sum.damaged), KeptTiles: len(sum.kept)})
 	if err != nil {
 		return err
 	}
 	// Written last, so that its time says when a whole map was finished.
 	return write(filepath.Join(out, propertiesFile), raw)
+}
+
+// result is what a finished render says of itself, in the file that marks
+// it finished.
+type result struct {
+	render.Info
+	// UnreadableChunks is how many chunks had a part that would not read,
+	// and KeptTiles how many tiles still show an earlier render for it.
+	UnreadableChunks int `json:"unreadableChunks"`
+	KeptTiles        int `json:"keptTiles"`
+}
+
+// sweep is what became of the zoom-0 tiles.
+type sweep struct {
+	// drawn has something on it; kept is from an earlier render, because
+	// what is there now could not be read.
+	drawn, kept map[image.Point]bool
+	damaged     map[chunks.Pos]bool
 }
 
 // spec is what is looked at: the whole height of a dimension, or the
@@ -163,34 +184,47 @@ func (r *Renderer) spec(dim chunks.Dimension, topY int) (layers.Spec, error) {
 	return spec, spec.Valid()
 }
 
-// draw writes the zoom-0 tiles and returns those that have anything on
-// them.
-func (r *Renderer) draw(ctx context.Context, drawer *layers.Renderer, spec layers.Spec, wanted map[image.Point]bool, out string) (map[image.Point]bool, int, error) {
+// draw writes the zoom-0 tiles. A tile that comes out empty over chunks
+// that could not be read is left as it was: the old picture is the last
+// record of that ground the map has.
+func (r *Renderer) draw(ctx context.Context, drawer *layers.Renderer, spec layers.Spec, wanted map[image.Point]bool, out string) (sweep, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	jobs := make(chan image.Point)
 	var (
-		wg         sync.WaitGroup
-		mu         sync.Mutex
-		drawn      = map[image.Point]bool{}
-		unreadable int
-		failed     error
+		wg     sync.WaitGroup
+		mu     sync.Mutex
+		sum    = sweep{drawn: map[image.Point]bool{}, kept: map[image.Point]bool{}, damaged: map[chunks.Pos]bool{}}
+		failed error
 	)
 	for range max(r.Workers, 1) {
 		wg.Go(func() {
 			for at := range jobs {
 				data, timings, ok, err := drawer.Tile(spec, 0, at.X, at.Y)
-				if err == nil && ok {
+				keep := false
+				switch {
+				case err != nil:
+				case ok:
 					err = write(tilePath(out, 0, at), data)
+				case slices.ContainsFunc(timings.Damaged, func(p chunks.Pos) bool { return tileOf(p) == at }):
+					_, serr := os.Stat(tilePath(out, 0, at))
+					keep = serr == nil
+					if serr != nil && !errors.Is(serr, fs.ErrNotExist) {
+						err = serr
+					}
 				}
 				mu.Lock()
-				unreadable += timings.Unreadable
+				for _, p := range timings.Damaged {
+					sum.damaged[p] = true
+				}
 				switch {
 				case err != nil && failed == nil:
 					failed = err
 					cancel()
 				case err == nil && ok:
-					drawn[at] = true
+					sum.drawn[at] = true
+				case keep:
+					sum.kept[at] = true
 				}
 				mu.Unlock()
 			}
@@ -214,9 +248,14 @@ send:
 	close(jobs)
 	wg.Wait()
 	if failed != nil {
-		return nil, unreadable, failed
+		return sum, failed
 	}
-	return drawn, unreadable, ctx.Err()
+	return sum, ctx.Err()
+}
+
+// tileOf is the zoom-0 tile a chunk is drawn on.
+func tileOf(p chunks.Pos) image.Point {
+	return image.Pt(floorDiv(int(p.X), tileChunks), floorDiv(int(p.Z), tileChunks))
 }
 
 // shrink draws the tiles of zoom from the four each covers one zoom in.

@@ -269,7 +269,9 @@ It is not yet uNmINeD's equal: many block colours are estimates, the shading
 is simpler, and every render draws the whole map again. Its map is kept in
 `DATA_DIR/maps-native` and uNmINeD's stays where it is, so switching either
 way loses nothing. A first render with it starts from an empty map, and days
-kept by `history` say which renderer drew them. `backfill` draws with uNmINeD
+kept by `history` say which renderer drew them. Where
+ground that was drawn before can no longer be read, its tile is left as it
+was, and `native.map.json` counts the chunks and tiles concerned. `backfill` draws with uNmINeD
 only and refuses to run with `RENDERER` set to anything else.
 
 Its colours and shading are tuned by eye against the game, from the lab

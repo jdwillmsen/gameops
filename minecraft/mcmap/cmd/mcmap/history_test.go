@@ -11,6 +11,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/config"
 	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/markers"
 	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/render"
+	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/render/native"
 )
 
 const rendered = `var UnminedMapProperties = {
@@ -106,5 +107,38 @@ func TestWithMarkersOffADayIsKeptWithoutThem(t *testing.T) {
 	kept, err := past.Capture(t.Context(), time.Date(2026, 10, 12, 0, 20, 0, 0, time.UTC))
 	if err != nil || kept.Tiles != 1 || kept.Markers != 0 {
 		t.Fatalf("capture = %+v, %v", kept, err)
+	}
+}
+
+func TestADayDrawnByTheNativeRendererSaysSo(t *testing.T) {
+	maps, r := t.TempDir(), &native.Renderer{}
+	for _, d := range render.Dimensions {
+		if err := os.MkdirAll(filepath.Join(maps, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		described := `{"MinZoom":-6,"MaxZoom":0,"Format":"png"}`
+		if err := os.WriteFile(filepath.Join(maps, d, "native.map.json"), []byte(described), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tile := r.TilePath(filepath.Join(maps, "overworld"), "png", 0, 3, -4)
+	if err := os.MkdirAll(filepath.Dir(tile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(tile, []byte("a hut"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// The digest is configured either way, and must not be what a day drawn
+	// without uNmINeD records.
+	cfg := config.Config{History: true, HistoryDir: t.TempDir(), UnminedSHA256: "aaaa", Renderer: config.RendererNative}
+	past, err := openHistory(cfg, maps, r, nil, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := past.Capture(t.Context(), time.Date(2026, 10, 12, 0, 20, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	if days := past.Days(); len(days) != 1 || days[0].Renderer.SHA256 != native.Version {
+		t.Errorf("days = %+v", days)
 	}
 }
