@@ -90,3 +90,45 @@ func TestLoginMenuAndHelpLinkToTheAboutPages(t *testing.T) {
 		}
 	}
 }
+
+// What the map keeps and who can see it is wording the owner approved. It
+// changes only with their say.
+func TestPrivacyPageSaysWhatIsKeptAndWhoSeesIt(t *testing.T) {
+	page := read(t, "privacy.html")
+	for _, words := range []string{
+		`<li><strong>Your character&rsquo;s save.</strong> The map reads each player&rsquo;s saved character from the server&rsquo;s world: health, hunger and breath, experience, game mode, what you wear and carry, your ender chest, where you were at the last save, where you last died, where you respawn, how many recipes you have unlocked, whether you have seen the credits, and your warden threat level. Any logged-in player can see this in your player details, apart from the coordinates of where you were at the last save, which are sent with them but not shown. These details are kept in memory and read again from each new snapshot of the world. The map also keeps copies of the whole world on its own disk, saved characters included.</li>`,
+		`including where other players are right now. Logged-in players can also open another player&rsquo;s details.`,
+		`No record of each login is kept apart from a line in the map&rsquo;s logs.`,
+		`They are not stored on the server, though what the page asks the server for follows some of them, such as how much trail to show.`,
+		`Only logged-in players, and the operator&rsquo;s automated checks, can see the map,`,
+		`and then keeps nothing Microsoft sent but your XUID and gamertag.`,
+		`with the XUID it was issued to (and the gamertag for a <code>!map</code> login)`,
+		`Your XUID also appears there when you use things such as passkeys or admin pages, when a sign-in is refused, and when something goes wrong with your own data.`,
+		`your XUID and gamertag, an identifier for your account, whether the passkey is backed up, the name you gave it`,
+		`for at most as long as the operator sets`,
+		`no longer shown a few minutes after you leave`,
+		`If you have not logged in with <code>!map</code> for 180 days, this note no longer lets you sign in with Xbox, but the map keeps it. Logging out everywhere deletes it, or you can ask for it to be deleted.`,
+	} {
+		if !bytes.Contains(page, []byte(words)) {
+			t.Errorf("the privacy page no longer says %q", words)
+		}
+	}
+	for _, words := range []string{
+		`apart from where you were at the last save`,
+		`recent copies of the whole world`,
+		`No record of each login is kept.`,
+		`never sent to the server`,
+		`Only players who have logged in from the game`,
+		`forgets everything Microsoft sent`,
+		`with the XUID and gamertag it was issued to`,
+		`XUID can also appear there`,
+		`your XUID and gamertag, the name you gave it`,
+		`for as long as the operator sets`,
+		`dropped a few minutes after you leave`,
+		`is forgotten.`,
+	} {
+		if bytes.Contains(page, []byte(words)) {
+			t.Errorf("the privacy page says %q again, which is not true of the map", words)
+		}
+	}
+}
