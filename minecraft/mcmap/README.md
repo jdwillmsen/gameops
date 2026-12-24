@@ -3133,7 +3133,17 @@ the map, a sheet from the bottom on a phone. It does not take the page, so
 the map and the card stay usable under it. Every logged-in viewer sees it
 for every player, as they see where each is.
 
-It has three parts, each saying where it comes from.
+It opens with four tiles: online or last seen, health, level and time
+online over the trail retention. Under them are **Condition** (vitals),
+**Gear and items** (the ender chest closed until opened), **Combat and
+building** (the counters, each row shaded by its share of the biggest) and
+**Travel and time** (the trails, with a bar for each of the last seven days
+of distance and of time online, then places and sessions). Health at or
+under 30%, and anything worn, held or in the inventory with 10% or less of
+its durability left, is listed with a ⚠ and the word "low" as well as in
+the warning colour.
+
+The figures come from three places, and the panel says which is which.
 
 - **The world save.** After every snapshot the service reads each
   `player_server_*` record of the mirrored copy (never the live server)

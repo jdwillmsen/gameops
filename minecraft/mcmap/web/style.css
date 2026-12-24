@@ -1244,9 +1244,9 @@ kbd, .keys code {
 .sheet-title { flex: 1; min-width: 0; display: grid; }
 .sheet-title h2 { overflow-wrap: anywhere; }
 .sheet-title span { color: var(--dim); font-size: var(--caption); line-height: var(--caption-lh); }
-.sheet.player .facts { grid-template-columns: minmax(6rem, max-content) 1fr; }
+.sheet.player .facts { grid-template-columns: minmax(6rem, max-content) minmax(0, 1fr); }
 .sheet.player .dim { color: var(--dim); }
-.sheet.player .where { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.5rem; }
+.sheet.player .where { display: inline-flex; flex-wrap: wrap; white-space: normal; align-items: center; gap: 0.2rem 0.5rem; }
 .sheet.player .gauge { display: flex; flex-wrap: wrap; align-items: center; gap: 0.1rem 0.5rem; min-width: 0; }
 .sheet.player .gauge > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .sheet.player .meter { flex: none; display: block; width: 6.5rem; height: 0.55rem; overflow: hidden; background: var(--bg); border: 1px solid var(--rule); border-radius: var(--radius-s); }
@@ -1317,13 +1317,28 @@ kbd, .keys code {
 .sheet.player .nested-bar { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
 .sheet.player .nested-title { min-width: 0; overflow-wrap: anywhere; }
 .sheet.player .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--row-gap); margin-top: 0.5rem; }
-.sheet.player .tile { display: grid; gap: 0.1rem; padding: var(--row-gap); background: var(--bg); border: 1px solid var(--rule); border-radius: var(--radius-m); min-width: 0; }
+.sheet.player .tile { display: grid; align-content: start; gap: 0.1rem; padding: var(--row-gap); background: var(--bg); border: 1px solid var(--rule); border-radius: var(--radius-m); min-width: 0; }
 .sheet.player .tile strong { font-size: var(--title); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .sheet.player .tile span { color: var(--dim); font-size: var(--caption); line-height: var(--caption-lh); overflow-wrap: anywhere; }
 .sheet.player .days { list-style: none; margin: 0.6rem 0 0; padding: 0; display: grid; gap: 0.25rem; font-variant-numeric: tabular-nums; }
 .sheet.player .days li { display: grid; grid-template-columns: 6.5rem auto 1fr; align-items: center; gap: 0.2rem 0.6rem; }
 .sheet.player .days .gauge .meter { width: 4.5rem; }
 .sheet.player h4 { margin: 0.7rem 0 0.2rem; color: var(--dim); font-size: var(--caption); font-weight: 600; }
+.sheet.player h5 { margin: 0.5rem 0 0.2rem; font-size: var(--caption); font-weight: 600; }
+.sheet.player .strip { margin-top: 0; }
+.sheet.player .tile.online .on-mark { color: var(--accent); }
+.sheet.player .tile.low { border-color: var(--warn); }
+.sheet.player .tile.low strong, .sheet.player .tile .low-mark, .sheet.player .gauge.low, .sheet.player .warnings { color: var(--warn); }
+.sheet.player .low-mark { font-weight: 600; white-space: nowrap; }
+.sheet.player .gauge.low .meter .fill { background: var(--warn); }
+.sheet.player .warnings { list-style: none; margin: 0.4rem 0; padding: var(--row-gap); border: 1px solid var(--warn); border-radius: var(--radius-m); overflow-wrap: anywhere; }
+.sheet.player summary { cursor: pointer; margin: 0.7rem 0 0.3rem; font-size: var(--caption); font-weight: 600; }
+.sheet.player .spark-title { margin: 0.7rem 0 0.2rem; font-size: var(--caption); line-height: var(--caption-lh); }
+.sheet.player .spark { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; }
+.sheet.player .spark-day { display: grid; grid-template-rows: 2.6rem auto; align-items: end; justify-items: stretch; }
+.sheet.player .spark-bar { display: block; min-height: 1px; background: var(--accent); }
+.sheet.player .spark-label { border-top: 1px solid var(--line); color: var(--dim); font-size: var(--caption); line-height: var(--caption-lh); text-align: center; }
+.data-grid tr.ranked { background: linear-gradient(to right, var(--accent-soft) var(--share), transparent var(--share)); }
 /* A table that sorts and pages: its headings stay put while it scrolls. */
 .data-filter { width: 100%; margin: 0 0 0.3rem; }
 .data-scroll { max-height: 20rem; overflow: auto; }

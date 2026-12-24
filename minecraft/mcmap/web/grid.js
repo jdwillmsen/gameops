@@ -19,8 +19,9 @@
   const state = () => ({ sort: null, size: SIZES[0], page: 0, q: '' });
 
   // columns: { id, label, value(row), cell(row) -> Node or text, numeric }.
+  // share(row), where given, is how much of the row's width to shade, 0 to 1.
   // key names the controls, so that the caller can give focus back to one.
-  function make({ key, label, columns, st, filter }) {
+  function make({ key, label, columns, st, filter, share }) {
     const node = el('div', 'data-grid');
     const scroll = el('div', 'data-scroll');
     const table = el('table');
@@ -106,6 +107,11 @@
       st.page = Math.min(pages - 1, Math.max(0, st.page));
       body.replaceChildren(...matching.slice(st.page * size, (st.page + 1) * size).map((row) => {
         const tr = el('tr');
+        // A bar behind the row, for the eye only: the figure is in the row.
+        if (share) {
+          tr.classList.add('ranked');
+          tr.style.setProperty('--share', `${(share(row) * 100).toFixed(1)}%`);
+        }
         for (const col of columns) {
           const td = el('td', col.numeric ? 'numeric' : '');
           const content = col.cell ? col.cell(row) : col.value(row);

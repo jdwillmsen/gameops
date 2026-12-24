@@ -16,7 +16,7 @@ class Text {
 // One simple selector at a time: a tag, classes, [hidden], :hover (never)
 // and :not(:disabled); a space between two means anywhere under.
 function matchesOne(el, simple) {
-  const parts = simple.match(/^[a-z]+|\.[\w-]+|\[hidden\]|:not\(:disabled\)|:hover/g) || [];
+  const parts = simple.match(/^[a-z][a-z0-9]*|\.[\w-]+|\[hidden\]|:not\(:disabled\)|:hover/g) || [];
   if (parts.join('') !== simple) throw new Error(`the stub does not read the selector ${simple}`);
   return parts.every((part) => {
     if (part === '[hidden]') return el.hidden === true;
