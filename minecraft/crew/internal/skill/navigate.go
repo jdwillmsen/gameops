@@ -27,6 +27,9 @@ const (
 	brakeDistance = 0.4
 	// ladderTicksPerBlock covers the slide down, the slower way along a ladder.
 	ladderTicksPerBlock = 8
+	// holdTicks bounds the wait for a slide down the longest ladder a plan
+	// takes, so a unit caught up there is not left waiting for ever.
+	holdTicks = 32 * ladderTicksPerBlock
 	// A level mismatch tolerated at a waypoint, in blocks.
 	levelSlack = 0.3
 	// What a grounded unit rises onto without a jump; a jump is only worth
@@ -59,6 +62,7 @@ type navigator struct {
 	lastDist  float64
 	noGain    int
 	planCount int
+	held      int
 }
 
 func newNavigator(world path.Blocks, goal protocol.BlockPos, within float64) *navigator {
@@ -84,8 +88,9 @@ func (n *navigator) step(a Actuator) (Status, error) {
 		// A plan made from part way up a ladder starts at its foot, and
 		// walking it from here would leave the ladder into a long fall. Let go
 		// and slide down first.
-		if !p.OnGround && n.onLadder(p) {
-			return n.tick(a, act.Input{Yaw: p.Yaw})
+		if col, ok := n.ladderNear(p); ok && !p.OnGround && n.held < holdTicks {
+			n.held++
+			return n.tick(a, slide(p, col))
 		}
 		if err := n.replan(p); err != nil {
 			return Failed, err
@@ -121,11 +126,22 @@ func (n *navigator) step(a Actuator) (Status, error) {
 		}
 	}
 
+	if p.OnGround {
+		n.held = 0
+	}
+	below := n.level(wp) < float64(p.Feet.Y())-levelSlack
+	if col, ok := n.ladderNear(p); ok && below && !p.OnGround && col.X() == wp.X() && col.Z() == wp.Z() {
+		n.onWaypt++
+		return n.tick(a, slide(p, col))
+	}
+
 	in := act.Input{Forward: 1, Yaw: p.Yaw}
 	if dist > 1e-3 {
 		in.Yaw = float32(math.Atan2(-dx, dz) * 180 / math.Pi)
 	}
-	if last && dist < brakeDistance {
+	// Braking over a drop the unit has yet to step into would leave it perched
+	// on the edge.
+	if last && dist < brakeDistance && !(below && p.OnGround) {
 		in.Forward = 0
 	}
 	in.Jump = p.OnGround && dist <= jumpReach && n.level(wp)-float64(p.Feet.Y()) > stepUp && n.needsJump(wp)
@@ -140,9 +156,31 @@ func (n *navigator) patience() int {
 	return waitTicks + ladderTicksPerBlock*max(rise, -rise)
 }
 
-func (n *navigator) onLadder(p act.Pose) bool {
-	name, known := n.world.Block(cellOf(p.Feet))
-	return known && name == "ladder"
+// ladderNear is a ladder cell the unit's body is in or just above.
+func (n *navigator) ladderNear(p act.Pose) (protocol.BlockPos, bool) {
+	at := cellOf(p.Feet)
+	for _, off := range [...]mgl32.Vec3{{}, {0.3, 0, 0}, {-0.3, 0, 0}, {0, 0, 0.3}, {0, 0, -0.3}} {
+		c := cellOf(p.Feet.Add(off))
+		for y := at.Y(); y >= at.Y()-1; y-- {
+			cell := protocol.BlockPos{c.X(), y, c.Z()}
+			if name, known := n.world.Block(cell); known && name == "ladder" {
+				return cell, true
+			}
+		}
+	}
+	return protocol.BlockPos{}, false
+}
+
+// slide is the input that lets a unit down a ladder: nothing once it is in the
+// ladder's column, as walking into the wall there climbs instead.
+func slide(p act.Pose, col protocol.BlockPos) act.Input {
+	in := act.Input{Yaw: p.Yaw}
+	if at := cellOf(p.Feet); at.X() != col.X() || at.Z() != col.Z() {
+		c := centre(col)
+		in.Forward = 1
+		in.Yaw = float32(math.Atan2(-float64(c.X()-p.Feet.X()), float64(c.Z()-p.Feet.Z())) * 180 / math.Pi)
+	}
+	return in
 }
 
 // level is the height the unit's feet rest at in a waypoint's cell, which a
