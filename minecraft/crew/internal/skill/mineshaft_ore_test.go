@@ -483,3 +483,43 @@ func TestShaftWithoutAGoalIsDoneWhateverItFinds(t *testing.T) {
 		t.Fatalf("status %v, err %v", st, err)
 	}
 }
+
+func TestShaftGoesOnWhenAnOreWillNotBreak(t *testing.T) {
+	w := mineWorld()
+	ore := protocol.BlockPos{12, -1, 11}
+	w[ore] = "coal_ore"
+	r := shaftRig(t, w)
+	r.onTick = func() { r.stallBreaks = r.breaking != nil && r.breaking.pos == ore }
+	log := &capture{}
+	st, err := r.run(newShaft(t, w, r, oreSpec(4, OreCoal), log), 8000)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if r.aborts == 0 {
+		t.Error("the unfinished break was not aborted")
+	}
+	if got := len(events(log, "mine_ore_skipped")); got != 1 {
+		t.Errorf("mine_ore_skipped events = %d, want 1", got)
+	}
+}
+
+func TestShaftTakesAnOreOnceTheCellBehindItLoads(t *testing.T) {
+	w := mineWorld()
+	ore, behind := protocol.BlockPos{12, -1, 11}, protocol.BlockPos{12, -1, 12}
+	w[ore] = "coal_ore"
+	held := w[behind]
+	delete(w, behind)
+	r := shaftRig(t, w)
+	r.onTick = func() {
+		if r.Pose().Feet.X() >= 13 {
+			w[behind] = held
+		}
+	}
+	st, err := r.run(newShaft(t, w, r, oreSpec(4, OreCoal), nil), 8000)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if w[ore] != "air" {
+		t.Errorf("the coal ore is still %q", w[ore])
+	}
+}

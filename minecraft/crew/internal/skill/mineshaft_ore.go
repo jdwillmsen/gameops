@@ -200,6 +200,11 @@ func (m *MineShaft) nextOre(p act.Pose, tier int) (protocol.BlockPos, OreKind, b
 			if why == "" {
 				why = m.dropHazard(c)
 			}
+			// An unloaded neighbour says nothing yet: the ore is looked at
+			// again from the next stand.
+			if why == "unknown" {
+				continue
+			}
 			if why != "" {
 				m.oreSkip[c] = true
 				m.emit("mine_ore_skipped", map[string]any{"kind": kind.Name, "why": why})
@@ -264,6 +269,9 @@ func (m *MineShaft) ore(a Actuator, snap belief.Snapshot) outcome {
 
 func (m *MineShaft) oreBreak(a Actuator) outcome {
 	done, err := driveBreak(m.world, &m.brk, a, a.Pose())
+	if errors.Is(err, errBlockUnbroken) {
+		return m.leaveOre(a)
+	}
 	if err != nil {
 		return m.failed(a, err)
 	}
@@ -278,6 +286,20 @@ func (m *MineShaft) oreBreak(a Actuator) outcome {
 	m.brk, m.waited, m.pickInit = cellBreak{}, 0, false
 	m.phase = shOrePick
 	return next
+}
+
+// leaveOre gives up an ore that will not break: it is a bonus, never a reason
+// to end the dive.
+func (m *MineShaft) leaveOre(a Actuator) outcome {
+	p := a.Pose()
+	stop := &act.BreakAction{Pos: m.oreAt, Phase: act.BreakAbort}
+	m.oreSkip[m.oreAt] = true
+	m.emit("mine_ore_skipped", map[string]any{"kind": m.oreKind.Name, "why": errBlockUnbroken.Error()})
+	m.brk, m.phase = cellBreak{}, shOre
+	if err := a.Tick(act.Input{Yaw: p.Yaw, Pitch: p.Pitch, Break: stop}); err != nil {
+		return m.failed(a, err)
+	}
+	return outcome{st: Running}
 }
 
 // orePick walks to the ore's drop if it is out of range and waits for the
