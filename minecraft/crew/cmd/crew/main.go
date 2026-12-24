@@ -396,7 +396,7 @@ func session(ctx context.Context, cfg config.Config, auth authn, tracker *belief
 		if respawner.Dead() {
 			tracker.SetDead(true)
 			u.died()
-			log.Info("died", logging.Fields{"session_id": sessionid.Current()})
+			log.Info("died", diedFields(pk))
 			continue
 		}
 		// Before the unit counts as alive, so a task never starts from the
@@ -409,6 +409,17 @@ func session(ctx context.Context, cfg config.Config, auth authn, tracker *belief
 			return fmt.Errorf("request chunk radius after respawn: %w", err)
 		}
 	}
+}
+
+// diedFields names what killed the unit: the server logs no deaths, so this
+// line is the only record. The parameters are names, never positions.
+func diedFields(pk packet.Packet) logging.Fields {
+	f := logging.Fields{"session_id": sessionid.Current()}
+	if d, ok := pk.(*packet.DeathInfo); ok {
+		f["cause"] = d.Cause
+		f["messages"] = d.Messages
+	}
+	return f
 }
 
 // libraryLogSink writes what the network libraries complain about as its own
