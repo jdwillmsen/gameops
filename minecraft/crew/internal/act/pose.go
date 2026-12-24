@@ -193,17 +193,19 @@ func (p Pose) advance(forward float32, jump, sprint bool, w Solid) (Pose, stepIn
 		p.OnGround, p.jumped, p.vy = false, false, ladderClimb
 	}
 
+	ground := groundUnder(w, p.Feet)
+
 	var v mgl32.Vec2
 	dy := float32(0)
 	switch {
 	case p.OnGround:
 		info.grounded = true
-		v = p.Carry.Add(dir.Mul(walk * forward))
+		v = p.Carry.Add(dir.Mul(walk * ground.walk * forward))
 		if jump && !p.settling {
 			info.takeoff = true
 			p.from, p.bumped = p.Feet[1], false
 			p.OnGround, p.jumped = false, true
-			dy = jumpVelocity
+			dy = jumpVelocity * ground.jump
 			p.vy = (dy - gravity) * verticalDrag
 			if p.sprinting {
 				v = v.Add(dir.Mul(sprintJumpBoost))
@@ -222,6 +224,13 @@ func (p Pose) advance(forward float32, jump, sprint bool, w Solid) (Pose, stepIn
 		for i := range v {
 			v[i] = clamp(v[i], ladderSlide)
 		}
+	}
+
+	// A cobweb takes most of the step, and leaves nothing to carry into the
+	// next one.
+	webbed := inWeb(w, p.Feet)
+	if webbed {
+		v, dy = v.Mul(webSlow), dy*webSink
 	}
 
 	feet := p.Feet
@@ -264,9 +273,18 @@ func (p Pose) advance(forward float32, jump, sprint bool, w Solid) (Pose, stepIn
 		if !info.landed && !supported(w, feet) {
 			p.OnGround, p.vy = false, standingDeltaY
 		}
-		p.Carry = v.Mul(groundCarry)
+		if !info.grounded {
+			ground = groundUnder(w, feet)
+		}
+		p.Carry = v.Mul(ground.carry)
 	} else {
 		p.Carry = v
+	}
+	if webbed {
+		p.Carry = mgl32.Vec2{}
+		if !p.OnGround {
+			p.vy = -gravity * verticalDrag
+		}
 	}
 	p.Feet = feet
 	return p, info

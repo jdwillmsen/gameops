@@ -58,6 +58,21 @@ func TestNavigateClimbsAStep(t *testing.T) {
 	near(t, r, goal, 0.8)
 }
 
+// A floor of cobwebs holds nothing up, so the walk has to go round it.
+func TestNavigateGoesRoundACobwebFloor(t *testing.T) {
+	w := flatWorld(12)
+	w.fill("stone", 5, -3, 0, 5, -3, 9)
+	w.fill("air", 5, -2, 0, 5, -1, 9)
+	w.fill("web", 5, 0, 0, 5, 0, 9)
+	r := newRig(t, w, feetAt(1, 1, 3))
+	goal := protocol.BlockPos{9, 1, 3}
+	st, err := r.run(NewNavigate(w, r.self, goal, 0.8), 600)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v, feet %v", st, err, r.Pose().Feet)
+	}
+	near(t, r, goal, 0.8)
+}
+
 func TestNavigateReplansAfterACorrection(t *testing.T) {
 	w := flatWorld(14)
 	r := newRig(t, w, feetAt(1, 1, 1))

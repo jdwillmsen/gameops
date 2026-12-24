@@ -39,11 +39,11 @@ type Collider struct{ b Blocks }
 // Unknown blocks are solid cubes, matching the planner.
 func NewSolid(b Blocks) Collider { return Collider{b} }
 
-// Shape returns the collision boxes of the block at p. Water and hazards such
-// as fire have none: the body goes into them, though the planner treats them as
-// walls.
+// Shape returns the collision boxes of the block at p. Water, cobwebs and
+// hazards such as fire have none: the body goes into them. The planner treats
+// water and hazards as walls, and a cobweb as a wall that is no floor.
 func (c Collider) Shape(p protocol.BlockPos) []shape.Box {
-	if name, known := c.b.Block(p); known && (Water(name) || passThrough(name)) {
+	if name, known := c.b.Block(p); known && (Water(name) || name == "web" || passThrough(name)) {
 		return nil
 	}
 	boxes, _ := shapeAt(c.b, p)
@@ -172,7 +172,8 @@ func (v *view) load(p protocol.BlockPos) cell {
 	boxes, known := shapeAt(v.b, p)
 	c := cell{known: known}
 	name, _ := v.b.Block(p)
-	barred := Water(name) || Harmful(name)
+	// The body sinks through a cobweb, so one holds nothing up.
+	barred := Water(name) || Harmful(name) || name == "web"
 	if v.escaping && Harmful(name) {
 		if passThrough(name) {
 			return cell{known: known}
