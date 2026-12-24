@@ -852,3 +852,16 @@ func TestACraftDoesNotMergeIntoAStackThatIsGone(t *testing.T) {
 		t.Errorf("destination = %+v, want an empty slot", take.Destination)
 	}
 }
+
+func TestACraftedToolNeverAimsAtAToolAlreadyHeld(t *testing.T) {
+	a, _ := newAct(flat(), Pose{})
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	dest, err := a.destLocked("stone_pickaxe", []belief.Item{{Slot: 0, Name: "stone_pickaxe", Count: 1, StackNetworkID: 44}}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dest.Slot != 1 || dest.StackNetworkID != 0 {
+		t.Errorf("destination = %+v, want the first empty slot", dest)
+	}
+}

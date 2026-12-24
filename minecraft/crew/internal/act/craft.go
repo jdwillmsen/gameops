@@ -12,6 +12,7 @@ import (
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/craft"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/inventory"
 )
 
 // Errors a craft can fail with, so a skill can tell what to do next: a
@@ -506,25 +507,27 @@ func freeSlots(inv []belief.Item, taken map[int]int) []int {
 // until the unit learns it another way, so Craft keeps its own record of
 // where it put it and merges there again rather than collide with it.
 func (a *Actuator) destLocked(item string, inv []belief.Item, made int) (protocol.StackRequestSlotInfo, error) {
-	inventory := protocol.FullContainerName{ContainerID: protocol.ContainerCombinedHotBarAndInventory}
+	own := protocol.FullContainerName{ContainerID: protocol.ContainerCombinedHotBarAndInventory}
 	occupied := make(map[int]bool, len(inv))
+	// A tool is a stack of one, so it never joins another.
+	single := inventory.ToolKind(item) != ""
 	for _, st := range inv {
 		occupied[st.Slot] = true
-		if st.Name != item || a.crafts.rejects(item, st.Slot) || st.Count+made > maxCraftOutput {
+		if single || st.Name != item || a.crafts.rejects(item, st.Slot) || st.Count+made > maxCraftOutput {
 			continue
 		}
-		return protocol.StackRequestSlotInfo{Container: inventory, Slot: byte(st.Slot), StackNetworkID: st.StackNetworkID}, nil
+		return protocol.StackRequestSlotInfo{Container: own, Slot: byte(st.Slot), StackNetworkID: st.StackNetworkID}, nil
 	}
 	// The record outlives the stack: once it has been used up, quoting it
 	// gets the craft refused.
-	if p, ok := a.crafts.placed[item]; ok && a.inv[p.slot].StackNetworkID == p.stackID && !a.crafts.rejects(item, p.slot) && p.count+made <= maxCraftOutput {
-		return protocol.StackRequestSlotInfo{Container: inventory, Slot: byte(p.slot), StackNetworkID: p.stackID}, nil
+	if p, ok := a.crafts.placed[item]; ok && !single && a.inv[p.slot].StackNetworkID == p.stackID && !a.crafts.rejects(item, p.slot) && p.count+made <= maxCraftOutput {
+		return protocol.StackRequestSlotInfo{Container: own, Slot: byte(p.slot), StackNetworkID: p.stackID}, nil
 	}
 	for slot := 0; slot < 36; slot++ {
 		if occupied[slot] || a.crafts.rejects(item, slot) {
 			continue
 		}
-		return protocol.StackRequestSlotInfo{Container: inventory, Slot: byte(slot)}, nil
+		return protocol.StackRequestSlotInfo{Container: own, Slot: byte(slot)}, nil
 	}
 	return protocol.StackRequestSlotInfo{}, errors.New("no room in the inventory for the crafted item")
 }

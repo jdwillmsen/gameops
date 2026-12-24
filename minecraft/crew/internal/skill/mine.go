@@ -96,6 +96,9 @@ type Mine struct {
 	// bare breaks by hand when no tool of the kind is held, for a block that
 	// drops its item to any hand.
 	bare bool
+	// upkept says something else keeps the unit in tools: a slot whose tool
+	// is gone is chosen again, and a missing one is left for it to supply.
+	upkept bool
 	// Blocks broken from the ground, whose drops may still be on their way.
 	broken int
 
@@ -482,7 +485,7 @@ func (m *Mine) breakStep(a Actuator, snap belief.Snapshot, p act.Pose) outcome {
 	if !m.breakStarted {
 		// A tool that wore out leaves its slot empty, and another one held
 		// elsewhere has to be picked up in its place.
-		if m.selected && !stillHeld(snap, m.held) {
+		if m.upkept && m.selected && !stillHeld(snap, m.held) {
 			m.selected = false
 		}
 		if m.tool != "" && !m.selected {
@@ -493,6 +496,9 @@ func (m *Mine) breakStep(a Actuator, snap belief.Snapshot, p act.Pose) outcome {
 					return m.failed(a, err)
 				}
 				m.selected, m.held = true, tool
+			case m.upkept && !m.bare && !carries(snap, m.tool):
+				m.phase = mFind
+				return outcome{st: Running}
 			case !m.bare:
 				return m.failed(a, fmt.Errorf("no %s in inventory", m.tool))
 			}
@@ -511,6 +517,12 @@ func (m *Mine) breakStep(a Actuator, snap belief.Snapshot, p act.Pose) outcome {
 		return m.failed(a, err)
 	}
 	return outcome{st: Running}
+}
+
+// carries says a tool of the kind is on the hotbar, whatever its tier.
+func carries(s belief.Snapshot, kind string) bool {
+	_, ok := hotbarTool(s, kind)
+	return ok
 }
 
 // stillHeld says whether the stack selected earlier is still in its slot.
