@@ -54,3 +54,37 @@ func TestClimbUnderARoofWithNoOpeningStillGivesUp(t *testing.T) {
 	}
 	t.Fatal("never gave up")
 }
+
+// run climbs until done, failing the test on an error.
+func climbOut(t *testing.T, w simWorld, goal protocol.BlockPos) {
+	t.Helper()
+	r := newRig(t, w, feetAt(5, 1, 5))
+	r.give(1, idCobblestone, 16)
+	c := &climber{world: w, self: r.self, goal: goal}
+	for i := 0; i < 3000; i++ {
+		done, err := c.step(r)
+		if err != nil {
+			t.Fatalf("tick %d at %v: %v", i, r.Pose().Feet, err)
+		}
+		if done {
+			return
+		}
+	}
+	t.Fatalf("never got out, at %v", r.Pose().Feet)
+}
+
+// Open columns behind a wall are no use, and must not use up the tries.
+func TestClimbDoesNotSpendItsTriesOnColumnsItCannotReach(t *testing.T) {
+	w := roofed(false)
+	w.fill("air", 12, 5, 0, 13, 5, 23)
+	w.fill("stone", 4, 1, 0, 4, 4, 23)
+	w.fill("air", 0, 5, 0, 3, 5, 23)
+	climbOut(t, w, protocol.BlockPos{5, 6, 5})
+}
+
+// A pillar cannot start in a cell that already holds a block.
+func TestClimbPicksNoColumnWithABlockInItsFirstCell(t *testing.T) {
+	w := roofed(true)
+	w.fill("stone_slab", 10, 1, 4, 10, 1, 6)
+	climbOut(t, w, protocol.BlockPos{5, 6, 5})
+}

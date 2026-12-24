@@ -13,6 +13,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/world/shape"
 )
 
 // climbMax bounds the pillar a trapped unit builds before it gives up.
@@ -20,7 +21,8 @@ const climbMax = 8
 
 const (
 	// climbReach is how far to either side a trapped unit looks for a better
-	// column to pillar in, and climbSpots how many it tries.
+	// column to pillar in, and climbSpots how many of those it can walk to it
+	// judges.
 	climbReach  = 8
 	climbSpots  = 32
 	climbArrive = 0.4
@@ -64,6 +66,7 @@ type climber struct {
 	// still to try in its place, and nav walks to the one chosen.
 	noWay   error
 	spots   []protocol.BlockPos
+	tried   int
 	seeking bool
 	nav     *navigator
 	// centring counts the ticks spent walking to the middle of the cell.
@@ -217,7 +220,9 @@ func (c *climber) spotsNear(at protocol.BlockPos) []protocol.BlockPos {
 		for dz := int32(-climbReach); dz <= climbReach; dz++ {
 			for dy := int32(-2); dy <= 2; dy++ {
 				cell := protocol.BlockPos{at.X() + dx, at.Y() + dy, at.Z() + dz}
-				if cell == at || !path.Standable(c.world, cell) {
+				// A slab underfoot can be stood on but not built into.
+				name, _ := c.world.Block(cell)
+				if cell == at || !shape.Empty(name) || !path.Standable(c.world, cell) {
 					continue
 				}
 				s := spot{cell: cell, away: dx*dx + dy*dy + dz*dz}
@@ -234,23 +239,28 @@ func (c *climber) spotsNear(at protocol.BlockPos) []protocol.BlockPos {
 	slices.SortStableFunc(found, func(p, q spot) int {
 		return cmp.Or(cmp.Compare(q.open, p.open), cmp.Compare(p.away, q.away))
 	})
-	out := make([]protocol.BlockPos, 0, climbSpots)
-	for _, s := range found[:min(len(found), climbSpots)] {
+	out := make([]protocol.BlockPos, 0, len(found))
+	for _, s := range found {
 		out = append(out, s.cell)
 	}
 	return out
 }
 
 // seek tries one spot a tick, as each costs several path searches, and sets off
-// for the first the unit can walk to and climb out from.
+// for the first the unit can walk to and climb out from. One it cannot walk to
+// does not count against the tries: a sealed room next door can hold any number
+// of them.
 func (c *climber) seek(a Actuator, p act.Pose, idle act.Input) error {
-	if len(c.spots) == 0 {
+	if len(c.spots) == 0 || c.tried >= climbSpots {
 		return c.noWay
 	}
 	spot := c.spots[0]
 	c.spots = c.spots[1:]
-	if _, err := path.FindFromPos(c.world, p.Feet.X(), p.Feet.Y(), p.Feet.Z(), spot, 0); err == nil && c.wayUp(spot) == nil {
-		c.nav, c.seeking = newNavigator(c.world, spot, climbArrive), false
+	if _, err := path.FindFromPos(c.world, p.Feet.X(), p.Feet.Y(), p.Feet.Z(), spot, 0); err == nil {
+		c.tried++
+		if c.wayUp(spot) == nil {
+			c.nav, c.seeking = newNavigator(c.world, spot, climbArrive), false
+		}
 	}
 	return c.tick(a, idle)
 }
