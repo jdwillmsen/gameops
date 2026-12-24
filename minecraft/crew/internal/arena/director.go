@@ -4,6 +4,7 @@
 package arena
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"math"
@@ -91,6 +92,14 @@ type Director struct {
 	Now   func() time.Time
 	Sleep func(time.Duration)
 
+	// Interrupt, once done, ends the run at its next console command or
+	// pause. Cleanup still runs. Nil never interrupts.
+	Interrupt context.Context
+
+	// gateOpened says this run cleared the start gate and owes its bars back.
+	gateOpened bool
+	cleaning   bool
+
 	// Resolved in prepare from the wave book, which keeps an explicit zero
 	// meaningful: zero disables rallies instead of falling back to a default.
 	rallyAfter time.Duration
@@ -112,7 +121,22 @@ func (d *Director) sleep(dur time.Duration) {
 		d.Sleep(dur)
 		return
 	}
-	time.Sleep(dur)
+	if d.Interrupt == nil || d.cleaning {
+		time.Sleep(dur)
+		return
+	}
+	select {
+	case <-time.After(dur):
+	case <-d.Interrupt.Done():
+	}
+}
+
+// interrupted is why the run must stop, or nil. Cleanup is never stopped.
+func (d *Director) interrupted() error {
+	if d.Interrupt == nil || d.cleaning || d.Interrupt.Err() == nil {
+		return nil
+	}
+	return fmt.Errorf("arena: run interrupted: %w", d.Interrupt.Err())
 }
 
 func (d *Director) logf(format string, args ...any) {
@@ -180,6 +204,9 @@ func fillErrorLine(out string) (string, bool) {
 }
 
 func (d *Director) exec(cmd string) (string, error) {
+	if err := d.interrupted(); err != nil {
+		return "", err
+	}
 	return d.Console.Exec(cmd)
 }
 
@@ -257,6 +284,7 @@ func (d *Director) selectedWaveRallies() bool {
 // be cleared, or the run may end on the boss, a squad wipe or a timeout.
 func (d *Director) Run() (Result, error) {
 	d.deathsBefore = nil
+	d.gateOpened, d.cleaning = false, false
 	result, err := d.run()
 	if result.Kits = d.WarriorKits; len(result.Kits) > 0 {
 		result.KitsNote = enchantmentsNote
@@ -312,7 +340,7 @@ func (d *Director) run() (Result, error) {
 		if d.Layout.StartGate.Open == "" {
 			return result, fmt.Errorf("arena: layout has no start gate command")
 		}
-		if _, err := d.exec(d.Layout.StartGate.Open); err != nil {
+		if err := d.openStartGate(); err != nil {
 			return result, err
 		}
 	}
@@ -732,10 +760,60 @@ func (d *Director) removeTickingAreas() {
 // cleanupRun runs on every exit path, including timeout and a mid-wave error,
 // so buffed mobs, open pens and ticking areas never outlive the run.
 func (d *Director) cleanupRun() {
+	d.cleaning = true
 	d.untagWarriors()
 	_, _ = d.exec(killWaveCommand())
 	_ = d.closeAllPens()
+	// Before the areas go: a fill on unloaded chunks places nothing.
+	d.closeStartGate()
 	d.removeTickingAreas()
+}
+
+func (d *Director) openStartGate() error {
+	if err := d.interrupted(); err != nil {
+		return err
+	}
+	// Owed from before the command: one that errors may still have run.
+	d.gateOpened = true
+	out, err := d.exec(d.Layout.StartGate.Open)
+	if err != nil {
+		return err
+	}
+	// A gate that was already clear is not this run's to close.
+	d.gateOpened = !filledNothing(out)
+	return nil
+}
+
+// closeStartGate puts the bars back into the gate the run opened. Only air is
+// replaced, so nothing put there since is overwritten.
+func (d *Director) closeStartGate() {
+	if !d.gateOpened {
+		return
+	}
+	d.gateOpened = false
+	out, err := d.exec(d.Layout.StartGate.Gate.Fill("iron_bars") + " replace air")
+	if err != nil {
+		d.logf("arena: the start gate is still open: %v", err)
+		return
+	}
+	if line, bad := fillErrorLine(out); bad {
+		d.logf("arena: the start gate is still open: %s", line)
+	}
+}
+
+var fillCount = regexp.MustCompile(`(\d+) blocks filled`)
+
+// filledNothing says a fill's reply reports no block changed. The reply window
+// is shared, so any fill in it that did change blocks leaves the answer unknown
+// and counts as false.
+func filledNothing(out string) bool {
+	counts := fillCount.FindAllStringSubmatch(out, -1)
+	for _, c := range counts {
+		if c[1] != "0" {
+			return false
+		}
+	}
+	return len(counts) > 0 || strings.Contains(out, "No blocks were filled")
 }
 
 // tagWarriors marks the squad as targets for the run. It stops at the first

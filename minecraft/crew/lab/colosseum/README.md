@@ -28,7 +28,7 @@ not `plan.txt`, and expect a full build to clear and re-dress the armour stands.
 | Sand floor | 124 across, a circle, with ring bands and a gold medallion |
 | Stands | four tiers, aisles every fourth bay, lanterns on the aisles |
 | Outer wall | four arcaded storeys and an attic, 80 bays, banners, masts |
-| Gates | four, on the axes; each is a portcullis of iron bars. The north one is the squad's start gate (the director opens it with `fill ... air`). The other three have a double iron door set in the bars and a lever either side of it |
+| Gates | four, on the axes; each is a portcullis of iron bars. The north one is the squad's start gate (the director opens it with `fill ... air` and puts the bars back when the run ends, fails or is interrupted). The other three have a double iron door set in the bars and a lever either side of it |
 | Spawn pens | twelve, under the stands, each a straight 3 x 3 gate of iron bars the director opens and shuts. The generator refuses to write a build in which a pen could reach the arena with its gate shut |
 | Royal box | gold-trimmed canopy over the south stands, a throne, and a fanfare of noteblocks on one button |
 | Wall-top lights | a runway of redstone lamps along the top of the wall, one lever, a repeater every ten cells; the signal ripples round. Four ladders up the inside of the wall reach it |
