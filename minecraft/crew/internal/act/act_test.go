@@ -927,19 +927,25 @@ func TestTravelCountsTheGroundCoveredByItsOwnInputs(t *testing.T) {
 	}
 }
 
-// The server ignores a jump sent on the first tick after one landed on a ledge,
-// and takes it on flat ground.
+// The server ignores a jump sent on the first tick after one landed on a ledge
+// or hit its head, and takes it after a full jump on flat ground.
 func TestAHeldJumpWaitsATickAfterLandingOnALedge(t *testing.T) {
 	for name, c := range map[string]struct {
-		ledge bool
-		wait  int
-	}{"on a ledge": {true, 1}, "on flat ground": {false, 0}} {
+		ledge, roof bool
+		wait        int
+	}{"on a ledge": {ledge: true, wait: 1}, "under a low roof": {roof: true, wait: 1}, "on flat ground": {}} {
 		t.Run(name, func(t *testing.T) {
 			w := flat()
 			w.extra = map[protocol.BlockPos]bool{}
 			if c.ledge {
 				for z := int32(1); z <= 30; z++ {
 					w.extra[protocol.BlockPos{0, 0, z}] = true
+				}
+			}
+			if c.roof {
+				// A fifth of a block over the head.
+				for z := int32(-1); z <= 30; z++ {
+					w.extra[protocol.BlockPos{0, 2, z}] = true
 				}
 			}
 			a, s := newAct(w, Pose{Feet: mgl32.Vec3{0.5, 0, 0}, OnGround: true})
