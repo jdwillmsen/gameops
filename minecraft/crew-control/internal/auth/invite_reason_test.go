@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -54,5 +57,36 @@ func TestWrongInvitesStayGeneric(t *testing.T) {
 		if rec.Code != http.StatusForbidden || errorCode(t, rec) != "invite_refused" {
 			t.Errorf("%+v: %d %s", tc, rec.Code, rec.Body)
 		}
+	}
+}
+
+// Invites carry no clock: one expires when the owner replaces it, including
+// while an enrolment that already presented it is still open.
+func TestReplacedInviteIsRefused(t *testing.T) {
+	log, err := os.Create(filepath.Join(t.TempDir(), "log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := os.Stdout
+	os.Stdout = log
+	defer func() { os.Stdout = stdout }()
+	e := newEnv(t)
+	c := e.client()
+	opts := c.post("/auth/register/options", map[string]string{"operator": "owner", "invite": "owner-code-0001"})
+	e.invite("owner", "owner-code-0003")
+	rec := c.finish("/auth/register/finish", newSoftKey(t).create(answer{rpID: rpID, origin: origin, challenge: challengeOf(t, opts)}))
+	if rec.Code != http.StatusForbidden || errorCode(t, rec) != "invite_refused" {
+		t.Fatalf("finish: %d %s", rec.Code, rec.Body)
+	}
+	again := e.client().post("/auth/register/options", map[string]string{"operator": "owner", "invite": "owner-code-0001"})
+	if again.Code != http.StatusForbidden || errorCode(t, again) != "invite_refused" {
+		t.Fatalf("new attempt: %d %s", again.Code, again.Body)
+	}
+	out, err := os.ReadFile(log.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(out), `"event":"invite_refused"`); n != 2 {
+		t.Fatalf("%d invite_refused events, want 2: %s", n, out)
 	}
 }
