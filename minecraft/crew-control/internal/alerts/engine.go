@@ -165,6 +165,26 @@ func (e *Engine) Poll(now time.Time, statuses []telemetry.Status, states []telem
 		quiet := !s.Online && now.Sub(seen) >= e.cfg.SilentFor
 		set(RuleSilent, s, quiet, SevWarn, "no contact for "+now.Sub(seen).Truncate(time.Second).String())
 	}
+	// A unit that left the roster is no longer polled, so nothing else would
+	// ever clear what it was firing.
+	listed := make(map[string]bool, len(statuses))
+	for _, s := range statuses {
+		listed[s.ID] = true
+	}
+	for _, a := range e.alerts {
+		if a.State == StateFiring && !listed[a.Unit] {
+			a.State, a.ResolvedAt = StateResolved, &now
+			changed = true
+		}
+	}
+	for id := range e.names {
+		if !listed[id] {
+			delete(e.names, id)
+			delete(e.fails, id)
+			delete(e.stuckSince, id)
+			delete(e.toolItem, id)
+		}
+	}
 	if e.pruneLocked(now) {
 		changed = true
 	}

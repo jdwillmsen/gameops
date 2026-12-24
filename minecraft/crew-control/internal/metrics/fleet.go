@@ -107,6 +107,10 @@ type Fleet struct {
 	skipped    *prometheus.CounterVec
 	prune      *pruneSeries
 
+	// roster guards units and worlds, which a reload replaces while the
+	// recorders count from their own goroutines.
+	roster sync.RWMutex
+
 	mu   sync.Mutex
 	last time.Time
 	// fights is each unit's fight totals at its last poll, the baseline the
@@ -133,7 +137,7 @@ func WithWorlds(worldOf map[string]string) Option {
 }
 
 // ForRoster is the options for a parsed roster: each unit in its own world.
-func ForRoster(r roster.Roster) Option {
+func ForRoster(r roster.View) Option {
 	worldOf := map[string]string{}
 	for _, u := range r.Units() {
 		worldOf[u.ID] = u.World
@@ -250,31 +254,87 @@ func New(unitIDs []string, opts ...Option) *Fleet {
 		f.deaths, f.stuck, f.fleetUnits, f.online, f.unitState, f.inState, f.health, f.hunger, f.toolPct)
 
 	for _, w := range f.worlds {
-		f.online.WithLabelValues(w)
-		for _, p := range append(DayPhases, PhaseUnknown) {
-			f.deathsAt.WithLabelValues(w, p)
-		}
-		for _, s := range States {
-			f.fleetUnits.WithLabelValues(w, s)
-		}
+		f.seedWorld(w)
 	}
 	for _, id := range unitIDs {
-		w := f.units[id]
-		f.deaths.WithLabelValues(w, id)
-		f.stuck.WithLabelValues(w, id)
-		f.swings.WithLabelValues(w, id)
-		f.hits.WithLabelValues(w, id)
-		f.damageTkn.WithLabelValues(w, id)
-		f.corrected.WithLabelValues(w, id)
-		for _, c := range gather.Classes {
-			f.gathered.WithLabelValues(w, id, c)
-		}
-		for _, s := range States {
-			f.unitState.WithLabelValues(w, id, s)
-			f.inState.WithLabelValues(w, id, s)
-		}
+		f.seedUnit(f.units[id], id)
 	}
 	return f
+}
+
+func (f *Fleet) seedWorld(w string) {
+	f.online.WithLabelValues(w)
+	for _, p := range append(DayPhases, PhaseUnknown) {
+		f.deathsAt.WithLabelValues(w, p)
+	}
+	for _, s := range States {
+		f.fleetUnits.WithLabelValues(w, s)
+	}
+}
+
+func (f *Fleet) seedUnit(w, id string) {
+	f.deaths.WithLabelValues(w, id)
+	f.stuck.WithLabelValues(w, id)
+	f.swings.WithLabelValues(w, id)
+	f.hits.WithLabelValues(w, id)
+	f.damageTkn.WithLabelValues(w, id)
+	f.corrected.WithLabelValues(w, id)
+	for _, c := range gather.Classes {
+		f.gathered.WithLabelValues(w, id, c)
+	}
+	for _, s := range States {
+		f.unitState.WithLabelValues(w, id, s)
+		f.inState.WithLabelValues(w, id, s)
+	}
+}
+
+// SetRoster follows a reloaded roster. A unit that left, or moved world,
+// loses its series, so a removed unit cannot keep reading as present.
+func (f *Fleet) SetRoster(units []roster.Unit) {
+	f.roster.Lock()
+	defer f.roster.Unlock()
+	if len(units) == len(f.units) && !slices.ContainsFunc(units, func(u roster.Unit) bool { return f.units[u.ID] != u.World }) {
+		return
+	}
+	next := make(map[string]string, len(units))
+	var worlds []string
+	for _, u := range units {
+		next[u.ID] = u.World
+		if !slices.Contains(worlds, u.World) {
+			worlds = append(worlds, u.World)
+		}
+	}
+	for id, w := range f.units {
+		if next[id] == w {
+			continue
+		}
+		labels := prometheus.Labels{"unit": id}
+		for _, v := range []interface{ DeletePartialMatch(prometheus.Labels) int }{
+			f.started, f.finished, f.lastDone, f.deaths, f.stuck, f.unitState, f.inState, f.health, f.hunger,
+			f.toolPct, f.swings, f.hits, f.damageTkn, f.unitDim, f.corrected, f.gathered,
+		} {
+			v.DeletePartialMatch(labels)
+		}
+		delete(f.fights, id)
+		delete(f.corrections, id)
+	}
+	for _, w := range f.worlds {
+		if !slices.Contains(worlds, w) {
+			f.fleetUnits.DeletePartialMatch(prometheus.Labels{"world": w})
+			f.online.DeletePartialMatch(prometheus.Labels{"world": w})
+		}
+	}
+	for _, w := range worlds {
+		if !slices.Contains(f.worlds, w) {
+			f.seedWorld(w)
+		}
+	}
+	for id, w := range next {
+		if f.units[id] != w {
+			f.seedUnit(w, id)
+		}
+	}
+	f.units, f.worlds = next, worlds
 }
 
 // Handler serves the Prometheus text exposition.
@@ -284,6 +344,8 @@ func (f *Fleet) Handler() http.Handler {
 
 // Observe counts the events one poll produced.
 func (f *Fleet) Observe(batch []telemetry.Born) {
+	f.roster.RLock()
+	defer f.roster.RUnlock()
 	for _, b := range batch {
 		w, ok := f.units[b.Unit]
 		if !ok {
@@ -329,6 +391,8 @@ func (f *Fleet) observeDuration(world, template, outcome string, took time.Durat
 // A class outside gather.Classes is counted as other, so the label stays the
 // closed list whatever the caller held.
 func (f *Fleet) Gathered(unit string, byClass map[string]int) {
+	f.roster.RLock()
+	defer f.roster.RUnlock()
 	w, ok := f.units[unit]
 	if !ok {
 		return
@@ -349,6 +413,8 @@ func (f *Fleet) Gathered(unit string, byClass map[string]int) {
 // dimension must be one of the closed non-overworld names, so the sample's
 // own words cannot add a series.
 func (f *Fleet) PositionDropped(store string, p telemetry.Position) {
+	f.roster.RLock()
+	defer f.roster.RUnlock()
 	w, ok := f.units[p.ID]
 	if !ok || (store != StoreHeat && store != StoreReplay) {
 		return
@@ -363,6 +429,8 @@ func (f *Fleet) PositionDropped(store string, p telemetry.Position) {
 // ObservePoll records every unit's state at the end of a poll and credits the
 // time since the previous poll to the state each unit is in now.
 func (f *Fleet) ObservePoll(now time.Time, states []telemetry.UnitState) {
+	f.roster.RLock()
+	defer f.roster.RUnlock()
 	f.mu.Lock()
 	var dt time.Duration
 	if !f.last.IsZero() {

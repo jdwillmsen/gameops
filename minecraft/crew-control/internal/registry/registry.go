@@ -1,0 +1,196 @@
+// Package registry holds the declared worlds and units, and re-reads the
+// declaration while the service runs.
+package registry
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/logging"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/roster"
+)
+
+const (
+	// ReloadEvery is how often the file is read again. A mounted ConfigMap
+	// changes by swapping a symlink, which reading the path follows.
+	ReloadEvery = 5 * time.Second
+	maxFileLen  = 256 << 10
+	// implicitWorldName is the display name of the world CREW_UNITS implies.
+	implicitWorldName = "Crew lab"
+)
+
+// Registry is the current declaration. It is a roster.View, so every reader
+// sees a reload on its next request or tick.
+type Registry struct {
+	path string
+	log  *logging.Logger
+	snap atomic.Pointer[Snapshot]
+
+	// mu serialises reloads and guards everything below.
+	mu       sync.Mutex
+	onChange []func(*Snapshot)
+	// bad is the fault last reported, so a file left broken is logged once.
+	bad   string
+	valid atomic.Bool
+}
+
+// Open reads the registry file at path. With no path, or a file that is
+// refused at start, the CREW_UNITS value stands in, so that a bad declaration
+// cannot take the console down while the older setting is still rendered.
+func Open(path, units string, log *logging.Logger) (*Registry, error) {
+	r := &Registry{path: path, log: log}
+	r.valid.Store(true)
+	var fileErr error
+	if path != "" {
+		snap, err := read(path)
+		if err == nil {
+			r.adopt(snap)
+			return r, nil
+		}
+		fileErr = err
+	}
+	if path != "" && units == "" {
+		return nil, fileErr
+	}
+	snap, err := fromUnits(units)
+	if err != nil {
+		return nil, errors.Join(fileErr, err)
+	}
+	if fileErr != nil {
+		r.refuse(fileErr, "CREW_UNITS is in use")
+	}
+	r.adopt(snap)
+	return r, nil
+}
+
+// fromUnits is the declaration CREW_UNITS implies: the worlds its units name,
+// which is the one lab unless it says otherwise.
+func fromUnits(units string) (*Snapshot, error) {
+	rs, err := roster.Parse(units)
+	if err != nil {
+		return nil, err
+	}
+	snap := &Snapshot{Roster: rs, Rev: rev([]byte(units))}
+	for _, id := range rs.Worlds() {
+		if id == kindFWB {
+			return nil, errors.New("a world named fwb is not allowed")
+		}
+		name := id
+		if id == roster.DefaultWorld {
+			name = implicitWorldName
+		}
+		snap.Worlds = append(snap.Worlds, World{ID: id, Name: name, Kind: KindLab, Visibility: VisibilityPublic})
+	}
+	return snap, nil
+}
+
+func read(path string) (*Snapshot, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("registry cannot be read: %w", err)
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, maxFileLen+1))
+	if err != nil {
+		return nil, fmt.Errorf("registry cannot be read: %w", err)
+	}
+	if len(raw) > maxFileLen {
+		return nil, fmt.Errorf("registry is over %d bytes", maxFileLen)
+	}
+	return Parse(raw)
+}
+
+func rev(raw []byte) string {
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:6])
+}
+
+// Snapshot is the declaration in force.
+func (r *Registry) Snapshot() *Snapshot { return r.snap.Load() }
+
+// Valid reports whether the last read of the file was accepted.
+func (r *Registry) Valid() bool { return r.valid.Load() }
+
+// OnChange calls fn after each declaration that replaces another.
+func (r *Registry) OnChange(fn func(*Snapshot)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.onChange = append(r.onChange, fn)
+}
+
+// Reload reads the file again and adopts it if it changed and is whole.
+func (r *Registry) Reload() {
+	if r.path == "" {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	snap, err := read(r.path)
+	if err != nil {
+		r.refuse(err, "the last good declaration stays in force")
+		return
+	}
+	r.bad = ""
+	r.valid.Store(true)
+	if snap.Rev == r.snap.Load().Rev {
+		return
+	}
+	r.adopt(snap)
+	for _, fn := range r.onChange {
+		fn(snap)
+	}
+}
+
+func (r *Registry) refuse(err error, effect string) {
+	r.valid.Store(false)
+	if msg := err.Error(); msg != r.bad {
+		r.bad = msg
+		r.log.Error("registry_invalid", logging.Fields{"error": msg, "effect": effect})
+	}
+}
+
+func (r *Registry) adopt(snap *Snapshot) {
+	r.snap.Store(snap)
+	r.log.Info("registry_loaded", logging.Fields{"rev": snap.Rev, "worlds": len(snap.Worlds), "units": len(snap.Roster.Units())})
+	for _, w := range snap.Worlds {
+		if w.Visibility == VisibilityOperators || len(w.Operators) > 0 {
+			// Said aloud because the declaration reads as a restriction.
+			r.log.Warn("registry_access_not_enforced", logging.Fields{"world": w.ID,
+				"effect": "visibility hides the world from /v1/worlds only; operators is not checked"})
+		}
+	}
+}
+
+// Run reloads until ctx ends. With no file there is nothing to reload.
+func (r *Registry) Run(ctx context.Context, every time.Duration) {
+	if r.path == "" {
+		return
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			r.Reload()
+		}
+	}
+}
+
+func (r *Registry) Units() []roster.Unit              { return r.Snapshot().Roster.Units() }
+func (r *Registry) Has(id string) bool                { return r.Snapshot().Roster.Has(id) }
+func (r *Registry) Get(id string) (roster.Unit, bool) { return r.Snapshot().Roster.Get(id) }
+func (r *Registry) NameOf(id string) (string, bool)   { return r.Snapshot().Roster.NameOf(id) }
+func (r *Registry) Resolve(key string) (roster.Unit, bool) {
+	return r.Snapshot().Roster.Resolve(key)
+}
+func (r *Registry) Worlds() []string { return r.Snapshot().Roster.Worlds() }

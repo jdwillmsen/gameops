@@ -44,6 +44,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/promquery"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/proxy"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/prune"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/registry"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/replay"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/roster"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/telemetry"
@@ -75,7 +76,7 @@ const (
 func main() {
 	log := logging.New(os.Getenv("LOG_LEVEL"))
 
-	units, err := roster.Parse(os.Getenv("CREW_UNITS"))
+	units, err := registry.Open(os.Getenv("CREW_REGISTRY_FILE"), os.Getenv("CREW_UNITS"), log)
 	if err != nil {
 		log.Error("config_invalid", logging.Fields{"error": err.Error()})
 		os.Exit(1)
@@ -120,6 +121,12 @@ func main() {
 		log.Error("config_invalid", logging.Fields{"error": err.Error()})
 		os.Exit(1)
 	}
+	// The ledger's ids are not yet told apart by world, so only a single
+	// world's places can seed it, and only once: seeding removes what it
+	// does not list, which a later edit of the file must not do unasked.
+	if ws := units.Snapshot().Worlds; places == nil && len(ws) == 1 {
+		places = ws[0].Places
+	}
 	saves, err := saveSource(log)
 	if err != nil {
 		log.Error("config_invalid", logging.Fields{"error": err.Error()})
@@ -146,6 +153,8 @@ func main() {
 	fleet := metrics.New(ids, metrics.ForRoster(units))
 	fleet.WatchEventStore(eventFallback)
 	fleet.WatchPrune()
+	fleet.WatchRegistry(units.Valid)
+	units.OnChange(func(s *registry.Snapshot) { fleet.SetRoster(s.Roster.Units()) })
 	alertCfg, err := alerts.ParseConfig(os.Getenv("CREW_ALERTS"))
 	if err != nil {
 		log.Error("config_invalid", logging.Fields{"error": err.Error()})
@@ -160,6 +169,10 @@ func main() {
 		fleet.ObservePoll(now, states)
 		snap := poller.Snapshot()
 		alertEngine.Poll(now, snap, states)
+		ids := make([]string, len(states))
+		for i, s := range states {
+			ids[i] = s.ID
+		}
 		for _, id := range ids {
 			lv, _ := poller.Live(id)
 			if ev, ok := inventory.Observe(now, id, lv.Online, lv.Inventory); ok {
@@ -200,6 +213,10 @@ func main() {
 		Handler: newHandler(units, poller, saves, operators.Operator, log, operators.Mount, func(mux *http.ServeMux) {
 			api := work.Routes(mux, store, units, workToken, poller.PublishWork)
 			api.MountOperator(mux, operators)
+			units.MountWorlds(mux, func(r *http.Request) bool {
+				_, ok := operators.Operator(r)
+				return ok
+			}, func() map[string]bool { return onlineUnits(poller) })
 			api.OnSeen = observeSeen(&world, log)
 			api.Role = unitRole(poller)
 			// Wired as a no-op: the builds jobs that compare an observation
@@ -253,6 +270,8 @@ func main() {
 	positionRecorder.OnDrop = func(p telemetry.Position) { fleet.PositionDropped(metrics.StoreReplay, p) }
 	go positionRecorder.Run(ctx, poller, replay.DefaultEvery)
 
+	go units.Run(ctx, registry.ReloadEvery)
+
 	pollDone := make(chan struct{})
 	go func() { poller.Run(ctx); close(pollDone) }()
 
@@ -260,13 +279,7 @@ func main() {
 	go func() {
 		r := insight.NewRunner(eventLog, insights)
 		r.Worlds = func() map[string]string { return worldsOf(units) }
-		r.Online = func() map[string]bool {
-			out := map[string]bool{}
-			for _, s := range poller.Snapshot() {
-				out[s.ID] = s.Online
-			}
-			return out
-		}
+		r.Online = func() map[string]bool { return onlineUnits(poller) }
 		r.Run(ctx)
 		close(insightDone)
 	}()
@@ -337,9 +350,17 @@ func recordGathering(now time.Time, ids []string, tracker *gather.Tracker, fleet
 	}
 }
 
+func onlineUnits(p *telemetry.Poller) map[string]bool {
+	out := map[string]bool{}
+	for _, s := range p.Snapshot() {
+		out[s.ID] = s.Online
+	}
+	return out
+}
+
 // worldsOf maps each rostered unit to its world, for the rules that compare
 // worlds.
-func worldsOf(r roster.Roster) map[string]string {
+func worldsOf(r roster.View) map[string]string {
 	out := map[string]string{}
 	for _, u := range r.Units() {
 		out[u.ID] = u.World
@@ -699,7 +720,7 @@ func observeSeen(world *atomic.Pointer[ledger.Ledger], log *logging.Logger) func
 
 // who reports whether a request carries a valid operator session; it decides
 // once per stream whether work events are sent.
-func newHandler(units roster.Roster, poller *telemetry.Poller, saves detail.Source, who func(*http.Request) (auth.Operator, bool), log *logging.Logger, mounts ...func(*http.ServeMux)) http.Handler {
+func newHandler(units roster.View, poller *telemetry.Poller, saves detail.Source, who func(*http.Request) (auth.Operator, bool), log *logging.Logger, mounts ...func(*http.ServeMux)) http.Handler {
 	mux := http.NewServeMux()
 	for _, m := range mounts {
 		m(mux)
