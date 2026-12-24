@@ -87,6 +87,23 @@ func TestFellTakesAFullTreeIncludingLogsAboveReach(t *testing.T) {
 	onGround(t, r)
 }
 
+func TestFellPlacesEveryPillarBlockOnItsFirstJump(t *testing.T) {
+	w := oak(8)
+	r := fellRig(t, w, 3)
+	f := newFell(w, r, 8).(*Fell)
+	wasted := 0
+	r.onTick = func() { wasted = max(wasted, f.tries) }
+	if st, err := r.run(f, 4000); st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if r.placed < 2 {
+		t.Fatalf("placed %d blocks; want a pillar with more than one", r.placed)
+	}
+	if wasted > 0 {
+		t.Errorf("%d placement tries failed: a jump asked for on the landing tick is dropped", wasted)
+	}
+}
+
 func TestFellUsesOneBlockForAOneBlockPillar(t *testing.T) {
 	w := oak(7)
 	r := fellRig(t, w, 1)
