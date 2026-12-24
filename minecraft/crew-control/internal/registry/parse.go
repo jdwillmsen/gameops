@@ -62,6 +62,9 @@ type Snapshot struct {
 	Worlds []World
 	// Rev identifies the declaration's content.
 	Rev string
+	// Complete says every unit is listed, stopped ones included, which is
+	// true of a registry file and not of CREW_UNITS.
+	Complete bool
 }
 
 // World returns the declared world with this id.
@@ -124,7 +127,7 @@ func Parse(raw []byte) (*Snapshot, error) {
 		return nil, fmt.Errorf("registry needs 1 to %d worlds, has %d", maxWorlds, len(in.Worlds))
 	}
 
-	snap := &Snapshot{Rev: rev(raw)}
+	snap := &Snapshot{Rev: rev(raw), Complete: true}
 	for _, fw := range in.Worlds {
 		w, err := parseWorld(fw)
 		if err != nil {
@@ -136,6 +139,11 @@ func Parse(raw []byte) (*Snapshot, error) {
 		snap.Worlds = append(snap.Worlds, w)
 	}
 
+	// An empty list reads far more like a broken render than like every
+	// unit retiring at once.
+	if len(in.Units) == 0 {
+		return nil, errors.New("registry declares no units")
+	}
 	units := make([]roster.Unit, 0, len(in.Units))
 	names := map[string]string{}
 	for _, fu := range in.Units {
@@ -145,6 +153,10 @@ func Parse(raw []byte) (*Snapshot, error) {
 		u, err := roster.NewUnit(fu.ID, fu.Name, fu.URL, fu.Player, fu.World)
 		if err != nil {
 			return nil, err
+		}
+		// The address is what is actually driven.
+		if marksFWB(u.URL.Host) {
+			return nil, fmt.Errorf("unit %s: a url on the fwb world is not allowed", u.ID)
 		}
 		// Player names match without regard to case on the server.
 		key := strings.ToLower(u.Name)
@@ -171,6 +183,12 @@ func Parse(raw []byte) (*Snapshot, error) {
 	return snap, nil
 }
 
+// marksFWB reports a field that names the live world, whatever kind the entry
+// claims to be.
+func marksFWB(fields ...string) bool {
+	return slices.ContainsFunc(fields, func(f string) bool { return strings.Contains(strings.ToLower(f), kindFWB) })
+}
+
 func parseWorld(fw fileWorld) (World, error) {
 	fail := func(format string, args ...any) (World, error) {
 		return World{}, fmt.Errorf("world %q: "+format, append([]any{fw.ID}, args...)...)
@@ -180,6 +198,9 @@ func parseWorld(fw fileWorld) (World, error) {
 	}
 	if n := utf8.RuneCountInString(fw.Name); n == 0 || n > maxWorldNameLen {
 		return fail("name must be 1 to %d characters", maxWorldNameLen)
+	}
+	if marksFWB(fw.ID, fw.Name, fw.Level, fw.Server.Host, fw.WorldDB) {
+		return fail("anything marking the fwb world is not allowed")
 	}
 	switch fw.Kind {
 	case KindLab:

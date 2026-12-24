@@ -51,6 +51,14 @@ func TestParseRefusesTheWholeFile(t *testing.T) {
 		"not yaml":             "worlds: [",
 		"two documents":        good + "\n---\n" + good,
 		"no worlds":            "units: []",
+		"no units":             good[:strings.Index(good, "units:")] + "units: []",
+		"units key missing":    good[:strings.Index(good, "units:")],
+		"fwb id":               strings.ReplaceAll(good, "crew-lab", "fwb"),
+		"fwb in id":            strings.ReplaceAll(good, "crew-lab", "my-fwb"),
+		"fwb name":             swap("name: Crew lab", "name: FWB"),
+		"fwb level":            swap("level: crew-lab", "level: Fwb"),
+		"fwb server":           swap("bedrock.internal", "minecraft-fwb.internal"),
+		"fwb unit url":         swap("http://crew-01:8080", "http://crew.minecraft-fwb.svc:8080"),
 		"unknown key":          swap("retire: true", "retier: true"),
 		"duplicate id":         swap("id: crew-02", "id: crew-01"),
 		"duplicate name":       swap("name: Basalt", "name: agate"),
@@ -132,6 +140,13 @@ func TestOpenFallsBackToUnits(t *testing.T) {
 	}
 	if _, err := Open(filepath.Join(t.TempDir(), "absent.yaml"), "", log); err == nil {
 		t.Error("no file and no units should not start")
+	}
+}
+
+func TestUnitsValueRefusesFWB(t *testing.T) {
+	raw := `[{"id":"crew-09","name":"Iron","url":"http://crew-09:8080","world":"fwb"}]`
+	if _, err := Open("", raw, logging.New("error")); err == nil {
+		t.Error("CREW_UNITS put a unit on fwb")
 	}
 }
 

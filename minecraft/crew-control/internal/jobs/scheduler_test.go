@@ -978,3 +978,26 @@ func openingWork(t *testing.T, url string) string {
 	t.Fatal("stream ended without a work event")
 	return ""
 }
+
+func TestWorkOnARemovedUnitMovesOn(t *testing.T) {
+	for name, state := range map[string]string{"queued": "", "running": work.Running} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, "crew-01", "crew-02")
+			j := r.job(step("a"))
+			r.tick()
+			old := r.item(r.get(j.ID), "a")
+			if state != "" {
+				r.run(old, state, "")
+			}
+			r.offline[old.Unit] = true
+			r.s.cfg.Declared = func(id string) bool { return id != old.Unit }
+			r.tick()
+			if it, _ := r.work.Get(ctx, old.ID); it.State != work.Failed || it.Reason != ReasonUnitRemoved {
+				t.Fatalf("old item = %s %q", it.State, it.Reason)
+			}
+			if got := r.item(r.get(j.ID), "a"); got.ID == old.ID || got.Unit == old.Unit {
+				t.Fatalf("step stayed on %s", got.Unit)
+			}
+		})
+	}
+}
