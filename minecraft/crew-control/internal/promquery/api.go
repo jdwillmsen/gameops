@@ -168,8 +168,8 @@ func (a *API) query(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	step, ok := span(r, "step", max(minStep, (rng/maxPoints).Truncate(time.Minute)+time.Minute))
-	if !ok || step < minStep || rng/step > maxPoints {
-		fail(w, http.StatusBadRequest, "step must be at least 1m and give at most 500 points")
+	if !ok || step < minStep || step > rng || rng/step > maxPoints {
+		fail(w, http.StatusBadRequest, "step must be at least 1m, at most the range and give at most 500 points")
 		return
 	}
 	if a.base == "" {
