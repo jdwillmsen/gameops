@@ -3,8 +3,11 @@ package server
 import (
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -101,7 +104,7 @@ func (s *Server) handlePasskeyFinish(w http.ResponseWriter, r *http.Request) {
 		// A fault of the map's own, such as a store that could not be
 		// written: nobody is let in on it, and it is not the caller's
 		// refusal to count.
-		s.log().Error("map passkey login failed", "error_class", "fault")
+		s.log().Error("map passkey login failed", "error_class", "fault", "cause", faultCause(err))
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "fault"})
 		return
 	}
@@ -110,6 +113,21 @@ func (s *Server) handlePasskeyFinish(w http.ResponseWriter, r *http.Request) {
 	passkeyLogins.Add(1)
 	s.log().Info("map login issued", "xuid", k.XUID, "method", auth.MethodPasskey, "credential", auth.LogName(k.ID))
 	writeJSON(w, http.StatusOK, map[string]string{"state": "ok", "gamertag": k.Gamertag})
+}
+
+// faultCause says what failed without the error's text, which names files
+// and could one day carry what was being stored: the operation and the
+// system's reason, or else only the error's type.
+func faultCause(err error) string {
+	var path *fs.PathError
+	var link *os.LinkError
+	switch {
+	case errors.As(err, &path):
+		return path.Op + ": " + path.Err.Error()
+	case errors.As(err, &link):
+		return link.Op + ": " + link.Err.Error()
+	}
+	return fmt.Sprintf("%T", err)
 }
 
 func (s *Server) handleRegisterOptions(w http.ResponseWriter, r *http.Request) {

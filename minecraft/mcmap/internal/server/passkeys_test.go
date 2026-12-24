@@ -11,12 +11,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -287,8 +289,8 @@ func TestPasskeyLogin_AFailedStoreWriteIssuesNoSession(t *testing.T) {
 	var log bytes.Buffer
 	s.Log = slog.New(slog.NewJSONHandler(&log, nil))
 	rec := passkeyLogin(t, s, d)
-	if line := log.String(); !strings.Contains(line, `"error_class":"fault"`) || strings.Contains(line, dir) {
-		t.Errorf("the fault logged %q, want its class and not the raw error", line)
+	if line := log.String(); !strings.Contains(line, `"error_class":"fault"`) || !strings.Contains(line, `"cause":"open: permission denied"`) || strings.Contains(line, dir) {
+		t.Errorf("the fault logged %q, want its class and cause, and no path", line)
 	}
 	if rec.Code != http.StatusInternalServerError || cookie(rec, "__Host-mcmap_session") != nil {
 		t.Errorf("a login whose count could not be stored = %d, session cookie %v", rec.Code, cookie(rec, "__Host-mcmap_session"))
@@ -508,5 +510,20 @@ func TestPasskeys_ASecondStartReplacesTheChallengeUntilFinish(t *testing.T) {
 	}
 	if rec := do(h, "POST", "/auth/passkey/register/options", `{"label":"Spare"}`, []*http.Cookie{as}); rec.Code != http.StatusConflict {
 		t.Errorf("a start once a passkey is pending = %d, want 409", rec.Code)
+	}
+}
+
+func TestFaultCause_NamesNoPathAndNoErrorText(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want string
+	}{
+		{&fs.PathError{Op: "open", Path: "/secret/.tmp-1", Err: syscall.ENOSPC}, "open: no space left on device"},
+		{fmt.Errorf("store: %w", &os.LinkError{Op: "rename", Old: "/secret/a", New: "/secret/b", Err: syscall.EROFS}), "rename: read-only file system"},
+		{errors.New("credential abc123"), "*errors.errorString"},
+	} {
+		if got := faultCause(c.err); got != c.want {
+			t.Errorf("faultCause(%v) = %q, want %q", c.err, got, c.want)
+		}
 	}
 }
