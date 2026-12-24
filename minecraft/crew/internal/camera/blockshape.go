@@ -52,9 +52,16 @@ func renderName(name string, props map[string]any) string {
 			s += strconv.Itoa(stateInt(props, "brewing_stand_slot_"+slot+"_bit"))
 		}
 		return s
-	case base == "wheat", base == "carrots", base == "potatoes", base == "beetroot":
+	case base == "wheat", base == "carrots", base == "potatoes", base == "beetroot",
+		base == "torchflower_crop", base == "sweet_berry_bush":
 		return name + "@" + strconv.Itoa(stateInt(props, "growth"))
-	case base == "nether_wart":
+	case base == "melon_stem", base == "pumpkin_stem":
+		return fmt.Sprintf("%s@%d,%d", name, stateInt(props, "growth"), stateInt(props, "facing_direction"))
+	case base == "pitcher_crop":
+		return fmt.Sprintf("%s@%d,%d", name, stateInt(props, "growth"), stateInt(props, "upper_block_bit"))
+	case base == "cocoa":
+		return fmt.Sprintf("%s@%d,%d", name, stateInt(props, "age"), stateInt(props, "direction"))
+	case base == "nether_wart", base == "chorus_flower":
 		return name + "@" + strconv.Itoa(stateInt(props, "age"))
 	case strings.HasSuffix(base, "hanging_sign"):
 		return fmt.Sprintf("%s@%d,%d,%d,%d", name, stateInt(props, "hanging"), stateInt(props, "attached_bit"),

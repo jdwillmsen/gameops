@@ -667,6 +667,97 @@ test('the root crops spread four pictures over eight growth values', async () =>
   for (let g = 0; g < 8; g++) seen.push((await cropMesh(`carrots@${g}`, [0, 1, 2, 3])).u[2] - 10);
   assert.deepEqual(seen, [0, 0, 1, 1, 2, 2, 2, 3]);
 });
+// The quads of a growing plant, every face and stage on a tile of its own:
+// stages from layer 10, the faces up, down, north, side from 1.
+async function plantMesh(name, stages = 2) {
+  const base = name.split('@')[0];
+  const face = n => ({ uv: [n, 9, 0, 0] });
+  const blk = { ...railBlock, up: face(1), down: face(2), north: face(3), side: face(4), east: face(5),
+    stages: Array.from({ length: stages }, (_, n) => face(10 + n)) };
+  const tiles = Object.fromEntries([1, 2, 3, 4, 5, ...Array.from({ length: stages }, (_, n) => 10 + n)].map(n => [n + ',9,0,0', n]));
+  const w = worker([name], { [base]: { model: 'cube', nonCube: true } }, { blocks: { ['minecraft:' + base]: blk }, tiles });
+  w.set('0,0,0', (c, put) => put(5, 5, 5, 1));
+  const meshes = (await w.meshes()).get('0,0,0') || [];
+  const out = [];
+  for (const p of meshes) for (let q = 0; q < p.p.length / 3; q += 4) {
+    const at = [0, 1, 2, 3].map(k => [0, 1, 2].map(a => p.p[3 * (q + k) + a] - 5));
+    const uv = [0, 1, 2, 3].map(k => [p.u[3 * (q + k)] * 16, p.u[3 * (q + k) + 1] * 16]);
+    out.push({ at, uv, layer: p.u[3 * q + 2], col: [...p.c.slice(3 * q, 3 * q + 3)] });
+  }
+  return out;
+}
+const layers = list => [...new Set(list.map(q => q.layer))].sort((a, b) => a - b);
+const pixels = (list, axis) => { const v = points(list).map(p => p[axis]); return [Math.min(...v), Math.max(...v)].map(n => Math.round(n * 16)); };
+
+test('a stem grows taller and turns from green to yellow', async () => {
+  for (const kind of ['melon_stem', 'pumpkin_stem']) {
+    let last;
+    for (let g = 0; g < 8; g++) {
+      const q = await plantMesh(`${kind}@${g},0`);
+      assert.deepEqual(layers(q), [10], 'the standing picture');
+      assert.deepEqual(pixels(q, 1), [-1, 2 * g + 1], `${kind} ${g}`);
+      // As much of the picture as it is tall, from the top.
+      assert.equal(Math.round(Math.max(...q[0].uv.map(v => v[1])) - Math.min(...q[0].uv.map(v => v[1]))), 2 * g + 2);
+      const redness = q[0].col[0] / q[0].col[1];
+      assert.ok(g === 0 || redness > last, `${kind} ${g} ${q[0].col}`);
+      last = redness;
+    }
+  }
+});
+
+test('a stem with a fruit reaches to the side the fruit is on', async () => {
+  for (const [facing, axis, end] of [[2, 2, 0], [3, 2, 1], [4, 0, 0], [5, 0, 1]]) {
+    const q = await plantMesh(`melon_stem@7,${facing}`);
+    assert.deepEqual(layers(q), [10, 11], 'the stalk and the bent picture');
+    const arm = q.filter(f => f.layer === 11);
+    // The bent picture's left edge is the end that meets the fruit.
+    const tips = arm.flatMap(f => f.at.filter((_, i) => f.uv[i][0] < 1));
+    assert.ok(tips.every(v => Math.abs(v[axis] - end) < 1e-4), `${facing}: ${JSON.stringify(tips)}`);
+    assert.deepEqual(pixels(q.filter(f => f.layer === 10), 1), [-1, 7]);
+  }
+});
+
+test('a torchflower crop opens its second picture halfway', async () => {
+  for (let g = 0; g < 8; g++) assert.deepEqual(layers(await plantMesh(`torchflower_crop@${g}`)), [g < 4 ? 10 : 11], `${g}`);
+});
+
+test('a sweet berry bush shows the picture for its age', async () => {
+  for (const [g, layer] of [[0, 2], [1, 1], [2, 3], [3, 5], [7, 5]]) {
+    assert.deepEqual(layers(await plantMesh(`sweet_berry_bush@${g}`)), [layer], `${g}`);
+  }
+});
+
+test('a pitcher plant sprouts from its pod and then grows into the cell above', async () => {
+  // Four lower pictures then two upper ones.
+  const pod = [1, 2, 3];
+  assert.deepEqual(layers(await plantMesh('pitcher_crop@0,0', 6)), pod);
+  for (let g = 1; g <= 4; g++) assert.deepEqual(layers(await plantMesh(`pitcher_crop@${g},0`, 6)), [...pod, 9 + g], `${g}`);
+  assert.equal((await plantMesh('pitcher_crop@2,1', 6)).length, 0);
+  for (const g of [3, 4]) assert.deepEqual(layers(await plantMesh(`pitcher_crop@${g},1`, 6)), [11 + g], `upper ${g}`);
+});
+
+test('a cocoa pod swells with age and hangs on the log it faces', async () => {
+  const wide = [];
+  for (let age = 0; age < 3; age++) {
+    const q = await plantMesh(`cocoa@${age},0`, 3);
+    assert.deepEqual(layers(q), [10 + age]);
+    wide.push(pixels(q, 0)[1] - pixels(q, 0)[0]);
+  }
+  assert.deepEqual(wide, [4, 6, 8]);
+  for (const [dir, axis, end] of [[0, 2, 16], [1, 0, 0], [2, 2, 0], [3, 0, 16]]) {
+    const span = pixels(await plantMesh(`cocoa@1,${dir}`, 3), axis);
+    assert.ok(span.includes(end) && !span.includes(16 - end), `${dir}: ${span}`);
+  }
+});
+
+test('a chorus flower is a whole block that changes once spent', async () => {
+  for (const [age, layer] of [[0, 10], [4, 10], [5, 11]]) {
+    const q = await plantMesh(`chorus_flower@${age}`);
+    assert.deepEqual(layers(q), [layer], `${age}`);
+    assert.deepEqual([pixels(q, 0), pixels(q, 1), pixels(q, 2)], [[0, 16], [0, 16], [0, 16]]);
+  }
+});
+
 test('a lily pad lies flat on the water, tinted green', async () => {
   const w = worker(['waterlily'], { waterlily: { model: 'cross', nonCube: true } });
   w.set('0,0,0', (c, put) => put(5, 5, 5, 1));

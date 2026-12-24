@@ -129,8 +129,13 @@ func BuildWithOptions(packDir string, opts Options) (*Atlas, error) {
 		if r.material == "" {
 			r.material = "default"
 		}
-		if growthCrops[name] {
-			r.stages = b.stages(primary["up"])
+		for _, f := range stageFaces[name] {
+			s := b.stages(primary[f])
+			if s == nil {
+				r.stages = nil
+				break
+			}
+			r.stages = append(r.stages, s...)
 		}
 		mapped = append(mapped, r)
 	}

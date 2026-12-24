@@ -61,7 +61,7 @@ type Block struct {
 	East  Face   `json:"east"`
 	West  Face   `json:"west"`
 	Tint  string `json:"tint"`
-	// Stages are a crop's pictures from sown to ripe.
+	// Stages are a plant's pictures from young to grown, in the pack's order.
 	Stages []Face `json:"stages,omitempty"`
 	Model  string `json:"model"`
 	// Material is the class used to group colour fallbacks.
@@ -81,8 +81,9 @@ const (
 const tableVersion = 2
 
 // tableRevision counts additions an older table can be served without: it is
-// rebuilt, and kept to fall back on if that fails. 1 added crop growth stages.
-const tableRevision = 1
+// rebuilt, and kept to fall back on if that fails. 1 added crop growth stages,
+// 2 those of stems, torchflower, pitcher plant, cocoa and chorus flower.
+const tableRevision = 2
 
 // Table is the serialisable lookup the camera loads alongside the atlas PNG.
 type Table struct {
