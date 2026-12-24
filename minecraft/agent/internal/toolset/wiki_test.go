@@ -58,7 +58,7 @@ func TestWikiLookupPassesTopicAndAspect(t *testing.T) {
 
 func TestWikiLookupFailuresReachTheModelAsFixedText(t *testing.T) {
 	for err, want := range map[error]string{
-		wiki.ErrNotFound: `no minecraft.wiki page found for "herobrine"`,
+		wiki.ErrNotFound: `no minecraft.wiki page found for "herobrine". If the player used that name, tell them you don't know of it; do not answer about something else.`,
 		fmt.Errorf("%w: dial 10.0.0.1", wiki.ErrUnavailable): "minecraft.wiki is unavailable right now",
 		wiki.ErrLimited: "minecraft.wiki is unavailable right now",
 	} {
