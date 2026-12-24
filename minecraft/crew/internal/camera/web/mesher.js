@@ -286,6 +286,64 @@ function crop(base, state, blk) {
     [[0, lo, a], [1, lo, a], [1, hi, a], [0, hi, a]],
   ]).map(p => ({ face, p, st: WHOLE_ST, both: true }));
 }
+// The other growing plants. Stems and pitcher plants stand on farmland like the
+// crops above, so they are sunk the same sixteenth.
+const PLANT = /^(melon_stem|pumpkin_stem|torchflower_crop|pitcher_crop|sweet_berry_bush|cocoa|chorus_flower)$/;
+// Two planes on the cell's diagonals, showing the top h sixteenths of the picture.
+function crossed(face, h = 16, lo = -1 / 16, col) {
+  const st = [[0, 1 - h / 16], [1, 1 - h / 16], [1, 1], [0, 1]], y = lo + h / 16;
+  return [[0, 0, 1, 1], [1, 0, 0, 1]].map(([x0, z0, x1, z1]) =>
+    ({ face, col, st, both: true, p: [[x0, lo, z0], [x1, lo, z1], [x1, y, z1], [x0, y, z0]] }));
+}
+// The pack's stem is grey; the game colours it from green to yellow as it ages.
+const stemColor = age => [age * 32, 255 - age * 8, age * 4].map(v => lin(v / 255));
+// By facing_direction, the quarter turns from west to the side the fruit is on.
+const FRUIT_TURNS = { 2: 1, 3: 3, 4: 0, 5: 2 };
+// A stem grows two sixteenths a stage. With a fruit beside it, it stands half
+// height and a second picture reaches across to the fruit.
+function stem(state, blk) {
+  const [growth, facing] = String(state || '0,0').split(',').map(Number);
+  const [standing, bent] = blk.stages || [blk.side, blk.side];
+  const turns = FRUIT_TURNS[facing];
+  if (turns === undefined) return crossed(standing, 2 * (growth + 1), -1 / 16, stemColor(growth));
+  const col = stemColor(7);
+  const arm = { face: bent, col, st: WHOLE_ST, both: true, p: [[0, -1 / 16, .5], [1, -1 / 16, .5], [1, 15 / 16, .5], [0, 15 / 16, .5]] };
+  return [...crossed(standing, 8, -1 / 16, col), ...yawed([arm], turns)];
+}
+// The pod is a box from the ground; leaves grow out of it, and from the fourth
+// stage up into the block above.
+function pitcher(state, blk) {
+  const [growth, upper] = String(state || '0,0').split(',').map(Number);
+  const stages = blk.stages || [];
+  if (upper) return growth >= 3 && stages[growth + 1] ? crossed(stages[growth + 1]) : [];
+  const rim = [3, 3, 13, 13];
+  const box = [3, -1, 3, 13, 5, 13];
+  const pod = [...part(blk.north, box, [3, 10, 13, 16]), ...part(blk.up, box, null, rim), ...part(blk.down, box, null, null, rim)];
+  return growth && stages[growth - 1] ? [...pod, ...crossed(stages[growth - 1])] : pod;
+}
+// A cocoa pod hangs by its stalk on the log its direction names, counted from
+// south. It is modelled on a log to the south.
+function cocoa(state, blk) {
+  const [age, dir] = String(state || '0,0').split(',').map(Number);
+  const face = blk.stages?.[age] || blk.side, w = 4 + 2 * age, h = 5 + 2 * age, rim = Math.min(w, 7);
+  const stalk = { face, st: stOf([12, 0, 16, 4]), both: true, p: [[.5, .75, .75], [.5, .75, 1], [.5, 1, 1], [.5, 1, .75]] };
+  const pod = part(face, [8 - w / 2, 12 - h, 15 - w, 8 + w / 2, 12, 15], [15 - w, 4, 15, 4 + h], [0, 0, rim, rim], [0, 0, rim, rim]);
+  return yawed([...pod, stalk], dir);
+}
+// Which of the berry bush's four pictures, which the pack files one to a face.
+const BERRY_FACES = ['down', 'up', 'north', 'east'];
+function plant(base, state, blk) {
+  if (base === 'cocoa') return cocoa(state, blk);
+  if (base === 'pitcher_crop') return pitcher(state, blk);
+  if (base.endsWith('_stem')) return stem(state, blk);
+  const n = parseInt(state, 10) || 0;
+  if (base === 'sweet_berry_bush') return crossed(blk[BERRY_FACES[Math.min(n, 3)]], 16, 0);
+  // Two pictures over the growth values the server steps through.
+  if (base === 'torchflower_crop') return crossed(blk.stages?.[n < 4 ? 0 : 1] || blk.side);
+  // A chorus flower only changes once it is spent, at five.
+  return part(blk.stages?.[n >= 5 ? 1 : 0] || blk.side, [0, 0, 0, 16, 16, 16], [0, 0, 16, 16], [0, 0, 16, 16], [0, 0, 16, 16]);
+}
+
 // A lily pad lies on the water. The pack's picture is grey; the colour is the
 // one the game gives it.
 const LILY = [32, 128, 48];
@@ -426,6 +484,7 @@ function info(id) {
   else if (blk && base !== 'sea_lantern' && (LANTERN.test(base) || CHAIN.test(base) || ROD.test(base))) quads = thinModel(base, boxText, blk);
   else if (blk && FITTING.test(base)) quads = FITTINGS[base](boxText, blk);
   else if (blk && CROP.test(base)) quads = crop(base, boxText, blk);
+  else if (blk && PLANT.test(base)) quads = plant(base, boxText, blk);
   else if (blk && base === 'waterlily') quads = lilyPad(blk);
   else if (blk && SIGN.test(base)) quads = sign(base, boxText, blk);
   else if (blk && BANNER.test(base)) quads = banner(base, boxText, blk, atlas.table.blocks['minecraft:white_wool']?.side);

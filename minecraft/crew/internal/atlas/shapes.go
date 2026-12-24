@@ -88,9 +88,17 @@ var materialDefaults = map[string]string{
 }
 
 // blockAliases maps names the pack still uses to the names the server sends.
-// growthCrops list their growth stages, in order, as one texture key's
-// variations.
-var growthCrops = map[string]bool{"wheat": true, "carrots": true, "potatoes": true, "beetroot": true, "nether_wart": true}
+// stageFaces names, for each block whose picture follows its growth, the faces
+// whose texture keys list those pictures as variations, youngest first. A
+// pitcher plant keeps its lower pictures under one face and its upper ones
+// under another.
+var stageFaces = map[string][]string{
+	"wheat": {"up"}, "carrots": {"up"}, "potatoes": {"up"}, "beetroot": {"up"}, "nether_wart": {"up"},
+	// A stem's two pictures are not ages: standing, then bent to its fruit.
+	"melon_stem": {"up"}, "pumpkin_stem": {"up"},
+	"torchflower_crop": {"up"}, "cocoa": {"up"}, "chorus_flower": {"up"},
+	"pitcher_crop": {"south", "east"},
+}
 
 var blockAliases = map[string]string{
 	"grass":      "grass_block",
