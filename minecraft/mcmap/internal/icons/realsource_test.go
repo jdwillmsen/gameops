@@ -137,7 +137,7 @@ func TestRealSource(t *testing.T) {
 	}
 
 	// What a player carries in a slot every day, and once had no picture.
-	for _, id := range []string{"grass_block", "shield", "short_grass", "tall_grass", "fern", "vine", "oak_leaves", "birch_leaves", "spruce_leaves", "cactus", "scaffolding", "sunflower", "waterlily", "dirt", "cobblestone", "diamond_sword"} {
+	for _, id := range []string{"grass_block", "shield", "short_grass", "tall_grass", "fern", "vine", "oak_leaves", "birch_leaves", "spruce_leaves", "cactus", "scaffolding", "firework_star", "shelf_mushroom", "sunflower", "waterlily", "dirt", "cobblestone", "diamond_sword"} {
 		if _, ok := set.Pictures[itemKey(id)]; !ok {
 			t.Errorf("no picture for the item %s", id)
 		}

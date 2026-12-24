@@ -796,9 +796,9 @@ func (s *Source) wide(ctx context.Context, total *budget) (listing, http.Header,
 			}
 		} else if texture, ok := strings.CutSuffix(e.Path, tgaSuffix); ok && strings.HasPrefix(texture, "textures/entity/") {
 			out.tga[texture] = true
-		} else if ok && strings.HasPrefix(texture, "textures/blocks/") && !strings.HasSuffix(texture, "_mers") {
-			// Blocks drawn from a TGA, a cactus and a leaf among them, are
-			// kept apart from the PNGs by keeping the suffix.
+		} else if ok && (strings.HasPrefix(texture, "textures/blocks/") || strings.HasPrefix(texture, "textures/items/")) && !strings.HasSuffix(texture, "_mers") {
+			// Blocks and items drawn from a TGA, a cactus and a leaf among
+			// them, are kept apart from the PNGs by keeping the suffix.
 			out.textures[texture+tgaSuffix] = true
 		}
 		dir, name := "", e.Path
