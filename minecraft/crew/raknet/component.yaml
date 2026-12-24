@@ -1,0 +1,20 @@
+name: crew-raknet
+kind: service
+language: go
+depends:
+  - internal/presenceapi/
+  - minecraft/agent/pkg/
+  - minecraft/crew/
+  - minecraft/pkg/
+  - minecraft/internal/
+tasks:
+  build: CGO_ENABLED=0 minecraft/crew/raknet/go.sh build -o /dev/null ./minecraft/crew/...
+  test: minecraft/crew/raknet/check-dockerfile.sh && minecraft/crew/raknet/go.sh test -race ./minecraft/crew/...
+  lint: minecraft/crew/raknet/go.sh vet ./minecraft/crew/...
+release:
+  tag: crew-raknet
+  artifacts: [image]
+  image:
+    name: minecraft-crew-raknet
+    description: Minecraft Bedrock worker unit built for Bedrock 1.26.60 servers on the RakNet transport
+    short_description: Minecraft worker unit for Bedrock 1.26.60 RakNet
