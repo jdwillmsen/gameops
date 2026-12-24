@@ -260,6 +260,79 @@ func TestShaftBridgesAVoidMidStairStep(t *testing.T) {
 	}
 }
 
+// A cave wider than one block, open ahead and to the sides: past the first
+// step, no floor has anything beside or below to be placed against.
+func TestShaftBuildsItsStairOutOverACave(t *testing.T) {
+	w := mineWorld()
+	for x := int32(11); x <= 14; x++ {
+		for z := int32(9); z <= 11; z++ {
+			top := int32(1)
+			if x == 11 {
+				top = -2
+			}
+			for y := int32(-7); y <= top; y++ {
+				w[protocol.BlockPos{x, y, z}] = "air"
+			}
+		}
+	}
+	r := shaftRig(t, w)
+	r.give(3, idCobblestone, 16)
+	log := &capture{}
+	st, err := r.run(newShaft(t, w, r, shaftSpec(6, 0, 0), log), 20000)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if got := hazards(log); len(got) != 0 {
+		t.Errorf("hazards = %v, want the whole stair dug", got)
+	}
+	for _, floor := range []protocol.BlockPos{{12, -2, 10}, {13, -3, 10}, {14, -4, 10}} {
+		if w[floor] != "cobblestone" {
+			t.Errorf("floor %v is %q, want it built", floor, w[floor])
+		}
+	}
+	if r.Pose().Feet.Y() < 0.9 {
+		t.Error("unit ended at depth")
+	}
+}
+
+// The same hole opening behind a unit already past it, so it is bridged from
+// below.
+func TestShaftMendsAWideHoleFromBelow(t *testing.T) {
+	w := mineWorld()
+	r := shaftRig(t, w)
+	r.give(3, idCobblestone, 16)
+	s := newShaft(t, w, r, shaftSpec(4, 0, 0), nil)
+	ms := s.(*MineShaft)
+	for i := 0; ms.stepsDone < 4; i++ {
+		if i > 8000 {
+			t.Fatal("never got down four steps")
+		}
+		if st, err := s.Step(context.Background(), r); st != Running {
+			t.Fatalf("status %v, err %v on the way down", st, err)
+		}
+	}
+	for x := int32(11); x <= 13; x++ {
+		for z := int32(9); z <= 11; z++ {
+			top := min(-2, -x+10)
+			if z != 10 {
+				top = 1
+			}
+			for y := int32(-7); y <= top; y++ {
+				if (protocol.BlockPos{x, y, z}) != (protocol.BlockPos{11, -1, 10}) {
+					w[protocol.BlockPos{x, y, z}] = "air"
+				}
+			}
+		}
+	}
+	st, err := r.run(s, 20000)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if r.Pose().Feet.Y() < 0.9 {
+		t.Error("unit ended at depth")
+	}
+}
+
 func TestShaftWithAVoidFloorAndNoBlocksSaysItIsOutOfBlocks(t *testing.T) {
 	w := mineWorld()
 	w[protocol.BlockPos{11, -1, 10}] = "air"

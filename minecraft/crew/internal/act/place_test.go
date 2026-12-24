@@ -158,6 +158,24 @@ func TestPlaceBlockRefusesImpossibleTargets(t *testing.T) {
 	}
 }
 
+// Over open air the only thing to click is the underside of the block above.
+func TestPlaceBlockHangsABlockUnderTheOneAbove(t *testing.T) {
+	target, above := protocol.BlockPos{1, 1, 2}, protocol.BlockPos{1, 2, 2}
+	w := flat()
+	w.floor = 0
+	w.hash = 4321
+	w.names = map[protocol.BlockPos]string{target: "air", above: "stone"}
+	w.extra = map[protocol.BlockPos]bool{above: true}
+	a, s := newPlacer(w, mgl32.Vec3{2.5, 3, 2.5}, 2, cobbleInstance(16, 9))
+	if err := a.PlaceBlock(target, "cobblestone"); err != nil {
+		t.Fatal(err)
+	}
+	u, ok := s.got[len(s.got)-1].(*packet.InventoryTransaction).TransactionData.(*protocol.UseItemTransactionData)
+	if !ok || u.BlockPosition != above || u.BlockFace != bottomFace {
+		t.Fatalf("clicked %+v, want the underside of %v", u, above)
+	}
+}
+
 func TestPlaceBlockWithoutTheItemSendsNothing(t *testing.T) {
 	target := protocol.BlockPos{1, 1, 2}
 	a, s := newPlacer(stoneBelow(target), mgl32.Vec3{1.5, 1, 2.5}, 2, protocol.ItemInstance{})

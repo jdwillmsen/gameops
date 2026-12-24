@@ -888,7 +888,10 @@ forward, every cell is checked before it is opened, and the skill refuses to
 break the block under its own feet. A cell stays closed when a face of it
 touches lava, water, magma or an unloaded block, or when a column
 of gravel or sand over it ends at a liquid (the existing `mine_hazard` events).
-A missing floor is bridged with cobblestone if the unit has some.
+A missing floor is bridged with cobblestone if the unit has some. Over open air, where
+the floor has nothing to be placed against, the unit first hangs a block under the step
+behind (or, from below, stands one under the floor), so a stair is built out across a
+cave two blocks to a step.
 
 ```json
 {"template": "mine_ore", "entrance": {"x": 0, "y": 64, "z": 0}, "facing": "east",

@@ -16,7 +16,10 @@ import (
 )
 
 // topFace is the face index of a block's upper side.
-const topFace = 1
+const (
+	bottomFace = 0
+	topFace    = 1
+)
 
 // placeReach is how far the target's centre may lie from the eye, matching
 // the server's placement reach.
@@ -91,7 +94,7 @@ func (a *Actuator) PlaceOnTop(against protocol.BlockPos, hotbar int, held belief
 
 // PlaceBlock places one of item into the target cell, clicking the block
 // below it on its top face or, when that is not a known solid, the side face
-// nearest the eye. It selects a hotbar slot holding the item, first moving a
+// nearest the eye, or the underside of the block above when nothing else holds. It selects a hotbar slot holding the item, first moving a
 // stack there from the main inventory; while that request travels it reports
 // ErrItemMoving and the caller tries again. A creative unit holding none of
 // the item takes it from the creative inventory first.
@@ -310,6 +313,14 @@ func (a *Actuator) support(target protocol.BlockPos, eye mgl32.Vec3, w BlockWorl
 		}
 		if d := origin(n).Add(s.hit).Sub(eye).Len(); d < best {
 			against, face, hit, hash, ok, best = n, s.face, s.hit, h, true, d
+		}
+	}
+	if !ok {
+		// Last, because it is the only face a unit above cannot see: hanging a
+		// block under one is how a floor gets started out over open air.
+		above := protocol.BlockPos{target.X(), target.Y() + 1, target.Z()}
+		if h, clickable := a.clickable(above, w); clickable {
+			return above, bottomFace, mgl32.Vec3{0.5, 0, 0.5}, h, true
 		}
 	}
 	return against, face, hit, hash, ok
