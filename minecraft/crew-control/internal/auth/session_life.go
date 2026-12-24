@@ -2,11 +2,12 @@ package auth
 
 import (
 	"encoding/json"
-	"log"
 	"net/http"
 	"os"
 	"sync"
 	"time"
+
+	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/logging"
 )
 
 const (
@@ -33,20 +34,27 @@ type revocations struct {
 	mu   sync.Mutex
 	path string
 	now  func() time.Time
+	log  *logging.Logger
 	sids map[string]int64
 }
 
-func loadRevocations(path string, now func() time.Time) *revocations {
-	r := &revocations{path: path, now: now, sids: map[string]int64{}}
+func (r *revocations) warn(event string, err error) {
+	if r.log != nil {
+		r.log.Warn(event, logging.Fields{"error": err.Error()})
+	}
+}
+
+func loadRevocations(path string, now func() time.Time, log *logging.Logger) *revocations {
+	r := &revocations{path: path, now: now, log: log, sids: map[string]int64{}}
 	// A missing or unreadable file starts empty: refusing to start would lock
 	// every operator out over a list that only ever shortens a session.
 	if raw, err := os.ReadFile(path); err == nil {
 		if err := json.Unmarshal(raw, &r.sids); err != nil {
-			log.Printf("auth: signed-out list unreadable, starting empty: %v", err)
+			r.warn("signed_out_unreadable", err)
 			r.sids = map[string]int64{}
 		}
 	} else if !os.IsNotExist(err) {
-		log.Printf("auth: signed-out list unreadable, starting empty: %v", err)
+		r.warn("signed_out_unreadable", err)
 	}
 	return r
 }
@@ -76,7 +84,7 @@ func (r *revocations) add(sid string, exp int64) {
 	r.sids[sid] = exp
 	if raw, err := json.Marshal(r.sids); err == nil {
 		if err := writeAtomic(r.path, raw); err != nil {
-			log.Printf("auth: sign-out not saved, it will not survive a restart: %v", err)
+			r.warn("sign_out_not_saved", err)
 		}
 	}
 }

@@ -128,11 +128,11 @@ func TestMeReportsExpiry(t *testing.T) {
 func TestManySignOutsNeverReviveTheFirst(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	path := filepath.Join(t.TempDir(), "signed-out.json")
-	r := loadRevocations(path, func() time.Time { return now })
+	r := loadRevocations(path, func() time.Time { return now }, nil)
 	for i := range 300 {
 		r.add(fmt.Sprintf("sid-%d", i), now.Add(sessionMax).Unix()+int64(i))
 	}
-	if !r.has("sid-0") || !loadRevocations(path, r.now).has("sid-0") {
+	if !r.has("sid-0") || !loadRevocations(path, r.now, nil).has("sid-0") {
 		t.Fatal("the first sign-out was forgotten")
 	}
 	// Past their lifetime they are dropped at the next sign-out.
