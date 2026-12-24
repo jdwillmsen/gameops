@@ -115,6 +115,10 @@ const (
 // Life is driven by the runner once per tick, and fed every packet by the
 // read loop.
 type Life struct {
+	// misses and worked carry task outcomes to the stepping goroutine.
+	misses atomic.Int32
+	worked atomic.Bool
+
 	cfg   Config
 	world path.Blocks
 	self  func() belief.Snapshot
@@ -261,6 +265,7 @@ func (l *Life) Reset() {
 	l.idle, l.swim = idleState{}, swimState{}
 	l.eat, l.kit, l.rec, l.rest = eatState{}, kitState{}, recoverState{}, restState{}
 	l.inv = invState{}
+	l.misses.Store(0)
 	l.baselineReset()
 	l.eat, l.kit, l.rec = eatState{}, kitState{}, recoverState{}
 	// A new life starts at the world spawn or the join, wherever home is.
@@ -380,7 +385,9 @@ func (l *Life) takeHurtLocked(drain bool) (bool, drained) {
 
 // Cancel drops the idle walk, for a task that is about to take the unit over.
 // The next idle spell anchors where the task leaves the unit.
-func (l *Life) Cancel() { l.idle = idleState{} }
+// Cancel drops the idle walk but keeps where the unit was idling around: a
+// task that fails at once must not let it wander a radius further every time.
+func (l *Life) Cancel() { l.idle = idleState{anchored: l.idle.anchored, anchor: l.idle.anchor} }
 
 func (l *Life) logEvent(event string, f map[string]any) {
 	if l.log != nil {

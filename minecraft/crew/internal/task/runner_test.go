@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -213,6 +214,22 @@ func TestRunnerFailsWhenASkillIsNotReadyOrFails(t *testing.T) {
 	h.tick(2)
 	if got := stateOf(t, h.r, a.ID); got.State != "failed" || got.Reason != "no pickaxe in inventory" {
 		t.Errorf("task = %+v", got)
+	}
+}
+
+func TestRunnerReportsHowATaskEnded(t *testing.T) {
+	h := newHarness(t, time.Minute, 1)
+	h.r.newSkills = func(Template) ([]skill.Skill, error) {
+		return []skill.Skill{&fakeSkill{name: "mine_block", readyErr: errors.New("no reachable stone in the area")}}, nil
+	}
+	var got []string
+	h.r.SetOutcome(func(state, reason string) { got = append(got, state+" "+reason) })
+	if _, err := h.r.Submit(tpl()); err != nil {
+		t.Fatal(err)
+	}
+	h.tick(2)
+	if want := []string{Failed + " " + ReasonNoReachableTarget}; !slices.Equal(got, want) {
+		t.Errorf("outcomes = %v, want %v", got, want)
 	}
 }
 

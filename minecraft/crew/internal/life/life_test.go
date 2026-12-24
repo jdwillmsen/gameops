@@ -353,8 +353,8 @@ func TestTaskStartCancelsTheWalk(t *testing.T) {
 		t.Fatal("never started a walk")
 	}
 	r.l.Cancel()
-	if r.l.idle.walk != nil || r.l.idle.anchored {
-		t.Error("Cancel left the walk or the anchor in place")
+	if r.l.idle.walk != nil {
+		t.Error("Cancel left the walk in place")
 	}
 }
 

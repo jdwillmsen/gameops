@@ -13,6 +13,14 @@ const (
 	// unit already within it counts as home, since the work plan starts from
 	// wherever its base is.
 	homeArrive = 4.0
+	// Work that fails for want of anything in reach, this many times running,
+	// sends a unit this far from home back to it: its standing work is around
+	// home, and nothing else would ever bring it there.
+	strayFar    = 16.0
+	strayMisses = 2
+	// Walks back without a finished task in between, after which home is taken
+	// not to be what the unit is missing.
+	strayWalks = 3
 	// The walk is done this close to the home cell.
 	homeWithin = 2.0
 	// A trip that has not arrived by now is given up: five minutes covers a
@@ -35,11 +43,50 @@ type homeState struct {
 	blockedUntil uint64
 	fails        int
 	resume       bool
+	strays       int
 }
 
 // newHomeState is the state of a fresh life: the unit has just come back at
 // the world spawn or a join, wherever that is, and walks home if it has one.
 func newHomeState(cfg Config) homeState { return homeState{pending: cfg.Home != nil} }
+
+// TaskOutOfReach notes that a task failed because nothing it needs could be
+// reached from where the unit stands. Safe from any goroutine.
+func (l *Life) TaskOutOfReach() { l.misses.Add(1) }
+
+// TaskDone notes a finished task. Safe from any goroutine.
+func (l *Life) TaskDone() {
+	l.misses.Store(0)
+	l.worked.Store(true)
+}
+
+// noteStray owes the unit a walk home when its work keeps being out of reach
+// and it stands far from where that work is.
+func (l *Life) noteStray(s belief.Snapshot) {
+	h := &l.home
+	if l.worked.Swap(false) {
+		h.strays = 0
+	}
+	if h.pending || h.visit != nil || l.misses.Load() < strayMisses {
+		return
+	}
+	if !s.Spawned || s.Dead || !s.PositionKnown || s.Dimension != 0 || s.Creative {
+		return
+	}
+	l.misses.Store(0)
+	if skill.AtHome(feetOf(s), *l.cfg.Home, strayFar) {
+		return
+	}
+	switch {
+	case h.strays < strayWalks:
+		h.strays++
+		h.pending, h.fails = true, 0
+		l.logEvent("home_stray", nil)
+	case h.strays == strayWalks:
+		h.strays++
+		l.logEvent("home_stray_gave_up", map[string]any{"error": "work is still out of reach after walking home"})
+	}
+}
 
 // wantsHome says whether the unit is walking home, and starts the trip when it
 // has come back to a life away from home. It is asked from Tending, which then
@@ -49,6 +96,7 @@ func (l *Life) wantsHome(s belief.Snapshot) bool {
 	if l.cfg.Home == nil {
 		return false
 	}
+	l.noteStray(s)
 	if h.visit != nil {
 		if s.Creative || s.Dead {
 			h.visit, h.pending = nil, false
