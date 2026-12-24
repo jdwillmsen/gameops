@@ -93,6 +93,20 @@ func TestFloorsThatOnlyVouchForEachOtherAreNoWayOut(t *testing.T) {
 	}
 }
 
+// An open field is far wider than the search for a way back, which still has
+// to find the steps beside the first column.
+func TestAWayBackIsFoundAcrossAnOpenField(t *testing.T) {
+	w := open(128)
+	for i := int32(0); i < 4; i++ {
+		w.box("stone", 60, 1, 60+3*i, 61, 3, 61+3*i)
+	}
+	w.box("stone", 62, 1, 60, 62, 2, 61)
+	w.box("stone", 63, 1, 60, 63, 1, 61)
+	if _, err := Find(w, protocol.BlockPos{60, 4, 60}, protocol.BlockPos{60, 4, 70}, 0); err != nil {
+		t.Errorf("no way up the level course: %v", err)
+	}
+}
+
 func BenchmarkStepCourse(b *testing.B) {
 	w := stepCourse()
 	for k := int32(0); k < 6; k++ {
