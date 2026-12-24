@@ -1162,7 +1162,11 @@ never there, the block is the second half of a two-part one, or the world cannot
 read states back.
 A block with no item of its own name is counted under `skipped_item`. `build`
 also holds `total`, `placed`, `already_correct`, `cleared` and, for a `dry_run`,
-`to_place`; it names blocks and counts, never cells. The report is on the task
+`to_place`; it names blocks and counts, never cells. Outside creative mode,
+`unbreakable` counts what stands in the stamp's cells that cannot be broken
+(bedrock, barrier and light blocks among them), and a stamp that finds any fails
+before placing anything. Cells in chunks the unit has not loaded are not
+checked until it reaches them. The report is on the task
 record only, not in crew-control's events. A cell with no solid neighbour yet is
 tried again after the others, then fails the task naming only the block.
 
