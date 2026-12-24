@@ -96,14 +96,25 @@ export function openAppearance(storage = globalThis.localStorage) {
   const selects = {};
   const inputs = {};
   let refused = '';
+  // Picked colours that cannot all be read yet: shown in the pickers, never
+  // saved. A theme cannot turn from dark to light in one pick.
+  let draft = null;
+  let draftNote = '';
+  // What "start from the current theme" takes its colours from.
+  let builtin = settings.theme === 'custom' ? 'system' : settings.theme;
 
   // Saves a choice, unless it is a custom one that could not be read.
   const choose = next => {
     const bad = next.theme === 'custom' ? unreadable(next) : [];
     if (bad.length) {
       refused = `Not saved: ${problemText(bad[0])}.`;
+      if (next.colors === draft) {
+        refused = '';
+        draftNote = `Not saved yet: ${problemText(bad[0])}. It saves once all the colours can be read.`;
+      }
       paint(read(storage));
     } else {
+      if (next.colors === draft) draft = null;
       refused = '';
       write(storage, next);
       paint(next);
@@ -113,12 +124,24 @@ export function openAppearance(storage = globalThis.localStorage) {
   };
   // Where a first custom theme starts: the colours on screen now.
   const current = () => Object.fromEntries(Object.keys(COLOURS).map(k => [k, hex6(themeColor(`--${k}`, '#000000'))]));
+  const pick = colors => {
+    draft = colors;
+    choose({ ...read(storage), theme: 'custom', colors });
+  };
+  const startOver = () => {
+    paint({ ...read(storage), theme: builtin });
+    pick(current());
+  };
   const rows = Object.entries(LABELS).map(([key, [label, names]]) => {
     const select = h('select', {
       'aria-label': label,
       on: {
         change: ev => {
           const next = { ...read(storage), [key]: ev.target.value };
+          if (key === 'theme') {
+            draft = null;
+            if (ev.target.value !== 'custom') builtin = ev.target.value;
+          }
           if (next.theme === 'custom') next.colors ||= current();
           choose(next);
         },
@@ -132,10 +155,11 @@ export function openAppearance(storage = globalThis.localStorage) {
     inputs[key] = h('input', {
       type: 'color',
       'aria-label': `${label} colour`,
-      on: { change: ev => choose({ ...read(storage), theme: 'custom', colors: { ...(read(storage).colors || current()), [key]: ev.target.value } }) },
+      on: { change: ev => pick({ ...(draft || read(storage).colors || current()), [key]: ev.target.value }) },
     });
     return h('label', { class: 'ap-row' }, h('span', { text: label }), inputs[key]);
   });
+  const reset = h('button', { type: 'button', text: 'Start from the current theme', on: { click: startOver } });
   const problem = h('p', { class: 'ap-bad', role: 'alert' });
   const note = h('p', { class: 'ap-note', role: 'status' });
   const again = h('button', { type: 'button', text: 'Try again', on: { click: () => state.retry?.() } });
@@ -144,8 +168,9 @@ export function openAppearance(storage = globalThis.localStorage) {
     for (const [key, select] of Object.entries(selects)) select.value = now[key];
     const custom = now.theme === 'custom';
     for (const row of colourRows) row.hidden = !custom;
-    if (custom) for (const [key, input] of Object.entries(inputs)) input.value = now.colors[key];
-    problem.textContent = refused;
+    reset.hidden = !custom;
+    if (custom) for (const [key, input] of Object.entries(inputs)) input.value = (draft || now.colors)[key];
+    problem.textContent = refused || (draft ? draftNote : '');
     note.textContent = state.kind === 'error' ? `${state.text} Your choice is kept in this browser.` : NOTES[state.kind];
     again.hidden = !state.retry;
   };
@@ -155,7 +180,7 @@ export function openAppearance(storage = globalThis.localStorage) {
     label: 'Appearance',
     onClose: () => { redraw = null; },
     class: 'appearance',
-    content: [h('h2', { text: 'Appearance' }), rows[0], ...colourRows, ...rows.slice(1), problem, note, again,
+    content: [h('h2', { text: 'Appearance' }), rows[0], ...colourRows, reset, ...rows.slice(1), problem, note, again,
       h('button', { type: 'button', text: 'Close', on: { click: () => dialog.close() } })],
   });
   return dialog;
