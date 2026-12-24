@@ -2,6 +2,7 @@ import { signinParams } from '/static/state.js';
 import { enrolRefusal, readInviteForm } from '/static/enrol.js';
 import { resultIn, sentenceFor, xboxOffered } from '/static/signin-xbox.js';
 import { explain } from '/static/signin-messages.js';
+import { appearanceOperator } from '/static/kit/theme.js';
 
 // The invite is a credential: it leaves the address bar and history before
 // anything else runs.
@@ -157,6 +158,7 @@ async function showSession() {
   try { res = await fetch('/auth/me'); } catch { return; }
   if (!res.ok) return;
   const { operator: op } = await res.json();
+  appearanceOperator(op.id);
   $('who').textContent = `Signed in as ${op.name || op.id}.`;
   $('who').hidden = false;
   $('intro').textContent = 'You can command the units from the console.';

@@ -2,6 +2,7 @@
 import './theme-boot.js';
 import { h } from './dom.js';
 import { openDialog } from './dialog.js';
+import { createThemeSync } from './theme-sync.js';
 
 export const themeColor = (name, fallback) => (typeof getComputedStyle === 'function' && document.documentElement
   ? getComputedStyle(document.documentElement).getPropertyValue(name).trim() : '') || fallback;
@@ -16,29 +17,97 @@ const LABELS = {
   patterns: ['Chart patterns', { off: 'Colour only', on: 'Add patterns (colour-blind safe)' }],
 };
 
+const NOTES = {
+  local: 'Saved in this browser.',
+  saving: 'Saving\u2026',
+  saved: 'Saved to your account and in this browser.',
+};
+
+let state = { kind: 'local' };
+// Set while the dialog is open: redraws it from the current choice and state.
+let redraw = null;
+
+function paint(settings) {
+  globalThis.crewTheme.apply(document.documentElement, settings, q => matchMedia(q).matches);
+  dispatchEvent(new Event('resize'));
+}
+
+async function request(method, settings) {
+  const init = method === 'POST'
+    ? { method, headers: { 'Content-Type': 'application/json', 'X-Crew-Request': '1' }, body: JSON.stringify(settings) }
+    : { cache: 'no-store' };
+  try {
+    const res = await fetch('/v1/appearance', init);
+    return { ok: res.ok, status: res.status, data: res.ok ? await res.json() : null };
+  } catch {
+    return { ok: false, status: 0 };
+  }
+}
+
+function report(next) {
+  state = next;
+  const button = document.getElementById('appearance-toggle');
+  // Seen with the dialog shut, since a change sent at load has none open.
+  if (button) button.textContent = next.kind === 'error' ? 'Appearance (not saved)' : 'Appearance';
+  redraw?.();
+}
+
+let sync = null;
+function themeSync() {
+  sync ??= createThemeSync({
+    storage: globalThis.localStorage,
+    request,
+    report,
+    adopt: saved => {
+      const { read, write } = globalThis.crewTheme;
+      const before = JSON.stringify(read(localStorage));
+      write(localStorage, saved);
+      const after = read(localStorage);
+      // An unchanged choice is already on screen; repainting would flicker canvases.
+      if (JSON.stringify(after) !== before) paint(after);
+    },
+  });
+  return sync;
+}
+
+// The page says who is signed in, or null, whenever it finds out.
+export const appearanceOperator = id => themeSync().setOperator(id);
+
 export function openAppearance(storage = globalThis.localStorage) {
-  const { CHOICES, read, write, apply } = globalThis.crewTheme;
-  let settings = read(storage);
+  const { CHOICES, read, write } = globalThis.crewTheme;
+  const settings = read(storage);
+  const selects = {};
   const rows = Object.entries(LABELS).map(([key, [label, names]]) => {
     const select = h('select', {
       'aria-label': label,
       on: {
         change: ev => {
-          settings = { ...settings, [key]: ev.target.value };
-          write(storage, settings);
-          apply(document.documentElement, settings, q => matchMedia(q).matches);
-          dispatchEvent(new Event('resize'));
+          const next = { ...read(storage), [key]: ev.target.value };
+          write(storage, next);
+          paint(next);
+          themeSync().changed();
         },
       },
     }, ...CHOICES[key].map(v => h('option', { value: v, text: names[v] })));
     select.value = settings[key];
+    selects[key] = select;
     return h('label', { class: 'ap-row' }, h('span', { text: label }), select);
   });
+  const note = h('p', { class: 'ap-note', role: 'status' });
+  const again = h('button', { type: 'button', text: 'Try again', on: { click: () => state.retry?.() } });
+  redraw = () => {
+    const now = read(storage);
+    for (const [key, select] of Object.entries(selects)) select.value = now[key];
+    note.textContent = state.kind === 'error' ? `${state.text} Your choice is kept in this browser.` : NOTES[state.kind];
+    again.hidden = !state.retry;
+  };
+  redraw();
   let dialog = null;
   dialog = openDialog({
     label: 'Appearance',
+    onClose: () => { redraw = null; },
     class: 'appearance',
-    content: [h('h2', { text: 'Appearance' }), ...rows, h('p', { class: 'ap-note', text: 'Saved in this browser.' }),
+    content: [h('h2', { text: 'Appearance' }), ...rows, note, again,
       h('button', { type: 'button', text: 'Close', on: { click: () => dialog.close() } })],
   });
   return dialog;
