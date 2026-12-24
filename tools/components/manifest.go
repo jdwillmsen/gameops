@@ -61,7 +61,7 @@ var (
 	namePattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 	kinds       = set("service", "frontend", "library", "pack", "job", "cli")
 	languages   = set("go", "node", "typescript")
-	artifacts   = set("image", "github-asset")
+	artifacts   = set("image")
 )
 
 func set(xs ...string) map[string]bool {
@@ -213,7 +213,9 @@ func validateRelease(root string, m Manifest, tags map[string]string, bad func(M
 	}
 	wantsImage := false
 	for _, a := range r.Artifacts {
-		if !artifacts[a] {
+		if a == "github-asset" {
+			bad(m, "release.artifacts %q is not supported: no release step publishes it", a)
+		} else if !artifacts[a] {
 			bad(m, "release.artifacts %q is not one of %s", a, keys(artifacts))
 		}
 		wantsImage = wantsImage || a == "image"
