@@ -3,6 +3,7 @@ package lifecycle
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -43,6 +44,8 @@ type sim struct {
 	now   time.Time
 	units []Unit
 	log   []Change
+	// others is what the other units' polls say.
+	others map[string]Reading
 }
 
 func newSim(t *testing.T) *sim {
@@ -57,7 +60,9 @@ func newSim(t *testing.T) *sim {
 func (s *sim) run(d time.Duration, r Reading) {
 	for range int(d / time.Second) {
 		s.now = s.now.Add(time.Second)
-		s.tr.Tick(s.now, s.units, true, map[string]Reading{"crew-01": r})
+		readings := map[string]Reading{"crew-01": r}
+		maps.Copy(readings, s.others)
+		s.tr.Tick(s.now, s.units, true, readings)
 	}
 }
 
@@ -177,9 +182,10 @@ func TestJoinFailureStopsAfterThreeAndStillRecovers(t *testing.T) {
 	s := newSim(t)
 	// A unit that reports itself, which is the only kind that can fail to join.
 	s.tr.Restore([]Change{{Unit: "crew-01", World: "crew-lab", To: Provisioning, At: s.now, Hello: true}}, s.now)
-	s.run(2*time.Hour, Reading{Reached: true})
+	s.withNeighbour()
+	s.beating(2*time.Hour, Reading{Reached: true}, sessionA, PhaseJoining)
 	r, _ := s.tr.Get("crew-01")
-	if !r.Exhausted() || r.Reason != ReasonJoinFailed {
+	if !r.Exhausted() || r.Reason != ReasonSpawnTimeout {
 		t.Fatalf("record = %+v", r)
 	}
 	failures := 0
@@ -192,8 +198,12 @@ func TestJoinFailureStopsAfterThreeAndStillRecovers(t *testing.T) {
 		t.Errorf("failed %d times", failures)
 	}
 	// It reports itself, so only its own word makes it ready again.
-	s.run(time.Minute, inWorld)
+	s.beating(time.Minute, inWorld, sessionA, PhaseKitting)
 	if s.state() != Failed {
+		t.Fatalf("state = %s", s.state())
+	}
+	s.beating(time.Second, inWorld, sessionA, PhaseReady)
+	if s.state() != Ready {
 		t.Fatalf("state = %s", s.state())
 	}
 }

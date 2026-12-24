@@ -22,6 +22,7 @@ type payload struct {
 	Hello    bool   `json:"hello,omitempty"`
 	Parked   bool   `json:"parked,omitempty"`
 	Attempts int    `json:"attempts,omitempty"`
+	Facts    *Facts `json:"facts,omitempty"`
 }
 
 // Event is a change as history stores it. It has no position.
@@ -30,9 +31,13 @@ func Event(c Change) events.Event {
 	if c.To == Failed {
 		sev = events.SevWarn
 	}
-	body, _ := json.Marshal(payload{From: c.From, To: c.To, Name: c.Name, World: c.World, Hello: c.Hello, Parked: c.Parked, Attempts: c.Attempts})
-	return events.Event{Unit: c.Unit, At: c.At, Kind: Kind, Severity: sev, ReasonCode: c.Reason,
+	body, _ := json.Marshal(payload{From: c.From, To: c.To, Name: c.Name, World: c.World, Hello: c.Hello, Parked: c.Parked, Attempts: c.Attempts, Facts: c.Facts})
+	e := events.Event{Unit: c.Unit, At: c.At, Kind: Kind, Severity: sev, ReasonCode: c.Reason,
 		SessionID: c.SessionID, Payload: body}
+	if c.Facts != nil {
+		e.CrewVersion = c.Facts.CrewVersion
+	}
+	return e
 }
 
 func changeOf(e events.Event) (Change, bool) {
@@ -41,7 +46,7 @@ func changeOf(e events.Event) (Change, bool) {
 		return Change{}, false
 	}
 	return Change{Unit: e.Unit, Name: p.Name, World: p.World, From: p.From, To: p.To, Reason: e.ReasonCode,
-		SessionID: e.SessionID, At: e.At, Hello: p.Hello, Parked: p.Parked, Attempts: p.Attempts}, true
+		SessionID: e.SessionID, At: e.At, Hello: p.Hello, Parked: p.Parked, Attempts: p.Attempts, Facts: p.Facts}, true
 }
 
 // Latest reads the latest change of each of units, and of every unit ever

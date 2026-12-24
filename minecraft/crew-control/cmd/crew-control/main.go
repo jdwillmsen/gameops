@@ -166,10 +166,11 @@ func main() {
 	alertEngine := alerts.NewEngine(alertCfg, time.Now())
 	alertEngine.Declared = func(id string) bool { return declaredIn(units.Snapshot(), id) }
 	life := lifecycle.New(func(c lifecycle.Change) { recorder.Add(lifecycle.Event(c), events.Hint{}) })
-	// A failed unit is handed no work, by its own poll or by the job scheduler.
+	// A failed or not yet ready unit is handed no work, by its own poll or by
+	// the job scheduler.
 	held := func(id string) bool {
 		r, ok := life.Get(id)
-		return ok && r.State == lifecycle.Failed
+		return ok && r.Held()
 	}
 	alertEngine.Failed = func(id string) (string, bool) {
 		r, ok := life.Get(id)
@@ -245,6 +246,9 @@ func main() {
 				}
 				return ok && w.Visibility == registry.VisibilityPublic
 			}}).Mount(mux)
+			(&lifecycle.UnitAPI{Tracker: life, Log: log, Wake: api.Wake, Declared: func(id string) (lifecycle.Declaration, bool) {
+				return declarationOf(units.Snapshot(), id)
+			}}).Mount(api)
 			api.OnSeen = observeSeen(&world, log)
 			api.Role = unitRole(poller)
 			// Wired as a no-op: the builds jobs that compare an observation
@@ -252,6 +256,9 @@ func main() {
 			api.OnBlocks = func(string, uuid.UUID, work.Blocks) {}
 			api.OnTerminal = chainWake(api.OnTerminal, &sched)
 			api.OnUnitEvent = unitEventSink(recorder, time.Now)
+			api.OnPoll = func(unit, session, phase string) {
+				life.Beat(unit, events.CleanSession(session), lifecycle.Phase(phase), time.Now())
+			}
 			squadMount := squad.Routes(mux, squadStore, units, workToken)
 			squadMount.MountOperator(mux, squadGate{operators})
 
@@ -437,6 +444,19 @@ func restoreLifecycle(ctx context.Context, ready <-chan struct{}, life *lifecycl
 		case <-time.After(maxRetryWait):
 		}
 	}
+}
+
+// declarationOf is what a unit's hello is checked against.
+func declarationOf(snap *registry.Snapshot, id string) (lifecycle.Declaration, bool) {
+	u, ok := snap.Roster.Get(id)
+	if !ok {
+		return lifecycle.Declaration{}, false
+	}
+	w, _ := snap.World(u.World)
+	return lifecycle.Declaration{
+		Unit:   lifecycle.Unit{ID: u.ID, Name: u.Name, World: u.World, Role: u.Role, Squad: u.Squad},
+		KitRev: w.KitRev, Rev: snap.Rev,
+	}, true
 }
 
 func onlineUnits(p *telemetry.Poller) map[string]bool {
