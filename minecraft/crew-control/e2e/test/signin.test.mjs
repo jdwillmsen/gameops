@@ -272,10 +272,10 @@ test('a signed-in operator sends a unit to a player, home and to build', async (
     await says('Return home queued.');
     for (const task of ['come to Alex', 'follow Alex', 'return home']) await queued(task);
 
-    assert.equal(await page.isVisible('#queue-form [aria-label="Low corner x"]'), false);
+    assert.equal(await page.isVisible('#queue-form [aria-label="Build at x"]'), false);
     await page.selectOption('#template', 'build');
     assert.equal(await page.isVisible('#queue-form [aria-label="Quantity"]'), false);
-    for (const [axis, v] of [['x', '0'], ['y', '64'], ['z', '0']]) await page.fill(`#queue-form [aria-label="Low corner ${axis}"]`, v);
+    for (const [axis, v] of [['x', '0'], ['y', '64'], ['z', '0']]) await page.fill(`#queue-form [aria-label="Build at ${axis}"]`, v);
     await page.click('#queue-form [type=submit]');
     await says('Queued.');
     await queued('build starter_hut');

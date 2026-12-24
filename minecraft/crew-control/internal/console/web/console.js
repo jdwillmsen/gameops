@@ -564,10 +564,10 @@ function buildPanel() {
   const plotMax = pointFields('Plot to');
   const crop = h('select', {}, h('option', { value: '', textContent: 'leave bare' }), ...FARM_CROPS.map(c => h('option', { value: c, textContent: `sow ${c}` })));
   const blueprint = h('select', {}, ...BLUEPRINTS.map(([value, textContent]) => h('option', { value, textContent })));
-  const rotation = h('select', {}, ...ROTATIONS.map(r => h('option', { value: r, textContent: r })));
-  const corner = pointFields('Low corner');
+  const rotation = h('select', {}, ...ROTATIONS.map(r => h('option', { value: r, textContent: `${r} degrees` })));
+  const corner = pointFields('Build at');
   const buildRows = [h('label', {}, 'Blueprint ', blueprint), corner.row, h('label', {}, 'Rotation ', rotation)];
-  const buildNote = h('p', { textContent: 'Needs a builder unit. The chest holds its materials; leave it blank for a unit in creative mode.' });
+  const buildNote = h('p', { textContent: 'Needs a builder unit. Build at is the lowest corner. The chest holds its materials; leave it blank for a unit in creative mode.' });
   const qtyRow = h('label', {}, 'Qty ', qty);
   const cropRow = h('label', {}, 'Empty farmland ', crop);
   const syncKind = () => {

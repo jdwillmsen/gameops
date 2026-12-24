@@ -48,7 +48,7 @@ const XZ = [-500, 499], Y = [-64, 320], QTY = [1, 256];
 export const GATHER_ITEMS = ['cobblestone', 'oak_log'];
 export const FARM_CROPS = ['wheat', 'carrots', 'potatoes', 'beetroot'];
 const PLOT_SPAN = 64;
-// The library blueprints a unit can place whole; the others leave cells out.
+// The starter builds, which TestStarterBuildsAreWhollyPlaceableByAUnit covers.
 export const BLUEPRINTS = [['starter_hut', 'starter hut'], ['wall_gate', 'wall with a gate'], ['farm_plot', 'farm plot']];
 export const ROTATIONS = ['0', '90', '180', '270'];
 
