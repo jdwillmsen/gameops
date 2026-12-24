@@ -26,7 +26,7 @@ export function buildRequest(action, units, form) {
     const what = t.template === 'haul'
       ? `Haul ${Object.entries(t.items).map(([k, v]) => `${v} ${k}`).join(', ')} from ${pointText(t.from[0])} to ${pointText(t.to)}`
       : t.template === 'farm'
-        ? `Farm ${pointText(t.area.min)} to ${pointText(t.area.max)}, deposit at ${pointText(t.chest)}`
+        ? `Farm ${pointText(t.area.min)} to ${pointText(t.area.max)}, deposit at ${pointText(t.chest)}${t.crop ? `, sow ${t.crop} in empty farmland` : ''}`
         : `Gather ${t.qty} ${t.item}, deposit at ${pointText(t.chest)}`;
     return { body: { ...head, task: t }, what };
   }
