@@ -7,6 +7,7 @@ import {
   alertsOf, worst, stateWords, counts, taskLine, effectChips, worldChips, underAttack, sortUnits, step, nextAlerted, gridFor, pageOf, ALL, budgetLabel, budgetsFor,
   mergeEvents, filterEvents, isToast, ago, project, nearest, rankItems, KEYS,
 } from '/static/fleet.js';
+import { themeColor } from '/static/kit/theme.js';
 import { createFeedView, perFrame, timeText } from '/static/feedview.js';
 import { statusRole } from '/static/squad.js';
 import { openBulk } from '/static/bulk-ui.js';
@@ -360,9 +361,9 @@ export function initOps(host) {
     const ctx = canvas.getContext('2d');
     const w = canvas.width, h = canvas.height;
     ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = '#0b100c';
+    ctx.fillStyle = themeColor('--map-bg', '#0b100c');
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#1d2a1f';
+    ctx.strokeStyle = themeColor('--line', '#1d2a1f');
     ctx.lineWidth = 1;
     for (let r = 40; r < w / 2; r += 40) { ctx.beginPath(); ctx.arc(w / 2, h / 2, r, 0, Math.PI * 2); ctx.stroke(); }
     ctx.beginPath(); ctx.moveTo(w / 2, 0); ctx.lineTo(w / 2, h); ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2); ctx.stroke();
@@ -375,14 +376,14 @@ export function initOps(host) {
       if (!s) continue;
       const lvl = worst(alertsOf(s));
       const cur = p.id === host.state().unit;
-      ctx.fillStyle = lvl === 'crit' ? '#ff5d5d' : lvl === 'warn' ? '#f0b040' : s.task ? '#5fd0ff' : '#8fe08f';
+      ctx.fillStyle = lvl === 'crit' ? themeColor('--crit', '#ff5d5d') : lvl === 'warn' ? themeColor('--warn', '#f0b040') : s.task ? themeColor('--info', '#5fd0ff') : themeColor('--ok', '#8fe08f');
       ctx.beginPath(); ctx.arc(p.x, p.y, cur ? 6 : 4, 0, Math.PI * 2); ctx.fill();
-      if (cur) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke(); }
+      if (cur) { ctx.strokeStyle = themeColor('--text', '#fff'); ctx.lineWidth = 1.5; ctx.stroke(); }
       // Bedrock yaw 0 faces +z, 90 faces -x.
       const a = (p.yaw * Math.PI) / 180;
       ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - Math.sin(a) * 10, p.y + Math.cos(a) * 10); ctx.stroke();
-      ctx.fillStyle = '#c8d4c8';
+      ctx.fillStyle = themeColor('--text', '#c8d4c8');
       ctx.fillText(`${s.name || s.id}${{ crit: ' !!', warn: ' !' }[lvl] || ''}`, p.x + 8, p.y - 6);
     }
   }

@@ -60,7 +60,6 @@ export function initJobGraph(host) {
     h('div', { className: 'jv-main' },
       h('header', { className: 'jv-head' }, title, headChip, progress, timing, cancel, cancelMsg), comp.root, empty));
   const root = h('section', { className: 'dg-view cc-root' });
-  root.setAttribute('data-theme', 'dark');
   root.setAttribute('aria-label', 'Jobs');
   root.append(shell);
 

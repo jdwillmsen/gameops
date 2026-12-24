@@ -1,5 +1,5 @@
 .rp {
-  --rp-bg: #0b100c;
+  --rp-bg: var(--map-bg);
   height: 100%; overflow: auto; padding: 14px; box-sizing: border-box;
   display: flex; flex-direction: column; gap: 8px; color: var(--text);
 }

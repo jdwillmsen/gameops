@@ -2,6 +2,7 @@ import { h } from './kit/dom.js';
 // The heatmap view: a top-down lab map with a density layer over it. Where
 // units stand is operator-only, so signed out this paints a sign-in state
 // and never asks for a grid. heat.js holds the logic; this file paints.
+import { themeColor } from './kit/theme.js';
 import { stateView, errorText } from './kit/states.js';
 import {
   LEVELS, LAYERS, WINDOWS, layerOf, levelOf, legendSteps, boundsOf, fit, cellIndex, cellAt, hottest, summary, heatQuery,
@@ -127,7 +128,7 @@ export function initHeat(host) {
     const boxes = places.map(p => p.box).filter(Boolean);
     const b = boundsOf(grid, boxes);
     proj = fit(b, w, h);
-    ctx.fillStyle = getComputedStyle(root).getPropertyValue('--hm-bg').trim() || '#0b100c';
+    ctx.fillStyle = getComputedStyle(root).getPropertyValue('--hm-bg').trim() || themeColor('--map-bg', '#0b100c');
     ctx.fillRect(0, 0, w, h);
     const colors = ramp();
     const size = grid.cell;
@@ -138,10 +139,10 @@ export function initHeat(host) {
     }
     // Chunk lines and place outlines go over the density so they stay legible
     // on the darkest and the brightest cells alike.
-    ctx.strokeStyle = 'rgba(200,212,200,0.18)';
+    ctx.strokeStyle = themeColor('--line', 'rgba(200,212,200,0.18)');
     ctx.lineWidth = 1;
     ctx.font = '11px ui-monospace, monospace';
-    ctx.fillStyle = 'rgba(200,212,200,0.7)';
+    ctx.fillStyle = themeColor('--muted', 'rgba(200,212,200,0.7)');
     for (let x = Math.ceil(b.minX / 64) * 64; x <= b.maxX; x += 64) {
       ctx.beginPath(); ctx.moveTo(proj.x(x), 0); ctx.lineTo(proj.x(x), h); ctx.stroke();
       ctx.fillText(`x ${x}`, proj.x(x) + 3, 12);
@@ -150,7 +151,7 @@ export function initHeat(host) {
       ctx.beginPath(); ctx.moveTo(0, proj.y(z)); ctx.lineTo(w, proj.y(z)); ctx.stroke();
       ctx.fillText(`z ${z}`, 3, proj.y(z) - 3);
     }
-    ctx.strokeStyle = 'rgba(240,240,240,0.55)';
+    ctx.strokeStyle = themeColor('--muted', 'rgba(240,240,240,0.55)');
     for (const p of places) {
       if (!p.box) continue;
       const x = proj.x(p.box.min.x), y = proj.y(p.box.min.z);

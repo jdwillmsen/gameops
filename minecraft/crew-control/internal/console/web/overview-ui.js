@@ -94,7 +94,6 @@ export function initOverview(host) {
   const prefs = { sort: initial.sort, dir: initial.dir, filter: initial.filter };
 
   const root = h('section', { className: 'cc-root ov' });
-  root.setAttribute('data-theme', 'dark');
   root.setAttribute('aria-label', 'Fleet overview');
 
   // ---- summary strip ----

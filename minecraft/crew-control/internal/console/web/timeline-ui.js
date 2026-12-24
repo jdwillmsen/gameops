@@ -65,7 +65,6 @@ export function initTimeline(host) {
   const seen = [];
 
   const root = h('section', { className: 'cc-root tl' });
-  root.setAttribute('data-theme', 'dark');
   root.setAttribute('aria-label', 'Timeline');
 
   const tabs = ['units', 'job'].map(m => {
@@ -207,7 +206,7 @@ export function initTimeline(host) {
     const units = fetched.units;
     const height = AXIS + units.length * LANE + 4;
     const root = svg('svg', { class: 'tl-svg', width, height, viewBox: `0 0 ${width} ${height}`, role: 'group', tabindex: 0, 'aria-label': 'Unit timeline. Plus and minus zoom, arrow keys pan.' });
-    const defs = svg('defs', {}, svg('pattern', { id: 'tl-hatch', width: 6, height: 6, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' }, svg('rect', { width: 6, height: 6, fill: '#2c2c2a' }), svg('line', { x1: 0, y1: 0, x2: 0, y2: 6, stroke: '#898781', 'stroke-width': 2 })));
+    const defs = svg('defs', {}, svg('pattern', { id: 'tl-hatch', width: 6, height: 6, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' }, svg('rect', { width: 6, height: 6, fill: 'var(--hatch)' }), svg('line', { x1: 0, y1: 0, x2: 0, y2: 6, stroke: 'var(--muted)', 'stroke-width': 2 })));
     root.append(defs);
 
     const { step, times } = ticks([a, b], Math.max(3, Math.floor(plot / 110)));
@@ -234,20 +233,20 @@ export function initTimeline(host) {
         if (!clipped(s.start, s.end)) continue;
         const x0 = Math.max(GUTTER, x(s.start));
         const x1 = Math.min(GUTTER + plot, x(s.end));
-        root.append(svg('rect', { class: `tl-span tl-span-${s.kind}`, x: x0, y: y + 3, width: Math.max(1, x1 - x0), height: LANE - 6, fill: s.kind === 'offline' ? 'url(#tl-hatch)' : '#5a2b2b', 'data-i': add('span', s) }));
+        root.append(svg('rect', { class: `tl-span tl-span-${s.kind}`, x: x0, y: y + 3, width: Math.max(1, x1 - x0), height: LANE - 6, fill: s.kind === 'offline' ? 'url(#tl-hatch)' : 'var(--bad-bg)', 'data-i': add('span', s) }));
       }
       const bars = cullBars(lane.bars.filter(r => clipped(r.start, r.end)), x);
       for (const r of bars) {
         const x0 = Math.max(GUTTER, x(r.start));
         const x1 = Math.min(GUTTER + plot, x(r.end));
         const thin = r.outcome === 'idle';
-        const color = thin ? '#898781' : colorFor(r.template, seen);
+        const color = thin ? 'var(--muted)' : colorFor(r.template, seen);
         if (!thin) used.add(r.template);
         const dashed = r.outcome === 'cancelled' || r.outcome === 'ended';
         const rect = svg('rect', {
           class: `tl-bar-${r.outcome}`, x: x0, y: thin ? y + 9 : y + 4, width: Math.max(1, x1 - x0), height: thin ? 6 : LANE - 8, rx: 2,
           fill: dashed ? 'none' : color, 'fill-opacity': thin ? 0.55 : 1,
-          stroke: r.outcome === 'failed' ? '#e66767' : color, 'stroke-width': dashed || r.outcome === 'failed' ? 1.6 : 0,
+          stroke: r.outcome === 'failed' ? 'var(--crit)' : color, 'stroke-width': dashed || r.outcome === 'failed' ? 1.6 : 0,
           'data-i': add('bar', r),
         });
         if (dashed) rect.setAttribute('stroke-dasharray', '3 2');
@@ -257,7 +256,7 @@ export function initTimeline(host) {
         if (m.t < a || m.t > b) continue;
         markKinds.add(m.kind);
         const g = svg('g', { class: `tl-mark tl-mark-${m.kind}`, transform: `translate(${x(m.t)} ${y + LANE / 2})`, 'data-i': add('mark', m) },
-          svg('path', { d: MARK_PATH[m.kind], fill: m.kind === 'failed' ? 'none' : '#f0efec', stroke: m.kind === 'failed' ? '#f0efec' : '#0b0b0b', 'stroke-width': m.kind === 'failed' ? 2 : 1.2 }));
+          svg('path', { d: MARK_PATH[m.kind], fill: m.kind === 'failed' ? 'none' : 'var(--text)', stroke: m.kind === 'failed' ? 'var(--text)' : 'var(--bg)', 'stroke-width': m.kind === 'failed' ? 2 : 1.2 }));
         root.append(g);
       }
     });
@@ -463,8 +462,8 @@ export function initTimeline(host) {
         const w = Math.max(2, ((end - r.start) / total) * 236);
         const color = colorFor(r.template, seen);
         const dashed = outcome === 'cancelled' || outcome === 'ended';
-        bar.append(svg('rect', { x: x0, y: 2, width: w, height: 10, rx: 2, fill: dashed ? 'none' : color, stroke: outcome === 'failed' ? '#e66767' : color, 'stroke-width': dashed || outcome === 'failed' ? 1.6 : 0, ...(dashed ? { 'stroke-dasharray': '3 2' } : {}) }));
-        if (outcome === 'failed') bar.append(svg('path', { d: MARK_PATH.failed, transform: `translate(${Math.min(232, x0 + w)} 7)`, fill: 'none', stroke: '#f0efec', 'stroke-width': 2 }));
+        bar.append(svg('rect', { x: x0, y: 2, width: w, height: 10, rx: 2, fill: dashed ? 'none' : color, stroke: outcome === 'failed' ? 'var(--crit)' : color, 'stroke-width': dashed || outcome === 'failed' ? 1.6 : 0, ...(dashed ? { 'stroke-dasharray': '3 2' } : {}) }));
+        if (outcome === 'failed') bar.append(svg('path', { d: MARK_PATH.failed, transform: `translate(${Math.min(232, x0 + w)} 7)`, fill: 'none', stroke: 'var(--text)', 'stroke-width': 2 }));
       }
       const cells = [String(i + 1), r.key, r.unit, r.template || '', r.reason ? `${word}: ${r.reason}` : word, r.start == null ? '' : clock(r.start, false), r.start == null ? '' : duration(end - r.start)];
       tr.append(...cells.map(c => h('td', { textContent: c })), h('td', {}, bar));

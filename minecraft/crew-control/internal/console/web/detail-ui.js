@@ -29,7 +29,6 @@ export function initDetail(host) {
   const history = createInventoryHistoryPanel();
   const root = h('section', { className: 'dt' });
   root.setAttribute('aria-label', 'Unit detail');
-  root.setAttribute('data-theme', 'dark');
 
   let mounted = false;
   let unit = '';
