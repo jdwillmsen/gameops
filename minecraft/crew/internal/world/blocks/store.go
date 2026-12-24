@@ -147,6 +147,15 @@ func (s *Store) Block(pos protocol.BlockPos) (name string, known bool) {
 	return name, known
 }
 
+// Loaded reports whether the sub-chunk holding pos has arrived, which tells a
+// block that is still on its way from one the name table lacks.
+func (s *Store) Loaded(pos protocol.BlockPos) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	_, held := s.sectionLocked(pos)
+	return held
+}
+
 // State is Block plus the block's states, such as a slab's half. props is nil
 // when the name table cannot supply them.
 func (s *Store) State(pos protocol.BlockPos) (name string, props map[string]any, known bool) {

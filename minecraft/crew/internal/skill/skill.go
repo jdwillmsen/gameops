@@ -204,6 +204,9 @@ const (
 	eyeHeight = 1.62
 	// A wait that long is a fault, not slowness: 5 s at 20 ticks per second.
 	waitTicks = 100
+	// How long a skill waits for chunks a unit has only just joined beside: they
+	// can take far longer than a server answer.
+	chunkWaitTicks = 600
 	// The longest a server may take to answer a chest open or a request. A
 	// loaded server answers late; only silence for this long is a fault.
 	answerTicks = 300

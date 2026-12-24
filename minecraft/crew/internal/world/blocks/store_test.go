@@ -366,3 +366,15 @@ func TestStoreKeepsNoNetherBlocks(t *testing.T) {
 		t.Error("a Nether block was kept")
 	}
 }
+
+func TestAnUnnamedBlockThatArrivedIsLoaded(t *testing.T) {
+	s := New(table{}, 8)
+	pos := protocol.BlockPos{1, 1, 1}
+	if s.Loaded(pos) {
+		t.Error("a sub-chunk never sent was reported as loaded")
+	}
+	s.Apply(subChunkPacket(0, 0, 0, uniformPayload(stoneHash)), &sink{})
+	if !s.Loaded(pos) {
+		t.Error("a received sub-chunk was reported as missing")
+	}
+}
