@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -80,23 +81,18 @@ func CriticalPath(steps []PathStep) (PathResult, error) {
 		return 0
 	}
 
-	// Kahn's algorithm, taking the smallest key first so the order is fixed.
+	// Kahn's algorithm. Which topological order comes out does not matter:
+	// timing is the same in all of them and ties are settled by key below.
 	var order []int
-	ready := []int{}
 	for i := range steps {
 		if indeg[i] == 0 {
-			ready = append(ready, i)
+			order = append(order, i)
 		}
 	}
-	byKey := func(a, b int) int { return compareKeys(steps[a].Key, steps[b].Key) }
-	for len(ready) > 0 {
-		slices.SortFunc(ready, byKey)
-		i := ready[0]
-		ready = ready[1:]
-		order = append(order, i)
-		for _, j := range succ[i] {
+	for k := 0; k < len(order); k++ {
+		for _, j := range succ[order[k]] {
 			if indeg[j]--; indeg[j] == 0 {
-				ready = append(ready, j)
+				order = append(order, j)
 			}
 		}
 	}
@@ -133,6 +129,7 @@ func CriticalPath(steps []PathStep) (PathResult, error) {
 
 	// Walk back from the known step that finishes last, always through the
 	// dependency that finishes exactly when the step starts.
+	byKey := func(a, b int) int { return cmp.Compare(steps[a].Key, steps[b].Key) }
 	end := -1
 	for i := range steps {
 		if !steps[i].Known {
@@ -143,13 +140,17 @@ func CriticalPath(steps []PathStep) (PathResult, error) {
 		}
 	}
 	for i := end; i >= 0; {
-		res.Path = append(res.Path, steps[i].Key)
-		t := res.Steps[steps[i].Key]
-		t.Critical = true
-		res.Steps[steps[i].Key] = t
+		// A step with no duration is walked through, not listed: the chain
+		// carries on behind it.
+		if steps[i].Known {
+			res.Path = append(res.Path, steps[i].Key)
+			t := res.Steps[steps[i].Key]
+			t.Critical = true
+			res.Steps[steps[i].Key] = t
+		}
 		next := -1
 		for _, d := range deps[i] {
-			if !steps[d].Known || ef[d] != es[i] {
+			if ef[d] != es[i] {
 				continue
 			}
 			if next < 0 || byKey(d, next) < 0 {
@@ -160,14 +161,4 @@ func CriticalPath(steps []PathStep) (PathResult, error) {
 	}
 	slices.Reverse(res.Path)
 	return res, nil
-}
-
-func compareKeys(a, b string) int {
-	switch {
-	case a < b:
-		return -1
-	case a > b:
-		return 1
-	}
-	return 0
 }
