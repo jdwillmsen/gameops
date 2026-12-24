@@ -44,32 +44,38 @@
       {
         "type": "docs",
         "section": "Documentation",
-        "hidden": true
+        "hidden": true,
+        "effect": "hidden"
       },
       {
         "type": "style",
         "section": "Styles",
-        "hidden": true
+        "hidden": true,
+        "effect": "hidden"
       },
       {
         "type": "chore",
         "section": "Miscellaneous Chores",
-        "hidden": true
+        "hidden": true,
+        "effect": "hidden"
       },
       {
         "type": "refactor",
         "section": "Code Refactoring",
-        "hidden": true
+        "hidden": true,
+        "effect": "hidden"
       },
       {
         "type": "test",
         "section": "Tests",
-        "hidden": true
+        "hidden": true,
+        "effect": "hidden"
       },
       {
         "type": "ci",
         "section": "Continuous Integration",
-        "hidden": true
+        "hidden": true,
+        "effect": "hidden"
       }
     ]
   },
