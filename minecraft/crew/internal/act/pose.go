@@ -112,11 +112,12 @@ type Pose struct {
 	vy float32
 	// Set for a jump, so falling off an edge does not claim to be jumping.
 	jumped bool
-	// from is the height the last jump left the ground at, and settling holds
-	// the next jump back one tick after it landed higher: the server is not yet
-	// on the ledge it has just been told about, ignores a jump sent at once and
-	// pulls the unit back down.
+	// from is the height the last jump left the ground at, bumped says its arc
+	// was cut short by something overhead, and settling holds the next jump
+	// back one tick after either a landing higher up or such a cut: the server
+	// ignores a jump sent at once then, and pulls the unit back down.
 	from     float32
+	bumped   bool
 	settling bool
 	// pushed says the unit walked into something on its last tick, which on
 	// a ladder is what makes it climb.
@@ -200,7 +201,7 @@ func (p Pose) advance(forward float32, jump, sprint bool, w Solid) (Pose, stepIn
 		v = p.Carry.Add(dir.Mul(walk * forward))
 		if jump && !p.settling {
 			info.takeoff = true
-			p.from = p.Feet[1]
+			p.from, p.bumped = p.Feet[1], false
 			p.OnGround, p.jumped = false, true
 			dy = jumpVelocity
 			p.vy = (dy - gravity) * verticalDrag
@@ -230,10 +231,10 @@ func (p Pose) advance(forward float32, jump, sprint bool, w Solid) (Pose, stepIn
 	if !p.OnGround {
 		feet[1], dy, info.landed = moveY(w, feet, dy)
 		if info.landed {
-			p.settling = p.jumped && feet[1] > p.from+ledgeRise
+			p.settling = p.jumped && (p.bumped || feet[1] > p.from+ledgeRise)
 			p.OnGround, p.jumped, p.vy = true, false, 0
 		} else if dy > 0 && headBlocked(w, feet) {
-			p.vy = (0 - gravity) * verticalDrag
+			p.bumped, p.vy = true, (0-gravity)*verticalDrag
 		}
 		info.delta[1] = dy
 	}
