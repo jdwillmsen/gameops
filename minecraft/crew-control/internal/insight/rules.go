@@ -311,7 +311,7 @@ func Throughput(cfg Config, now time.Time, unit string, es []unitlog.Event) *Fin
 	}
 	var ev []int64
 	for _, e := range es {
-		if e.Useful() && !e.At.Before(recentStart) && e.At.Before(end) {
+		if e.Useful() && !e.At.Before(recentStart) && e.At.Before(end) && recOn[int(e.At.Sub(recentStart)/time.Minute)] {
 			ev = append(ev, e.ID)
 		}
 	}
