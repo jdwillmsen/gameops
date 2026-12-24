@@ -1,6 +1,6 @@
 // Package taskcontract holds the task shapes that crew-control validates and a
 // crew unit parses, so the two cannot drift apart. crew-control lists this
-// change to it must run both components' tests.
+// directory in its depends, so a change here runs both components' tests.
 package taskcontract
 
 // BuildBlueprint is the build_blueprint body. P is each side's position type.
