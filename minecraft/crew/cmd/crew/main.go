@@ -152,6 +152,9 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 		if journal != nil {
 			opts = append(opts, skill.WithScaffold(journal))
 		}
+		if cfg.ToolUpkeep {
+			opts = append(opts, skill.WithToolUpkeep())
+		}
 		if h := cfg.Home; h != nil {
 			opts = append(opts, skill.WithHome(protocol.BlockPos{h[0], h[1], h[2]}))
 		}

@@ -521,6 +521,11 @@ func fits(ev event) bool {
 
 func eventOf(t task.Task) event {
 	ev := event{ID: t.ID, State: t.State, Progress: t.Progress, Reason: t.Reason, ReasonCode: t.ReasonCode, SessionID: sessionid.Current()}
+	// The controller shows a running task's reason, so the wait is said there
+	// and an older controller needs no new field.
+	if t.State == task.Running && t.Waiting != "" {
+		ev.Reason = t.Waiting
+	}
 	if t.Seen != nil {
 		seen := &Seen{Items: t.Seen.Items, At: t.Seen.At}
 		seen.Chest.X, seen.Chest.Y, seen.Chest.Z = t.Seen.Chest.X(), t.Seen.Chest.Y(), t.Seen.Chest.Z()

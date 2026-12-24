@@ -58,11 +58,14 @@ type Task struct {
 	Skill      string `json:"skill,omitempty"`
 	// Item and Qty are what the task gathers; Progress counts toward Qty. A
 	// haul has no single item: its Qty is the total to move.
-	Item     string    `json:"item,omitempty"`
-	Qty      int       `json:"qty,omitempty"`
-	Progress int       `json:"progress"`
-	Created  time.Time `json:"created"`
-	Updated  time.Time `json:"updated"`
+	Item     string `json:"item,omitempty"`
+	Qty      int    `json:"qty,omitempty"`
+	Progress int    `json:"progress"`
+	// Waiting says what a running task is held up by, when only the world or
+	// a person can change it. The time it lasts is not the task's.
+	Waiting string    `json:"waiting,omitempty"`
+	Created time.Time `json:"created"`
+	Updated time.Time `json:"updated"`
 	// Seen is the last chest the task's skills closed. It names a chest, so it
 	// stays out of the public record and goes only to the controller.
 	Seen *skill.ChestSeen `json:"-"`
@@ -549,6 +552,16 @@ func (r *Runner) work(ctx context.Context) (skill.Actuator, uint64) {
 	progress = max(progress, e.Progress)
 	changed := progress != e.Progress
 	e.Progress = progress
+	waiting := ""
+	if w, ok := sk.(skill.Waiter); ok && st == skill.Running {
+		waiting, _ = w.Waiting()
+	}
+	if waiting != "" {
+		e.fought += dt
+	}
+	if waiting != e.Waiting {
+		e.Waiting, changed = waiting, true
+	}
 	if sr, ok := sk.(skill.Seer); ok {
 		if v, ok := sr.Seen(); ok && (e.Seen == nil || e.Seen.At != v.At || e.Seen.Chest != v.Chest) {
 			e.Seen, changed = &v, true
@@ -658,6 +671,7 @@ func (r *Runner) failCurrent(reason string) {
 // finish must be called with mu held.
 func (r *Runner) finish(e *entry, state, reason string) {
 	e.State, e.Reason, e.Updated = state, reason, r.now()
+	e.Waiting = ""
 	e.ReasonCode = ""
 	if state == Failed {
 		e.ReasonCode = ReasonCode(reason)

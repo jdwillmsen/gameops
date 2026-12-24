@@ -50,7 +50,7 @@ var idleRefused = []string{
 // refused when set to true: several default to on for a worker.
 var idleBehaviours = []string{
 	"IDLE_WANDER", "DEFEND", "EAT", "RECOVER_DROPS", "NIGHT_SHELTER",
-	"INV_MANAGE", "KIT_GEAR", "COMBAT_BASELINE",
+	"INV_MANAGE", "KIT_GEAR", "COMBAT_BASELINE", "TOOL_UPKEEP",
 }
 
 // idleOnly are the settings only an idle unit reads. A worker refuses them:

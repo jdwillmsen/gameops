@@ -683,3 +683,32 @@ func TestFinishedTasksAreCountedByKindAndOutcome(t *testing.T) {
 		t.Errorf("session failures = %v", got)
 	}
 }
+
+type waitingSkill struct {
+	fakeSkill
+	why string
+}
+
+func (w *waitingSkill) Waiting() (string, bool) { return w.why, w.why != "" }
+
+func TestAWaitingTaskSaysSoIsNotTimedOutAndCanStillBeCancelled(t *testing.T) {
+	sk := &waitingSkill{fakeSkill: fakeSkill{name: "mine_block", steps: 1 << 30}, why: "needs a tool"}
+	h := newHarness(t, time.Second, 0)
+	h.r.newSkills = func(Template) ([]skill.Skill, error) { return []skill.Skill{sk}, nil }
+	a, _ := h.r.Submit(tpl())
+	h.tick(100)
+	if got := stateOf(t, h.r, a.ID); got.State != Running || got.Waiting != "needs a tool" {
+		t.Fatalf("waiting task = %+v", got)
+	}
+	sk.why = ""
+	h.tick(2)
+	if got := stateOf(t, h.r, a.ID); got.State != Running || got.Waiting != "" {
+		t.Fatalf("after the wait = %+v", got)
+	}
+	sk.why = "needs a tool"
+	h.tick(2)
+	h.r.Cancel(a.ID)
+	if got := stateOf(t, h.r, a.ID); got.State != Cancelled || got.Waiting != "" {
+		t.Fatalf("cancelled = %+v", got)
+	}
+}

@@ -126,6 +126,9 @@ type Config struct {
 	// it. KitGear adds armour and a spare pickaxe and axe to what a visit takes.
 	KitReach int
 	KitGear  bool
+	// ToolUpkeep has the unit replace a worn or broken tool itself while it
+	// gathers, for one that nothing else hands tools to.
+	ToolUpkeep bool
 	// RecoverDrops sends a unit that died back to pick up what it dropped.
 	RecoverDrops bool
 	// Combat is the combat baseline of a unit with no warrior role.
@@ -343,6 +346,10 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	toolUpkeep, err := boolDefault("TOOL_UPKEEP", false)
+	if err != nil {
+		return Config{}, err
+	}
 	kitGear, err := boolDefault("KIT_GEAR", false)
 	if err != nil {
 		return Config{}, err
@@ -455,6 +462,8 @@ func Load() (Config, error) {
 		KitFood:  kitFood,
 		KitReach: kitReach,
 		KitGear:  kitGear,
+
+		ToolUpkeep: toolUpkeep,
 
 		RecoverDrops: recoverDrops,
 		Combat:       combat,

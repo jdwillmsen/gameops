@@ -1,0 +1,330 @@
+package skill
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/sandertv/gophertunnel/minecraft/protocol"
+	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
+)
+
+const (
+	idStick       = 500
+	idWoodenAxe   = 502
+	idTable       = 503
+	stonePickUses = 131
+	woodenUses    = 59
+)
+
+var upkeepIDs = map[string]int32{
+	"cobblestone": idCobblestone, "oak_log": idOakLog, "oak_planks": idOakPlanks, "stick": idStick,
+	"stone_pickaxe": idStonePick, "wooden_pickaxe": idWoodenPick, "wooden_axe": idWoodenAxe, "crafting_table": idTable,
+}
+
+func init() {
+	for _, name := range []string{"stick", "wooden_axe", "crafting_table"} {
+		itemTable = append(itemTable, protocol.ItemEntry{Name: "minecraft:" + name, RuntimeID: int16(upkeepIDs[name])})
+	}
+	extraBlocks["crafting_table"] = idTable
+}
+
+var toolUses = map[int32]int{idStonePick: stonePickUses, idWoodenPick: woodenUses, idWoodenAxe: woodenUses}
+
+type recipe struct {
+	in    map[string]int
+	out   int
+	table bool
+}
+
+var simRecipes = map[string]recipe{
+	"oak_planks":     {in: map[string]int{"oak_log": 1}, out: 4},
+	"stick":          {in: map[string]int{"oak_planks": 2}, out: 4},
+	"crafting_table": {in: map[string]int{"oak_planks": 4}, out: 1},
+	"stone_pickaxe":  {in: map[string]int{"cobblestone": 3, "stick": 2}, out: 1, table: true},
+	"wooden_pickaxe": {in: map[string]int{"oak_planks": 3, "stick": 2}, out: 1, table: true},
+	"wooden_axe":     {in: map[string]int{"oak_planks": 3, "stick": 2}, out: 1, table: true},
+}
+
+// shop is a rig whose server also crafts and wears tools out.
+type shop struct {
+	*rig
+	table   protocol.BlockPos
+	atTable bool
+	damage  map[int32]int // by stack ID
+	seen    int
+	crafted []string
+	log     capture
+}
+
+func newShop(r *rig) *shop {
+	s := &shop{rig: r, damage: map[int32]int{}}
+	r.onTick = s.wear
+	return s
+}
+
+func (s *shop) tool(slot int, item int32, uses int) {
+	s.nextID++
+	s.inv[slot] = slotStack{item, 1, s.nextID}
+	s.damage[s.nextID] = toolUses[item] - uses
+	s.tell(slot)
+}
+
+func (s *shop) tell(slot int) {
+	in := instance(s.inv[slot])
+	if d, ok := s.damage[s.inv[slot].id]; ok && s.inv[slot].count > 0 {
+		in.Stack.NBTData = map[string]any{"Damage": int32(d)}
+	}
+	s.send(&packet.InventorySlot{WindowID: 0, Slot: uint32(slot), NewItem: in})
+}
+
+// wear charges the held tool for a block the server just broke. Stone broken
+// without a pickaxe drops nothing.
+func (s *shop) wear() {
+	for ; s.seen < s.breaks; s.seen++ {
+		held := max(s.held, 0)
+		it := &s.inv[held]
+		limit, isTool := toolUses[it.item]
+		if !isTool || it.count == 0 {
+			if n := len(s.drops); n > 0 && s.drops[n-1].item == idCobblestone {
+				s.drops = s.drops[:n-1]
+			}
+			continue
+		}
+		if s.damage[it.id]++; s.damage[it.id] >= limit {
+			*it = slotStack{}
+		}
+		s.tell(held)
+	}
+}
+
+func (s *shop) OpenChest(pos protocol.BlockPos, face int32, hotbar int, held belief.Item, hash uint32) error {
+	if s.world[pos] == "crafting_table" {
+		s.atTable, s.table = true, pos
+		return nil
+	}
+	return s.rig.OpenChest(pos, face, hotbar, held, hash)
+}
+
+func (s *shop) Container() (bool, byte, protocol.BlockPos) {
+	if s.atTable {
+		return true, 99, s.table
+	}
+	return s.rig.Container()
+}
+
+func (s *shop) CloseContainer() error {
+	if s.atTable {
+		s.atTable = false
+		return nil
+	}
+	return s.rig.CloseContainer()
+}
+
+func (s *shop) Craft(item string, times int) (int, error) {
+	r, ok := simRecipes[item]
+	if !ok {
+		return 0, fmt.Errorf("no recipe for %s", item)
+	}
+	if r.table && !s.atTable {
+		return 0, act.ErrNeedsTable
+	}
+	for name, n := range r.in {
+		if s.have(name) < n*times {
+			return 0, act.ErrMissingIngredients
+		}
+	}
+	for name, n := range r.in {
+		need := n * times
+		for i := range s.inv {
+			if need == 0 || s.inv[i].item != upkeepIDs[name] || s.inv[i].count == 0 {
+				continue
+			}
+			take := min(need, s.inv[i].count)
+			need -= take
+			if s.inv[i].count -= take; s.inv[i].count == 0 {
+				s.inv[i] = slotStack{}
+			}
+			s.tell(i)
+		}
+	}
+	s.crafted = append(s.crafted, item)
+	id := upkeepIDs[item]
+	for i := range s.inv {
+		if _, isTool := toolUses[id]; !isTool && s.inv[i].item == id && s.inv[i].count > 0 {
+			s.inv[i].count += r.out * times
+			s.tell(i)
+			return r.out * times, nil
+		}
+	}
+	for i := range s.inv {
+		if s.inv[i].count == 0 {
+			s.nextID++
+			s.inv[i] = slotStack{id, r.out * times, s.nextID}
+			s.tell(i)
+			return r.out * times, nil
+		}
+	}
+	return 0, fmt.Errorf("no room")
+}
+
+func (s *shop) stockChest(slot int, item int32, count int) {
+	s.nextID++
+	s.chest[slot] = slotStack{item, count, s.nextID}
+}
+
+// run steps the skill through the shop, so it sees the shop's craft and table,
+// until it ends or until says stop.
+func (s *shop) run(t *testing.T, sk Skill, maxTicks int, until func() bool) (Status, error) {
+	t.Helper()
+	for i := 0; i < maxTicks; i++ {
+		before := s.ticks
+		st, err := sk.Step(t.Context(), s)
+		if st == Running && s.ticks == before {
+			// What the runner does for a step that sent nothing.
+			p := s.Pose()
+			if err := s.Tick(act.Input{Yaw: p.Yaw, Pitch: p.Pitch}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if s.ticks-before > 1 {
+			t.Fatalf("step %d sent %d inputs", i, s.ticks-before)
+		}
+		if st != Running || (until != nil && until()) {
+			return st, err
+		}
+	}
+	t.Fatalf("still running after %d ticks: %v", maxTicks, s.events())
+	return Running, nil
+}
+
+func (s *shop) events() string {
+	var b strings.Builder
+	for _, l := range s.log.lines {
+		if strings.HasPrefix(l.event, "tool_") {
+			fmt.Fprintf(&b, "%s %v; ", l.event, l.fields)
+		}
+	}
+	return b.String()
+}
+
+// toolWorld is the quarry with a deposit chest the unit can walk to.
+func toolWorld() simWorld {
+	w := quarry()
+	w.fill("chest", 8, 1, 5, 8, 1, 5)
+	return w
+}
+
+func (s *shop) miner(qty int) Skill {
+	inner := NewMineBlock(s.world, s.self, "stone", "cobblestone", "pickaxe", qty, 0)
+	return NewToolUpkeep(s.world, s.self, chestPos, "pickaxe", "cobblestone", inner, WithLogger(&s.log))
+}
+
+func TestUpkeepReplacesAPickaxeThatWearsOutMidTask(t *testing.T) {
+	s := newShop(newRig(t, toolWorld(), feetAt(2, 1, 2)))
+	s.tool(0, idStonePick, 6)
+	s.stockChest(26, idOakLog, 8)
+
+	st, err := s.run(t, s.miner(16), 6000, nil)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v: %s", st, err, s.events())
+	}
+	if got := s.have("cobblestone"); got < 12 {
+		t.Errorf("cobblestone = %d", got)
+	}
+	// Sixteen gathered on top of whatever the replacement spent.
+	if s.breaks < 16 {
+		t.Errorf("broke %d blocks", s.breaks)
+	}
+	if s.have("stone_pickaxe")+s.have("wooden_pickaxe") < 1 {
+		t.Errorf("no new pickaxe; crafted %v: %s", s.crafted, s.events())
+	}
+	if s.world.count("crafting_table") != 1 {
+		t.Errorf("crafting tables = %d", s.world.count("crafting_table"))
+	}
+}
+
+func TestUpkeepTakesAReadyPickaxeFromTheChest(t *testing.T) {
+	s := newShop(newRig(t, toolWorld(), feetAt(2, 1, 2)))
+	s.stockChest(3, idStonePick, 1)
+
+	st, err := s.run(t, s.miner(4), 3000, nil)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v: %s", st, err, s.events())
+	}
+	if len(s.crafted) != 0 {
+		t.Errorf("crafted %v with a pickaxe in the chest", s.crafted)
+	}
+}
+
+func TestUpkeepWaitsWithoutMaterialsAndCarriesOnWhenGivenATool(t *testing.T) {
+	s := newShop(newRig(t, toolWorld(), feetAt(2, 1, 2)))
+	up := s.miner(4)
+	w := up.(Waiter)
+
+	ticks := 0
+	s.run(t, up, 4000, func() bool { ticks++; return ticks > 2*upkeepRecheckTicks+200 })
+	reason, waiting := w.Waiting()
+	if !waiting || !strings.HasPrefix(reason, "needs a tool") {
+		t.Fatalf("waiting %v %q: %s", waiting, reason, s.events())
+	}
+	needed, failed := 0, 0
+	for _, l := range s.log.lines {
+		switch l.event {
+		case "tool_needed":
+			needed++
+		case "tool_replace_failed":
+			failed++
+		}
+	}
+	if needed != 1 || failed != 1 {
+		t.Errorf("said it %d and %d times, want once each: %s", needed, failed, s.events())
+	}
+
+	s.tool(1, idStonePick, stonePickUses)
+	st, err := s.run(t, up, 3000, nil)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if _, waiting := w.Waiting(); waiting {
+		t.Error("still waiting")
+	}
+}
+
+func TestUpkeepTriesAgainAfterLosingAStackToAnotherUnit(t *testing.T) {
+	s := newShop(newRig(t, toolWorld(), feetAt(2, 1, 2)))
+	s.stockChest(3, idStonePick, 1)
+	s.takeStatus = []uint8{act.StatusBadSource}
+
+	st, err := s.run(t, s.miner(4), 8000, nil)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v: %s", st, err, s.events())
+	}
+}
+
+func TestUpkeepFellsByHandUntilItCanMakeAnAxe(t *testing.T) {
+	w := flatWorld(20)
+	w.fill("oak_log", 9, 1, 9, 11, 2, 11)
+	w.fill("chest", 8, 1, 5, 8, 1, 5)
+	s := newShop(newRig(t, w, feetAt(2, 1, 2)))
+	inner := NewMineBlock(w, s.self, "oak_log", "oak_log", "axe", 8, 0)
+	up := NewToolUpkeep(w, s.self, chestPos, "axe", "oak_log", inner, WithLogger(&s.log))
+	if err := up.Ready(s.self()); err != nil {
+		t.Fatal(err)
+	}
+
+	st, err := s.run(t, up, 6000, nil)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v: %s", st, err, s.events())
+	}
+	if s.have("wooden_axe") != 1 {
+		t.Errorf("no axe; crafted %v: %s", s.crafted, s.events())
+	}
+	// The logs spent on the axe are gathered again.
+	if got := s.have("oak_log"); got < 8 {
+		t.Errorf("oak_log = %d, want 8", got)
+	}
+}

@@ -66,6 +66,8 @@ type TaskSummary struct {
 	Item     string `json:"item"`
 	Qty      int    `json:"qty"`
 	Progress int    `json:"progress"`
+	// Waiting says what holds a running task up; empty while it is working.
+	Waiting string `json:"waiting,omitempty"`
 }
 
 // LiveItem is one non-empty slot of the unit's own inventory, as its state
