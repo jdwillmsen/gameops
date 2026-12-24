@@ -383,8 +383,6 @@ func (l *Life) takeHurtLocked(drain bool) (bool, drained) {
 	return h, d
 }
 
-// Cancel drops the idle walk, for a task that is about to take the unit over.
-// The next idle spell anchors where the task leaves the unit.
 // Cancel drops the idle walk but keeps where the unit was idling around: a
 // task that fails at once must not let it wander a radius further every time.
 func (l *Life) Cancel() { l.idle = idleState{anchored: l.idle.anchored, anchor: l.idle.anchor} }

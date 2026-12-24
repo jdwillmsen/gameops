@@ -746,10 +746,10 @@ takes the unit away from home on purpose is never called back: only a join or
 a death starts a trip. Logs carry `home_started`, `home_done`, `home_failed`
 (with the `error`) and `home_skipped`.
 
-A unit with a home also walks back to it when two tasks in a row fail with
-`no_reachable_target` while it stands more than 16 blocks away
-(`home_stray`): a unit that has drifted out of reach of its work would
-otherwise fail every retry. After three such walks with no finished task in
+A unit with a home also walks back to it when two tasks fail with
+`no_reachable_target`, with no finished task between them, while it stands more
+than 16 blocks away (`home_stray`): a unit that has drifted out of reach of its
+work would otherwise fail every retry. After three such walks with no finished task in
 between it stops (`home_stray_gave_up`) and stays where it is. Idle wandering
 keeps its centre across task attempts, so failing work does not move it
 further off each time.
