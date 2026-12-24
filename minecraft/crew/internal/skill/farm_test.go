@@ -132,7 +132,7 @@ func (f *farmSim) tick() {
 	f.plant = nil
 }
 
-func (f *farmSim) skill() Skill { return NewFarm(f.w, f.r.self, farmPlot) }
+func (f *farmSim) skill() Skill { return NewFarm(f.w, f.r.self, farmPlot, "") }
 
 func report(s Skill) string {
 	text, _ := s.(Reporter).Report()
@@ -270,7 +270,12 @@ func TestFarmSowsBareFarmlandOfAnEarlierRun(t *testing.T) {
 	at := protocol.BlockPos{10, 1, 10}
 	f.w.put(at.X(), at.Y(), at.Z(), "air", nil)
 	f.r.give(0, idWheatSeeds, 8)
-	s := f.skill()
+	unnamed := f.skill()
+	f.finish(t, unnamed)
+	if f.w.simWorld[at] != "air" || report(unnamed) != "harvested 0, replanted 0, left 1 bare" {
+		t.Fatalf("an unnamed crop was guessed: %q, %q", f.w.simWorld[at], report(unnamed))
+	}
+	s := NewFarm(f.w, f.r.self, farmPlot, "wheat")
 	f.finish(t, s)
 	if f.w.simWorld[at] != "wheat" {
 		t.Fatalf("bare cell between wheat = %q, sown %v, %q", f.w.simWorld[at], f.sown, report(s))
@@ -317,24 +322,35 @@ func TestFarmResumedAfterTheStartOfABreakStillReplants(t *testing.T) {
 	}
 }
 
-// The crop an empty cell gets is the one its own row holds, not whichever
-// stands nearest in the next row.
-func TestFarmReadsTheCropOfABareCellFromItsRow(t *testing.T) {
+// The break finished while the unit was away: the harvest still counts and the
+// cell is still owed its seed.
+func TestFarmResumedAfterTheBreakLandedStillReplants(t *testing.T) {
 	f := newFarmSim(t)
+	f.crop(9, 10, 7)
 	f.fill()
-	for x := farmPlot.Min.X(); x <= farmPlot.Max.X(); x++ {
-		f.w.put(x, 1, 10, "carrots", map[string]any{"growth": int32(0)})
-	}
-	at := protocol.BlockPos{8, 1, 9}
+	f.r.give(0, idWheatSeeds, 4)
+	s := f.skill()
+	f.stepUntil(t, s, breakingNow)
+	s.(Stopper).Stop(f.r)
+	at := protocol.BlockPos{9, 1, 10}
 	f.w.put(at.X(), at.Y(), at.Z(), "air", nil)
-	farm := f.skill().(*Farm)
-	farm.cells = farm.plotCells()
-	if got := farm.cropFor(at, f.r.self()); got != "wheat" {
-		t.Errorf("crop = %q, want its own row's wheat", got)
+	s.(Resumer).Resume()
+	f.finish(t, s)
+	if got := report(s); got != "harvested 1, replanted 1" {
+		t.Errorf("report = %q", got)
 	}
-	gap := protocol.BlockPos{10, 1, 10}
-	f.w.put(gap.X(), gap.Y(), gap.Z(), "air", nil)
-	if got := farm.cropFor(gap, f.r.self()); got != "carrots" {
-		t.Errorf("crop = %q, want carrots", got)
+}
+
+func TestFarmAbortsABreakThatNeverLands(t *testing.T) {
+	f := newFarmSim(t)
+	f.crop(9, 10, 7)
+	f.fill()
+	f.r.give(0, idWheatSeeds, 4)
+	f.r.stallBreaks = true
+	s := f.skill()
+	f.stepUntil(t, s, breakingNow)
+	f.stepUntil(t, s, func(farm *Farm) bool { return farm.phase != fmBreak })
+	if f.breaking != nil {
+		t.Errorf("break at %v left open", *f.breaking)
 	}
 }

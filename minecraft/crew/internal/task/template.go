@@ -95,7 +95,7 @@ type Chest struct {
 
 // Template is a task request: gather_and_deposit fills Item, Qty and Chest, and
 // optionally Area and Search; plant_trees fills Item, Qty, Area and Spacing; farm
-// fills Area and Chest;
+// fills Area and Chest, and optionally Crop for farmland already empty;
 // haul fills Items, From and To; withdraw and deposit fill Items and Chest;
 // place_block fills Block and Item; use_bed fills Block; bootstrap fills Block
 // (the table cell), To (the optional chest cell) and Search.
@@ -118,6 +118,9 @@ type Template struct {
 	// broken and count as found. The task fails with "no <block> found in
 	// search area" once the ring has covered the box.
 	Search *SearchBox `json:"search,omitempty"`
+	// Crop is what farm sows in farmland it finds empty. Without it only the
+	// cells the run harvests itself are sown.
+	Crop string `json:"crop,omitempty"`
 	// Spacing is plant_trees' distance between saplings, in blocks.
 	Spacing int `json:"spacing,omitempty"`
 	// Until and MaxTicks are shelter's: what ends the wait and the most
@@ -526,8 +529,9 @@ func parsePlant(body []byte) (Template, error) {
 	return Template{Template: raw.Template, Item: raw.Item, Qty: raw.Qty, Area: &a, Spacing: raw.Spacing}, nil
 }
 
-// parseFarm reads {"template":"farm","area":{...},"chest":{...}}. The area's y
-// range holds the crops, one block above the farmland.
+// parseFarm reads {"template":"farm","area":{...},"chest":{...}} and an
+// optional "crop". The area's y range holds the crops, one block above the
+// farmland.
 func parseFarm(body []byte) (Template, error) {
 	var raw struct {
 		Template string `json:"template"`
@@ -536,6 +540,7 @@ func parseFarm(body []byte) (Template, error) {
 			Max *Chest `json:"max"`
 		} `json:"area"`
 		Chest *Chest `json:"chest"`
+		Crop  string `json:"crop"`
 	}
 	if err := decodeStrict(body, &raw); err != nil {
 		return Template{}, err
@@ -553,7 +558,10 @@ func parseFarm(body []byte) (Template, error) {
 	if !a.Min.inLab() || !a.Max.inLab() || !raw.Chest.inLab() {
 		return Template{}, errors.New("area or chest is outside the allowed area")
 	}
-	return Template{Template: raw.Template, Area: &a, Chest: *raw.Chest}, nil
+	if raw.Crop != "" && !skill.IsCrop(raw.Crop) {
+		return Template{}, errors.New("crop must be wheat, carrots, potatoes or beetroot")
+	}
+	return Template{Template: raw.Template, Area: &a, Chest: *raw.Chest, Crop: raw.Crop}, nil
 }
 
 func (a Area) validate() error {
@@ -926,7 +934,7 @@ func Expand(t Template, world skill.ChestWorld, self func() belief.Snapshot, opt
 	if t.Template == farmTemplate && t.Area != nil {
 		chest := protocol.BlockPos{t.Chest.X, t.Chest.Y, t.Chest.Z}
 		return []skill.Skill{
-			skill.NewFarm(world, self, skillArea(t.Area), opts...),
+			skill.NewFarm(world, self, skillArea(t.Area), t.Crop, opts...),
 			skill.NewFarmStore(world, self, chest, opts...),
 		}, nil
 	}
