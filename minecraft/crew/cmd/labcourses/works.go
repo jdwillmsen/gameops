@@ -5,11 +5,13 @@ import (
 	"math/rand"
 )
 
-// worksGrid is the field north of the grounds: things that move a unit or
-// that it must time.
-var worksGrid = grid{x0: 150, z0: -700, cell: 40, road: 6, n: 3}
+// worksGrid is the field south of the grounds: things that move a unit or
+// that it must time. It stays inside x and z -500..499, outside which a unit
+// refuses to walk, and more than 200 blocks from the hub, within which the
+// unit kit pulls a working unit back to its yard.
+var worksGrid = grid{x0: 150, z0: -200, cell: 40, road: 6, n: 3}
 
-// worksPathX is the first column of the path north from the grounds; it
+// worksPathX is the first column of the path south from the grounds; it
 // lines up with the grounds' second road.
 const worksPathX = 197
 
@@ -19,8 +21,9 @@ func buildWorks(b *builder) {
 	g := worksGrid
 	r := g.bounds()
 	g.base(b, [][]string{{"gray", "blue", "red"}, {"orange", "light_blue", "brown"}, {"yellow", "lime", "black"}})
-	b.fill(worksPathX, ground, r.z1+1, worksPathX+4, ground, groundsGrid.z0-1, "grass_path")
-	b.fill(worksPathX, ground+1, r.z1+1, worksPathX+4, ground+4, groundsGrid.z0-1, "air")
+	south := groundsGrid.bounds().z1 + 1
+	b.fill(worksPathX, ground, south, worksPathX+4, ground, r.z0-1, "grass_path")
+	b.fill(worksPathX, ground+1, south, worksPathX+4, ground+4, r.z0-1, "air")
 	rails(b, g, 0, 0)
 	boats(b, g, 1, 0)
 	arena(b, g, 2, 0)
@@ -39,7 +42,7 @@ func buildWorks(b *builder) {
 
 func worksAreas() []box {
 	r := worksGrid.bounds()
-	return append(tickingAreas(r), tickingAreas(box{worksPathX, r.z1 + 1, worksPathX + 4, groundsGrid.z0 - 1})...)
+	return append(tickingAreas(r), tickingAreas(box{worksPathX, groundsGrid.bounds().z1 + 1, worksPathX + 4, r.z0 - 1})...)
 }
 
 // clearEntities removes one kind of entity from a whole cell, so a rebuild

@@ -43,8 +43,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 # A goto that is expected to be done is also verified on the server. Cells are
 # standing positions: feet y, so one above the block's top surface.
 # Fields: trees at x -444..-301, courses at x -294..-151, grounds at x
-# 150..293 and works at z -700..-557; cell (i,j) starts at x0+6+46i,
-# z0+6+46j with z0 -500 for the southern fields and -700 for works.
+# 150..293 and works south of grounds at z -200..-57; cell (i,j) starts at
+# x0+6+46i, z0+6+46j with z0 -200 for works and -500 for the rest.
 cases_table() {
   cat <<'EOF'
 # courses: drops cell (-288,-494)
@@ -87,13 +87,13 @@ fell-oak-2|-418 64 -498|{"template":"gather_and_deposit","item":"oak_log","qty":
 fell-oak-3|-406 64 -498|{"template":"gather_and_deposit","item":"oak_log","qty":12,"area":{"min":{"x":-411,"y":64,"z":-491},"max":{"x":-401,"y":80,"z":-481}},"chest":{"x":-388,"y":64,"z":-398}}|done
 fell-dense-wood|-420 64 -452|{"template":"gather_and_deposit","item":"oak_log","qty":8,"area":{"min":{"x":-438,"y":64,"z":-448},"max":{"x":-399,"y":76,"z":-409}},"chest":{"x":-388,"y":64,"z":-398}}|done
 # works: bridges cell (2,1), north to south over the 3-, 2- and 1-wide decks
-bridge-3-wide|253 64 -640|goto 253 64 -617|done
-bridge-2-wide|258 64 -640|goto 258 64 -617|done
-bridge-1-wide|263 64 -640|goto 263 64 -617|done
+bridge-3-wide|253 64 -140|goto 253 64 -117|done
+bridge-2-wide|258 64 -140|goto 258 64 -117|done
+bridge-1-wide|263 64 -140|goto 263 64 -117|done
 # works: climbing cell (1,1), the landing at y 76 puts feet at 77
-climb-landing||goto 211 77 -642|done
+climb-landing||goto 211 77 -142|done
 # works: gates cell (0,1), north to south through row 0's iron door
-gate-door|161 64 -642|goto 161 64 -638|done
+gate-door|161 64 -142|goto 161 64 -138|done
 EOF
 }
 
@@ -204,20 +204,20 @@ parse_args() {
 }
 
 # Road geometry of the four fields. The three southern fields share their row
-# spacing; works sits a field further north and has its own rows. Horizontal
+# spacing; works sits south of the grounds and has its own rows. Horizontal
 # roads run between the cell rows, each field has a vertical road on its hub
 # side, and everything on them is clear ground.
 south_road_zs=(-498 -452 -406 -360)
-works_road_zs=(-698 -652 -606 -560)
+works_road_zs=(-198 -152 -106 -60)
 lane_z=-438
-works_row_z=-560
+works_row_z=-198
 
-# A unit's field, from its x and z: works is north of grounds and trees west
+# A unit's field, from its x and z: works is south of grounds and trees west
 # of courses, so x alone cannot tell the east fields apart.
 side_of() {
   local x=$1 z=$2
   if ((x >= 150)); then
-    if ((z <= -557)); then echo works; else echo grounds; fi
+    if ((z >= -279)); then echo works; else echo grounds; fi
   elif ((x <= -295)); then echo trees
   elif ((x <= -151)); then echo courses
   else echo hub
@@ -242,7 +242,8 @@ abs() { echo "${1#-}"; }
 
 # The fields form a chain: trees - courses - hub - grounds - works. A crossing
 # leaves each field on this side's vertical road and enters the next on its
-# own; grounds and works share the x 199 road, where the path north is.
+# own; grounds and works share the x 201 column of the road and path south,
+# the first that stays 200 blocks clear of the hub all the way.
 chain_index() {
   case $1 in
     trees) echo 0 ;;
@@ -273,9 +274,9 @@ port_x() {
     trees:*) echo -303 ;;
     courses:1) echo -154 ;;
     courses:-1) echo -291 ;;
-    grounds:1) echo 199 ;;
+    grounds:1) echo 201 ;;
     grounds:-1) echo 152 ;;
-    works:*) echo 199 ;;
+    works:*) echo 201 ;;
   esac
 }
 

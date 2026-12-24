@@ -4,8 +4,8 @@
 #   courses  physics, shapes and numbered pads west of it (x -294..-151)
 #   trees    fixed oaks, natural species, swamp, nursery beyond the courses
 #            (x -444..-301, z -500..-357)
-#   works    rails, boats, arena, gates, climbing, bridges north of the
-#            grounds (x 150..293, z -700..-557)
+#   works    rails, boats, arena, gates, climbing, bridges south of the
+#            grounds (x 150..293, z -200..-57)
 #   signs    name-tag labels at spawn, the hub's gates and the fields
 #   gallery  every blueprint on a numbered pad east of the arenas
 #            (x 304..439, z -860..-725), crew lab only

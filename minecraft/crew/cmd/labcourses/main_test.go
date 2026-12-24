@@ -149,7 +149,7 @@ func TestFieldsDoNotOverlap(t *testing.T) {
 		"grounds path": {128, -448, g.x0 - 1, -392},
 		"courses path": {c.x1 + 1, -448, -141, -392},
 		"trees path":   {tr.x1 + 1, -448, c.x0 - 1, -392},
-		"works path":   {worksPathX, w.z1 + 1, worksPathX + 4, g.z0 - 1},
+		"works path":   {worksPathX, g.z1 + 1, worksPathX + 4, w.z0 - 1},
 		"hub":          {-61, -519, 51, -323},
 		"grounds":      groundsGrid.bounds(),
 		"courses":      courseGrid.bounds(),
