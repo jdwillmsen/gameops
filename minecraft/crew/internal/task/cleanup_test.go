@@ -69,3 +69,17 @@ func TestOnlyACleanupThatCouldNotBeDoneIsCounted(t *testing.T) {
 		}
 	}
 }
+
+func TestACleanupTheUnitKeepsDyingInIsCountedInTheEnd(t *testing.T) {
+	h, counted := newHarness(t, time.Hour, 0), 0
+	h.r.SetCleanup(func() (skill.Skill, bool) {
+		return &fakeSkill{name: "remove_scaffold", order: &h.order, steps: 100}, true
+	}, func() { counted++ })
+	for range 2 * deathsPerFailure {
+		h.tick(2)
+		h.r.Died()
+	}
+	if counted != 2 {
+		t.Errorf("counted %d times, want 2", counted)
+	}
+}

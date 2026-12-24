@@ -255,7 +255,10 @@ func (a *Actuator) moveNeededLocked(item string, n int) bool {
 		}
 	}
 	if a.move != 0 {
-		if _, done := a.responses[a.move]; done || a.tick-a.moveTick < moveWaitTicks {
+		// An answered move may have only stowed a stack, leaving the item still
+		// to be brought up; a refused one is reported without another.
+		status, done := a.responses[a.move]
+		if done && status != StatusOK || !done && a.tick-a.moveTick < moveWaitTicks {
 			return false
 		}
 	}
@@ -458,6 +461,10 @@ func (a *Actuator) moveToHotbar(from int, s protocol.ItemInstance) error {
 		Actions:   []protocol.StackRequestAction{move},
 	}}}); err != nil {
 		return err
+	}
+	if a.correctionLogger != nil {
+		// Slots only: enough to tell a stow from a stack brought up.
+		a.correctionLogger.Info("hotbar_move", map[string]any{"from": from, "to": to})
 	}
 	// The server accepts the negative odd IDs a client counts down through.
 	a.nextRequest -= 2

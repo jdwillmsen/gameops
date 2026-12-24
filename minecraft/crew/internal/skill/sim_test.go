@@ -229,6 +229,8 @@ type rig struct {
 	onTick func()
 	// onPlaced sees each block a click put down, with the click and the look.
 	onPlaced func(u *protocol.UseItemTransactionData, at protocol.BlockPos, yaw float32)
+	// inventoryOpen says the unit has its own inventory screen up.
+	inventoryOpen bool
 }
 
 // timedFill puts a stack in a chest slot once the unit has sent that many
@@ -246,6 +248,9 @@ type fall struct {
 	left   int
 	flying []string
 }
+
+// statusScreenShut is what the server answers a move with no screen open.
+const statusScreenShut = 49
 
 type breakSession struct {
 	pos  protocol.BlockPos
@@ -302,9 +307,20 @@ func (r *rig) WritePacket(pk packet.Packet) error {
 	if r.onWrite != nil && r.onWrite(pk) {
 		return nil
 	}
+	if in, ok := pk.(*packet.Interact); ok && in.ActionType == packet.InteractActionOpenInventory {
+		// Answered from another goroutine: the unit waits for the window
+		// while it is still writing.
+		r.inventoryOpen = true
+		go r.send(&packet.ContainerOpen{WindowID: 0, ContainerType: 0xff, ContainerEntityUniqueID: -1})
+		return nil
+	}
 	r.pending = append(r.pending, pk)
 	return nil
 }
+
+// screenShut says a request on the unit's own slots would be refused: the
+// server answers one only while the inventory or a container is shown.
+func (r *rig) screenShut() bool { return !r.inventoryOpen && r.chestClosed }
 
 func (r *rig) Tick(in act.Input) error {
 	err := r.Actuator.Tick(in)
@@ -430,7 +446,7 @@ func (r *rig) pump() {
 		case *packet.ItemStackRequest:
 			r.onRequest(p)
 		case *packet.ContainerClose:
-			r.chestClosed = true
+			r.chestClosed, r.inventoryOpen = true, false
 		}
 	}
 }
@@ -739,6 +755,13 @@ func (r *rig) onRequest(p *packet.ItemStackRequest) {
 		}
 		pl, ok := req.Actions[0].(*protocol.PlaceStackRequestAction)
 		if !ok {
+			continue
+		}
+		own := pl.Source.Container.ContainerID == protocol.ContainerCombinedHotBarAndInventory &&
+			(pl.Destination.Container.ContainerID == protocol.ContainerCombinedHotBarAndInventory ||
+				pl.Destination.Container.ContainerID == protocol.ContainerArmor)
+		if own && r.screenShut() {
+			r.send(&packet.ItemStackResponse{Responses: []protocol.ItemStackResponse{{Status: statusScreenShut, RequestID: req.RequestID}}})
 			continue
 		}
 		if pl.Destination.Container.ContainerID == protocol.ContainerArmor {

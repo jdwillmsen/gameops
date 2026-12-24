@@ -138,6 +138,8 @@ type Runner struct {
 	cleanup func() (skill.Skill, bool)
 	// uncleaned hears of a cleanup that ended without finishing.
 	uncleaned func()
+	// cleanupDeaths counts deaths during cleanup since one last finished.
+	cleanupDeaths int
 	// resetReflex defers Reset to the stepping goroutine, which owns the
 	// reflex's state; the read loop only raises the flag.
 	resetReflex bool
@@ -157,6 +159,9 @@ type Runner struct {
 const (
 	reasonDied         = "unit died"
 	reasonSessionEnded = "session ended"
+	// deathsPerFailure is how many cleanups a unit may die in before one is
+	// counted, so a block that kills it every time is given up in the end.
+	deathsPerFailure = 3
 )
 
 func NewRunner(newSkills func(Template) ([]skill.Skill, error), a skill.Actuator, self func() belief.Snapshot, timeout time.Duration, log skill.Logger) *Runner {
@@ -648,8 +653,18 @@ func (r *Runner) finish(e *entry, state, reason string) {
 		// A death or a lost session says nothing about whether the blocks can
 		// be reached, and a few restarts would otherwise give them up.
 		interrupted := reason == reasonDied || reason == reasonSessionEnded
-		if e.Template == removeScaffoldTemplate && state != Done && !interrupted && r.uncleaned != nil {
-			r.uncleaned()
+		if e.Template == removeScaffoldTemplate {
+			switch {
+			case state == Done:
+				r.cleanupDeaths = 0
+			case reason == reasonDied:
+				if r.cleanupDeaths++; r.cleanupDeaths >= deathsPerFailure {
+					r.cleanupDeaths, interrupted = 0, false
+				}
+			}
+			if state != Done && !interrupted && r.uncleaned != nil {
+				r.uncleaned()
+			}
 		}
 	}
 	metricTasksFinished.WithLabelValues(e.Template, state).Inc()
