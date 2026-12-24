@@ -24,11 +24,15 @@ const (
 
 // Result is the one-line tuning record a run prints.
 type Result struct {
-	Tier            int     `json:"tier"`
-	Outcome         string  `json:"outcome"`
-	WavesCleared    int     `json:"waves_cleared"`
-	WavesTotal      int     `json:"waves_total"`
-	WarriorDeaths   int     `json:"warrior_deaths"`
+	Tier          int    `json:"tier"`
+	Outcome       string `json:"outcome"`
+	WavesCleared  int    `json:"waves_cleared"`
+	WavesTotal    int    `json:"waves_total"`
+	WarriorDeaths int    `json:"warrior_deaths"`
+	// DeathsSource says whose count WarriorDeaths is, set only when the run
+	// was given the units' own records: "units", or "director" when they
+	// could not be read at the end.
+	DeathsSource    string  `json:"deaths_source,omitempty"`
 	Rallies         int     `json:"rallies"`
 	DurationSeconds float64 `json:"duration_s"`
 }
@@ -46,6 +50,11 @@ type Director struct {
 	Console Console
 	Layout  Layout
 	Book    *WaveBook
+	// Units reads each warrior's own totals. A warrior that dies again before
+	// the next poll is one death to the director and two in the unit's record.
+	Units TotalsSource
+
+	deathsBefore map[string]UnitDamage
 
 	// lastPlaced throttles recovery teleports: a failed respawn detector must
 	// not bounce a warrior every poll.
@@ -243,6 +252,15 @@ func (d *Director) selectedWaveRallies() bool {
 // Run executes the selected waves and returns the tuning record. A wave may
 // be cleared, or the run may end on the boss, a squad wipe or a timeout.
 func (d *Director) Run() (Result, error) {
+	d.deathsBefore = nil
+	result, err := d.run()
+	if err == nil && d.deathsBefore != nil {
+		d.countDeathsFromUnits(&result)
+	}
+	return result, err
+}
+
+func (d *Director) run() (Result, error) {
 	if err := d.prepare(); err != nil {
 		return Result{}, err
 	}
@@ -305,6 +323,13 @@ func (d *Director) Run() (Result, error) {
 		return result, err
 	}
 	result.WarriorDeaths = deaths
+	if d.Units != nil {
+		// A run asked to count from the units must not start without a
+		// baseline: the number it reported would be the wrong one.
+		if d.deathsBefore, err = d.unitTotals(); err != nil {
+			return result, fmt.Errorf("arena: read the units' death counts: %w", err)
+		}
+	}
 	if d.Observer != nil {
 		d.Observer.FightStart(start)
 	}
