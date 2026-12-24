@@ -172,8 +172,9 @@ func writeAtomic(path string, data []byte) error {
 // which made a cold build take minutes for a download of seconds. The
 // returned Pack describes the download, so its Dir is always empty.
 //
-// Units may share one cacheDir. Only one of them builds at a time; the others
-// wait for its result and then read it, so the pack is fetched once for all.
+// Units may share one cacheDir. Only one of them builds at a time, so the pack
+// is fetched once for all. The others return the unfinished atlas they already
+// have, reporting it to OnFallback, and wait only when they have none.
 func Ensure(ctx context.Context, f Fetcher, serverVersion, cacheDir string, opts Options) (*Atlas, Pack, error) {
 	for {
 		a, pack, err := ensureOnce(ctx, f, serverVersion, cacheDir, opts)
@@ -192,6 +193,14 @@ func ensureOnce(ctx context.Context, f Fetcher, serverVersion, cacheDir string, 
 		return a, Pack{Tag: tag}, nil
 	}
 	release, err := lockBuild(cacheDir)
+	// A rebuild can take as long as a unit is willing to wait, so one that has
+	// an atlas draws with it and takes the new one on a later attempt.
+	if errors.Is(err, errBuildHeld) && a != nil {
+		if opts.OnFallback != nil {
+			opts.OnFallback(err)
+		}
+		return a, Pack{Tag: tag}, nil
+	}
 	if err != nil {
 		return nil, Pack{}, err
 	}
