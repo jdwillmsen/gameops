@@ -28,6 +28,10 @@ var (
 		Name: "crew_deaths_total",
 		Help: "Warrior deaths, by the entity type that last hurt it.",
 	}, []string{"killer"})
+	metricKitFailures = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "crew_kit_failures_total",
+		Help: "Kit visits that failed, by reason code.",
+	}, []string{"reason"})
 )
 
 const (

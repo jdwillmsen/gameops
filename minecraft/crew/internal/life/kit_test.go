@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/go-gl/mathgl/mgl32"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 
@@ -201,7 +202,11 @@ func TestAFailedVisitIsReportedToTheController(t *testing.T) {
 		*visits = append(*visits, v)
 		return v
 	}
+	before := testutil.ToFloat64(metricKitFailures.WithLabelValues("kit_no_path"))
 	r.run(kitSettleTicks + 30)
+	if d := testutil.ToFloat64(metricKitFailures.WithLabelValues("kit_no_path")) - before; d != 1 {
+		t.Errorf("kit failure counter rose by %v", d)
+	}
 	if len(got) != 1 {
 		t.Fatalf("reported %d events, want 1", len(got))
 	}

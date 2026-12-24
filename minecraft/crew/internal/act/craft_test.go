@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 
@@ -310,12 +311,16 @@ func TestCraftFillsTheGridBeforeItAsksForTheCraft(t *testing.T) {
 	a, s := newCrafter(inv)
 	defer stopAnswering(startAnswering(a, s))
 
+	before := testutil.ToFloat64(metricCrafted.WithLabelValues("oak_planks"))
 	made, err := a.Craft("oak_planks", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if made != 4 {
 		t.Errorf("made = %d, want 4 planks", made)
+	}
+	if got := testutil.ToFloat64(metricCrafted.WithLabelValues("oak_planks")) - before; got != 4 {
+		t.Errorf("crafted counter rose by %v", got)
 	}
 	// The server only accepts a craft whose ingredients already sit in the
 	// grid, so the log goes in first.

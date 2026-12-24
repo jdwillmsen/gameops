@@ -304,6 +304,7 @@ func (l *Life) endKit(err error) {
 	k.visit = nil
 	if err != nil {
 		code := task.KitReasonCode(err)
+		metricKitFailures.WithLabelValues(code).Inc()
 		l.logEvent("kit_failed", map[string]any{"error": err.Error(), "reason_code": code, "session_id": sessionid.Current()})
 		unitevent.Emit(unitevent.Event{Kind: "kit_failed", ReasonCode: code, Reason: err.Error()})
 		early := errors.Is(err, skill.ErrChestChunkNotLoaded) || errors.Is(err, skill.ErrChestNotOpened)

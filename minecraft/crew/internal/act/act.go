@@ -27,6 +27,13 @@ var metricCorrections = promauto.NewCounter(prometheus.CounterOpts{
 	Help: "Server corrections of the unit's predicted movement.",
 })
 
+// metricTravel counts ground covered by the unit's own inputs, so a teleport or
+// a ride adds nothing.
+var metricTravel = promauto.NewCounter(prometheus.CounterOpts{
+	Name: "crew_travel_blocks_total",
+	Help: "Horizontal distance the unit moved itself, in blocks.",
+})
+
 // firstTick is arbitrary: the server only needs ticks to rise.
 const firstTick = 100
 
@@ -350,6 +357,7 @@ func (a *Actuator) Tick(in Input) error {
 	if err := a.w.WritePacket(pk); err != nil {
 		return err
 	}
+	metricTravel.Add(math.Hypot(float64(next.Feet.X()-a.pose.Feet.X()), float64(next.Feet.Z()-a.pose.Feet.Z())))
 	a.pose = next
 	a.ackTeleport = false
 	a.riding = vehicle

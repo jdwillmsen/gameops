@@ -645,6 +645,10 @@ func (r *Runner) finish(e *entry, state, reason string) {
 			r.uncleaned()
 		}
 	}
+	metricTasksFinished.WithLabelValues(e.Template, state).Inc()
+	if e.ReasonCode != "" {
+		metricTaskFailures.WithLabelValues(e.Template, e.ReasonCode).Inc()
+	}
 	r.logEvent("task_finished", e)
 	r.notify(e)
 	finished := 0
