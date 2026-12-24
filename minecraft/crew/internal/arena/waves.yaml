@@ -39,14 +39,14 @@ tiers:
       - {slot: armor.legs, item: iron_leggings}
       - {slot: armor.feet, item: iron_boots}
     enchant: {id: sharpness, level: 3}
+  # No tier regenerates and none takes Resistance past II: both outpace what
+  # three warriors can deal, and a mob that heals faster than it is hurt ends
+  # the run on the wave timeout.
   4:
-    # Regeneration does nothing for undead bodies; the health_boost cap still
-    # applies, so an undead mini-boss keeps its base health.
     effects:
-      - {id: health_boost, seconds: 600, amplifier: 7}
-      - {id: resistance, seconds: 600, amplifier: 3}
-      - {id: regeneration, seconds: 600, amplifier: 5}
-      - {id: strength, seconds: 600, amplifier: 1}
+      - {id: health_boost, seconds: 600, amplifier: 5}
+      - {id: resistance, seconds: 600, amplifier: 1}
+      - {id: strength, seconds: 600, amplifier: 0}
     gear:
       - {slot: weapon.mainhand, item: diamond_sword}
       - {slot: armor.head, item: diamond_helmet}
