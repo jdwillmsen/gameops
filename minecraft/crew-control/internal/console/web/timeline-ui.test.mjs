@@ -174,7 +174,7 @@ test('job view says so when the job does not exist', async () => {
 
 test('20 lanes over 24 h build and paint well inside a second', async () => {
   const units = Array.from({ length: 20 }, (_, i) => `crew-${String(i + 1).padStart(2, '0')}`);
-  // A task every 90 s per unit plus an idle roll-up per minute: a busy day.
+  // A task every 90 s per unit plus a haul roll-up per minute: a busy day.
   const day = 86400000;
   const answer = path => {
     const unit = new URL(path, 'http://x').searchParams.get('unit');

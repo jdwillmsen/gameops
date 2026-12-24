@@ -62,9 +62,9 @@ test('died and offline open spans that respawn and online close; death is a mark
   assert.deepEqual(spans.map(s => [s.kind, s.start - T0, s.end - T0]), [['dead', 10000, 20000], ['offline', 30000, 50000]]);
 });
 
-test('an idle roll-up is a bar over the polls it stands for', () => {
-  const { bars } = buildLane([ev(0, 'idle_rollup', { payload: { template: 'haul', count: 12, last: at(55) } })], range);
-  assert.deepEqual([bars[0].outcome, bars[0].end - bars[0].start, bars[0].count], ['idle', 55000, 12]);
+test('a roll-up is a done bar over the tasks it stands for', () => {
+  const { bars } = buildLane([ev(0, 'task_rollup', { payload: { template: 'haul', count: 12, last: at(55) } })], range);
+  assert.deepEqual([bars[0].outcome, bars[0].end - bars[0].start, bars[0].count], ['done', 55000, 12]);
 });
 
 test('a stuck period is a marker', () => {

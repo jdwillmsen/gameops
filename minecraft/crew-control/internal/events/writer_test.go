@@ -104,9 +104,9 @@ func TestWriterDropsWhatTheStoreRefuses(t *testing.T) {
 	<-done
 }
 
-// An idle haul's start and finish never reach the store; they come out as
+// A short haul's start and finish never reach the store; they come out as
 // one roll-up when the unit's next real event closes it.
-func TestWriterCollapsesIdlePolls(t *testing.T) {
+func TestWriterCollapsesShortHauls(t *testing.T) {
 	f := &fakeStore{}
 	w := newTestWriter(t, f)
 	w.max = 64
@@ -130,7 +130,7 @@ func TestWriterCollapsesIdlePolls(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	got := recorded(t, f)
-	if len(got) != 2 || got[0].Kind != KindIdleRollup || got[1].Kind != "died" {
+	if len(got) != 2 || got[0].Kind != KindTaskRollup || got[1].Kind != "died" {
 		t.Fatalf("recorded %+v, want one roll-up then died", got)
 	}
 	cancel()
@@ -156,7 +156,7 @@ func TestWriterFlushesOpenRollupOnShutdown(t *testing.T) {
 	for _, e := range got {
 		kinds[e.Kind] = true
 	}
-	if len(got) != 2 || !kinds[KindIdleRollup] || !kinds["died"] {
+	if len(got) != 2 || !kinds[KindTaskRollup] || !kinds["died"] {
 		t.Fatalf("recorded %+v, want the roll-up and the death", got)
 	}
 }

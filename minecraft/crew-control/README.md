@@ -723,7 +723,8 @@ sign-in note and asks for nothing, because event details carry positions.
 - **Units**: one lane per unit over 1 h, 6 h, 24 h or 7 d ending now. A task is a
   bar from its start event to its finish, coloured by task template; a failed task
   has a red edge and an X, a cancelled task or one that ended with an unknown
-  outcome is a dashed outline, idle poll roll-ups are thin grey bars. Deaths
+  outcome is a dashed outline, a roll-up of short hauls is a lighter bar whose
+  tooltip says how many it holds. Deaths
   (diamond) and stuck warnings (triangle) are markers; offline time is hatched and
   dead time is dark red. Wheel or the buttons zoom, drag or the arrow keys pan
   inside the loaded window, and Earlier and Later load the neighbouring one.
@@ -823,8 +824,8 @@ queue UUIDs (units run their own rotation) go to `payload.task`, not `task_id`.
 
 **Analytic fields.** Task events carry, when the unit sent them: `reason_code`
 (the unit's closed code, see the crew README; absent from an older unit),
-`duration_ms`, `outcome` (`ok`, `noop`, `failed`; `noop` is decided by the idle
-rule below, so only roll-ups carry it), `session_id`, `attempt`, `crew_version`
+`duration_ms`, `outcome` (`ok`, `failed`; `noop` only on rows stored by an
+older build, see the roll-up below), `session_id`, `attempt`, `crew_version`
 and `cause_ref`. A failed task gets a `cause_ref` to the latest `kit_failed`,
 `session_error` or `died` on the same unit in the 30 minutes before it, never
 to a later event or another unit. The free `reason` text stays in `text` and is
@@ -845,25 +846,29 @@ it is given. The unit's own
 them yet: units post task reports only, and a unit-authenticated route is
 follow-up work.
 
-**Idle roll-up.** A hauling unit re-checks its chests every couple of seconds
-and finishes in a fraction of one, which in one measured hour was 78% of all
-task events. Storing each would make the table about 4.6 times larger and every
-throughput chart a chart of no-ops, so they are collapsed per unit:
+**Haul roll-up.** A haul reports done only once every requested item has
+moved, and most finish within a second or two. Storing a start and a finish for
+each would be most of the table (four units at 1,300 hauls in 13 minutes is
+about 288,000 rows a day, against 5,760 rolled up), so short hauls are
+collapsed per unit:
 
-- A finished task is idle when its kind is `task_done`, its template is in the
-  idle list (only `haul`) and its duration is known and at most 2 s. A failed,
-  cancelled or unknown-outcome task, a slow haul, a haul of unknown duration
-  and every other template keep their own rows.
-- Idle polls from one unit and template become one `idle_rollup` row: `at` is
-  the first poll, the payload has `template`, `count`, `total_ms`, `last` and `text`; the row's
-  `duration_ms` is `total_ms` and its `outcome` is `noop`. A
-  roll-up closes on the unit's next real event (so it stays in order), when it
-  is a minute old, or at shutdown. Only a crash loses an open count, at most a
+- A finished task is rolled up when its kind is `task_done`, its template is in
+  the fold list (only `haul`) and its duration is known and at most 2 s. A
+  failed, cancelled or unknown-outcome task, a slower haul, a haul of unknown
+  duration and every other template keep their own rows.
+- Short hauls from one unit become one `task_rollup` row per clock minute: `at`
+  is the first finish, the payload has `template`, `count`, `total_ms`, `last`
+  and `text`; the row's `duration_ms` is `total_ms` and its `outcome` is `ok`.
+  A roll-up closes on the unit's next other event (so it stays in order), when
+  its minute ends, or at shutdown. Only a crash loses an open count, at most a
   minute of it.
-- A `task_started` of an idle-eligible template is held until its finish is
-  known, then dropped with it if the poll was idle, or stored unchanged if not
-  (also stored after 5 s, or when the unit's next task starts, if no finish
-  came).
+- A `task_started` of a foldable template is held until its finish is known,
+  then dropped with it if it was rolled up, or stored unchanged if not (also
+  stored after 5 s, or when the unit's next task starts, if no finish came).
+- Capacity, the rules and the explainer count a roll-up as `count` completed
+  tasks. Older builds stored the same rows as `idle_rollup` with `outcome`
+  `noop`; they were real hauls too and are read the same way. They are not
+  rewritten and leave with retention.
 
 **Retention.** History is kept for 30 days, pruned at start and daily with the
 work queue, in chunks of 5,000 rows so no statement holds the whole backlog.
@@ -1027,10 +1032,10 @@ the units' own.
 
 | Metric | Type | Labels | Meaning |
 | --- | --- | --- | --- |
-| `crew_fleet_tasks_started_total` | counter | `world`, `unit`, `template` | Task starts the poller saw. Includes starts that turned out to be idle polls |
-| `crew_fleet_tasks_finished_total` | counter | `world`, `unit`, `template`, `outcome` | Task ends. `done` excludes idle polls, so `rate(done)` is throughput |
+| `crew_fleet_tasks_started_total` | counter | `world`, `unit`, `template` | Task starts the poller saw |
+| `crew_fleet_tasks_finished_total` | counter | `world`, `unit`, `template`, `outcome` | Task ends. `rate(done)` is throughput |
 | `crew_fleet_task_failures_total` | counter | `world`, `template`, `reason` | Failed tasks by normalised reason |
-| `crew_fleet_task_duration_seconds` | histogram | `world`, `template`, `outcome` | How long tasks ran, from the unit's own times; `done` and `failed` only, idle polls left out |
+| `crew_fleet_task_duration_seconds` | histogram | `world`, `template`, `outcome` | How long tasks ran, from the unit's own times; `done` and `failed` only |
 | `crew_fleet_unit_last_done_timestamp_seconds` | gauge | `world`, `unit` | When the unit last finished real work; `time()` minus it is its time without work. Absent until the first |
 | `crew_fleet_unit_deaths_total` | counter | `world`, `unit` | Deaths a poll saw |
 | `crew_fleet_unit_corrections_total` | counter | `world`, `unit` | Times the server overruled the unit's predicted movement, summed from the growth of `movement.corrections` in its state between polls, on the same baseline rules as the fight counters. A unit that does not report the count stays at zero |
@@ -1085,7 +1090,7 @@ Label values are closed sets, never a raw string a unit sent:
 - `class`: `wood`, `stone`, `ore`, `dirt`, `crop`, `food`, `other` (see [Gathered items](#gathered-items)).
 - `dim`: `nether`, `end` or `other`, from the unit's dimension id; ids other than 0, 1 and 2 are `other`.
 - `state`: `working`, `idle`, `stuck`, `dead`, `offline`. Offline wins, then dead, then stuck, then working, else idle.
-- `outcome`: `done`, `failed`, `cancelled`, `unknown` (the unit's recent list no longer held the verdict), `idle` (a successful finish of an idle-eligible template within 2 s, the rule the history's idle roll-up uses; it is the idle-poll count).
+- `outcome`: `done`, `failed`, `cancelled`, `unknown` (the unit's recent list no longer held the verdict).
 - `template`: the crew's task templates (`gather_and_deposit`, `haul`, `withdraw`, `deposit`, `mine_shaft`, `goto`, `inspect`, `observe_blocks`, `place_block`, `craft`, `repair_build`, `build_blueprint`, `remove_scaffold`, `come`, `follow`, `return_home`, `plant_trees`, `use_bed`, `shelter`, `farm`, `bootstrap`, `mine_ore`, `smelt`, `iron_age`, `enchanting_table`, `interact_entity`, `attack_entity`, `equip_item`), else `other`.
 - `reason`: below. A unit's failure text is free text, so it is matched, case-insensitively, against phrases; the first row to match wins, and no match is `other`. A new failure shows up under `other` until a row is added in `internal/metrics/reason.go`.
 
@@ -1257,7 +1262,7 @@ proves nothing. A passing run is a sample, never a guarantee.
 failed), mean duration, and `L = lambda x W`, the mean number of busy units.
 Utilization is the sum of L over the units that finished a task, done or
 failed, in the window. Failed tasks are part of L, and their time is also shown
-apart. Idle roll-ups are listed but never counted. Little's law needs a steady arrival rate: a type whose first and
+apart. A haul roll-up counts as the tasks it holds. Little's law needs a steady arrival rate: a type whose first and
 second half of the window differ more than 2x, on at least 10 arrivals, is flagged `non_stationary`, as
 is the report, and the console says the numbers are rough. Tasks with no
 duration are counted in `unknown_durations` and pull the mean toward the

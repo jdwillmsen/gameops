@@ -168,7 +168,7 @@ func ZeroSuccess(cfg Config, now time.Time, unit string, es []unitlog.Event) *Fi
 	for i := len(es) - 1; i >= 0; i-- {
 		e := es[i]
 		if e.At.After(now) || e.Kind != unitlog.KindTaskFailed {
-			if e.Kind == unitlog.KindTaskDone && !e.Idle {
+			if e.Useful() {
 				break
 			}
 			continue
@@ -204,17 +204,21 @@ func perMinute(es []unitlog.Event, end time.Time, n int) []float64 {
 		if !e.Useful() || e.At.Before(start) || !e.At.Before(end) {
 			continue
 		}
-		out[int(e.At.Sub(start)/time.Minute)]++
+		out[int(e.At.Sub(start)/time.Minute)] += float64(e.Completions())
 	}
 	return out
 }
+
+// storeLag keeps a minute out of the chart until the roll-up of its short
+// tasks, written as the minute ends, is in the store.
+const storeLag = 5 * time.Second
 
 // Throughput is R2: an EWMA control chart on the unit's own completions per
 // minute, against its own recent past. It reports only a drop, and gives no
 // verdict until the unit has MinSamples minutes of history. es must be one
 // unit's events.
 func Throughput(cfg Config, now time.Time, unit string, es []unitlog.Event) *Finding {
-	end := now.Truncate(time.Minute)
+	end := now.Add(-storeLag).Truncate(time.Minute)
 	recentStart := end.Add(-time.Duration(cfg.RecentMinutes) * time.Minute)
 	var first time.Time
 	for _, e := range es {

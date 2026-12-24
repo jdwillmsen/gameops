@@ -38,18 +38,11 @@ type Template struct {
 	NonStationary bool    `json:"non_stationary"`
 }
 
-// Idle is polling that is not work and so never counts toward utilization.
-type Idle struct {
-	Template string `json:"template"`
-	Count    int    `json:"count"`
-}
-
 type Report struct {
 	From           time.Time  `json:"from"`
 	To             time.Time  `json:"to"`
 	WorkingUnits   int        `json:"working_units"`
 	Templates      []Template `json:"templates"`
-	Idle           []Idle     `json:"idle"`
 	BusyUnits      float64    `json:"busy_units"`
 	Utilization    float64    `json:"utilization"`
 	NonStationary  bool       `json:"non_stationary"`
@@ -67,28 +60,24 @@ type acc struct {
 	failedS              float64
 }
 
-// Compute reports the load over [from, to). task_done and task_failed events
-// make up the load and idle roll-ups are only tallied; a unit is working if it
-// finished a task either way, since failed time is in L too.
+// Compute reports the load over [from, to). Finished and failed tasks make up
+// the load, a roll-up counting as the tasks it stands for; a unit is working
+// if it finished a task either way, since failed time is in L too.
 func Compute(from, to time.Time, es []unitlog.Event) Report {
-	r := Report{From: from, To: to, Templates: []Template{}, Idle: []Idle{}}
+	r := Report{From: from, To: to, Templates: []Template{}}
 	mid := from.Add(to.Sub(from) / 2)
 	byT := map[string]*acc{}
-	idle := map[string]int{}
 	working := map[string]bool{}
 	for _, e := range es {
 		if e.At.Before(from) || !e.At.Before(to) {
 			continue
 		}
-		if e.Kind == unitlog.KindIdleRollup {
-			idle[e.Template] += e.Count
-			continue
+		done, failed := e.Completions(), 0
+		if e.Kind == unitlog.KindTaskFailed {
+			failed = 1
 		}
-		if e.Kind != unitlog.KindTaskDone && e.Kind != unitlog.KindTaskFailed {
-			continue
-		}
-		if e.Idle {
-			idle[e.Template]++
+		n := done + failed
+		if n == 0 {
 			continue
 		}
 		a := byT[e.Template]
@@ -96,21 +85,20 @@ func Compute(from, to time.Time, es []unitlog.Event) Report {
 			a = &acc{}
 			byT[e.Template] = a
 		}
-		if e.Kind == unitlog.KindTaskDone {
-			a.done++
-		} else {
-			a.failed++
-		}
+		a.done += done
+		a.failed += failed
 		working[e.Unit] = true
 		if e.At.Before(mid) {
-			a.firstHalf++
+			a.firstHalf += n
 		} else {
-			a.secondHal++
+			a.secondHal += n
 		}
-		if e.Duration > 0 {
+		// A roll-up only ever holds tasks of known length, and their total can
+		// round to nothing.
+		if e.Duration > 0 || e.Kind == unitlog.KindTaskRollup {
 			a.sumS += e.Duration.Seconds()
-			a.known++
-			if e.Kind == unitlog.KindTaskFailed {
+			a.known += n
+			if failed > 0 {
 				a.failedS += e.Duration.Seconds()
 			}
 		} else {
@@ -142,10 +130,6 @@ func Compute(from, to time.Time, es []unitlog.Event) Report {
 	if r.WorkingUnits > 0 {
 		r.Utilization = r.BusyUnits / float64(r.WorkingUnits)
 	}
-	for name, n := range idle {
-		r.Idle = append(r.Idle, Idle{name, n})
-	}
-	sort.Slice(r.Idle, func(i, j int) bool { return r.Idle[i].Template < r.Idle[j].Template })
 	return r
 }
 

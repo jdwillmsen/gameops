@@ -91,8 +91,8 @@ func TestPageCapIsReported(t *testing.T) {
 	mux, _ := serve(t, st, false)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/capacity", nil))
-	if st.queries != 3*maxPages {
-		t.Fatalf("queries = %d, want the %d-page cap for each of three kinds", st.queries, maxPages)
+	if st.queries != 4*maxPages {
+		t.Fatalf("queries = %d, want the %d-page cap for each of four kinds", st.queries, maxPages)
 	}
 	if !strings.Contains(rec.Body.String(), `"truncated":true`) {
 		t.Fatalf("body = %s", rec.Body)

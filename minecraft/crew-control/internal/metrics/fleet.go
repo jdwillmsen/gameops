@@ -20,23 +20,21 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/dimension"
-	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/events"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/gather"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/roster"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/telemetry"
 )
 
-// Task outcomes. idle is a finished poll, not work: see events.IsIdlePoll.
+// Task outcomes.
 const (
 	OutcomeDone      = "done"
 	OutcomeFailed    = "failed"
 	OutcomeCancelled = "cancelled"
 	OutcomeUnknown   = "unknown"
-	OutcomeIdle      = "idle"
 )
 
 // Outcomes lists every value of the outcome label.
-var Outcomes = []string{OutcomeDone, OutcomeFailed, OutcomeCancelled, OutcomeUnknown, OutcomeIdle}
+var Outcomes = []string{OutcomeDone, OutcomeFailed, OutcomeCancelled, OutcomeUnknown}
 
 // States lists every value of the state label.
 var States = []string{
@@ -167,7 +165,7 @@ func New(unitIDs []string, opts ...Option) *Fleet {
 	}, []string{"world", "unit", "template"})
 	f.finished = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "crew_fleet_tasks_finished_total",
-		Help: "Tasks the poller saw end, by unit, template and outcome (done, failed, cancelled, unknown when the unit's recent list no longer held the verdict, idle for a quick successful poll of an idle-eligible template such as an empty haul). done excludes idle, so rate(done) is real throughput. A sample, not an exact count: tasks shorter than a poll interval are undercounted; failures and tasks of several seconds or more are counted reliably.",
+		Help: "Tasks the poller saw end, by unit, template and outcome (done, failed, cancelled, unknown when the unit's recent list no longer held the verdict). rate(done) is throughput. A sample, not an exact count: tasks shorter than a poll interval are undercounted; failures and tasks of several seconds or more are counted reliably.",
 	}, []string{"world", "unit", "template", "outcome"})
 	f.failures = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "crew_fleet_task_failures_total",
@@ -356,10 +354,6 @@ func (f *Fleet) Observe(batch []telemetry.Born) {
 		case "task_started":
 			f.started.WithLabelValues(w, b.Unit, tpl).Inc()
 		case "task_done":
-			if events.IsIdlePoll(b.Kind, b.Template, b.Took) {
-				f.finished.WithLabelValues(w, b.Unit, tpl, OutcomeIdle).Inc()
-				continue
-			}
 			f.finished.WithLabelValues(w, b.Unit, tpl, OutcomeDone).Inc()
 			f.lastDone.WithLabelValues(w, b.Unit).Set(float64(b.At.UnixNano()) / 1e9)
 			f.observeDuration(w, tpl, OutcomeDone, b.Took)

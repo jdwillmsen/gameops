@@ -130,33 +130,38 @@ func TestTasksAreCountedByTemplateAndOutcome(t *testing.T) {
 	}
 }
 
-func TestIdlePollsAreCountedNotCountedAsWork(t *testing.T) {
+func TestShortHaulsCountAsDone(t *testing.T) {
 	f := New(roster3)
 	f.Observe([]telemetry.Born{
 		born("crew-03", "task_done", "haul", 400*time.Millisecond, ""),
 		born("crew-03", "task_done", "haul", 2*time.Second, ""),
 		born("crew-03", "task_done", "haul", 9*time.Second, ""),
-		// A quick goto did something; only idle-eligible templates fold.
-		born("crew-03", "task_done", "goto", 500*time.Millisecond, ""),
-		// An unknown duration is never idle.
-		born("crew-03", "task_done", "haul", 0, ""),
 	})
-	idle := map[string]string{"unit": "crew-03", "template": "haul", "outcome": "idle"}
 	done := map[string]string{"unit": "crew-03", "template": "haul", "outcome": "done"}
-	if got := value(t, f, "crew_fleet_tasks_finished_total", idle); got != 2 {
-		t.Errorf("idle haul polls = %v, want 2", got)
+	if got := value(t, f, "crew_fleet_tasks_finished_total", done); got != 3 {
+		t.Errorf("done hauls = %v, want 3", got)
 	}
-	if got := value(t, f, "crew_fleet_tasks_finished_total", done); got != 2 {
-		t.Errorf("done hauls = %v, want 2 (the 9 s haul and the one of unknown length)", got)
-	}
-	if got := value(t, f, "crew_fleet_tasks_finished_total", map[string]string{"unit": "crew-03", "template": "goto", "outcome": "done"}); got != 1 {
-		t.Errorf("a quick goto must count as done, got %v", got)
-	}
-	// Idle polls stay out of the duration histogram, so it is not flooded
-	// with sub-two-second no-ops; the unknown-length haul has no duration.
 	h := find(families(t, f)["crew_fleet_task_duration_seconds"], map[string]string{"template": "haul", "outcome": "done"})
-	if h == nil || h.Histogram.GetSampleCount() != 1 {
-		t.Errorf("haul duration histogram = %v, want one sample", h)
+	if h == nil || h.Histogram.GetSampleCount() != 3 {
+		t.Errorf("haul duration histogram = %v, want three samples", h)
+	}
+}
+
+// The lab sample this counter was wrong about: four haulers, 240 short hauls
+// each in 8 minutes.
+func TestFourBusyHaulersAreAllDone(t *testing.T) {
+	ids := []string{"crew-01", "crew-02", "crew-03", "crew-04"}
+	f := New(ids)
+	for _, id := range ids {
+		for range 240 {
+			f.Observe([]telemetry.Born{born(id, "task_done", "haul", 800*time.Millisecond, "")})
+		}
+	}
+	for _, id := range ids {
+		l := map[string]string{"unit": id, "template": "haul", "outcome": "done"}
+		if got := value(t, f, "crew_fleet_tasks_finished_total", l); got != 240 {
+			t.Errorf("%s done = %v, want 240", id, got)
+		}
 	}
 }
 

@@ -69,9 +69,9 @@ export function buildLane(events, { from, to }) {
       bar.job = bar.job || e.job || '';
       bar.events.push(e);
       if (bar.outcome === 'failed') marks.push({ kind: 'failed', unit: e.unit, t: e.t, events: [e], bar });
-    } else if (kind === 'idle_rollup') {
+    } else if (kind === 'task_rollup' || kind === 'idle_rollup') {
       const last = e.payload && e.payload.last ? Date.parse(e.payload.last) : e.t;
-      bars.push({ id: `i${e.id}`, unit: e.unit, template: tplOf(e), start: e.t, end: Math.max(last, e.t), outcome: 'idle', job: '', events: [e], count: (e.payload && e.payload.count) || 1 });
+      bars.push({ id: `i${e.id}`, unit: e.unit, template: tplOf(e), start: e.t, end: Math.max(last, e.t), outcome: 'done', rolled: true, job: '', events: [e], count: (e.payload && e.payload.count) || 1 });
     } else if (kind === 'stuck') {
       marks.push({ kind: 'stuck', unit: e.unit, t: e.t, events: [e] });
       if (open && (!taskOf(e) || open.id === taskOf(e))) open.events.push(e);
