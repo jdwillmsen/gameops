@@ -39,6 +39,21 @@ func TestAStoppedClockSendsTheLockedTime(t *testing.T) {
 	}
 }
 
+func TestViewerGetsTheTimeFromTheWorldClock(t *testing.T) {
+	h, _ := newLocatedHub(t, 1)
+	v, _ := h.Attach()
+	drain(t, v)
+	h.Apply(&packet.SyncWorldClocks{PayloadType: protocol.ClockPayloadTypeInitializeRegistry,
+		Clocks: []protocol.WorldClockData{{ID: 7, Name: "minecraft:overworld", Time: 6000}}}, &sink{})
+	h.Apply(&packet.SyncWorldClocks{PayloadType: protocol.ClockPayloadTypeSyncState,
+		SyncStates: []protocol.SyncWorldClockStateData{{ClockID: 7, Time: 13000, Paused: true}}}, &sink{})
+	ms, _ := drain(t, v)
+	f := ofType(ms, frameTime)
+	if len(f) != 2 || int32(binary.LittleEndian.Uint32(f[1][1:])) != 13000 || f[1][5] != timeStopped {
+		t.Fatalf("frames %v, want 6000 then 13000 stopped", f)
+	}
+}
+
 func uniformBiome(id int32) []byte { return []byte{1, byte(id << 1), 0} }
 
 func TestBiomesRideAheadOfTheirFirstSubChunk(t *testing.T) {

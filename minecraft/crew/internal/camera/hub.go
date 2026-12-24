@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/atlas"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/worldclock"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 )
@@ -120,6 +121,7 @@ type Hub struct {
 	ownArmor   armourSlots
 	own        ownEquip
 	clock      worldClock
+	clocks     worldclock.Reader
 	weather    weather
 	biomeDefs  map[uint16]biomeDef
 	biomeTable []byte
@@ -385,6 +387,8 @@ func (h *Hub) Apply(pk packet.Packet, _ PacketWriter) {
 		h.updateBlocks(h.blockEdits(placed))
 	case *packet.SetTime:
 		h.setTime(p)
+	case *packet.SyncWorldClocks:
+		h.syncClocks(p)
 	case *packet.LevelEvent:
 		h.levelEvent(p)
 	case *packet.GameRulesChanged:

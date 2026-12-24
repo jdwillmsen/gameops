@@ -8,6 +8,7 @@ import (
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/world/subchunk"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/worldclock"
 )
 
 // Day phases, from the world clock. A Bedrock day is 24000 ticks at 20 a
@@ -99,10 +100,12 @@ type clock struct {
 	ticks   int64
 	at      time.Time
 	stopped bool
+	// paused is the clock's own pause, apart from the day cycle rule.
+	paused bool
 }
 
 func (c clock) now(at time.Time) int64 {
-	if c.stopped {
+	if c.stopped || c.paused {
 		return c.ticks
 	}
 	elapsed := at.Sub(c.at)
@@ -114,6 +117,7 @@ func (c clock) now(at time.Time) int64 {
 
 type envState struct {
 	clock     clock
+	clocks    worldclock.Reader
 	raining   bool
 	biomeDefs map[uint16]string
 	biomes    map[[2]int32]subchunk.ColumnBiomes
@@ -138,6 +142,12 @@ func (t *Tracker) applyEnvLocked(pk packet.Packet) bool {
 		c := t.env.clock
 		c.known, c.ticks, c.at = true, int64(p.Time), t.now()
 		t.env.clock = c
+	case *packet.SyncWorldClocks:
+		if ticks, paused, ok := t.env.clocks.Read(p); ok {
+			c := t.env.clock
+			c.known, c.ticks, c.at, c.paused = true, int64(ticks), t.now(), paused
+			t.env.clock = c
+		}
 	case *packet.GameRulesChanged:
 		for _, r := range p.GameRules {
 			if on, ok := r.Value.(bool); ok && strings.EqualFold(r.Name, dayCycleRule) {
