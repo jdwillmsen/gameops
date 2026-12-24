@@ -66,7 +66,7 @@ export function initExplorer(host) {
     error = '';
     paint();
     const q = toServerQuery(filter, { limit: PAGE, cursor: more ? next : '' });
-    const r = await host.api('GET', `/v1/explorer/events?${q}`);
+    const [r] = await Promise.all([host.api('GET', `/v1/explorer/events?${q}`), host.names?.load()]);
     if (my !== token || !mounted) return;
     loading = false;
     if (!r.ok) {
@@ -241,7 +241,7 @@ export function initExplorer(host) {
           key: 'severity', label: 'Level', sortable: true, className: 'ex-level', sig: r => r.severity,
           node: r => { const sev = severityOf(r.severity); return [h('span', { className: 'ico', textContent: sev.icon, 'aria-hidden': 'true' }), sev.label]; },
         },
-        { key: 'unit', label: 'Unit', sortable: true, text: r => { const name = (host.statuses.get(r.unit) || {}).name; return name ? `${name} (${r.unit})` : r.unit; } },
+        { key: 'unit', label: 'Unit', sortable: true, text: r => { const name = (host.statuses.get(r.unit) || {}).name || host.names?.of(r.unit); return name ? `${name} (${r.unit})` : r.unit; } },
         { key: 'kind', label: 'Kind', sortable: true, text: r => r.kind },
         { key: 'details', label: 'Details', className: 'ex-detail', text: detailText },
       ],

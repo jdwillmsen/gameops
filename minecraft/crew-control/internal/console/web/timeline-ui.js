@@ -48,8 +48,14 @@ const clock = (t, withDate) => {
 
 const eventText = e => (e.payload && e.payload.text) || e.kind.replace(/_/g, ' ');
 
-// host: { statuses, order(), state(), jobs(), operator(), api(method, path), sync(), setView(view) }
+// host: { names, order(), state(), jobs(), operator(), api(method, path), sync(), setView(view) }
 export function initTimeline(host) {
+  // A declared unit is known by its id here; a retired one also needs the name
+  // it had.
+  const unitLabel = id => {
+    const name = !host.order().includes(id) && host.names?.of(id);
+    return name ? `${name} (${id})` : id;
+  };
   const perf = new URLSearchParams(location.search).get('perf') === '1';
   const measure = (name, start) => { if (perf) performance.measure(name, { start, end: performance.now() }); };
 
@@ -325,11 +331,11 @@ export function initTimeline(host) {
 
   function describe(d) {
     const it = d.item;
-    if (d.kind === 'mark') return `${it.unit} · ${MARK_WORD[it.kind]} · ${clock(it.t, true)}`;
-    if (d.kind === 'span') return `${it.unit} · ${it.kind} · ${clock(it.start, true)} for ${duration(it.end - it.start)}`;
+    if (d.kind === 'mark') return `${unitLabel(it.unit)} · ${MARK_WORD[it.kind]} · ${clock(it.t, true)}`;
+    if (d.kind === 'span') return `${unitLabel(it.unit)} · ${it.kind} · ${clock(it.start, true)} for ${duration(it.end - it.start)}`;
     const word = OUTCOME_WORD[it.outcome] || it.outcome;
     const count = it.count ? ` · ${it.count} short task${it.count === 1 ? '' : 's'}` : '';
-    return `${it.unit} · ${it.template || 'task'} · ${word} · ${clock(it.start, true)}${it.outcome === 'running' ? '' : ` for ${duration(it.end - it.start)}`}${count}`;
+    return `${unitLabel(it.unit)} · ${it.template || 'task'} · ${word} · ${clock(it.start, true)}${it.outcome === 'running' ? '' : ` for ${duration(it.end - it.start)}`}${count}`;
   }
 
   function showTip(ev) {
@@ -418,7 +424,7 @@ export function initTimeline(host) {
     const open = job.state === 'running';
     const from = Date.parse(job.created) - 60000;
     const to = Math.min(Date.now(), (open ? Date.now() : Date.parse(job.updated)) + 60000);
-    const res = await fetchWindow(host.api, units, [from, to]);
+    const [res] = await Promise.all([fetchWindow(host.api, units, [from, to]), host.names?.load()]);
     if (my !== loading || !mounted) return;
     if (res.failure && res.failure.status === 401) { host.setOperator?.(null); return; }
     // Only this job's events: a unit may have done other work meanwhile.
@@ -464,9 +470,9 @@ export function initTimeline(host) {
         bar.append(svg('rect', { x: x0, y: 2, width: w, height: 10, rx: 2, fill: dashed ? 'none' : color, stroke: outcome === 'failed' ? 'var(--crit)' : color, 'stroke-width': dashed || outcome === 'failed' ? 1.6 : 0, ...(dashed ? { 'stroke-dasharray': '3 2' } : {}) }));
         if (outcome === 'failed') bar.append(svg('path', { d: MARK_PATH.failed, transform: `translate(${Math.min(232, x0 + w)} 7)`, fill: 'none', stroke: 'var(--text)', 'stroke-width': 2 }));
       }
-      const cells = [String(i + 1), r.key, r.unit, r.template || '', r.reason ? `${word}: ${r.reason}` : word, r.start == null ? '' : clock(r.start, false), r.start == null ? '' : duration(end - r.start)];
+      const cells = [String(i + 1), r.key, r.unit && unitLabel(r.unit), r.template || '', r.reason ? `${word}: ${r.reason}` : word, r.start == null ? '' : clock(r.start, false), r.start == null ? '' : duration(end - r.start)];
       tr.append(...cells.map(c => h('td', { textContent: c })), h('td', {}, bar));
-      const open = () => openEvents(`${r.key} on ${r.unit || 'no unit'}`, r.events, { job: '' });
+      const open = () => openEvents(`${r.key} on ${r.unit ? unitLabel(r.unit) : 'no unit'}`, r.events, { job: '' });
       tr.addEventListener('click', open);
       tr.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); open(); } });
       return tr;
