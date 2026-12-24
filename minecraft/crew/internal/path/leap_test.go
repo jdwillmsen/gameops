@@ -66,28 +66,48 @@ func TestALeapIsPlannedOnlyWhereAMissIsHarmless(t *testing.T) {
 	}
 }
 
+// Each case is a leap that only the block can rule out: without it, or with
+// stone there, the leap is planned.
 func TestNoLeapFromOrOntoABlockThatSpoilsIt(t *testing.T) {
-	from, to := protocol.BlockPos{4, 4, 2}, protocol.BlockPos{4, 4, 4}
-	// Steps up to the takeoff, so that only the block can rule the leap out.
+	from := protocol.BlockPos{4, 4, 2}
+	// Steps up to the takeoff, so there is a way back from a miss.
 	stepped := func() world {
 		w := ledges()
 		w[protocol.BlockPos{5, 1, 1}] = "dirt"
 		w[protocol.BlockPos{5, 1, 2}], w[protocol.BlockPos{5, 2, 2}] = "dirt", "dirt"
+		// Ground past the landing, so that one a block up is within reach.
+		w[protocol.BlockPos{4, 1, 5}] = "dirt"
 		return w
 	}
-	if plan, err := Find(stepped(), from, to, 0); err != nil || len(plan) != 1 {
-		t.Fatalf("unspoiled: plan %v, err %v", plan, err)
+	type spoil struct {
+		at, to protocol.BlockPos
 	}
-	for _, name := range []string{"honey_block", "soul_sand", "farmland", "slime", "ice", "packed_ice", "web"} {
-		for _, z := range []int32{2, 4} {
+	level := protocol.BlockPos{4, 4, 4}
+	takeoff := spoil{protocol.BlockPos{4, 3, 2}, level}
+	landing := spoil{protocol.BlockPos{4, 3, 4}, level}
+	cases := map[string][]spoil{
+		"honey_block": {takeoff, landing},
+		// Soul sand stands short of a full block, which rules out a level
+		// landing on its own, so it is tried one up.
+		"soul_sand":  {takeoff, {protocol.BlockPos{4, 4, 4}, protocol.BlockPos{4, 5, 4}}},
+		"farmland":   {takeoff, landing},
+		"slime":      {takeoff, landing},
+		"ice":        {takeoff, landing},
+		"packed_ice": {takeoff, landing},
+		// A web holds nothing up, so only one beside the takeoff is left to
+		// the leap to refuse.
+		"web": {{protocol.BlockPos{3, 4, 2}, level}},
+	}
+	for name, spoils := range cases {
+		for _, c := range spoils {
 			w := stepped()
-			y := int32(3)
-			if name == "web" {
-				y = 4
+			w[c.at] = "stone"
+			if plan, err := Find(w, from, c.to, 0); err != nil || len(plan) != 1 {
+				t.Fatalf("stone for %s at %v: plan %v, err %v", name, c.at, plan, err)
 			}
-			w[protocol.BlockPos{4, y, z}] = name
-			if plan, err := Find(w, from, to, 0); err == nil {
-				t.Errorf("%s at z %d: planned %v", name, z, plan)
+			w[c.at] = name
+			if plan, err := Find(w, from, c.to, 0); err == nil {
+				t.Errorf("%s at %v: planned %v", name, c.at, plan)
 			}
 		}
 	}
