@@ -1,0 +1,123 @@
+package path_test
+
+import (
+	"testing"
+
+	"github.com/sandertv/gophertunnel/minecraft/protocol"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/world/shape"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/world/shape/blocktable"
+)
+
+type live map[protocol.BlockPos]string
+
+func (w live) Block(p protocol.BlockPos) (string, bool) {
+	if n, ok := w[p]; ok {
+		return n, true
+	}
+	return "air", true
+}
+
+// floor is stone from 0 to 11 each way, its surface at y 1.
+func floor() live {
+	w := live{}
+	for x := int32(0); x < 12; x++ {
+		for z := int32(0); z < 12; z++ {
+			w[protocol.BlockPos{x, 0, z}] = "stone"
+		}
+	}
+	return w
+}
+
+func liveShapes(t *testing.T) {
+	old := shape.Fallback
+	shape.Fallback = blocktable.Boxes
+	t.Cleanup(func() { shape.Fallback = old })
+}
+
+var hazards = []string{"lava", "flowing_lava", "fire", "soul_fire", "magma", "cactus", "campfire", "soul_campfire", "powder_snow", "sweet_berry_bush", "wither_rose"}
+
+// Lava and magma are a floor's height; the rest stand on the floor.
+func level(hazard string) int32 {
+	switch hazard {
+	case "lava", "flowing_lava", "magma":
+		return 0
+	}
+	return 1
+}
+
+func touches(w live, plan []protocol.BlockPos, hazard string) bool {
+	for _, p := range plan {
+		if w[p] == hazard || w[protocol.BlockPos{p.X(), p.Y() - 1, p.Z()}] == hazard {
+			return true
+		}
+	}
+	return false
+}
+
+func TestNoWalkCrossesAHazard(t *testing.T) {
+	liveShapes(t)
+	from, to := protocol.BlockPos{5, 1, 1}, protocol.BlockPos{5, 1, 10}
+	for _, h := range hazards {
+		// A pool across the whole floor, then one with a way round.
+		w := floor()
+		for x := int32(0); x < 12; x++ {
+			for z := int32(4); z < 8; z++ {
+				w[protocol.BlockPos{x, level(h), z}] = h
+			}
+		}
+		if plan, err := path.Find(w, from, to, 0); err == nil {
+			t.Errorf("%s: walked across %v", h, plan)
+		}
+		for z := int32(4); z < 8; z++ {
+			w[protocol.BlockPos{11, level(h), z}] = map[bool]string{true: "stone", false: "air"}[level(h) == 0]
+		}
+		plan, err := path.Find(w, from, to, 0)
+		if err != nil || touches(w, plan, h) {
+			t.Errorf("%s: way round, plan %v, err %v", h, plan, err)
+		}
+	}
+}
+
+func TestNoDropOrClimbEndsOnLava(t *testing.T) {
+	liveShapes(t)
+	w := floor()
+	for x := int32(0); x < 12; x++ {
+		for z := int32(0); z < 6; z++ {
+			w[protocol.BlockPos{x, 0, z}] = "lava"
+		}
+		for z := int32(6); z < 12; z++ {
+			for y := int32(1); y <= 3; y++ {
+				w[protocol.BlockPos{x, y, z}] = "stone"
+			}
+		}
+	}
+	for y := int32(1); y <= 3; y++ {
+		w[protocol.BlockPos{5, y, 5}] = "ladder"
+	}
+	for _, to := range []protocol.BlockPos{{5, 1, 5}, {5, 1, 2}} {
+		if plan, err := path.Find(w, protocol.BlockPos{5, 4, 8}, to, 0); err == nil {
+			t.Errorf("to %v: planned %v", to, plan)
+		}
+	}
+}
+
+func TestAUnitInAHazardCanPlanOut(t *testing.T) {
+	liveShapes(t)
+	to := protocol.BlockPos{5, 1, 10}
+	for _, h := range hazards {
+		w := floor()
+		for x := int32(4); x <= 6; x++ {
+			for z := int32(1); z <= 3; z++ {
+				w[protocol.BlockPos{x, level(h), z}] = h
+			}
+		}
+		if _, err := path.FindFromPos(w, 5.5, 1, 2.5, to, 0); err != nil {
+			t.Errorf("%s: standing in the middle of it: %v", h, err)
+		}
+		if _, err := path.FindFromPos(w, 5.5, 1, 4.2, to, 0); err != nil {
+			t.Errorf("%s: standing beside it: %v", h, err)
+		}
+	}
+}

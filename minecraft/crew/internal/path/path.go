@@ -85,6 +85,7 @@ func octile(a, b protocol.BlockPos) float64 {
 // or, in mid-air, on what it falls onto.
 func Find(b Blocks, from, to protocol.BlockPos, maxNodes int) ([]protocol.BlockPos, error) {
 	v := newView(b)
+	v.escape(centre(from.X()), float32(from.Y()), centre(from.Z()))
 	from, y := v.landing(from)
 	return find(v, from, centre(from.X()), y, centre(from.Z()), to, maxNodes)
 }
@@ -95,7 +96,9 @@ func centre(c int32) float32 { return float32(c) + 0.5 }
 // does halfway up a stair, where the cell it is in holds no footing of its
 // own.
 func FindFrom(b Blocks, from protocol.BlockPos, y float32, to protocol.BlockPos, maxNodes int) ([]protocol.BlockPos, error) {
-	return find(newView(b), from, centre(from.X()), y, centre(from.Z()), to, maxNodes)
+	v := newView(b)
+	v.escape(centre(from.X()), y, centre(from.Z()))
+	return find(v, from, centre(from.X()), y, centre(from.Z()), to, maxNodes)
 }
 
 // FindFromPos is FindFrom for a unit that is not at its cell's centre. The
@@ -104,6 +107,7 @@ func FindFrom(b Blocks, from protocol.BlockPos, y float32, to protocol.BlockPos,
 // out. A unit in the air is planned from where it will land.
 func FindFromPos(b Blocks, x, y, z float32, to protocol.BlockPos, maxNodes int) ([]protocol.BlockPos, error) {
 	v := newView(b)
+	v.escape(x, y, z)
 	y = v.settle(x, y, z)
 	from := protocol.BlockPos{floor32(x), floor32(y + slack), floor32(z)}
 	return find(v, from, x, y, z, to, maxNodes)
@@ -286,9 +290,10 @@ func (v *view) target(c protocol.BlockPos) protocol.BlockPos {
 // stopsAFall reports whether a unit falling down c's column is held by c.
 func (v *view) stopsAFall(c protocol.BlockPos) bool {
 	cell := v.cell(c)
+	name, _ := v.b.Block(c)
 	x, z := centre(c.X()), centre(c.Z())
 	for _, b := range cell.boxes {
-		if cell.known && !b.water && touching(b, x, z) {
+		if cell.known && !Water(name) && touching(b, x, z) {
 			return true
 		}
 	}
@@ -324,6 +329,7 @@ func NeedsJump(b Blocks, from protocol.BlockPos, y float32, to protocol.BlockPos
 // centre of its cell.
 func NeedsJumpFrom(b Blocks, x, y, z float32, to protocol.BlockPos) bool {
 	v := newView(b)
+	v.escape(x, y, z)
 	_, jump, ok := edge(v.around(x, z, y, to.X(), to.Z()), x, z, y, to.X(), to.Z())
 	return ok && jump
 }

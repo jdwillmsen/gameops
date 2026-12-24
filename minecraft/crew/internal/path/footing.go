@@ -98,11 +98,11 @@ func shapeAt(b Blocks, p protocol.BlockPos) (boxes []shape.Box, known bool) {
 	return shape.Boxes(name, props), true
 }
 
-// box is a world-space collision box. A water box blocks the planner's unit
-// but is never a floor for it.
+// box is a world-space collision box. A barred box, water or a hazard, blocks
+// the planner's unit but is never a floor for it.
 type box struct {
 	lo, hi [3]float32
-	water  bool
+	barred bool
 }
 
 type cell struct {
@@ -121,6 +121,9 @@ type view struct {
 	recent  [64]recentChunk
 	footed  map[protocol.BlockPos]footed
 	scratch [2][]box
+	// out holds the hazard cells a unit is escaping, true for those that are
+	// floor to it.
+	out map[protocol.BlockPos]bool
 }
 
 type recentChunk struct {
@@ -168,10 +171,16 @@ func (v *view) load(p protocol.BlockPos) cell {
 	boxes, known := shapeAt(v.b, p)
 	c := cell{known: known}
 	name, _ := v.b.Block(p)
-	water := Water(name)
+	barred := Water(name) || Harmful(name)
+	if floor, escaping := v.out[p]; escaping {
+		if !floor {
+			return cell{known: true}
+		}
+		barred = false
+	}
 	o := [3]float32{float32(p.X()), float32(p.Y()), float32(p.Z())}
 	for _, s := range boxes {
-		w := box{water: water}
+		w := box{barred: barred}
 		for a := 0; a < 3; a++ {
 			w.lo[a], w.hi[a] = o[a]+s.Min[a], o[a]+s.Max[a]
 		}
@@ -224,7 +233,7 @@ func clearIn(bs []box, x, z, y, top float32) bool {
 func groundIn(bs []box, x, z, y, rise float32) (float32, bool) {
 	best, found := float32(0), false
 	for _, b := range bs {
-		if !b.water && touching(b, x, z) && b.hi[1] <= y+rise+slack && (!found || b.hi[1] > best) {
+		if !b.barred && touching(b, x, z) && b.hi[1] <= y+rise+slack && (!found || b.hi[1] > best) {
 			best, found = b.hi[1], true
 		}
 	}
@@ -252,7 +261,7 @@ func (v *view) footingOf(c protocol.BlockPos) (float32, bool) {
 	bs := v.gather(1, x, z, x, z, c.Y()-1, c.Y()+2)
 	best, found := float32(0), false
 	for _, b := range bs {
-		if t := b.hi[1]; !b.water && t >= y-slack && t < y+1 && touching(b, x, z) && (!found || t > best) {
+		if t := b.hi[1]; !b.barred && t >= y-slack && t < y+1 && touching(b, x, z) && (!found || t > best) {
 			best, found = t, true
 		}
 	}
