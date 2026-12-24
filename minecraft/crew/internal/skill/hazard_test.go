@@ -1,6 +1,7 @@
 package skill
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
@@ -45,6 +46,23 @@ func TestNavigateStaysOutOfAHazardItStartsBeside(t *testing.T) {
 		}
 		if _, err := path.FindFromPos(w, start[0], start[1], start[2], goal, 0); err != nil {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestNavigateGetsOutOfAHazardWithNoWayOn(t *testing.T) {
+	for name, y := range map[string]int32{"lava": 0, "fire": 1, "web": 1} {
+		w := flatWorld(24)
+		w.fill(name, 9, y, 9, 11, y, 11)
+		w.fill("stone", 0, 1, 15, 23, 3, 15)
+		rg := newRig(t, w, feetAt(10, 1, 10))
+		st, err := rg.run(NewNavigate(w, rg.self, protocol.BlockPos{10, 1, 20}, 0.8), 1500)
+		f := rg.Pose().Feet
+		if st != Failed || !errors.Is(err, path.ErrNoPath) {
+			t.Errorf("%s: status %v, err %v, at %v", name, st, err, f)
+		}
+		if f.X() > 9 && f.X() < 12 && f.Z() > 9 && f.Z() < 12 {
+			t.Errorf("%s: still in it at %v", name, f)
 		}
 	}
 }

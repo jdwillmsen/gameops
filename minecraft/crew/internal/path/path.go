@@ -5,6 +5,7 @@ package path
 
 import (
 	"errors"
+	"fmt"
 	"math"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
@@ -18,6 +19,12 @@ const (
 
 // ErrNoPath means no route exists within the search budget.
 var ErrNoPath = errors.New("no path")
+
+// ErrOnlyOut is the ErrNoPath that still comes with a plan: there is no way on
+// to the goal, and the plan leads the unit out of what it is caught in and no
+// further. A caller that only asks whether the goal is reachable needs no more
+// than the error; one that walks should walk the plan.
+var ErrOnlyOut = fmt.Errorf("%w, only out of the hazard", ErrNoPath)
 
 // Blocks is the part of the block store the planner reads. known is false for
 // a block the unit was never told about.
@@ -126,24 +133,30 @@ func find(v *view, from protocol.BlockPos, x, y, z float32, to protocol.BlockPos
 	if maxNodes <= 0 {
 		maxNodes = defaultMaxNodes
 	}
-	if from == to {
+	// A unit caught in something has to move even when it is asked for the cell
+	// it is already in, or for one nothing can stand in.
+	caught := v.endangered(x, y, z)
+	if from == to && !caught {
 		return nil, nil
 	}
 	to = v.target(to)
-	if _, ok := v.footing(to); !ok {
+	_, standable := v.footing(to)
+	if !standable && !caught {
 		return nil, ErrNoPath
 	}
-	if from == to {
+	if from == to && !caught {
 		return nil, nil
 	}
 	start := &node{pos: from, y: y, x: x, z: z}
 	var out []protocol.BlockPos
-	if v.endangered(x, y, z) {
+	if caught {
 		leg, end, ok := escapeLeg(v.b, v, start, maxNodes)
-		if !ok {
+		switch {
+		case !ok:
 			return nil, ErrNoPath
-		}
-		if end.pos == to {
+		case !standable:
+			return leg, ErrOnlyOut
+		case end.pos == to:
 			return leg, nil
 		}
 		out, start = leg, &node{pos: end.pos, y: end.y, x: centre(end.pos.X()), z: centre(end.pos.Z())}
@@ -165,9 +178,7 @@ func find(v *view, from protocol.BlockPos, x, y, z float32, to protocol.BlockPos
 	case ok:
 		return append(out, unwind(end)...), nil
 	case out != nil:
-		// Getting out of the hazard is worth it with no way on; the next plan,
-		// made from safety, says there is none.
-		return out, nil
+		return out, ErrOnlyOut
 	}
 	return nil, ErrNoPath
 }
@@ -214,7 +225,12 @@ func walks(v *view, at *node) []move {
 		if d[0] != 0 && d[1] != 0 && !(swept[dirIndex(d[0], 0)].ok && swept[dirIndex(0, d[1])].ok) {
 			continue
 		}
-		y, _, ok := edge(v.around(at.x, at.z, at.y, tx, tz), at.x, at.z, at.y, tx, tz)
+		y, jump, ok := edge(v.around(at.x, at.z, at.y, tx, tz), at.x, at.z, at.y, tx, tz)
+		// A cobweb takes nearly all of a jump. Only the way out of one ever
+		// starts inside it.
+		if jump && v.escaping && v.inside(at.x, at.y, at.z, snares) {
+			ok = false
+		}
 		swept[i] = sweep{y, ok}
 		if !ok {
 			continue

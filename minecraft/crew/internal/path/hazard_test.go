@@ -1,6 +1,7 @@
 package path_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
@@ -140,5 +141,82 @@ func TestAUnitBesideAHazardNeverCrossesIt(t *testing.T) {
 				t.Errorf("%s from x %v: plan %v, err %v", h, x, plan, err)
 			}
 		}
+	}
+}
+
+// pool is a unit's surroundings with a hazard from x 4 to 6, z 1 to 3.
+func pool(hazard string) live {
+	w := floor()
+	for x := int32(4); x <= 6; x++ {
+		for z := int32(1); z <= 3; z++ {
+			w[protocol.BlockPos{x, level(hazard), z}] = hazard
+		}
+	}
+	return w
+}
+
+// wallOff shuts the far side of the floor behind a wall too high to jump.
+func wallOff(w live) {
+	for x := int32(-1); x <= 12; x++ {
+		for y := int32(1); y <= 3; y++ {
+			w[protocol.BlockPos{x, y, 7}] = "stone"
+		}
+	}
+}
+
+// onlyOut asserts that the answer is "no way there", with a plan that still
+// leads out of the hazard to somewhere the unit can stand.
+func onlyOut(t *testing.T, name string, w live, plan []protocol.BlockPos, err error) {
+	t.Helper()
+	if !errors.Is(err, path.ErrNoPath) {
+		t.Errorf("%s: err %v, want no way there", name, err)
+	}
+	if len(plan) == 0 || !path.Standable(w, plan[len(plan)-1]) {
+		t.Errorf("%s: no way out in %v", name, plan)
+	}
+}
+
+func TestAUnitInAHazardMovesOutWhenItsGoalCannotBeStoodOn(t *testing.T) {
+	liveShapes(t)
+	for _, h := range append(hazards, "web") {
+		w := pool(h)
+		w[protocol.BlockPos{5, 1, 10}], w[protocol.BlockPos{5, 2, 10}] = "stone", "stone"
+		// The wall's own cell, and the very cell the unit is in the hazard in.
+		for _, to := range []protocol.BlockPos{{5, 1, 10}, {5, 1, 2}} {
+			plan, err := path.FindFromPos(w, 5.5, 1, 2.5, to, 0)
+			onlyOut(t, h, w, plan, err)
+		}
+	}
+}
+
+func TestAnUnreachableCellIsNotReachableFromInsideAHazard(t *testing.T) {
+	liveShapes(t)
+	for _, h := range append(hazards, "web") {
+		w := pool(h)
+		wallOff(w)
+		plan, err := path.FindFromPos(w, 5.5, 1, 2.5, protocol.BlockPos{5, 1, 10}, 0)
+		onlyOut(t, h, w, plan, err)
+	}
+}
+
+func TestAUnitInACobwebWalksOut(t *testing.T) {
+	liveShapes(t)
+	to := protocol.BlockPos{5, 1, 10}
+	w := pool("web")
+	plan, err := path.FindFromPos(w, 5.5, 1, 2.5, to, 0)
+	if err != nil || len(plan) == 0 || plan[len(plan)-1] != to {
+		t.Errorf("plan %v, err %v", plan, err)
+	}
+}
+
+// A cobweb takes nearly all of a jump, so a step up is no way out of one.
+func TestAUnitInACobwebDoesNotJumpOut(t *testing.T) {
+	liveShapes(t)
+	w := floor()
+	w[protocol.BlockPos{5, 1, 5}] = "web"
+	w[protocol.BlockPos{6, 1, 5}] = "stone"
+	plan, err := path.FindFromPos(w, 5.5, 1, 5.5, protocol.BlockPos{6, 2, 5}, 0)
+	if err != nil || len(plan) == 0 || plan[0].Y() != 1 {
+		t.Errorf("plan %v, err %v; want a walk out before any step up", plan, err)
 	}
 }

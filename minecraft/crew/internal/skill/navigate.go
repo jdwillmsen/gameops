@@ -2,6 +2,7 @@ package skill
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 
@@ -177,7 +178,9 @@ func (n *navigator) step(a Actuator) (Status, error) {
 	}
 	// Braking over a drop the unit has yet to step into would leave it perched
 	// on the edge.
-	if last && dist < brakeDistance && !(below && p.OnGround) {
+	// Nor short of it while still in a hazard or a cobweb, which leaves no
+	// momentum to finish with.
+	if last && dist < brakeDistance && !(below && p.OnGround) && !path.Caught(n.world, p.Feet.X(), p.Feet.Y(), p.Feet.Z()) {
 		in.Forward = 0
 	}
 	if leap(n.from, wp) {
@@ -309,7 +312,9 @@ func (n *navigator) replan(p act.Pose) error {
 	n.planCount++
 
 	plan, err := path.FindFromPos(n.world, p.Feet.X(), p.Feet.Y(), p.Feet.Z(), n.goal, 0)
-	if err != nil {
+	// With no way on, the unit still walks out; the next plan, made from safety,
+	// says there is none.
+	if err != nil && !errors.Is(err, path.ErrOnlyOut) {
 		return fmt.Errorf("walking to the goal: %w", err)
 	}
 	if len(plan) == 0 {
