@@ -237,7 +237,7 @@ func TestAPillarBaseOnTheGroundIsFoundPastUnreachableLedges(t *testing.T) {
 	ground := protocol.BlockPos{1, 1, 2}
 	found = append(found, pillarChoice{base: ground, height: 7, cells: []int{0}})
 	b := &Build{world: w}
-	c, ok := b.reachable(act.Pose{Feet: feetAt(1, 1, 1), OnGround: true}, found)
+	c, ok, _ := b.reachable(act.Pose{Feet: feetAt(1, 1, 1), OnGround: true}, found)
 	if !ok || c.base != ground {
 		t.Fatalf("chose %v, %v; want the base on the ground", c.base, ok)
 	}
