@@ -235,6 +235,10 @@ type rig struct {
 	behind, latest mgl32.Vec3
 	avoid          protocol.BlockPos
 	refused        int
+	// open is the cell of a finished break not yet aborted: a real server
+	// destroys what is put back there. doomed counts placements into it.
+	open   *protocol.BlockPos
+	doomed int
 	// inventoryOpen says the unit has its own inventory screen up.
 	inventoryOpen bool
 }
@@ -494,9 +498,9 @@ func (r *rig) onInput(p *packet.PlayerAuthInput) {
 				if r.slowBreak > 0 && (r.slowOnly == "" || r.world[a.BlockPos] == r.slowOnly) {
 					left = r.slowBreak
 				}
-				r.breaking = &breakSession{pos: a.BlockPos, left: left}
+				r.open, r.breaking = nil, &breakSession{pos: a.BlockPos, left: left}
 			case protocol.PlayerActionAbortBreak:
-				r.breaking = nil
+				r.open, r.breaking = nil, nil
 				r.aborts++
 			}
 		}
@@ -504,7 +508,7 @@ func (r *rig) onInput(p *packet.PlayerAuthInput) {
 	if b := r.breaking; b != nil {
 		if b.left--; b.left == 0 && !r.stallBreaks {
 			r.onBroken(b.pos)
-			r.breaking = nil
+			r.open, r.breaking = &b.pos, nil
 		}
 	}
 	if r.openIn > 0 {
@@ -712,6 +716,9 @@ func (r *rig) onPlace(u *protocol.UseItemTransactionData) {
 	}
 	if hash, _ := r.world.BlockHash(u.BlockPosition); u.BlockRuntimeID != hash {
 		return
+	}
+	if r.open != nil && *r.open == at {
+		r.doomed++
 	}
 	if r.lags {
 		// A click can be judged before the input that carried the unit clear.

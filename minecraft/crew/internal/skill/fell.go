@@ -442,7 +442,11 @@ var errBlockUnbroken = errors.New("block did not break")
 // skill, shared by the skills that dig on their own.
 func driveBreak(world path.Blocks, cb *cellBreak, a Actuator, p act.Pose) (bool, error) {
 	if n, known := world.Block(cb.pos); known && n != cb.name {
-		cb.open = false
+		if cb.open {
+			// The abort takes this tick; the next call reports the cell done.
+			cb.open = false
+			return false, abortBreak(a, p, cb.pos)
+		}
 		return true, nil
 	}
 	eye := eyeOf(p.Feet)
@@ -455,6 +459,12 @@ func driveBreak(world path.Blocks, cb *cellBreak, a Actuator, p act.Pose) (bool,
 		return false, errBlockUnbroken
 	}
 	return false, a.Tick(in)
+}
+
+// abortBreak ends a break at pos. The server keeps a finished one open and
+// destroys whatever is put back there, so this follows every break that landed.
+func abortBreak(a Actuator, p act.Pose, pos protocol.BlockPos) error {
+	return a.Tick(act.Input{Yaw: p.Yaw, Pitch: p.Pitch, Break: &act.BreakAction{Pos: pos, Phase: act.BreakAbort}})
 }
 
 // stopBreak aborts a break in progress with the input it rides.
