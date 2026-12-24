@@ -24,6 +24,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/logging"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/alerts"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/appearance"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/auth"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/capacity"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/console"
@@ -99,7 +100,7 @@ func main() {
 	operators, err := auth.New(auth.Config{
 		Xbox:       xboxLogin,
 		Origin:     os.Getenv("PUBLIC_ORIGIN"),
-		DataDir:    os.Getenv("DATA_DIR"),
+		DataDir:    dataDir(),
 		Operators:  os.Getenv("CREW_OPERATORS"),
 		InvitesDir: os.Getenv("CREW_INVITES_DIR"),
 		Log:        log,
@@ -213,6 +214,7 @@ func main() {
 
 			poller.SetWorkSource(api.Feed)
 			events.NewAPI(eventLog).MountOperator(mux, operators)
+			appearance.Mount(mux, appearance.NewStore(dataDir()), operators, log)
 			explorer.NewAPI(explorer.StoreSource{Store: eventLog}, explorer.NewMemoryViews(), operators).Mount(mux)
 			heatmap.MountOperator(mux, operators, units.Has)
 			replay.NewAPI(positions).MountOperator(mux, operators, units.Has)
@@ -387,6 +389,14 @@ func saveSource(log *logging.Logger) (detail.Source, error) {
 		work = defaultWorldView
 	}
 	return &detail.Save{WorldDir: dir, WorkDir: work, Every: every, Timeout: worldReadTimeout, Log: log}, nil
+}
+
+// dataDir is the persistent volume, shared by everything kept in files.
+func dataDir() string {
+	if d := os.Getenv("DATA_DIR"); d != "" {
+		return d
+	}
+	return "/data"
 }
 
 // postgresDSN is empty when PG_HOST is unset. The password is read apart from
