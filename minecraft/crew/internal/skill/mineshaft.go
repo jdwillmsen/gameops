@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
@@ -29,6 +31,8 @@ const (
 	// Cobblestone a unit keeps back from its deposit, and tops up from the
 	// chest, to bridge a missing floor with.
 	bridgeReserve = 16
+	// How near the middle of a cell a unit must get to be clear of the next.
+	asideSlack = 0.15
 	// How long a unit waits, at the start, for its kit to be issued and the
 	// ground at the entrance to load: both lag a join or a respawn by seconds.
 	armWait = 600
@@ -194,9 +198,13 @@ type MineShaft struct {
 	bridgeThen shaftPhase
 	mendThen   shaftPhase
 	mendTried  bool
-	climbs     int
-	climbThen  shaftPhase
-	cl         *climber
+	// anchored is the floor cell that was last given a block to stand against,
+	// so a floor that still cannot be placed is given up, not anchored again.
+	anchored  protocol.BlockPos
+	anchors   bool
+	climbs    int
+	climbThen shaftPhase
+	cl        *climber
 
 	// torchFrom is the stand the unit just left, the cell a torch goes on.
 	torchFrom protocol.BlockPos
@@ -299,7 +307,7 @@ func (m *MineShaft) Resume() {
 	case shBridge:
 		// The placement is asked again from the top: it reads the world, so
 		// a block that did land is not placed twice.
-		m.sub, m.phase = nil, m.bridgeThen
+		m.sub, m.phase, m.anchors = nil, m.bridgeThen, false
 	case shMend:
 		m.sub = nil
 	}
@@ -816,20 +824,47 @@ func (m *MineShaft) startBridge(floor protocol.BlockPos, then shaftPhase) outcom
 		return outcome{st: Failed, err: errors.New("a stair floor is missing and the unit is out of blocks to bridge it")}
 	}
 	m.bridgeAt, m.bridgeThen, m.phase = floor, then, shBridge
+	m.anchors = false
 	m.sub = NewPlaceBlock(m.world, m.self, floor, item, WithLogger(m.log))
 	return next
 }
 
 func (m *MineShaft) bridge(ctx context.Context, a Actuator) outcome {
+	// A floor mended from below is level with the unit's feet, and the server
+	// refuses a block placed into its body: it first steps onto the far side.
+	floor := m.bridgeAt
+	if feet := a.Pose().Feet; !m.anchors && int32(math.Floor(float64(feet.Y()))) == floor.Y() && overlaps(feet, floor) {
+		if m.nav == nil {
+			dir := m.spec.Dir
+			m.nav = newNavigator(m.world, protocol.BlockPos{floor.X() + dir[0], floor.Y(), floor.Z() + dir[1]}, asideSlack)
+		}
+		st, err := m.nav.step(a)
+		var te tickError
+		if errors.As(err, &te) {
+			return m.failed(a, te.err)
+		}
+		if st == Running {
+			return outcome{st: Running}
+		}
+		m.nav = nil
+	}
 	st, err := m.sub.Step(ctx, a)
 	switch st {
 	case Failed:
 		m.sub = nil
+		if errors.Is(err, act.ErrNoSupport) && m.anchor() {
+			return next
+		}
 		if m.bridgeThen == shSeg {
 			return m.abort("void floor, bridge failed")
 		}
 		return m.failed(a, fmt.Errorf("bridging a missing stair floor: %w", err))
 	case Done:
+		if m.anchors {
+			// The block the floor stands against is down; now the floor itself.
+			m.anchored = m.bridgeAt
+			return m.startBridge(m.bridgeAt, m.bridgeThen)
+		}
 		m.sub, m.phase, m.selected = nil, m.bridgeThen, false
 		m.emit("mine_bridge", map[string]any{"step": m.si})
 		return next
@@ -837,11 +872,48 @@ func (m *MineShaft) bridge(ctx context.Context, a Actuator) outcome {
 	return outcome{st: Running}
 }
 
+// anchor starts placing a block for a floor over open air to stand against,
+// which is how a stair is built out across a hole of any width. From above the
+// block hangs under the step behind; from below it goes under the floor itself,
+// beside the step in front.
+func (m *MineShaft) anchor() bool {
+	item, ok := bridgeBlock(m.self())
+	if !ok || m.anchors || m.anchored == m.bridgeAt {
+		return false
+	}
+	floor, dir := m.bridgeAt, m.spec.Dir
+	behind := protocol.BlockPos{floor.X() - dir[0], floor.Y(), floor.Z() - dir[1]}
+	ahead := protocol.BlockPos{floor.X() + dir[0], floor.Y() - 1, floor.Z() + dir[1]}
+	var cell protocol.BlockPos
+	switch {
+	case m.passableAt(behind) && !m.passableAt(up(behind, 1)):
+		cell = behind
+	case m.passableAt(up(floor, -1)) && !m.passableAt(ahead):
+		cell = up(floor, -1)
+	default:
+		return false
+	}
+	m.anchors = true
+	m.sub = NewPlaceBlock(m.world, m.self, cell, item, WithLogger(m.log))
+	return true
+}
+
+// overlaps says the unit's body reaches into the column of a cell.
+func overlaps(feet mgl32.Vec3, c protocol.BlockPos) bool {
+	const clear = 0.8 // half a cell plus half the body's width
+	return math.Abs(float64(feet.X())-float64(c.X())-0.5) < clear && math.Abs(float64(feet.Z())-float64(c.Z())-0.5) < clear
+}
+
 // firstVoid is the index of the deepest dug stair step whose floor is missing,
 // or -1. The deepest is mended first: it is the one nearest a unit at the
 // bottom, and each mended step makes the next one reachable.
 func (m *MineShaft) firstVoid() int {
 	steps := stairSteps(m.spec)
+	// A shaft given up part way has holes past where the unit got, which
+	// nothing needs to cross and which must not fail the climb out.
+	if m.stepsDone > 0 {
+		steps = steps[:m.stepsDone]
+	}
 	for i := len(steps) - 1; i >= 0; i-- {
 		st := steps[i]
 		if !m.passableAt(st.stand) || !m.passableAt(up(st.stand, 1)) {
