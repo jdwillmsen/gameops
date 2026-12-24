@@ -102,3 +102,17 @@ func TestBackfillReadsAWorldsMarkersAsTheMapServesThemAndLeavesTheWorldAlone(t *
 		t.Error("a world with no database was read")
 	}
 }
+
+func TestBackfillRefusesTheNativeRenderer(t *testing.T) {
+	env := map[string]string{
+		"HISTORY_DIR":       t.TempDir(),
+		"BACKFILL_ARCHIVES": t.TempDir(),
+		"BACKFILL_WORK":     t.TempDir(),
+		"LEVEL_NAME":        "world",
+		"RENDERER":          "native",
+	}
+	err := runBackfill(func(k string) string { return env[k] }, slog.New(slog.DiscardHandler))
+	if err == nil || !strings.Contains(err.Error(), "RENDERER") {
+		t.Fatalf("err = %v, want a refusal naming RENDERER", err)
+	}
+}
