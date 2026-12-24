@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -37,6 +38,9 @@ type Registry struct {
 	// mu serialises reloads and guards everything below.
 	mu       sync.Mutex
 	onChange []func(*Snapshot)
+	// overruled are the units served although history refuses them, for
+	// which the declaration stays reported as invalid.
+	overruled []string
 	// bad is the fault last reported, so a file left broken is logged once.
 	bad string
 	// seen is the revision read last time and not yet adopted. A change
@@ -44,6 +48,13 @@ type Registry struct {
 	// boundary parses and would drop the units after the cut.
 	seen  string
 	valid atomic.Bool
+
+	// histMu guards history, apart from mu so that Record never waits on a
+	// reload.
+	histMu  sync.Mutex
+	history map[string]History
+	// now is the clock the undo window is read by, set only by tests.
+	now func() time.Time
 }
 
 // Open reads the registry file at path. With no path, or a file that is
@@ -149,8 +160,22 @@ func (r *Registry) Reload() {
 		r.refuse(err, "the last good declaration stays in force")
 		return
 	}
-	r.bad = ""
-	r.valid.Store(true)
+	snap, refused := r.screen(snap, r.snap.Load())
+	switch {
+	case len(refused) == 0:
+		// A unit kept against its history reads as accepted from here on.
+		if !slices.ContainsFunc(r.overruled, snap.Roster.Has) {
+			r.overruled = nil
+			r.bad = ""
+			r.valid.Store(true)
+		}
+	case len(snap.Roster.Units()) == 0:
+		r.seen = ""
+		r.refuseUnits(refused, "every declared unit is refused; the last good declaration stays in force")
+		return
+	default:
+		r.refuseUnits(refused, "each refused unit is left out, or keeps the name it had; the rest of the declaration is in force")
+	}
 	if snap.Rev == r.snap.Load().Rev {
 		r.seen = ""
 		return
@@ -167,10 +192,16 @@ func (r *Registry) Reload() {
 }
 
 func (r *Registry) refuse(err error, effect string) {
+	r.refuseWith(err, logging.Fields{"effect": effect})
+}
+
+// refuseWith logs a fault once for as long as it lasts.
+func (r *Registry) refuseWith(err error, fields logging.Fields) {
 	r.valid.Store(false)
 	if msg := err.Error(); msg != r.bad {
 		r.bad = msg
-		r.log.Error("registry_invalid", logging.Fields{"error": msg, "effect": effect})
+		fields["error"] = msg
+		r.log.Error("registry_invalid", fields)
 	}
 }
 

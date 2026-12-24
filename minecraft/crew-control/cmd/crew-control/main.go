@@ -165,7 +165,10 @@ func main() {
 	}
 	alertEngine := alerts.NewEngine(alertCfg, time.Now())
 	alertEngine.Declared = func(id string) bool { return declaredIn(units.Snapshot(), id) }
-	life := lifecycle.New(func(c lifecycle.Change) { recorder.Add(lifecycle.Event(c), events.Hint{}) })
+	life := lifecycle.New(func(c lifecycle.Change) {
+		units.Record(historyOf(c))
+		recorder.Add(lifecycle.Event(c), events.Hint{})
+	})
 	// A failed or not yet ready unit is handed no work, by its own poll or by
 	// the job scheduler.
 	held := func(id string) bool {
@@ -391,6 +394,8 @@ func recordGathering(now time.Time, ids []string, tracker *gather.Tracker, fleet
 
 // tickLifecycle hands the lifecycle what this tick's poll read of each unit.
 func tickLifecycle(now time.Time, life *lifecycle.Tracker, units *registry.Registry, poller *telemetry.Poller) {
+	lifecycleMu.Lock()
+	defer lifecycleMu.Unlock()
 	snap := units.Snapshot()
 	var declared []lifecycle.Unit
 	for _, u := range snap.Roster.Units() {
@@ -425,12 +430,9 @@ func restoreLifecycle(ctx context.Context, ready <-chan struct{}, life *lifecycl
 		for _, u := range units.Units() {
 			ids = append(ids, u.ID)
 		}
-		// One read a unit, each with the store's own time limit inside this.
-		attempt, cancel := context.WithTimeout(ctx, maxRetryWait)
-		latest, err := lifecycle.Latest(attempt, history.QueryPrimary, ids)
-		cancel()
+		latest, err := latestChanges(ctx, history.QueryPrimary, ids, log)
 		if err == nil {
-			life.Restore(latest, time.Now())
+			startLifecycle(life, units, latest, time.Now())
 			log.Info("lifecycle_started", logging.Fields{"restored": len(latest)})
 			return
 		}
@@ -441,7 +443,7 @@ func restoreLifecycle(ctx context.Context, ready <-chan struct{}, life *lifecycl
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(maxRetryWait):
+		case <-time.After(lifecycleRetry):
 		}
 	}
 }

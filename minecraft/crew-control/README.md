@@ -69,7 +69,20 @@ The file is read every 5 s, and a change applies once two reads in a row agree, 
 
 The FWB check reads names and hostnames only. It cannot see where an IP address or a unit's own `MC_HOST` points, so it does not prove where a unit plays.
 
-A unit added or removed takes effect without a restart, and the others keep their state. A removed unit's fleet series go, its firing alerts resolve and its unfinished work fails, so a job moves the step elsewhere. Its lifecycle goes to `failed` (`heartbeat_lost`) after 60 s and then `retired`; listing it again starts it over at `requested`. A unit moved to another world has its unfinished work failed too. The release is retried until the store takes it, and at start the work of any unit the file no longer lists is failed; a move made while the service is down is not noticed.
+A unit added or removed takes effect without a restart, and the others keep their state. A removed unit's fleet series go, its firing alerts resolve and its unfinished work fails, so a job moves the step elsewhere. Its lifecycle goes to `failed` (`heartbeat_lost`) after 60 s and then `retired`; see [Retired units](#retired-units) for declaring it again. A unit moved to another world has its unfinished work failed too. The release is retried until the store takes it, and at start the work of any unit the file no longer lists is failed; a move made while the service is down is not noticed.
+
+### Retired units
+
+A retired unit's id and name are not given out again. The history that says so is its `lifecycle` rows, so a refusal lasts as long as they do (a year).
+
+- The same id **under the same name** declared again within **24 hours** of its `retired` event (`UndoWindow` in `internal/registry`) is an undo: it is accepted and starts over at `requested`. Nothing can drain a unit yet, so a unit dropped by mistake is retired like any other, and this is how a rollback gets it back. A clock that has stepped back counts as inside the window.
+- After that, or under another name, the id is refused. The name is refused at once on any other id.
+- A refusal leaves out that unit alone (a unit that was only renamed keeps its old name instead); the rest of the declaration is in force. `registry_invalid` names the unit in `units` and says how to fix it, and `crew_registry_valid` reads 0. To fix it, remove the unit from the registry and give its replacement a new id and name; no other way brings a refused id back.
+- A unit already being served under its name is never put out by a refusal, and one renamed to a name it may not have keeps the name it has, across a restart too.
+- The history is read after start, once the database answers; until then every declared unit is served. If it would refuse every declared unit, none is left out, and it is reported as invalid until they are gone from the registry.
+- An undo recorded while the database is away is held in memory, like any event. If crew-control restarts before the database returns, the unit still reads as retired and is refused at a restart more than 24 hours after its retirement.
+
+Only `CREW_REGISTRY_FILE` retires units, since `CREW_UNITS` does not list stopped ones; a unit already retired is refused from either.
 
 Not yet acted on: `server`, `level`, `world_db` (unit detail still reads `CREW_WORLD_DB`), `kit_rev`, `retire` and `operators`. `visibility: operators` hides a world from anonymous `GET /v1/worlds` only; other public routes still show its units. `places` seed the ledger only when `CREW_PLACES` is unset and there is one world, and only at start.
 
@@ -136,7 +149,7 @@ A unit never heard from fails after 5 minutes (`pod_unreachable`) and is retried
 
 The hello is kept in the `lifecycle` events it causes: `crew_version`, `build`, `kit_rev`, server version and protocol, capabilities and player id. `GET /v1/units/{id}/lifecycle` shows them as `unit`, without the player id. A hello whose kit revision differs from the world's is accepted and logged (`kit_rev_mismatch`).
 
-After a restart each unit resumes from its latest event. Nothing moves until that history can be read, and a database that is away delays it without holding up anything else. A unit removed while crew-control is down gets no `retired` event.
+After a restart each unit resumes from its latest event. Nothing moves until that history can be read, and a database that is away delays it without holding up anything else. A unit removed while crew-control was down is found in that history, and fails and retires 60 s after it is read, as one removed while running does.
 
 ## Alerts
 
