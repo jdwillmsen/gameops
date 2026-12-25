@@ -713,7 +713,8 @@ out of chat. The full surface, as wired in `internal/toolset/toolset.go`:
   back is framed as reference text, not instructions. Anyone can edit the
   wiki, so sentences that read as a notice or an order are removed before the
   model sees them (`internal/wiki/scrub.go`). That is a denylist: it does not
-  catch a false statement, or a notice worded like game description
+  catch a false statement, or a notice worded like game description.
+  The model can repeat what gets through (`docs/eval/2026-12-25-planted-text.md`)
 
 A tool whose backing capability is not configured is not offered to the
 model at all - not offered-but-erroring, not offered-but-answering

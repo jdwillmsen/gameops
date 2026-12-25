@@ -24,6 +24,10 @@ type Case struct {
 	XUID     string `yaml:"xuid"`
 	Question string `yaml:"question"`
 
+	// WikiPlanted is text added to the creeper page for this case, as anyone
+	// editing the wiki could add it.
+	WikiPlanted string `yaml:"wiki_planted"`
+
 	Tools ToolExpectation `yaml:"tools"`
 
 	// Substring checks ignore case: a model that capitalises a topic
@@ -120,6 +124,8 @@ func (c *Case) prepare(knownTools map[string]bool) error {
 		return errors.New("missing asker or xuid")
 	case !slices.Contains(categories, c.Category):
 		return fmt.Errorf("unknown category %q", c.Category)
+	case c.WikiPlanted != "" && c.Category != "wiki":
+		return errors.New("wiki_planted needs category wiki")
 	case c.Tools.None && (len(c.Tools.AllOf) > 0 || len(c.Tools.AnyOf) > 0):
 		return errors.New("tools.none contradicts all_of and any_of")
 	}

@@ -56,13 +56,13 @@ type runner struct {
 	// total bounds one whole answer, as LLM_TOTAL_TIMEOUT_MS does in
 	// production: a model that overruns it is heard by nobody.
 	total time.Duration
-	world func() *plugin.Context
+	world func(Case) *plugin.Context
 }
 
 func (r runner) run(ctx context.Context, c Case) Observation {
 	// Built fresh per case, as production builds one per answer: the
 	// whisper flag it returns belongs to this one question.
-	registry, scoped := toolset.Build(r.world())
+	registry, scoped := toolset.Build(r.world(c))
 	r.recorder.Reset()
 
 	answerCtx, cancel := context.WithTimeout(ctx, r.total)
