@@ -60,6 +60,25 @@ func (a *Auth) operatorName(id string) string {
 	return id
 }
 
+// stillSignedIn answers for a request whose session ended while its body was
+// being read.
+func (a *Auth) stillSignedIn(w http.ResponseWriter, r *http.Request) bool {
+	if _, ok := a.Operator(r); ok {
+		return true
+	}
+	fail(w, http.StatusUnauthorized, "signed_out")
+	return false
+}
+
+func (a *Auth) withoutPasskeys() (out []string) {
+	for _, o := range a.ops {
+		if len(a.keys.Existing(o.ID)) == 0 {
+			out = append(out, o.ID)
+		}
+	}
+	return out
+}
+
 // removeCheck is how this sign-in proves itself again before a removal: a
 // passkey session by using that passkey, so a stolen cookie is not enough; an
 // Xbox session, which has none, by being recent.
@@ -173,6 +192,9 @@ func (a *Auth) removeOptions(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !a.stillSignedIn(w, r) {
+		return
+	}
 	var req struct {
 		Passkey string   `json:"passkey"`
 		Expect  []string `json:"expect"`
@@ -266,6 +288,9 @@ func (a *Auth) removeFinish(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !a.stillSignedIn(w, r) {
+		return
+	}
 	check, blocked := a.removeCheck(s)
 	if blocked != "" {
 		fail(w, http.StatusForbidden, blocked)
@@ -281,14 +306,27 @@ func (a *Auth) removeFinish(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	removed, err := a.keys.Remove(cer.removal)
+	q := cer.removal
+	// Asked again under the store's lock, so that a sign-out either refuses
+	// the removal or comes after it. Only the cookie is read there: Operator
+	// would take that lock again.
+	q.live = func() bool {
+		_, ok := a.verify(r)
+		return ok
+	}
+	removed, err := a.keys.Remove(q)
 	if err != nil {
 		a.removalRefused(w, s, err)
 		return
 	}
 	// An invite from a removed passkey no longer stands whether or not this
-	// write works, so a failure is logged and the removal holds.
-	if err := a.invites.Withdraw(removed...); err != nil {
+	// write works, so a failure is logged and the removal holds. An invite for
+	// someone now left with no passkey is dropped too: it stopped standing when
+	// they got one, and would start to again.
+	bare := a.withoutPasskeys()
+	if err := a.invites.drop(func(op string, in issued) bool {
+		return slices.Contains(removed, in.ByKey) || slices.Contains(bare, op)
+	}); err != nil {
 		a.event("invite_withdraw_failed", logging.Fields{"operator": s.Op})
 	}
 	signedOut := s.Via == "" && slices.Contains(removed, s.Key)

@@ -1,8 +1,11 @@
 package auth
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -502,4 +505,96 @@ func TestXbox_RemovalNeedsARecentSignIn(t *testing.T) {
 	if got := held(t, x.env); !slices.Equal(got, []string{josh.name}) || stolen.c.me().Code != http.StatusUnauthorized {
 		t.Fatalf("held %v", got)
 	}
+}
+
+// slowBody runs then just before the body's first byte is handed over, as a
+// caller that sends slowly would let happen.
+type slowBody struct {
+	then func()
+	rest io.Reader
+}
+
+func (s *slowBody) Read(p []byte) (int, error) {
+	if s.then != nil {
+		s.then()
+		s.then = nil
+	}
+	return s.rest.Read(p)
+}
+
+// during posts body as c, running then while the server is still reading it.
+func (c *client) during(h http.Handler, path string, body []byte, then func()) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, path, &slowBody{then: then, rest: bytes.NewReader(body)})
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Crew-Request", "1")
+	req.Header.Set("Origin", origin)
+	for _, ck := range c.cookies {
+		req.AddCookie(&http.Cookie{Name: ck.Name, Value: ck.Value})
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestRemovalRefusesRequestsAlreadyRunning(t *testing.T) {
+	invite, _ := json.Marshal(map[string]string{"operator": "owner"})
+	for name, path := range map[string]string{"a command": "/command", "an invite": "/auth/invites"} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			owner, thief, second, third := theft(t, e)
+			ran := false
+			e.mux.Handle("POST /command", e.a.Require(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { ran = true })))
+			// The removal happens without the clock moving, so nothing refills.
+			allowance := e.a.issueLimit["owner"].tokens
+			rec := thief.c.during(e.mux, path, invite, func() {
+				mustOK(t, owner.remove(t, thief.name, thief.name, second.name, third.name), "remove")
+			})
+			refusedWith(t, http.StatusUnauthorized, "signed_out", rec.Code, rec.Body.String())
+			if ran {
+				t.Fatal("the command ran")
+			}
+			if got := e.a.issueLimit["owner"].tokens; got != allowance {
+				t.Fatalf("the removed request spent the allowance: %v, was %v", got, allowance)
+			}
+		})
+	}
+}
+
+func TestASignOutStopsARemovalStillArriving(t *testing.T) {
+	e := newEnv(t)
+	owner, thief, second, third := theft(t, e)
+	asked := owner.c.askToRemove(thief.name, thief.name, second.name, third.name)
+	mustOK(t, asked, "options")
+	proof := owner.k.get(answer{rpID: rpID, origin: origin, challenge: challengeOf(t, asked)}, nil, 0)
+	// The same sign-in's cookie, signed out from another tab.
+	tab := &client{e: e, cookies: maps.Clone(owner.c.cookies)}
+	rec := owner.c.during(e.mux, "/auth/passkeys/remove", proof, func() {
+		mustOK(t, tab.post("/auth/logout", map[string]string{}), "sign out")
+	})
+	refusedWith(t, http.StatusUnauthorized, "signed_out", rec.Code, rec.Body.String())
+	if len(held(t, e)) != 4 {
+		t.Fatal("something was removed")
+	}
+}
+
+func TestASignOutBeforeTheWriteStopsTheRemoval(t *testing.T) {
+	e := newEnv(t)
+	owner, thief, second, third := theft(t, e)
+	_, err := e.a.keys.Remove(removal{
+		target: thief.name, actor: owner.name, expect: []string{thief.name, second.name, third.name},
+		listed: e.a.listed, live: func() bool { return false },
+	})
+	if !errors.Is(err, ErrActorGone) || len(held(t, e)) != 4 {
+		t.Fatalf("%v, held %v", err, held(t, e))
+	}
+}
+
+func TestRemovalDoesNotReviveAnOlderInvite(t *testing.T) {
+	e := newEnv(t)
+	owner := seeded(t, e, "owner", "owner-code-0001")
+	early := makeInvite(t, owner.c, "josh")
+	josh := seeded(t, e, "josh", "josh-code-0002")
+	mustOK(t, owner.remove(t, josh.name, josh.name), "remove")
+	rec := e.client().enrol(newSoftKey(t), "josh", early)
+	refusedWith(t, http.StatusForbidden, codeInviteRefused, rec.Code, rec.Body.String())
 }

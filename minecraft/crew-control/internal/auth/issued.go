@@ -91,11 +91,17 @@ func (iv *Invites) issuedBy(op, code string) string {
 
 // Withdraw ends the unused invites made with any of these passkeys.
 func (iv *Invites) Withdraw(byKeys ...string) error {
+	return iv.drop(func(_ string, in issued) bool { return slices.Contains(byKeys, in.ByKey) })
+}
+
+// drop forgets the unused invites gone picks, by the operator invited and the
+// invite.
+func (iv *Invites) drop(gone func(op string, in issued) bool) error {
 	iv.mu.Lock()
 	defer iv.mu.Unlock()
 	found := false
 	for op, in := range iv.issued {
-		if slices.Contains(byKeys, in.ByKey) {
+		if gone(op, in) {
 			delete(iv.issued, op)
 			found = true
 		}
@@ -222,6 +228,12 @@ func (a *Auth) createInvite(w http.ResponseWriter, r *http.Request) {
 	}
 	raw, ok := readBody(w, r)
 	if !ok {
+		return
+	}
+	// The body arrives at the caller's pace, and a sign-in that ended
+	// meanwhile must not spend the operator's allowance.
+	if _, ok := a.Operator(r); !ok {
+		fail(w, http.StatusUnauthorized, "signed_out")
 		return
 	}
 	var req struct {

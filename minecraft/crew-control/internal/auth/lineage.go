@@ -128,6 +128,8 @@ type removal struct {
 	target, actor string
 	expect        []string
 	listed        func(string) bool
+	// live is asked last; nil when there is no request behind the removal.
+	live func() bool
 }
 
 // plan judges a removal against the store as it is now. Called with the lock
@@ -174,6 +176,9 @@ func (p *Passkeys) Remove(q removal) ([]string, error) {
 	l, set, err := p.plan(q)
 	if err != nil {
 		return nil, err
+	}
+	if q.live != nil && !q.live() {
+		return nil, ErrActorGone
 	}
 	// The history goes first: once an entry is gone, this is the only place
 	// that says who it invited.
