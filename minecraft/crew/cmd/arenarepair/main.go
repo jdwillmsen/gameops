@@ -14,6 +14,9 @@
 //	                a tar of db; no block is read or written through the console)
 //
 // <lab> is the compose service of the local lab, or k8s:<namespace>/<pod>.
+// A --lab copy can lag the running world, so every command that takes one first
+// waits until the arena has been idle for --settle, as the server log tells it,
+// and each rescan waits the same after this run's own last block change.
 // apply --execute scans again after repairing and runs further passes, up to
 // --passes, while cells are still damaged; it exits 1 if any remain. Cells
 // that differ only as the arena's mechanisms make them (repair.ExpectedReasons)
@@ -31,6 +34,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -61,6 +65,10 @@ type deps struct {
 	generate func(generator, outDir string) error
 	// world opens a copied db; tests swap in a fixed scan.
 	world func(dir string, plan []repair.Op) (repair.Reader, func() error, error)
+	// serverLog, now and sleep are what the wait for a settled world runs on.
+	serverLog func(lab, compose string) func(context.Context, time.Duration) (string, error)
+	now       func() time.Time
+	sleep     func(context.Context, time.Duration)
 }
 
 func main() {
@@ -74,8 +82,11 @@ func main() {
 
 func realDeps() deps {
 	return deps{
-		console:  newConsole,
-		snapshot: newSnapshotter,
+		console:   newConsole,
+		snapshot:  newSnapshotter,
+		serverLog: newServerLog,
+		now:       time.Now,
+		sleep:     pause,
 		world: func(dir string, plan []repair.Op) (repair.Reader, func() error, error) {
 			w, err := repair.OpenWorld(dir, plan)
 			if err != nil {
@@ -93,16 +104,16 @@ func realDeps() deps {
 	}
 }
 
-const usageText = `usage: arenarepair plan  (--world DIR | --scan FILE | --lab LAB) [--layout F] [--plan-dir D] [--json]
-       arenarepair apply (--world DIR | --scan FILE | --lab LAB) --lab LAB [--execute] [--crew-names a,b] [--quiet 30s] [--json]
-       arenarepair snapshot --lab LAB --out DIR`
+const usageText = `usage: arenarepair plan  (--world DIR | --scan FILE | --lab LAB) [--layout F] [--plan-dir D] [--settle 90s] [--json]
+       arenarepair apply (--world DIR | --scan FILE | --lab LAB) --lab LAB [--execute] [--crew-names a,b] [--quiet 30s] [--settle 90s] [--json]
+       arenarepair snapshot --lab LAB --out DIR [--settle 90s]`
 
 type options struct {
 	layout, planDir, generator string
 	world, scan, lab, compose  string
 	worldPath, keep, out       string
 	crew, confirmLab           string
-	quiet, loadWait            time.Duration
+	quiet, loadWait, settle    time.Duration
 	passes                     int
 	execute, asJSON, commands  bool
 }
@@ -134,6 +145,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, d deps) i
 	fs.StringVar(&o.crew, "crew-names", strings.Join(arena.DefaultCrewNames, ","), "players allowed online while repairing")
 	fs.DurationVar(&o.quiet, "quiet", repair.DefaultQuiet, "how long no tagged mob must show before repairing")
 	fs.DurationVar(&o.loadWait, "load-wait", repair.DefaultLoadWait, "pause after adding ticking areas, before the first fill")
+	fs.DurationVar(&o.settle, "settle", repair.DefaultSettle, "how long the arena must have been idle before --lab copies the world (0: no wait)")
 	fs.BoolVar(&o.execute, "execute", false, "apply: really send the repair (default is a dry run)")
 	fs.IntVar(&o.passes, "passes", 3, "apply --execute: most repair passes, each checked by a fresh scan")
 	fs.BoolVar(&o.commands, "commands", false, "also print the repair commands (text report only)")
@@ -222,6 +234,9 @@ func execute(ctx context.Context, cmd string, o options, stdout, stderr io.Write
 	default:
 		dir := o.world
 		if dir == "" {
+			if err := settle(ctx, o, d, time.Time{}, stderr); err != nil {
+				return err
+			}
 			snap, err := fetchWorld(ctx, o, console, d, stderr)
 			if err != nil {
 				return err
@@ -298,6 +313,10 @@ func applyAndCheck(ctx context.Context, o options, console arena.Console, d deps
 	if err := repair.Apply(console, p, rep, ao); err != nil {
 		return err
 	}
+	var changed time.Time
+	if rep.RepairsRun > 0 {
+		changed = d.now()
+	}
 	// Past the first pass the arena has been changed, so a later failure is a
 	// partial repair and the report has to say so.
 	aborted := func(err error) error {
@@ -306,7 +325,7 @@ func applyAndCheck(ctx context.Context, o options, console arena.Console, d deps
 	}
 	for {
 		rep.Passes++
-		next, after, err := scanServer(ctx, o, console, d, plan, layout, stderr)
+		next, after, err := scanServer(ctx, o, console, d, plan, layout, changed, stderr)
 		if err != nil {
 			return aborted(fmt.Errorf("repaired, but the rescan failed: %w", err))
 		}
@@ -319,6 +338,9 @@ func applyAndCheck(ctx context.Context, o options, console arena.Console, d deps
 		}
 		again := after
 		err = repair.Apply(console, next, &again, ao)
+		if again.RepairsRun > 0 {
+			changed = d.now()
+		}
 		rep.Executed += again.Executed
 		rep.RepairsRun += again.RepairsRun
 		rep.Refused += again.Refused
@@ -330,7 +352,10 @@ func applyAndCheck(ctx context.Context, o options, console arena.Console, d deps
 }
 
 func scanServer(ctx context.Context, o options, console arena.Console, d deps, plan []repair.Op, layout arena.Layout,
-	stderr io.Writer) (repair.Plan, repair.Report, error) {
+	changed time.Time, stderr io.Writer) (repair.Plan, repair.Report, error) {
+	if err := settle(ctx, o, d, changed, stderr); err != nil {
+		return repair.Plan{}, repair.Report{}, err
+	}
 	snap, err := fetchWorld(ctx, o, console, d, stderr)
 	if err != nil {
 		return repair.Plan{}, repair.Report{}, err
@@ -415,6 +440,62 @@ const knownLab = arena.KnownLab
 
 func checkLab(o options) error { return arena.CheckLab(o.lab, o.confirmLab) }
 
+// settle waits until a copy of the lab's world can be trusted. It runs before
+// `save hold`, so saving is never held through the wait.
+func settle(ctx context.Context, o options, d deps, changed time.Time, stderr io.Writer) error {
+	s := repair.Settler{
+		Window: o.settle,
+		Log:    d.serverLog(o.lab, o.compose),
+		Now:    d.now,
+		Sleep:  d.sleep,
+		Say:    func(line string) { fmt.Fprintln(stderr, "arenarepair: "+line) },
+	}
+	if err := s.Wait(ctx, changed); err != nil {
+		return fmt.Errorf("stopped while waiting to copy the world: %w", err)
+	}
+	return nil
+}
+
+// pause sleeps for d or until ctx ends.
+func pause(ctx context.Context, d time.Duration) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(d):
+	}
+}
+
+// logArgs asks for what the server logged in the last since. The window is
+// applied on the server's side, and every line is stamped by the container
+// runtime because the server's own lines do not all carry a time.
+func logArgs(lab, compose string, since time.Duration) []string {
+	window := fmt.Sprintf("%ds", int(math.Ceil(since.Seconds())))
+	if target, ok := strings.CutPrefix(lab, "k8s:"); ok {
+		ns, pod, _ := strings.Cut(target, "/")
+		return []string{"kubectl", "-n", ns, "logs", pod, "--timestamps", "--since=" + window}
+	}
+	return []string{"docker", "compose", "-f", compose, "logs", "--no-log-prefix", "--timestamps", "--since", window, lab}
+}
+
+// readLog returns the command's stdout alone: kubectl's notices on stderr are
+// not log lines.
+func readLog(ctx context.Context, argv []string) (string, error) {
+	out, err := exec.CommandContext(ctx, argv[0], argv[1:]...).Output()
+	if err != nil {
+		var failed *exec.ExitError
+		if errors.As(err, &failed) {
+			return "", fmt.Errorf("read server log: %w: %s", err, strings.TrimSpace(string(failed.Stderr)))
+		}
+		return "", fmt.Errorf("read server log: %w", err)
+	}
+	return string(out), nil
+}
+
+func newServerLog(lab, compose string) func(context.Context, time.Duration) (string, error) {
+	return func(ctx context.Context, since time.Duration) (string, error) {
+		return readLog(ctx, logArgs(lab, compose, since))
+	}
+}
+
 // dbDir accepts the db directory itself or the world directory above it.
 func dbDir(dir string) (string, error) {
 	for _, c := range []string{dir, filepath.Join(dir, "db")} {
@@ -440,6 +521,10 @@ func snapshotCmd(ctx context.Context, o options, stderr, stdout io.Writer, d dep
 		return 1
 	}
 	if err := os.MkdirAll(o.out, 0o755); err != nil {
+		fmt.Fprintln(stderr, "arenarepair: "+err.Error())
+		return 1
+	}
+	if err := settle(ctx, o, d, time.Time{}, stderr); err != nil {
 		fmt.Fprintln(stderr, "arenarepair: "+err.Error())
 		return 1
 	}
