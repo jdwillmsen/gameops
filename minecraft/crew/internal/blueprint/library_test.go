@@ -43,18 +43,11 @@ var unbuilt = map[string]map[string]int{
 }
 
 // stops lists, by blueprint and rotation, where a build gives up: what would
-// adjoin the cell is placed too late for its one more turn. The towers' roofs
-// overhang their walls, so a corner comes up with nothing beside it.
+// adjoin the cell is placed too late for its one more turn.
 var stops = map[string]map[int]string{
 	"hidden_staircase": {
 		90:  "quartz_block at {3 2 2} after 37 of 43",
 		180: "quartz_block at {1 2 3} after 38 of 43",
-	},
-	"watchtower": {
-		0:   "oak_planks at {0 11 0} after 268 of 345",
-		90:  "oak_planks at {6 11 0} after 268 of 345",
-		180: "oak_planks at {6 11 6} after 268 of 345",
-		270: "oak_planks at {0 11 6} after 268 of 345",
 	},
 }
 
