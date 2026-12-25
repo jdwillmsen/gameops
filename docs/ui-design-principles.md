@@ -96,6 +96,8 @@ Headless Chrome against a local crew-control with mock units: a Tab walk of the 
 | Letter keys | *Read*: `onKey` returns early while typing or with a modifier held |
 | Reduced motion | Fixed: chart transitions stop on `prefers-reduced-motion`; Replay advances between recorded positions without interpolating while the setting is enabled, including when it changes during playback |
 
+The audit also listed that in dashboard edit mode one Escape would both reset a zoomed line chart and leave edit mode. That could not happen: dashboard line charts are built with `brush: false` and each keeps its own range, so nothing on the dashboard zooms them.
+
 Open:
 
 - Not walked: the sign-in page (`signin.html`), and what was added after the audit: the custom theme and the farm form.
