@@ -18,12 +18,16 @@ on:
 permissions: {}
 
 # Serialized, never cancelled: a release that has tagged must finish publishing
-# its image, or the tag names a version no registry has. A newer run queued
-# behind this one supersedes any older queued run, which is safe -- it releases
-# everything the older one would have.
+# its image, or the tag names a version no registry has.
+#
+# CI runs can finish in any order, so the last run queued here may be for an
+# older commit, which releases nothing. Every run therefore waits its turn:
+# the default keeps one pending run and cancels the rest, which can drop the
+# only run for the tip of main. GitHub still cancels past 100 pending runs.
 concurrency:
   group: semantic-release
   cancel-in-progress: false
+  queue: max
 
 jobs:
   release:
@@ -48,7 +52,8 @@ jobs:
       # the one CI just passed -- if main moved while CI ran, that would tag an
       # untested commit. Check out the exact commit CI ran against instead. If
       # main has since moved on, semantic-release sees the local branch is
-      # behind and releases nothing; the newer commit's own CI run will.
+      # behind and releases nothing. The newer commit's own run releases it
+      # all; if that commit fails CI, it waits for the next green one.
       - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
