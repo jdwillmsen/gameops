@@ -125,8 +125,18 @@ func (p *ConsolePolicy) Arm(r Roster) error {
 
 func (p *ConsolePolicy) Go() error { return p.tagAll(p.all(), "add", duelTagGo) }
 
+// Eliminated waits for one reply only: it runs mid-round, where a longer wait
+// holds back the heartbeat, and nothing reads the tag. Unanswered, the command
+// is still queued and runs ahead of Disarm's removal.
 func (p *ConsolePolicy) Eliminated(name string) error {
-	return p.tagAll([]string{name}, "add", duelTagOut)
+	if err := validateWarriorName(name); err != nil {
+		return err
+	}
+	_, err := p.Console.Exec(fmt.Sprintf("tag %q add %s", name, duelTagOut))
+	if errors.Is(err, ErrNoReply) {
+		return nil
+	}
+	return err
 }
 
 // Beat has nothing to renew: tags stay until Disarm removes them.
