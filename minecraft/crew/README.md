@@ -1656,8 +1656,8 @@ than that, so a new one is checked without being listed: nothing a survival
 player cannot place or carry and, in every rotation, a torch, door, plant or
 other attached block has its support when its turn comes, and the build gets
 through the queue the way a unit works it, putting a cell with nothing to click
-back once. Pillars are not played. Cells a unit leaves out, and the circuits
-where a build gives up or strands a block, are declared there; a blueprint with
+back once. Pillars are not played. Cells a unit leaves out, and the
+blueprints where a build gives up or strands a block, are declared there; a blueprint with
 no entry has to build whole.
 
 The library:
