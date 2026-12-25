@@ -120,9 +120,11 @@ func (g *GoHome) Resume() {
 	g.measured, g.idleHops = false, 0
 	// The fight moved the unit off its column; what it built is recorded.
 	if g.cl != nil {
-		// An interrupted climb is not one spent.
+		// A climb interrupted before its first block is not one spent.
+		if g.cl.built == 0 && !g.cl.placed {
+			g.climbs--
+		}
 		g.cl = nil
-		g.climbs--
 	}
 	g.hopFails = 0
 	if g.nav != nil {
@@ -222,6 +224,13 @@ func (g *GoHome) Step(ctx context.Context, a Actuator) (Status, error) {
 		reason = fmt.Errorf("%w: %v", reason, err)
 		if g.journal == nil || g.climbs >= homeMaxClimbs || !inPit(g.world, p.Feet) {
 			return Failed, reason
+		}
+		// Refused whole, as a pillar cut short gets the unit nowhere.
+		if g.journal.AwayRoom() < climbMax {
+			if g.log != nil {
+				g.log.Info("climb_refused", map[string]any{"error": scaffold.ErrAwayFull.Error()})
+			}
+			return Failed, fmt.Errorf("%w: %w", reason, scaffold.ErrAwayFull)
 		}
 		g.startClimb(reason)
 	}

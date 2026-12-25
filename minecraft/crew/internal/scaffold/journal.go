@@ -17,8 +17,10 @@ import (
 )
 
 const (
-	// MaxBlocks caps what may stand at once, over every world.
+	// MaxBlocks caps what a unit's work may have up at once, over every world.
 	MaxBlocks = 32
+	// MaxAway caps the pillars left behind, apart from the work's blocks.
+	MaxAway = 32
 	// MaxFailures is how many cleanups may fail in a row before the unit
 	// stops starting them on its own.
 	MaxFailures = 3
@@ -29,6 +31,9 @@ const (
 
 // ErrFull says no more blocks may be recorded until some are taken down.
 var ErrFull = errors.New("too many scaffold blocks are still standing")
+
+// ErrAwayFull says no more pillars may be left behind until some are removed.
+var ErrAwayFull = errors.New("too many pillars are left behind; remove_scaffold takes them down")
 
 // Block is one recorded scaffold block.
 type Block struct {
@@ -123,7 +128,11 @@ func (j *Journal) add(b Block) error {
 	if slices.Contains(j.c.Blocks, b) {
 		return nil
 	}
-	if len(j.c.Blocks) >= MaxBlocks {
+	// Nothing is dropped to make room: a forgotten block is one nobody can find.
+	switch {
+	case b.Away && j.count(true) >= MaxAway:
+		return ErrAwayFull
+	case !b.Away && j.count(false) >= MaxBlocks:
 		return ErrFull
 	}
 	next := j.c
@@ -131,6 +140,25 @@ func (j *Journal) add(b Block) error {
 	// New scaffolding gets its own tries, whatever an old block used up.
 	next.Failures = 0
 	return j.save(next)
+}
+
+// count is how many recorded blocks are, or are not, left behind. It must be
+// called with mu held.
+func (j *Journal) count(away bool) int {
+	n := 0
+	for _, b := range j.c.Blocks {
+		if b.Away == away {
+			n++
+		}
+	}
+	return n
+}
+
+// AwayRoom is how many more blocks may be left behind.
+func (j *Journal) AwayRoom() int {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return max(MaxAway-j.count(true), 0)
 }
 
 // SetSupply records where a cleanup may fetch more of the blocks, to climb
@@ -171,7 +199,7 @@ func (j *Journal) Remove(b Block) error {
 
 // Standing is what the unit's work has up in this world and dimension, highest
 // first, which is the order it can be taken down in. Pillars left behind are
-// not among it, so no work is held up by them.
+// not among it: work does not wait on them, and they have a cap of their own.
 func (j *Journal) Standing(dimension int32) []Block {
 	return slices.DeleteFunc(j.All(dimension), func(b Block) bool { return b.Away })
 }

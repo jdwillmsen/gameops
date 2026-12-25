@@ -2,13 +2,16 @@ package skill
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/scaffold"
 )
 
@@ -118,6 +121,13 @@ func TestGoHomeBuildsNothingToGetPastWhatSomebodyBuilt(t *testing.T) {
 		w.fill("air", 4, 1, 4, 8, height, 8)
 		return w
 	}
+	// Ground blocks, two thick and two high on flat ground.
+	yard := func(name string) simWorld {
+		w := flatWorld(40)
+		w.fill(name, 2, 1, 2, 10, 2, 10)
+		w.fill("air", 4, 1, 4, 8, 2, 8)
+		return w
+	}
 	rimFence := func() simWorld {
 		w := flatWorld(40)
 		w.fill("stone", 0, -2, 0, 39, 0, 39)
@@ -136,6 +146,10 @@ func TestGoHomeBuildsNothingToGetPastWhatSomebodyBuilt(t *testing.T) {
 		"out of a walled base":     {pen("cobblestone", 2), inside, pitHome},
 		"out of a glass room":      {pen("glass", 3), inside, pitHome},
 		"out of a thin dirt wall":  {pen("dirt", 2), inside, pitHome},
+		"out of a stone yard":      {yard("stone"), inside, pitHome},
+		"out of a sandstone yard":  {yard("sandstone"), inside, pitHome},
+		"out of a terracotta yard": {yard("red_terracotta"), inside, pitHome},
+		"out of a dirt yard":       {yard("dirt"), inside, pitHome},
 		"into a walled base":       {pen("cobblestone", 2), outside, protocol.BlockPos{6, 1, 6}},
 		"into a fenced pen":        {pen("oak_fence", 1), outside, protocol.BlockPos{6, 1, 6}},
 		"over a fence round a pit": {rimFence(), mgl32.Vec3{5.5, -1, 5.5}, pitHome},
@@ -194,5 +208,72 @@ func TestGoHomePlacesNothingWithNoRecordToPutItIn(t *testing.T) {
 
 	if st != Failed || w.count("cobblestone") != 0 {
 		t.Fatalf("status %v with %d blocks placed", st, w.count("cobblestone"))
+	}
+}
+
+func TestAPitBesideASlopeIsStillAPit(t *testing.T) {
+	w, r, j := pit(t, 3, 4)
+	// West of the pit the land falls a block for each block, from its rim on.
+	for i := int32(1); i <= 3; i++ {
+		w.fill("air", 0, 1-i, 0, 3-i, 1-i, 39)
+	}
+
+	if st, err := goHomeFrom(w, r, j); st != Done || err != nil {
+		t.Fatalf("status %v, err %v, at %v", st, err, r.Pose().Feet)
+	}
+}
+
+func TestPillarsLeftBehindHaveTheirOwnCap(t *testing.T) {
+	w, r, j := pit(t, 3, 4)
+	for i := int32(0); i < scaffold.MaxAway; i++ {
+		if err := j.AddAway(0, [3]int32{200 + i, 1, 200}, "cobblestone"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := j.AddAway(0, [3]int32{300, 1, 300}, "cobblestone"); !errors.Is(err, scaffold.ErrAwayFull) {
+		t.Errorf("err = %v, want ErrAwayFull", err)
+	}
+	if err := j.Add(0, [3]int32{1, 1, 1}, "netherrack"); err != nil {
+		t.Errorf("work held up by pillars left behind: %v", err)
+	}
+	log := &capture{}
+
+	st, err := r.run(NewGoHome(w, r.self, pitHome, 2, WithScaffold(j), WithLogger(log)), 8000)
+
+	if st != Failed || !errors.Is(err, scaffold.ErrAwayFull) || r.placed != 0 || len(j.All(0)) != scaffold.MaxAway+1 {
+		t.Errorf("status %v, err %v, %d placed, %d recorded", st, err, r.placed, len(j.All(0)))
+	}
+	if !slices.ContainsFunc(log.lines, func(l logLine) bool { return l.event == "climb_refused" }) {
+		t.Error("the refusal was not logged")
+	}
+}
+
+func TestAClimbInterruptedAfterABlockIsStillSpent(t *testing.T) {
+	w, r, j := pit(t, 4, 4)
+	g := NewGoHome(w, r.self, pitHome, 2, WithScaffold(j)).(*GoHome)
+	for i := 0; g.cl == nil || g.cl.built == 0; i++ {
+		if st, err := g.Step(context.Background(), r); st != Running || i > 4000 {
+			t.Fatalf("status %v, err %v", st, err)
+		}
+	}
+
+	g.Resume()
+
+	if g.climbs != 1 {
+		t.Errorf("%d climbs counted, want the one that built", g.climbs)
+	}
+}
+
+func TestABlockedCleanupJudgesItsCellsAgain(t *testing.T) {
+	w, r, j := pit(t, 3, 4)
+	c := NewTeardown(w, r.self, j)
+	c.leaves = map[protocol.BlockPos]bool{{1, 1, 1}: false}
+
+	if _, err := c.blocked(r, act.Input{}); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(c.leaves) != 0 {
+		t.Errorf("%d judgements kept", len(c.leaves))
 	}
 }
