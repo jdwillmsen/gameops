@@ -1241,9 +1241,13 @@ bound); `plan` is `colosseum`; `dry_run` is optional and only reports:
 The result is one line on the finished task's `reason`: damaged cells by kind
 (`missing`, `intruder`, `replaced`) and by zone, worst first, then the top
 changes; a real run leads with what it repaired and ends with what is still
-wrong. Cells the unit has no chunk for are never touched. Blocks with no item,
-and blocks that are right except for a state a click cannot set (a stair's
-facing), are left and counted. A task fails, naming `arenarepair`, when the
+wrong. Cells the unit has no chunk for are never touched. A block that is right
+except for a state the placement table can set (a stair's facing) is broken and
+put back; one with no such click, or one that holds things (a chest, a furnace,
+a sign), is left and counted, as are blocks with no item. A stair or slab with
+nothing under it is built against a neighbour, and one judged before its
+neighbour was back is mended by running the task again. A task fails, naming
+`arenarepair`, when the
 damage is over 1000 cells,
 and while a hostile mob or a player outside the crew names is within 32 blocks.
 The mender must start within walking distance, on loaded chunks.

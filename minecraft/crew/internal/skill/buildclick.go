@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 
 	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
@@ -41,6 +42,8 @@ var faces = map[string]struct {
 }
 
 type clickState struct {
+	// recipe is the one in use, settled on until the click is sent.
+	recipe  place.Recipe
 	looked  int
 	clicked bool
 	waited  int
@@ -88,6 +91,35 @@ func (b *Build) supported(r place.Recipe, at protocol.BlockPos) bool {
 	}
 	// A click on a chest or a door opens it unless the unit sneaks.
 	return true
+}
+
+// clickFor is the recipe to use at a cell as the world stands. A stair or slab
+// with nothing where its recipe clicks takes the side of a neighbour, at the
+// height that gives its half; facing still follows the look.
+func clickFor(world path.Blocks, block string, states map[string]any, r place.Recipe, at protocol.BlockPos) (place.Recipe, bool) {
+	solid := func(r place.Recipe) bool {
+		name, known := world.Block(supportAt(r, at))
+		return known && !path.Passable(name) && (r.Soil == "" || name == r.Soil)
+	}
+	if solid(r) {
+		return r, true
+	}
+	half := strings.HasSuffix(block, "_slab") && !strings.Contains(block, "double")
+	if !half && !strings.HasSuffix(block, "_stairs") {
+		return r, false
+	}
+	height := float32(0.25)
+	if upside, ok := stateInt(states["upside_down_bit"]); ok && upside != 0 || states["minecraft:vertical_half"] == "top" {
+		height = 0.75
+	}
+	for _, side := range besides[1:] {
+		if !solid(side) {
+			continue
+		}
+		side.Hit[1], side.Yaw, side.Pitch = height, r.Yaw, r.Pitch
+		return side, true
+	}
+	return r, false
 }
 
 // levelApart keeps a unit placing a piston clear of its column.
@@ -182,6 +214,10 @@ func (b *Build) clickCell(a Actuator, c BuildCell, r place.Recipe) outcome {
 			return o
 		}
 	}
+	if !b.click.clicked {
+		b.click.recipe, _ = clickFor(b.world, c.Block, c.States, r, c.Pos)
+	}
+	r = b.click.recipe
 	at := supportAt(r, c.Pos)
 	// A click on a chest, hopper or furnace opens it unless the unit sneaks.
 	if name, known := b.world.Block(at); known && act.Interactive(name) {
