@@ -4,7 +4,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
+	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 )
@@ -81,5 +83,54 @@ func TestPlaceBlockReadyNeedsTheItemOnlyOutsideCreative(t *testing.T) {
 	}
 	if err := p.Ready(belief.Snapshot{Creative: true}); err != nil {
 		t.Errorf("creative, empty inventory: err = %v", err)
+	}
+}
+
+// A unit off the middle of the next cell has its side in the target, where the
+// server refuses a solid block. It steps clear before it clicks.
+func TestPlaceBlockStepsOutOfTheTarget(t *testing.T) {
+	w := flatWorld(12)
+	target := protocol.BlockPos{8, 1, 6}
+	r := newRig(t, w, mgl32.Vec3{8.29, 1, 5.76})
+	r.give(3, idCobblestone, 8)
+	// The click is written under the actuator's lock, so the pose is noted
+	// between ticks.
+	feet := r.Pose().Feet
+	r.onTick = func() { feet = r.Pose().Feet }
+	clicks := 0
+	r.onWrite = func(pk packet.Packet) bool {
+		tx, ok := pk.(*packet.InventoryTransaction)
+		if !ok {
+			return false
+		}
+		if _, use := tx.TransactionData.(*protocol.UseItemTransactionData); use {
+			clicks++
+			f := feet
+			if f.X()+0.3 > 8 && f.X()-0.3 < 9 && f.Z()+0.3 > 6 && f.Z()-0.3 < 7 {
+				t.Errorf("clicked with the body in the target, feet at %v", f)
+			}
+		}
+		return false
+	}
+	st, err := r.run(NewPlaceBlock(w, r.self, target, "cobblestone"), 400)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if clicks != 1 || w[target] != "cobblestone" {
+		t.Errorf("%d clicks, target holds %q", clicks, w[target])
+	}
+}
+
+func TestOnlySolidItemsAreKeptOutOfTheBody(t *testing.T) {
+	w := flatWorld(12)
+	target := protocol.BlockPos{8, 1, 6}
+	for item, want := range map[string]bool{
+		"chest": true, "crafting_table": true, "furnace": true, "cobblestone": true, "oak_log": true,
+		"torch": false, "oak_sapling": false, "wheat_seeds": false, "potato": false, "carrot": false,
+	} {
+		p := NewPlaceBlock(w, nil, target, item).(*Place)
+		if got := p.standsInTarget(mgl32.Vec3{8.29, 1, 5.76}); got != want {
+			t.Errorf("%s: %v, want %v", item, got, want)
+		}
 	}
 }

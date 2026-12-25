@@ -4,13 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/world/shape"
 )
 
 const (
@@ -20,7 +23,12 @@ const (
 	// confirmTicks is the window the server has to show the placed block:
 	// about two seconds at its tick rate, generous for a loaded lab server.
 	confirmTicks = 40
+	// placeAsides bounds the steps out of the target's way, for a unit that
+	// keeps being pushed back into it.
+	placeAsides = 3
 )
+
+var errInBody = errors.New("the unit is standing in the target cell")
 
 type placePhase int
 
@@ -43,11 +51,16 @@ type Place struct {
 	makes string
 	log   Logger
 
-	phase   placePhase
-	ap      approach
-	waited  int
-	retried bool
-	placed  bool
+	phase placePhase
+	ap    approach
+	// aside is the cell the unit is stepping to, out of the target's way.
+	aside    *protocol.BlockPos
+	asideNav *navigator
+	asides   int
+	steered  int
+	waited   int
+	retried  bool
+	placed   bool
 }
 
 // NewPlaceBlock places one of item at the target cell.
@@ -133,10 +146,15 @@ func (p *Place) cellFailed(err error) outcome {
 	return p.failed(cellError{err})
 }
 
-// walk brings the eye within reach of the target.
+// walk brings the eye within reach of the target, with the body clear of it.
 func (p *Place) walk(a Actuator) outcome {
+	if p.aside != nil {
+		return p.stepAside(a)
+	}
 	arrived, st, err := p.ap.step(a)
 	switch {
+	case arrived && p.standsInTarget(a.Pose().Feet):
+		return p.startAside(a)
 	case arrived:
 		p.phase = plPlace
 		return next
@@ -144,6 +162,66 @@ func (p *Place) walk(a Actuator) outcome {
 		return p.cellFailed(err)
 	}
 	return outcome{st: Running}
+}
+
+// startAside heads for a cell beside the target that the block can be placed
+// from. A unit held on its pillar has none.
+func (p *Place) startAside(a Actuator) outcome {
+	if p.ap.stay || p.asides >= placeAsides {
+		return p.cellFailed(errInBody)
+	}
+	cell, ok := standNear(p.world, p.target, a.Pose(), 1)
+	if !ok {
+		return p.cellFailed(fmt.Errorf("%w, with nowhere in reach to step to", errInBody))
+	}
+	p.asides++
+	p.aside, p.asideNav, p.steered = &cell, nil, 0
+	return next
+}
+
+// stepAside takes the unit to the middle of the cell it chose. That is often
+// the cell it is already in, off centre, where there is no path to walk.
+func (p *Place) stepAside(a Actuator) outcome {
+	pose := a.Pose()
+	if cellOf(pose.Feet) != *p.aside {
+		if p.asideNav == nil {
+			p.asideNav = newNavigator(p.world, *p.aside, asideSlack)
+		}
+		st, err := p.asideNav.step(a)
+		switch st {
+		case Running:
+			return outcome{st: Running}
+		case Done:
+			p.aside = nil
+			return next
+		}
+		return p.cellFailed(fmt.Errorf("%w: stepping out of it: %w", errInBody, err))
+	}
+	mid := centre(*p.aside)
+	if math.Hypot(float64(mid.X()-pose.Feet.X()), float64(mid.Z()-pose.Feet.Z())) <= asideSlack {
+		p.aside = nil
+		return next
+	}
+	if p.steered++; p.steered > shelterCentreTicks {
+		return p.cellFailed(fmt.Errorf("%w: could not step out of it", errInBody))
+	}
+	yaw, _ := lookAt(eyeOf(pose.Feet), mgl32.Vec3{mid.X(), eyeOf(pose.Feet).Y(), mid.Z()})
+	// Sneaking, so a step taken on a ledge does not walk off it.
+	if err := a.Tick(act.Input{Forward: 1, Sneak: true, Yaw: yaw, Pitch: pose.Pitch}); err != nil {
+		return p.failed(tickError{err})
+	}
+	return outcome{st: Running}
+}
+
+// blocksBody says the server refuses to put item where the unit stands, which
+// it does without a word. An item that leaves a block with no collision goes
+// anywhere.
+func blocksBody(item string) bool {
+	return !shape.Empty(item) && !strings.HasSuffix(item, "_seeds") && item != "potato" && item != "carrot"
+}
+
+func (p *Place) standsInTarget(feet mgl32.Vec3) bool {
+	return blocksBody(p.item) && inBody(feet[0], feet[1], feet[2], p.target)
 }
 
 func (p *Place) place(a Actuator) outcome {
