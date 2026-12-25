@@ -10,12 +10,6 @@ export const MAX_SAVED = 12;
 export const NAME_MAX = 40;
 export const STORE_KEY = 'crew-control.dashboard.v1';
 
-export function editEscape(zoomed, resetZoom, leaveEditing) {
-  if (zoomed) resetZoom();
-  else leaveEditing();
-  return true;
-}
-
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 
 // The nearest allowed width, so a hand-edited or older value still lands on
