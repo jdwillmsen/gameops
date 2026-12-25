@@ -70,7 +70,8 @@ func TestAStepUpAgainstAWallOnALadderIsNotAClimb(t *testing.T) {
 	for z := int32(2); z < 6; z++ {
 		w[protocol.BlockPos{1, 0, z}] = cell{"stone", nil}
 	}
-	p := Pose{Feet: mgl32.Vec3{0.69, 0, 3.65}, OnGround: true, Yaw: -45}
+	// Already moving, which is what would let the ladder take this very tick.
+	p := Pose{Feet: mgl32.Vec3{0.69, 0, 3.65}, OnGround: true, Yaw: -45, Carry: mgl32.Vec2{0.012, 0.012}}
 	next, info := p.advance(1, false, false, w)
 	if !info.stepUp || !next.pushed {
 		t.Fatalf("stepUp %v pushed %v at %v, want a step up into the wall", info.stepUp, next.pushed, next.Feet)
