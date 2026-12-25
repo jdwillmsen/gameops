@@ -213,7 +213,9 @@ func (g *GoHome) Step(ctx context.Context, a Actuator) (Status, error) {
 	}
 	g.nav = nil
 	if g.route != nil {
-		if g.hopFails++; g.hopFails < homeRouteHopTries {
+		// A jump given up on has had its falls, and another try would allow as
+		// many again.
+		if g.hopFails++; g.hopFails < homeRouteHopTries && !errors.Is(err, errMissedJump) {
 			return g.idle(a)
 		}
 		// The world no longer matches the route.

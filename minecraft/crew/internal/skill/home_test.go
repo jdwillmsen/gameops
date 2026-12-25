@@ -394,6 +394,29 @@ func TestGoHomeKeepsTheLongWayAfterOneFailedHop(t *testing.T) {
 	}
 }
 
+// A jump missed for good has had its falls, so the route through it is dropped
+// without trying the hop again.
+func TestGoHomeDropsTheLongWayAtAJumpItKeepsMissing(t *testing.T) {
+	r, g := longWay(t)
+	for g.nav == nil {
+		if st, err := g.Step(t.Context(), r); st != Running {
+			t.Fatalf("status %v, err %v before a hop started", st, err)
+		}
+	}
+	route := g.route
+	// The walk hears of the last fall it allows.
+	j := leapOf(r)
+	j.To = protocol.BlockPos{40, 1, 40}
+	j.Missed = map[protocol.BlockPos]int{j.To: maxLeapMisses}
+	j.Fell, j.FellAt = true, r.Ticks()
+	if st, err := g.Step(t.Context(), r); st != Running {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if g.route == route || g.routes != 2 {
+		t.Fatalf("still on the same route: %v, %d searches; want it dropped for a second search", g.route == route, g.routes)
+	}
+}
+
 // The stretch of route being walked is shut off after it was found.
 func TestGoHomeLooksAgainWhenTheLongWayIsShut(t *testing.T) {
 	r, g := longWay(t)

@@ -48,6 +48,9 @@ const (
 	gainEpsilon   = 0.25
 )
 
+// errMissedJump ends a walk that has had all the falls it may at one jump.
+var errMissedJump = errors.New("missed a jump")
+
 // navigator walks a planned path. Mine and deposit embed one to get to their
 // work.
 type navigator struct {
@@ -108,7 +111,7 @@ func (n *navigator) step(a Actuator) (Status, error) {
 		n.misses++
 		if worst := max(n.misses, j.Missed[j.To]); worst >= maxLeapMisses {
 			delete(j.Missed, j.To)
-			return Failed, fmt.Errorf("missed a jump %d times", worst)
+			return Failed, fmt.Errorf("%w %d times", errMissedJump, worst)
 		}
 		n.plan = nil
 	}
