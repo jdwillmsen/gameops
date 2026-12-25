@@ -563,7 +563,7 @@ func TestACorrectionThatMovesTheUnitStillTakesTheServersVelocity(t *testing.T) {
 		Tick:     sent.Tick,
 		OnGround: false,
 	})
-	near(t, "vy", float64(a.Pose().vy), 0.2156, 1e-6)
+	near(t, "vy", float64(a.Pose().vy), 0.3, 1e-6)
 }
 
 func TestOwnMovePlayerAdoptsThePositionAndOthersAreIgnored(t *testing.T) {

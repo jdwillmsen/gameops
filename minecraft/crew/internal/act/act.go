@@ -457,8 +457,8 @@ func (a *Actuator) Apply(pk packet.Packet) {
 			Pitch:    p.Rotation.X(),
 			Yaw:      p.Rotation.Y(),
 			OnGround: p.OnGround,
-			// Taking the horizontal delta as the carry resumes walking
-			// without a second correction.
+			// The delta is the velocity of the next step, drag and gravity
+			// already applied, so it is taken as is on every axis.
 			Carry: mgl32.Vec2{p.Delta.X(), p.Delta.Z()},
 			// The server was told about the sprint and has not changed its
 			// mind; forgetting it would leave a stop unsent.
@@ -471,14 +471,8 @@ func (a *Actuator) Apply(pk packet.Packet) {
 			boost:    a.pose.boost,
 			glideV:   p.Delta,
 		}
-		switch {
-		case a.pose.gliding:
-		case p.OnGround:
-		case WaterDepth(a.solid, a.pose.Feet) > 0:
-			// The swimming model already folds drag and sinking into a step.
+		if !a.pose.gliding && !p.OnGround {
 			a.pose.vy = p.Delta.Y()
-		default:
-			a.pose.vy = (p.Delta.Y() - gravity) * verticalDrag
 		}
 	case *packet.SetActorMotion:
 		if p.EntityRuntimeID == a.runtimeID {
