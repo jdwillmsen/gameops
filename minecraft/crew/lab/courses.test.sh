@@ -58,6 +58,20 @@ run '[2026-11-27 08:15:01:000 ERROR] 0 blocks filled
 [2026-11-27 08:15:01:000 ERROR] Feature could not be placed at this location.' '' >"$work/allowed.out"
 grep -Fx 'courses.sh: built grounds (2 commands, 0 errors)' "$work/allowed.out"
 
+# The console tools mark their replies by removing areas nobody added, and one
+# may be running while a build is.
+run '[2026-11-27 08:15:01:000 ERROR] No ticking areas named crew-reply-1798179337000000000-1-open exist in the current dimension.
+[2026-11-27 08:15:01:000 ERROR] No ticking areas named crew-reply-1798179337000000000-1-done exist in the current dimension.
+[2026-11-27 08:15:01:000 ERROR] No ticking areas named arenarepair-probe-1798179337000000000 exist in the current dimension.' '' >"$work/markers.out"
+grep -Fx 'courses.sh: built grounds (2 commands, 0 errors)' "$work/markers.out"
+
+# Any other missing area is still an error.
+if run '[2026-11-27 08:15:01:000 ERROR] No ticking areas named crew-course-9 exist in the current dimension.' '' >"$work/area.out"; then
+  echo 'a missing area passed the build' >&2
+  exit 1
+fi
+grep -Fx 'courses.sh: built grounds (2 commands, 1 errors)' "$work/area.out"
+
 # One of the plan's own commands failing fails the build.
 if run '[2026-11-27 08:15:01:000 ERROR] Cannot place blocks outside of the selected area' '' >"$work/own.out"; then
   echo 'a failed plan command passed the build' >&2
