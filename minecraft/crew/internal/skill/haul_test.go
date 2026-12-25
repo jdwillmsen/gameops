@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
+	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 )
@@ -482,6 +483,68 @@ func TestWithdrawFinishesWhenTheInventoryScreenDoesNotOpen(t *testing.T) {
 	}
 	if open, _, _ := r.Container(); open {
 		t.Error("a window was left open")
+	}
+}
+
+// wearingAPiece is a visit with a carried helmet and nothing to take, so the
+// only requests it sends are for wearing.
+func wearingAPiece(t *testing.T) (*rig, *Withdraw, *capture) {
+	t.Helper()
+	w := haulWorld()
+	r := haulRig(t, w)
+	gearChest(r)
+	r.give(0, 400, 1) // iron helmet
+	log := &capture{}
+	return r, NewWithdrawChest(w, r.self, srcA, nil, Wear(), WithLogger(log)).(*Withdraw), log
+}
+
+func TestStoppingAWithdrawMidWearShutsTheInventory(t *testing.T) {
+	r, s, log := wearingAPiece(t)
+	r.dropResponses = true
+	for i := 0; i < 1500 && r.requests == 0; i++ {
+		if st, err := s.Step(context.Background(), r); st != Running {
+			t.Fatalf("status %v, err %v before the piece was asked for", st, err)
+		}
+	}
+	if r.requests != 1 || !r.inventoryOpen {
+		t.Fatalf("requests %d, inventory open %v, logged %v", r.requests, r.inventoryOpen, wearEvents(log))
+	}
+	s.Stop(r)
+	if open, _, _ := r.Container(); open || r.inventoryOpen {
+		t.Error("the inventory screen was left open")
+	}
+}
+
+func TestWithdrawGivesUpOnAPieceTheServerNeverAnswers(t *testing.T) {
+	r, s, log := wearingAPiece(t)
+	r.dropResponses = true
+	if st, err := r.run(s, 1500); st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if got := wearEvents(log); !slices.Equal(got, []string{"kit_wear_sent", "kit_wear_no_answer"}) {
+		t.Errorf("logged %v", got)
+	}
+	if open, _, _ := r.Container(); open || r.inventoryOpen {
+		t.Error("the inventory screen was left open")
+	}
+}
+
+func TestWithdrawFinishesWhenTheServerShutsTheInventory(t *testing.T) {
+	r, s, log := wearingAPiece(t)
+	r.onTick = func() {
+		if r.inventoryOpen {
+			r.inventoryOpen = false
+			r.send(&packet.ContainerClose{WindowID: 0, ContainerType: 0xff, ServerSide: true})
+		}
+	}
+	if st, err := r.run(s, 1500); st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if got := wearEvents(log); !slices.Equal(got, []string{"kit_wear_screen_closed"}) {
+		t.Errorf("logged %v", got)
+	}
+	if r.wearRequests != 0 || r.have("iron_helmet") != 1 {
+		t.Errorf("wear requests %d, helmets held %d", r.wearRequests, r.have("iron_helmet"))
 	}
 }
 

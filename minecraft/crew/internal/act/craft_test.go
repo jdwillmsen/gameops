@@ -820,6 +820,41 @@ func TestALateInventoryScreenIsClosedOnArrival(t *testing.T) {
 	}
 }
 
+// answerInventoryRequest applies the windows given once the unit has asked for
+// its inventory screen.
+func answerInventoryRequest(a *Actuator, s *sink, kinds ...byte) {
+	go func() {
+		for asked := false; !asked; time.Sleep(time.Millisecond) {
+			s.mu.Lock()
+			for _, pk := range s.got {
+				if in, ok := pk.(*packet.Interact); ok && in.ActionType == packet.InteractActionOpenInventory {
+					asked = true
+				}
+			}
+			s.mu.Unlock()
+		}
+		for i, kind := range kinds {
+			a.Apply(&packet.ContainerOpen{WindowID: byte(i + 1), ContainerType: kind, ContainerEntityUniqueID: -1})
+		}
+	}()
+}
+
+func TestAChestWindowDoesNotAnswerForTheInventory(t *testing.T) {
+	a, s := newCrafter(nil)
+	answerInventoryRequest(a, s, protocol.ContainerTypeContainer)
+	if a.OpenInventory() {
+		t.Error("a chest window was taken for the inventory screen")
+	}
+}
+
+func TestTheInventoryScreenIsAwaitedPastALateChestWindow(t *testing.T) {
+	a, s := newCrafter(nil)
+	answerInventoryRequest(a, s, protocol.ContainerTypeContainer, inventoryWindow)
+	if !a.OpenInventory() {
+		t.Fatal("the inventory screen was not taken as open")
+	}
+}
+
 func TestAnOpenTableMakesA2x2Recipe(t *testing.T) {
 	r := craft.Recipe{Block: "crafting_table"}
 	if g := gridFor(r, true); g.base != tableGridBase {
