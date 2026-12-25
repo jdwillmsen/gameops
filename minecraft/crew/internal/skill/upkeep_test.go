@@ -62,7 +62,11 @@ type shop struct {
 	// failCrafts is how many crafts the server refuses first.
 	failCrafts int
 	// grid is what a failed craft left in the crafting grid.
-	grid []slotStack
+	grid, tableGrid []slotStack
+	// stuck keeps the server from giving a grid's contents up.
+	stuck   bool
+	emptied int
+	onEmpty func()
 	// mute keeps a slot change from being told yet.
 	mute bool
 }
@@ -683,8 +687,23 @@ func TestUpkeepMemoryTakesTasksBuiltAtOnce(t *testing.T) {
 	wg.Wait()
 }
 
+func (s *shop) GridHeld() (own, table bool) { return len(s.grid) > 0, len(s.tableGrid) > 0 }
+
+// EmptyGrid returns what the one grid within reach holds, as the server does:
+// the table's while its window is open, else the unit's own.
 func (s *shop) EmptyGrid() {
-	for _, st := range s.grid {
+	s.emptied++
+	if s.onEmpty != nil {
+		s.onEmpty()
+	}
+	held := &s.grid
+	if s.atTable {
+		held = &s.tableGrid
+	}
+	if s.stuck {
+		return
+	}
+	for _, st := range *held {
 		for i := range s.inv {
 			if s.inv[i].count == 0 {
 				s.inv[i] = st
@@ -693,19 +712,64 @@ func (s *shop) EmptyGrid() {
 			}
 		}
 	}
-	s.grid = nil
+	*held = nil
 }
 
-func TestUpkeepEmptiesTheGridBeforeItPlans(t *testing.T) {
-	s := newShop(newRig(t, toolWorld(), feetAt(2, 1, 2)))
+// onlyCobbleInGrid is a unit whose one source of a pickaxe head is the three
+// cobblestone a failed craft left in a grid.
+func onlyCobbleInGrid(t *testing.T, w simWorld, table bool) *shop {
+	s := newShop(newRig(t, w, feetAt(2, 1, 2)))
 	s.put(10, idStick, 2)
 	s.put(11, idTable, 1)
-	// The only cobblestone there is sits in the grid.
 	s.nextID++
-	s.grid = []slotStack{{idCobblestone, 3, s.nextID}}
+	left := []slotStack{{idCobblestone, 3, s.nextID}}
+	if table {
+		s.tableGrid = left
+	} else {
+		s.grid = left
+	}
+	return s
+}
 
-	st, err := s.run(t, s.miner(2), 2000, func() bool { return len(s.crafted) > 0 })
-	if len(s.crafted) == 0 || s.crafted[0] != "stone_pickaxe" {
-		t.Fatalf("crafted %v (status %v, err %v): %s", s.crafted, st, err, s.events())
+func TestUpkeepEmptiesAGridBeforeItPlans(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		table bool
+	}{{"the unit's own", false}, {"the crafting table's", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := toolWorld()
+			if tc.table {
+				cell, ok := freeCellBeside(w, chestPos, 0)
+				if !ok {
+					t.Fatal("no cell for a table")
+				}
+				w[cell] = "crafting_table"
+			}
+			s := onlyCobbleInGrid(t, w, tc.table)
+			up := s.miner(2).(*ToolUpkeep)
+			// The inner skill is stopped before the unit turns to the grid.
+			s.onEmpty = func() {
+				if up.chain == nil {
+					t.Error("emptied the grid while the inner skill still ran")
+				}
+			}
+
+			st, err := s.run(t, up, 2000, func() bool { return len(s.crafted) > 0 })
+			if len(s.crafted) == 0 || s.crafted[0] != "stone_pickaxe" {
+				t.Fatalf("crafted %v (status %v, err %v): %s", s.crafted, st, err, s.events())
+			}
+		})
+	}
+}
+
+func TestUpkeepSpacesOutTriesAtAStuckGrid(t *testing.T) {
+	s := onlyCobbleInGrid(t, toolWorld(), false)
+	s.stuck = true
+	up := s.miner(2)
+
+	until := s.ticks + 5*upkeepRetryTicks/2
+	s.run(t, up, 4*upkeepRetryTicks, func() bool { return s.ticks >= until })
+	if s.emptied < 2 || s.emptied > 3 {
+		t.Errorf("tried %d times over two and a half retry waits, want one each wait", s.emptied)
 	}
 }

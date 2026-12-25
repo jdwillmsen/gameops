@@ -184,8 +184,6 @@ type ToolUpkeep struct {
 	// before another is tried after one that failed.
 	bringing, holdFailed bool
 	holdWait             int
-	// emptyWait spaces out asking for what is stuck in the crafting grid.
-	emptyWait int
 	// frozen is the progress reported while the inventory holds what a
 	// replacement took out to spend.
 	frozen int
@@ -405,7 +403,6 @@ func (u *ToolUpkeep) Step(ctx context.Context, a Actuator) (Status, error) {
 	u.craftWait = max(u.craftWait-1, 0)
 	u.visitWait = max(u.visitWait-1, 0)
 	u.holdWait = max(u.holdWait-1, 0)
-	u.emptyWait = max(u.emptyWait-1, 0)
 	if u.chain != nil {
 		st, err := u.chain.Step(ctx, a)
 		if st != Running {
@@ -442,13 +439,11 @@ func (u *ToolUpkeep) Step(ctx context.Context, a Actuator) (Status, error) {
 		return u.wait(a, stuckPickaxe)
 	}
 	if state != toolGood && u.inner.atRest() {
-		// What a failed craft left in the grid is not in the inventory, and
-		// the plan would go without it.
-		if g, ok := a.(gridEmptier); ok && u.emptyWait == 0 {
-			g.EmptyGrid()
-			u.emptyWait, s = upkeepRetryTicks, u.self()
+		chain := u.emptying(a)
+		if chain == nil {
+			chain = u.replacement(s)
 		}
-		if chain := u.replacement(s); chain != nil {
+		if chain != nil {
 			u.frozen = u.inner.gathered()
 			u.inner.Stop(a)
 			u.chain, u.before = chain, s
@@ -469,7 +464,10 @@ func (u *ToolUpkeep) Step(ctx context.Context, a Actuator) (Status, error) {
 
 // gridEmptier is an actuator that can take back what is left in the crafting
 // grid.
-type gridEmptier interface{ EmptyGrid() }
+type gridEmptier interface {
+	GridHeld() (own, table bool)
+	EmptyGrid()
+}
 
 var _ gridEmptier = (*act.Actuator)(nil)
 
@@ -537,6 +535,77 @@ func (u *ToolUpkeep) replacement(s belief.Snapshot) Skill {
 		return nil
 	}
 	return &sequence{steps: []Skill{u.fetch(s), build}}
+}
+
+// emptying is the chain for a unit with something stuck in a crafting grid: it
+// is not in the inventory, so it is taken back before a replacement is planned.
+// nil when there is nothing to take back, or it was tried a moment ago.
+func (u *ToolUpkeep) emptying(a Actuator) Skill {
+	g, ok := a.(gridEmptier)
+	if !ok || u.craftWait > 0 {
+		return nil
+	}
+	own, table := g.GridHeld()
+	var steps []Skill
+	if own {
+		steps = append(steps, emptyOwnGrid{})
+	}
+	// A table's cells are reached only while its window is open.
+	if at, standing := findBlock(u.world, u.chest, craftingTable, tableSearch); table && standing {
+		steps = append(steps,
+			NewNear(u.world, u.self, at, tableStand),
+			&emptyTableGrid{Craft{world: u.world, self: u.self}})
+	}
+	if len(steps) == 0 {
+		return nil
+	}
+	return &sequence{steps: append(steps, NewLazy("replace_tool", u.self, u.planAfresh))}
+}
+
+// planAfresh plans a replacement from what the unit holds now.
+func (u *ToolUpkeep) planAfresh(s belief.Snapshot) ([]Skill, error) {
+	steps, err := u.craftSteps(s)
+	if err == nil || u.visitWait > 0 {
+		return steps, err
+	}
+	return []Skill{u.fetch(s), NewLazy("replace_tool", u.self, u.craftSteps)}, nil
+}
+
+// emptyOwnGrid takes back what is left in the unit's own grid.
+type emptyOwnGrid struct{}
+
+func (emptyOwnGrid) Name() string                { return "replace_tool" }
+func (emptyOwnGrid) Ready(belief.Snapshot) error { return nil }
+
+func (emptyOwnGrid) Step(_ context.Context, a Actuator) (Status, error) {
+	if g, ok := a.(gridEmptier); ok {
+		g.EmptyGrid()
+	}
+	return Done, nil
+}
+
+// emptyTableGrid opens the table within reach the way a craft does, takes back
+// what is left in its grid and closes it.
+type emptyTableGrid struct{ Craft }
+
+func (e *emptyTableGrid) Step(ctx context.Context, a Actuator) (Status, error) {
+	if err := ctx.Err(); err != nil {
+		return e.fail(a, err)
+	}
+	if e.phase == kOpen {
+		if o := e.waitOpen(a); !o.again {
+			return o.st, o.err
+		}
+	}
+	if !e.clicked {
+		o := e.openTable(a, e.self())
+		return o.st, o.err
+	}
+	if g, ok := a.(gridEmptier); ok {
+		g.EmptyGrid()
+	}
+	o := e.finish(a)
+	return o.st, o.err
 }
 
 // fetch takes a ready tool from the chest, and whatever one is made of.

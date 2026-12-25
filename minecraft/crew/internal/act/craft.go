@@ -131,6 +131,21 @@ func (a *Actuator) Craft(item string, times int) (int, error) {
 	return made, nil
 }
 
+// GridHeld says whether failed crafts left anything in the unit's own grid and
+// in a crafting table's.
+func (a *Actuator) GridHeld() (own, table bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for cell := range a.crafts.inGrid {
+		if cell >= tableGridBase {
+			table = true
+		} else {
+			own = true
+		}
+	}
+	return own, table
+}
+
 // EmptyGrid takes back what failed crafts left in the grid, so that a caller
 // planning from the inventory counts it.
 func (a *Actuator) EmptyGrid() { a.emptyGrid()() }
