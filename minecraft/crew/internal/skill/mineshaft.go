@@ -192,8 +192,12 @@ type MineShaft struct {
 	waited     int
 	calm       int
 	selected   bool
-	brk        cellBreak
-	nav        *navigator
+	// upkept says something else keeps the unit in pickaxes, and held is the
+	// one selected, chosen again once its slot no longer holds it.
+	upkept bool
+	held   belief.Item
+	brk    cellBreak
+	nav    *navigator
 
 	deposits []Skill
 	sub      Skill
@@ -544,6 +548,9 @@ func (m *MineShaft) dig(a Actuator, snap belief.Snapshot) outcome {
 			m.phase = shReach
 			return next
 		}
+		if _, _, armed := bestPickaxe(snap); !armed && m.upkept {
+			return m.idle(a)
+		}
 		if _, err := m.selectPickaxe(a, snap); err != nil {
 			return m.failed(a, err)
 		}
@@ -571,13 +578,25 @@ func (m *MineShaft) selectPickaxe(a Actuator, snap belief.Snapshot) (int, error)
 	if !ok {
 		return 0, errors.New("no pickaxe in inventory")
 	}
+	if m.upkept && m.selected && !stillHeld(snap, m.held) {
+		m.selected = false
+	}
 	if !m.selected {
 		if err := a.SelectHotbar(tool.Slot, tool); err != nil {
 			return 0, err
 		}
-		m.selected = true
+		m.selected, m.held = true, tool
 	}
 	return tier, nil
+}
+
+// idle sends the tick's one input and nothing else.
+func (m *MineShaft) idle(a Actuator) outcome {
+	p := a.Pose()
+	if err := a.Tick(act.Input{Yaw: p.Yaw, Pitch: p.Pitch}); err != nil {
+		return m.failed(a, err)
+	}
+	return outcome{st: Running}
 }
 
 func (m *MineShaft) breakCell(a Actuator) outcome {

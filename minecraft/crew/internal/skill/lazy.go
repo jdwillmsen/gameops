@@ -111,6 +111,16 @@ func (l *Lazy) Resume() {
 	l.ready = false
 }
 
+// Waiting is what holds the running step up.
+func (l *Lazy) Waiting() (string, bool) {
+	if l.idx < len(l.steps) {
+		if w, ok := l.steps[l.idx].(Waiter); ok {
+			return w.Waiting()
+		}
+	}
+	return "", false
+}
+
 // Seen is what the running step last saw of a chest.
 func (l *Lazy) Seen() (ChestSeen, bool) {
 	if l.idx < len(l.steps) {

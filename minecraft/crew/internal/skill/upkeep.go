@@ -17,7 +17,7 @@ import (
 // Waiter is implemented by skills that can be held up by something the unit
 // cannot change itself. The task stays running meanwhile, so it can still be
 // cancelled or interrupted, but the wait is reported and does not count toward
-// its timeout.
+// its timeout while no other task is queued behind it.
 type Waiter interface {
 	Waiting() (reason string, waiting bool)
 }
@@ -74,9 +74,9 @@ type toolUser interface {
 	// atRest says the unit can walk away now without stranding itself or
 	// leaving a drop behind.
 	atRest() bool
-	// rebase raises the count the skill started from, so that items the
-	// replacement brought are not taken for items gathered.
-	rebase(int)
+	// absorb raises the counts the skill started from by what the replacement
+	// brought, so that none of it is taken for something gathered.
+	absorb(before, after belief.Snapshot)
 	gathered() int
 }
 
@@ -93,9 +93,9 @@ func (m *Mine) atRest() bool {
 	return true
 }
 
-func (m *Mine) rebase(n int) {
+func (m *Mine) absorb(before, after belief.Snapshot) {
 	if m.started {
-		m.baseline += n
+		m.baseline += max(count(after, m.item)-count(before, m.item), 0)
 		// Pickups are noticed as a rise over the last count, which the
 		// replacement may have moved either way.
 		m.have = count(m.self(), m.item)
@@ -109,9 +109,45 @@ func (m *Mine) gathered() int {
 	return max(count(m.self(), m.item)-m.baseline, 0)
 }
 
-func (f *Fell) atRest() bool  { return f.phase == fMine && f.mine.atRest() }
-func (f *Fell) rebase(n int)  { f.mine.rebase(n) }
+func (f *Fell) atRest() bool { return f.phase == fMine && f.mine.atRest() }
+func (f *Fell) absorb(before, after belief.Snapshot) {
+	f.mine.absorb(before, after)
+}
 func (f *Fell) gathered() int { return f.mine.gathered() }
+
+// A shaft is left between steps, where the unit stands on its own stair and
+// has walked over what the last one dropped. Mid step it is left only with no
+// pickaxe, when it could not go on anyway.
+func (m *MineShaft) atRest() bool {
+	switch m.phase {
+	case shArm, shEntrance:
+		return true
+	case shSeg:
+		return m.si < len(m.steps) && !m.goalsMet()
+	case shDig:
+		_, _, armed := bestPickaxe(m.self())
+		return !armed
+	}
+	return false
+}
+
+// A shaft deposits everything it holds beyond what it started with, so what
+// the replacement brought is counted as started with, the new tool included.
+func (m *MineShaft) absorb(before, after belief.Snapshot) {
+	if !m.started {
+		return
+	}
+	for _, it := range after.Inventory {
+		if _, done := m.base[it.Name]; !done {
+			m.base[it.Name] = 0
+		}
+	}
+	for name := range m.base {
+		m.base[name] += max(count(after, name)-count(before, name), 0)
+	}
+}
+
+func (m *MineShaft) gathered() int { return m.dug }
 
 // errNoMaterials is a replacement with nothing to be made from.
 var errNoMaterials = errors.New("nothing to make a tool from")
@@ -127,14 +163,17 @@ type ToolUpkeep struct {
 	world ChestWorld
 	self  func() belief.Snapshot
 	chest protocol.BlockPos
-	kind  string
-	item  string
-	inner toolUser
-	log   Logger
-	opts  []Option
+	// table is a crafting table known to stand somewhere, and noChest says
+	// chest is only where to work, with nothing to take from.
+	table   *protocol.BlockPos
+	noChest bool
+	kind    string
+	inner   toolUser
+	log     Logger
+	opts    []Option
 
 	chain  Skill
-	before int
+	before belief.Snapshot
 	// bringing is a move to the hotbar under way, and holdWait the ticks
 	// before another is tried after one that failed.
 	bringing, holdFailed bool
@@ -181,10 +220,10 @@ func (m *UpkeepMemory) backoff(kind string) *upkeepBackoff {
 	return m.tools[kind]
 }
 
-// NewToolUpkeep wraps a Mine or Fell that gathers item with a tool of the kind,
-// "pickaxe" or "axe". chest is where the unit may look for a tool or for
+// NewToolUpkeep wraps a Mine, Fell or MineShaft that digs with a tool of the
+// kind, "pickaxe" or "axe". chest is where the unit may look for a tool or for
 // materials. Any other skill is returned as it is.
-func NewToolUpkeep(world ChestWorld, self func() belief.Snapshot, chest protocol.BlockPos, kind, item string, inner Skill, opts ...Option) Skill {
+func NewToolUpkeep(world ChestWorld, self func() belief.Snapshot, chest protocol.BlockPos, kind string, inner Skill, opts ...Option) Skill {
 	tu, ok := inner.(toolUser)
 	if !ok || (kind != "pickaxe" && kind != "axe") {
 		return inner
@@ -195,6 +234,8 @@ func NewToolUpkeep(world ChestWorld, self func() belief.Snapshot, chest protocol
 		mine = s
 	case *Fell:
 		mine = s.mine
+	case *MineShaft:
+		s.upkept = true
 	}
 	if mine != nil {
 		mine.upkept, mine.bare = true, kind == "axe"
@@ -203,7 +244,22 @@ func NewToolUpkeep(world ChestWorld, self func() belief.Snapshot, chest protocol
 	for _, f := range opts {
 		f(&o)
 	}
-	return &ToolUpkeep{upkeepBackoff: o.memory.backoff(kind), world: world, self: self, chest: chest, kind: kind, item: item, inner: tu, log: o.log, opts: opts}
+	return &ToolUpkeep{upkeepBackoff: o.memory.backoff(kind), world: world, self: self, chest: chest, kind: kind, inner: tu, log: o.log, opts: opts}
+}
+
+// NewToolUpkeepAt is NewToolUpkeep for a unit that works from a crafting
+// table: it is used where it stands, and chest may be nil for a unit with
+// nowhere to take materials from.
+func NewToolUpkeepAt(world ChestWorld, self func() belief.Snapshot, table protocol.BlockPos, chest *protocol.BlockPos, kind string, inner Skill, opts ...Option) Skill {
+	at := table
+	if chest != nil {
+		at = *chest
+	}
+	sk := NewToolUpkeep(world, self, at, kind, inner, opts...)
+	if u, ok := sk.(*ToolUpkeep); ok {
+		u.table, u.noChest = &table, chest == nil
+	}
+	return sk
 }
 
 func (u *ToolUpkeep) Name() string { return u.inner.Name() }
@@ -384,7 +440,7 @@ func (u *ToolUpkeep) Step(ctx context.Context, a Actuator) (Status, error) {
 		if chain := u.replacement(s); chain != nil {
 			u.frozen = u.inner.gathered()
 			u.inner.Stop(a)
-			u.chain, u.before = chain, count(s, u.item)
+			u.chain, u.before = chain, s
 			u.emit("tool_replacing", map[string]any{"tool": u.kind, "worn": state == toolWorn})
 			return Running, nil
 		}
@@ -428,7 +484,7 @@ func (u *ToolUpkeep) endChain(st Status, err error) {
 	s := u.self()
 	// What it spent is left to be gathered again, so the task still ends
 	// holding what was asked for.
-	u.inner.rebase(max(count(s, u.item)-u.before, 0))
+	u.inner.absorb(u.before, s)
 	u.inner.Resume()
 	if st == Done && u.state(s) == toolGood {
 		u.fails, u.waiting, u.short = 0, "", false
@@ -466,7 +522,7 @@ func (u *ToolUpkeep) replacement(s belief.Snapshot) Skill {
 		}
 		return build
 	}
-	if u.visitWait > 0 {
+	if u.noChest || u.visitWait > 0 {
 		return nil
 	}
 	return &sequence{steps: []Skill{u.fetch(s), build}}
@@ -502,6 +558,11 @@ func (u *ToolUpkeep) craftSteps(s belief.Snapshot) ([]Skill, error) {
 		tool, head = "wooden_"+u.kind, 3
 	}
 	table, standing := findBlock(u.world, u.chest, craftingTable, tableSearch)
+	if u.table != nil {
+		if name, known := u.world.Block(*u.table); known && name == craftingTable {
+			table, standing = *u.table, true
+		}
+	}
 	need := head
 	if count(s, stickItem) < 2 {
 		need += 2

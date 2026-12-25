@@ -148,5 +148,5 @@ func expandMineOre(t Template, world skill.ChestWorld, self func() belief.Snapsh
 	if err != nil {
 		return nil, err
 	}
-	return []skill.Skill{sk}, nil
+	return []skill.Skill{keepInPickaxes(t, world, self, sk, opts)}, nil
 }

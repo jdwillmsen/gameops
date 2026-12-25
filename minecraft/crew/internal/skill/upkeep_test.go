@@ -234,7 +234,7 @@ func toolWorld() simWorld {
 
 func (s *shop) miner(qty int) Skill {
 	inner := NewMineBlock(s.world, s.self, "stone", "cobblestone", "pickaxe", qty, 0)
-	return NewToolUpkeep(s.world, s.self, chestPos, "pickaxe", "cobblestone", inner, WithLogger(&s.log))
+	return NewToolUpkeep(s.world, s.self, chestPos, "pickaxe", inner, WithLogger(&s.log))
 }
 
 func TestUpkeepReplacesAPickaxeThatWearsOutMidTask(t *testing.T) {
@@ -325,7 +325,7 @@ func TestUpkeepFellsByHandUntilItCanMakeAnAxe(t *testing.T) {
 	w.fill("chest", 8, 1, 5, 8, 1, 5)
 	s := newShop(newRig(t, w, feetAt(2, 1, 2)))
 	inner := NewMineBlock(w, s.self, "oak_log", "oak_log", "axe", 8, 0)
-	up := NewToolUpkeep(w, s.self, chestPos, "axe", "oak_log", inner, WithLogger(&s.log))
+	up := NewToolUpkeep(w, s.self, chestPos, "axe", inner, WithLogger(&s.log))
 	if err := up.Ready(s.self()); err != nil {
 		t.Fatal(err)
 	}
@@ -550,7 +550,7 @@ func TestUpkeepCollectsTheLastBlockBeforeReplacing(t *testing.T) {
 	s.put(0, idStonePick, 17)
 	s.stockChest(3, idStonePick, 1)
 	inner := NewMineBlock(s.world, s.self, "stone", "cobblestone", "pickaxe", 8, 0)
-	up := NewToolUpkeep(s.world, s.self, chestPos, "pickaxe", "cobblestone", inner, WithLogger(&s.log))
+	up := NewToolUpkeep(s.world, s.self, chestPos, "pickaxe", inner, WithLogger(&s.log))
 
 	s.run(t, up, 4000, func() bool { return strings.Contains(s.events(), "tool_replacing") })
 	if cut := len(inner.(Cutter).Cut()); s.breaks == 0 || cut != s.breaks {
@@ -632,7 +632,7 @@ func TestUpkeepBacksOffAcrossTasks(t *testing.T) {
 	memory := NewUpkeepMemory()
 	task := func() Skill {
 		inner := s.miner(4).(*ToolUpkeep).inner
-		return NewToolUpkeep(s.world, s.self, chestPos, "pickaxe", "cobblestone", inner, WithLogger(&s.log), WithUpkeepMemory(memory))
+		return NewToolUpkeep(s.world, s.self, chestPos, "pickaxe", inner, WithLogger(&s.log), WithUpkeepMemory(memory))
 	}
 
 	s.run(t, task(), 4*upkeepRetryTicks, func() bool { return s.failCrafts == 100-upkeepTries })

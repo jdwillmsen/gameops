@@ -165,9 +165,22 @@ func expandBootstrap(t Template, world skill.ChestWorld, snapshot belief.Snapsho
 	}
 
 	if n := short[itemCobblestone]; n > 0 {
-		add(&hotbarGate{self: self, tool: "pickaxe"})
+		upkeep := skill.UpkeepOf(opts...)
+		// Upkeep brings a stowed pickaxe up, so only a unit without it has to
+		// be stopped here.
+		if !upkeep {
+			add(&hotbarGate{self: self, tool: "pickaxe"})
+		}
 		find("stone")
-		add(skill.NewMineBlockWith(world, self, "stone", itemCobblestone, "pickaxe", n, mineRadius, skill.Reporting(opts...)))
+		mine := skill.NewMineBlockWith(world, self, "stone", itemCobblestone, "pickaxe", n, mineRadius, skill.Reporting(opts...))
+		if upkeep {
+			var from *protocol.BlockPos
+			if t.To != nil {
+				from = &chest
+			}
+			mine = skill.NewToolUpkeepAt(world, self, table, from, "pickaxe", mine, opts...)
+		}
+		add(mine)
 	}
 	add(skill.NewNear(world, self, table, tableReach))
 	for _, kind := range ToolKinds {

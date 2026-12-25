@@ -251,6 +251,12 @@ func (m *MineShaft) ore(a Actuator, snap belief.Snapshot) outcome {
 		m.phase = shSeg
 		return next
 	}
+	// Ore is a bonus: with the pickaxe gone, the step's end is where another
+	// is seen to.
+	if _, _, armed := bestPickaxe(snap); !armed && m.upkept {
+		m.phase = shSeg
+		return next
+	}
 	tier, err := m.selectPickaxe(a, snap)
 	if err != nil {
 		return m.failed(a, err)
