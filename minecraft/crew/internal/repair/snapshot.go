@@ -108,9 +108,15 @@ func (s Snapshotter) fetchOnce(ctx context.Context, dest string) (snap Snapshot,
 	_, holdErr := s.Console.Exec("save hold")
 	// A failed hold may still have reached the server, so resume either way.
 	defer func() {
-		// Waited for and not sent again: a late resume still runs, and only
-		// its answer is missing.
-		out, rerr := arena.ExecPatiently(s.Console, "save resume")
+		var out string
+		var rerr error
+		arena.RetryResume(sleep, func() bool {
+			// An unanswered resume is waited for and not sent again: a late
+			// one still runs, and only its answer is missing. One answered
+			// without confirmation may have been refused, so it is repeated.
+			out, rerr = arena.ExecPatiently(s.Console, "save resume")
+			return rerr != nil || arena.ResumeConfirmed(out)
+		})
 		if rerr == nil && !arena.ResumeConfirmed(out) {
 			rerr = fmt.Errorf("server said %q", strings.TrimSpace(out))
 		}

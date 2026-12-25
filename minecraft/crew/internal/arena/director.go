@@ -856,18 +856,28 @@ func (d *Director) saveWorld() {
 	d.resumeSaving()
 }
 
-// resumeSaving repeats the resume until the server confirms it: while a save is
-// unfinished it answers with a refusal and saving stays off.
+// RetryResume calls attempt, which sends one `save resume`, until it says
+// there is nothing more to do or the tries run out: while a save is unfinished
+// the server answers with a refusal and saving stays off.
+func RetryResume(sleep func(time.Duration), attempt func() (done bool)) (done bool) {
+	for i := 0; i < resumeTries && !done; i++ {
+		if i > 0 {
+			sleep(time.Second)
+		}
+		done = attempt()
+	}
+	return done
+}
+
+// resumeSaving repeats the resume until the server confirms it.
 func (d *Director) resumeSaving() {
 	var out string
 	var err error
-	for i := 0; i < resumeTries; i++ {
-		if i > 0 {
-			d.sleep(time.Second)
-		}
-		if out, err = d.exec("save resume"); err == nil && ResumeConfirmed(out) {
-			return
-		}
+	if RetryResume(d.sleep, func() bool {
+		out, err = d.exec("save resume")
+		return err == nil && ResumeConfirmed(out)
+	}) {
+		return
 	}
 	d.logf("arena: save resume was not confirmed, saving may still be held: %q %v", strings.TrimSpace(out), err)
 }
