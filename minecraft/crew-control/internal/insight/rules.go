@@ -111,7 +111,8 @@ func DefaultConfig() Config {
 		SmeltAfter: 16 * time.Minute,
 		// In 30 days of lab history, status drops and lost sessions together,
 		// no unit reached four in 15 minutes, while three happened seven
-		// times. Lost sessions mostly follow their status drop by 30 to 40 s. Ten quiet minutes is over twice the
+		// times. Where one outage shows both ways the two are
+		// mostly 20 to 45 s apart, the session usually timing out later. Ten quiet minutes is over twice the
 		// longest even gap that reaches four.
 		ReconnectDrops: 4, ReconnectWindow: 15 * time.Minute, ReconnectQuiet: 10 * time.Minute,
 		SharedWithin: 30 * time.Second, SameOutage: time.Minute,
