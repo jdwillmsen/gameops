@@ -201,7 +201,7 @@ func (g *GoHome) Step(ctx context.Context, a Actuator) (Status, error) {
 			return Done, nil
 		}
 		if !g.headway(a.Pose()) {
-			return Failed, fmt.Errorf("%w: %d walks in a row brought it no closer", errHomeStuck, g.idleHops)
+			return g.stuck(a, fmt.Errorf("%w: %d walks in a row brought it no closer", errHomeStuck, g.idleHops))
 		}
 		return g.idle(a)
 	}
@@ -221,19 +221,25 @@ func (g *GoHome) Step(ctx context.Context, a Actuator) (Status, error) {
 		if noFloor {
 			reason = errHomeNoFloor
 		}
-		reason = fmt.Errorf("%w: %v", reason, err)
-		if g.journal == nil || g.climbs >= homeMaxClimbs || !inPit(g.world, p.Feet) {
-			return Failed, reason
-		}
-		// Refused whole, as a pillar cut short gets the unit nowhere.
-		if g.journal.AwayRoom() < climbMax {
-			if g.log != nil {
-				g.log.Info("climb_refused", map[string]any{"error": scaffold.ErrAwayFull.Error()})
-			}
-			return Failed, fmt.Errorf("%w: %w", reason, scaffold.ErrAwayFull)
-		}
-		g.startClimb(reason)
+		return g.stuck(a, fmt.Errorf("%w: %v", reason, err))
 	}
+	return g.idle(a)
+}
+
+// stuck is a trip that walking will take no further: a unit shut in a pit
+// pillars out and goes on, and any other fails with why.
+func (g *GoHome) stuck(a Actuator, reason error) (Status, error) {
+	if g.journal == nil || g.climbs >= homeMaxClimbs || !inPit(g.world, a.Pose().Feet) {
+		return Failed, reason
+	}
+	// Refused whole, as a pillar cut short gets the unit nowhere.
+	if g.journal.AwayRoom() < climbMax {
+		if g.log != nil {
+			g.log.Info("climb_refused", map[string]any{"error": scaffold.ErrAwayFull.Error()})
+		}
+		return Failed, fmt.Errorf("%w: %w", reason, scaffold.ErrAwayFull)
+	}
+	g.startClimb(reason)
 	return g.idle(a)
 }
 
@@ -241,7 +247,12 @@ func (g *GoHome) startClimb(reason error) {
 	g.climbs++
 	g.climbFail = reason
 	dim := g.self().Dimension
-	g.cl = &climber{world: g.world, self: g.self, goal: g.blocked, log: g.log,
+	goal := g.blocked
+	if goal == (protocol.BlockPos{}) {
+		// No hop has failed to say where the walk was cut off.
+		goal = g.home
+	}
+	g.cl = &climber{world: g.world, self: g.self, goal: goal, log: g.log,
 		record: func(c protocol.BlockPos, name string) error { return g.journal.AddAway(dim, c, name) }}
 }
 
@@ -254,6 +265,7 @@ func (g *GoHome) climb(a Actuator) (Status, error) {
 		return Failed, fmt.Errorf("%w: climbing out: %w", g.climbFail, err)
 	case done:
 		g.cl, g.hopFails, g.stalled = nil, 0, 0
+		g.measured, g.idleHops = false, 0
 		return g.idle(a)
 	}
 	return Running, nil
