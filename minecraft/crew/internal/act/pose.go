@@ -18,7 +18,7 @@ const (
 
 	walkAccel   = 0.098
 	groundCarry = 0.546 // share of a ground step that survives into the next tick
-	airDrag     = 0.91
+	airDrag     = 0.91  // and of a step taken off the ground
 	airAccel    = 0.02
 
 	// Sprinting scales the movement attribute by 1.3 (a +30% modifier on the
@@ -103,9 +103,7 @@ type Pose struct {
 	Yaw, Pitch float32
 	OnGround   bool
 	// Carry is the horizontal velocity (x, z) that survives into the next
-	// tick. On the ground it is already scaled by the carry factor; in the
-	// air it is the last step itself, which the air model drags in turn; in
-	// water it is already dragged.
+	// tick, already dragged.
 	Carry mgl32.Vec2
 
 	// The next vertical step; only meaningful while airborne.
@@ -213,7 +211,7 @@ func (p Pose) advance(forward float32, jump, sprint bool, w Solid) (Pose, stepIn
 		}
 	default:
 		info.airborne = p.jumped
-		v = p.Carry.Mul(airDrag).Add(dir.Mul(air * forward))
+		v = p.Carry.Add(dir.Mul(air * forward))
 		dy = p.vy
 		p.vy = (dy - gravity) * verticalDrag
 		if climbing {
@@ -273,13 +271,14 @@ func (p Pose) advance(forward float32, jump, sprint bool, w Solid) (Pose, stepIn
 		if !info.landed && !supported(w, feet) {
 			p.OnGround, p.vy = false, standingDeltaY
 		}
-		if !info.grounded {
-			ground = groundUnder(w, feet)
-		}
-		p.Carry = v.Mul(ground.carry)
-	} else {
-		p.Carry = v
 	}
+	// The server drags a step by where it started, not where it ended: a
+	// takeoff or a walk off a ledge still slows as ground, a landing as air.
+	drag := float32(airDrag)
+	if info.grounded {
+		drag = ground.carry
+	}
+	p.Carry = v.Mul(drag)
 	if webbed {
 		p.Carry = mgl32.Vec2{}
 		if !p.OnGround {
