@@ -1,0 +1,78 @@
+{
+  "name": "stable",
+  "kind": "farm",
+  "size": {
+    "x": 7,
+    "y": 4,
+    "z": 5
+  },
+  "palette": [
+    {
+      "name": "air"
+    },
+    {
+      "name": "oak_log"
+    },
+    {
+      "name": "oak_fence"
+    },
+    {
+      "name": "oak_planks"
+    },
+    {
+      "name": "hay_block"
+    },
+    {
+      "name": "cauldron"
+    },
+    {
+      "name": "lantern"
+    },
+    {
+      "name": "glass"
+    },
+    {
+      "name": "spruce_planks"
+    }
+  ],
+  "layers": [
+    "12010213002003300200334525431333331",
+    "10010013006003700000730000031333331",
+    "10010013000003300000330000031333331",
+    "88888888888888888888888888888888888"
+  ],
+  "materials": [
+    {
+      "item": "cauldron",
+      "count": 2
+    },
+    {
+      "item": "glass",
+      "count": 2
+    },
+    {
+      "item": "hay_block",
+      "count": 2
+    },
+    {
+      "item": "lantern",
+      "count": 1
+    },
+    {
+      "item": "oak_fence",
+      "count": 5
+    },
+    {
+      "item": "oak_log",
+      "count": 15
+    },
+    {
+      "item": "oak_planks",
+      "count": 31
+    },
+    {
+      "item": "spruce_planks",
+      "count": 35
+    }
+  ]
+}

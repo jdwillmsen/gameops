@@ -10,7 +10,7 @@
 #            and quarry, the fixed and dense oaks, and the chests they fill
 #   signs    name-tag labels at spawn, the hub's gates and the fields
 #   gallery  every blueprint on a numbered pad east of the arenas
-#            (x 304..439, z -860..-725), crew lab only
+#            (x 304..439, z -860..-697), crew lab only
 #
 # usage: courses.sh [--confirm-overwrite] [--plan <file>] <lab> grounds|courses|trees|works|fixtures|signs|gallery|blueprint <args...>
 #   <lab> is the compose service of the local lab, or k8s:<namespace>/<pod>

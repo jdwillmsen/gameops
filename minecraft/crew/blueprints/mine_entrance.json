@@ -1,0 +1,62 @@
+{
+  "name": "mine_entrance",
+  "kind": "infrastructure",
+  "size": {
+    "x": 5,
+    "y": 6,
+    "z": 4
+  },
+  "palette": [
+    {
+      "name": "air"
+    },
+    {
+      "name": "cobblestone"
+    },
+    {
+      "name": "oak_log"
+    },
+    {
+      "name": "chest"
+    },
+    {
+      "name": "torch",
+      "states": {
+        "torch_facing_direction": "top"
+      }
+    },
+    {
+      "name": "oak_planks"
+    }
+  ],
+  "layers": [
+    "11111111111111111111",
+    "20002130411000111111",
+    "20002100011000111111",
+    "20002100011000111111",
+    "25552111111111111111",
+    "00000011100111000000"
+  ],
+  "materials": [
+    {
+      "item": "chest",
+      "count": 1
+    },
+    {
+      "item": "cobblestone",
+      "count": 68
+    },
+    {
+      "item": "oak_log",
+      "count": 8
+    },
+    {
+      "item": "oak_planks",
+      "count": 3
+    },
+    {
+      "item": "torch",
+      "count": 1
+    }
+  ]
+}

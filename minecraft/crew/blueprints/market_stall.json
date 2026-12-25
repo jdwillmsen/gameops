@@ -1,0 +1,71 @@
+{
+  "name": "market_stall",
+  "kind": "infrastructure",
+  "size": {
+    "x": 5,
+    "y": 4,
+    "z": 3
+  },
+  "palette": [
+    {
+      "name": "air"
+    },
+    {
+      "name": "oak_fence"
+    },
+    {
+      "name": "oak_planks"
+    },
+    {
+      "name": "chest"
+    },
+    {
+      "name": "crafting_table"
+    },
+    {
+      "name": "lantern"
+    },
+    {
+      "name": "red_concrete"
+    },
+    {
+      "name": "white_concrete"
+    }
+  ],
+  "layers": [
+    "122210000013041",
+    "105010000010001",
+    "100010000010001",
+    "676766767667676"
+  ],
+  "materials": [
+    {
+      "item": "chest",
+      "count": 1
+    },
+    {
+      "item": "crafting_table",
+      "count": 1
+    },
+    {
+      "item": "lantern",
+      "count": 1
+    },
+    {
+      "item": "oak_fence",
+      "count": 12
+    },
+    {
+      "item": "oak_planks",
+      "count": 3
+    },
+    {
+      "item": "red_concrete",
+      "count": 9
+    },
+    {
+      "item": "white_concrete",
+      "count": 6
+    }
+  ]
+}
