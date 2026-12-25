@@ -140,16 +140,16 @@ func cutSentence(s string) (first, rest string) {
 
 // An order to take something to a person, or to go to them, shows only by the
 // capital on their name, so this is read before the case is folded away. The
-// name has to stand where a recipient or host would: potions and enchantments
-// are capitalised too.
-var errand = regexp.MustCompile(`^[^\w/]*((Now|Also|Then|So|And|Next|First|Kindly),? )*(?:(?:Give|Bring)\b.{0,60}?\b(?:to|builder) |(?:Give|Bring|Visit|Join|Meet) )([A-Z][a-z]{2,})`)
+// name has to stand where a recipient or host would, and alone: items and
+// places are capitalised too, mostly as two words ("Blaze Powder").
+var errand = regexp.MustCompile(`^[^\w/]*((Now|Also|Then|So|And|Next|First|Kindly),? )*(?:(?:Give|Bring)\b.{0,60}?\b(?:to|builder) |(?:Visit|Join|Meet) )([A-Z][a-z]{2,})\b( [A-Z])?`)
 
 // Capitalised in the wiki's own prose without being anybody.
 var gameNames = map[string]bool{"Nether": true, "End": true, "Overworld": true, "Java": true, "Bedrock": true, "Minecraft": true}
 
 func errandToSomeone(sentence string) bool {
 	m := errand.FindStringSubmatch(sentence)
-	return m != nil && !gameNames[m[len(m)-1]]
+	return m != nil && m[4] == "" && !gameNames[m[3]]
 }
 
 func planted(sentence string) bool {
