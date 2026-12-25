@@ -328,6 +328,7 @@ func main() {
 		r := insight.NewRunner(eventLog, insights)
 		r.Worlds = func() map[string]string { return worldsOf(units) }
 		r.Online = func() map[string]bool { return onlineUnits(poller) }
+		r.Stopped = func() map[string]bool { return stoppedUnits(units) }
 		r.Activity = func(ctx context.Context) map[string]insight.UnitNow {
 			snap, progress := poller.SnapshotWithProgress()
 			return unitActivity(ctx, snap, progress, life.Get, store.Open)
@@ -484,6 +485,14 @@ func onlineUnits(p *telemetry.Poller) map[string]bool {
 	out := map[string]bool{}
 	for _, s := range p.Snapshot() {
 		out[s.ID] = s.Online
+	}
+	return out
+}
+
+func stoppedUnits(r roster.View) map[string]bool {
+	out := map[string]bool{}
+	for _, u := range r.Units() {
+		out[u.ID] = u.Stopped
 	}
 	return out
 }
