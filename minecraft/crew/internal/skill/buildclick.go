@@ -235,7 +235,8 @@ func (b *Build) clickCell(a Actuator, c BuildCell, r place.Recipe) outcome {
 		}
 		if !b.supported(r, at) {
 			// Later cells may be the support, so the cell waits its turn once.
-			if !b.tried[b.cur] {
+			// An early try spends none of it.
+			if !b.tried[b.cur] || b.early {
 				return b.giveUp(a, act.ErrNoSupport)
 			}
 			// A support that is itself still waiting is worth another turn,

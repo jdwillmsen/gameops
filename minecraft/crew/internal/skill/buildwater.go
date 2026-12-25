@@ -108,6 +108,8 @@ func (b *Build) judgeWater(c BuildCell) bool {
 	switch {
 	case b.walled(c.Pos):
 		return false
+	case b.early:
+		b.putBack()
 	case b.tried[b.cur]:
 		b.rep.Uncontained++
 	default:

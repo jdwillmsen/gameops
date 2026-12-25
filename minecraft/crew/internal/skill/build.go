@@ -1,6 +1,7 @@
 package skill
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -188,7 +189,7 @@ func NewBuild(world path.Blocks, self func() belief.Snapshot, spec BuildSpec, op
 	for _, f := range opts {
 		f(&o)
 	}
-	return &Build{world: world, self: self, spec: spec, log: o.log, journal: o.scaffold, tried: map[int]bool{}, unreached: map[int]bool{}, retry: map[int]bool{}, rep: BuildReport{DryRun: spec.DryRun}}
+	return &Build{world: world, self: self, spec: spec, log: o.log, journal: o.scaffold, tried: map[int]bool{}, unreached: map[int]bool{}, retry: map[int]bool{}, rep: BuildReport{DryRun: spec.DryRun}, level: math.MinInt32}
 }
 
 func (b *Build) Name() string { return "build_blueprint" }
@@ -289,6 +290,10 @@ func (b *Build) Stop(a Actuator) {
 // Resume goes back to reading the cell the unit was on, keeping the counts.
 // A pillar the unit may no longer be on is taken down before anything else.
 func (b *Build) Resume() {
+	// An interrupted early try is still one when the cell is picked again.
+	if b.early && b.stage != bsPick && b.stage != bsTeardown {
+		b.retry[b.cur] = true
+	}
 	switch {
 	case b.stage == bsPlan, b.stage == bsStart:
 	case b.stage == bsReturn:
@@ -709,6 +714,23 @@ func (b *Build) retryUnreached() {
 	b.queue, b.deferred = append(again, b.queue...), rest
 }
 
+// putBack returns a cell to the deferred ones where it was: they are kept in
+// the order they must be placed, one supporting another, with the doors and
+// then the water behind the rest.
+func (b *Build) putBack() {
+	rank := func(i int) int {
+		switch block := b.spec.Cells[i].Block; {
+		case block == "water":
+			return 2
+		case strings.HasSuffix(block, "_door"):
+			return 1
+		}
+		return 0
+	}
+	b.deferred = append(b.deferred, b.cur)
+	slices.SortFunc(b.deferred, func(i, j int) int { return cmp.Or(rank(i)-rank(j), i-j) })
+}
+
 func (b *Build) cell() BuildCell { return b.spec.Cells[b.cur] }
 
 // giveUp puts a cell that cannot be done now at the end of the queue, once,
@@ -722,9 +744,7 @@ func (b *Build) giveUp(a Actuator, err error) outcome {
 		return next
 	}
 	if b.early {
-		// Kept in the order they must be placed, as one may support another.
-		b.deferred = append(b.deferred, b.cur)
-		slices.Sort(b.deferred)
+		b.putBack()
 		b.stage = bsPick
 		return next
 	}
@@ -929,7 +949,7 @@ func (b *Build) placeCell(a Actuator) outcome {
 		if errors.Is(err, act.ErrNoSupport) {
 			// Later cells may give it a plain neighbour, so the sneaking
 			// click is for a cell that has already waited its turn.
-			if r, ok := b.againstInteractive(a, c.Pos); ok && b.tried[b.cur] {
+			if r, ok := b.againstInteractive(a, c.Pos); ok && b.tried[b.cur] && !b.early {
 				if b.recipes == nil {
 					b.recipes = map[int]place.Recipe{}
 				}
