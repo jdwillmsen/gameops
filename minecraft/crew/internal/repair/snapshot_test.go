@@ -406,6 +406,200 @@ func TestFetchAcceptsTheServersResumedLine(t *testing.T) {
 	}
 }
 
+const (
+	serverSaving = "[2026-10-01 05:48:29:789 INFO] Saving..."
+	serverBusy   = "[2026-10-01 05:48:31:684 ERROR] The command is already running"
+	serverAgain  = "[2026-10-01 05:48:25:714 ERROR] A previous save has not been completed."
+	readyFiles   = "Data saved. Files are now ready to be copied.\ncrew-lab/db/CURRENT:11, crew-lab/db/000001.ldb:1"
+)
+
+// savingConsole is a ready console whose `save hold` is answered with reply
+// and err.
+func savingConsole(reply string, err error) *arena.FakeConsole {
+	c := readyConsole()
+	ready := c.Respond
+	c.Respond = func(cmd string) (string, error) {
+		if cmd == "save hold" {
+			return reply, err
+		}
+		return ready(cmd)
+	}
+	return c
+}
+
+// answers makes cmd say reply, and leaves every other command as it was.
+func answers(c *arena.FakeConsole, cmd, reply string) *arena.FakeConsole {
+	base := c.Respond
+	c.Respond = func(sent string) (string, error) {
+		if sent == cmd {
+			return reply, nil
+		}
+		return base(sent)
+	}
+	return c
+}
+
+func copiesCounted(t *testing.T, c *arena.FakeConsole, copies *int) Snapshotter {
+	s := snapshotter(t, c, nil)
+	s.Start = func(_ context.Context, _ []string, w io.Writer) error {
+		*copies++
+		tarOf(t, wholeCopy, w)
+		return nil
+	}
+	return s
+}
+
+func TestFetchLeavesAnotherJobsHoldAlone(t *testing.T) {
+	for name, err := range map[string]error{"answered": nil, "errored": errors.New("send failed")} {
+		c, copies := savingConsole(serverBusy, err), 0
+		_, got := copiesCounted(t, c, &copies).Fetch(context.Background(), t.TempDir())
+		if !errors.Is(got, errHeld) || !strings.Contains(got.Error(), "run this again") {
+			t.Errorf("%s: err = %v", name, got)
+		}
+		if copies != 0 || strings.Join(c.Cmds, "|") != "save hold" {
+			t.Errorf("%s: %d copies, sent %q", name, copies, c.Cmds)
+		}
+	}
+}
+
+func TestFetchTakesALateRefusalAsAnotherJobsHold(t *testing.T) {
+	c := answers(savingConsole("", arena.ErrNoReply), "save query", serverBusy+"\n"+readyFiles)
+	copies := 0
+	_, err := copiesCounted(t, c, &copies).Fetch(context.Background(), t.TempDir())
+	if !errors.Is(err, errHeld) || copies != 0 || c.Count("save resume") != 0 {
+		t.Errorf("err %v, %d copies, sent %q", err, copies, c.Cmds)
+	}
+}
+
+// lateHold is an unanswered `save hold` whose reply can be read once ready says
+// the server has got to it.
+func lateHold(reply string, ready func() bool) error {
+	var again func() (string, error)
+	again = func() (string, error) {
+		if ready() {
+			return reply, nil
+		}
+		return "", &arena.Unanswered{Cmd: "save hold", Again: again}
+	}
+	return &arena.Unanswered{Cmd: "save hold", Again: again}
+}
+
+// The real console's reply to a late command sits between that command's own
+// markers, so no later command shows it: it has to be asked for.
+func TestFetchReadsTheAnswerOfAHoldThatWasLate(t *testing.T) {
+	for name, silentQueries := range map[string]int{"before the copy": 0, "only as it gives up": holdTries} {
+		asked := 0
+		c := savingConsole("", lateHold(serverBusy, func() bool { return true }))
+		base := c.Respond
+		c.Respond = func(cmd string) (string, error) {
+			if cmd == "save query" {
+				if asked++; asked <= silentQueries {
+					return "", arena.ErrNoReply
+				}
+			}
+			return base(cmd)
+		}
+		copies := 0
+		_, err := copiesCounted(t, c, &copies).Fetch(context.Background(), t.TempDir())
+		if !errors.Is(err, errHeld) || copies != 0 || c.Count("save resume") != 0 {
+			t.Errorf("%s: err %v, %d copies, sent %q", name, err, copies, c.Cmds)
+		}
+	}
+}
+
+// A hold that may have arrived is still owed its resume, and the error admits
+// that nothing showed whose hold that resume ended.
+func TestFetchSaysWhenItResumedWithoutKnowingTheHoldTook(t *testing.T) {
+	for name, tc := range map[string]struct {
+		hold    error
+		queries error
+	}{
+		"send failed":    {hold: errors.New("send failed")},
+		"never answered": {hold: lateHold("", func() bool { return false }), queries: arena.ErrNoReply},
+	} {
+		c := savingConsole("", tc.hold)
+		base := c.Respond
+		c.Respond = func(cmd string) (string, error) {
+			if cmd == "save query" && tc.queries != nil {
+				return "", tc.queries
+			}
+			return base(cmd)
+		}
+		_, err := snapshotter(t, c, wholeCopy).Fetch(context.Background(), t.TempDir())
+		if err == nil || !strings.Contains(err.Error(), "another job's") {
+			t.Errorf("%s: err = %v", name, err)
+		}
+		if c.Count("save resume") != 1 {
+			t.Errorf("%s: sent %q", name, c.Cmds)
+		}
+	}
+}
+
+// Once our hold has ended, whatever is paused now belongs to somebody else.
+func TestFetchSendsNoResumeForAHoldThatEnded(t *testing.T) {
+	for name, line := range map[string]string{
+		"somebody else resumed":  "[2026-10-01 05:48:39:699 INFO] " + serverResumed,
+		"the server restarted":   "[2026-10-01 05:48:39:699 INFO] Server started.",
+		"another hold was taken": serverSaving,
+	} {
+		c := answers(savingConsole(serverSaving, nil), "save query", line+"\n"+readyFiles)
+		copies := 0
+		_, err := copiesCounted(t, c, &copies).Fetch(context.Background(), t.TempDir())
+		if !errors.Is(err, errHoldEnded) || copies != 0 || c.Count("save resume") != 0 {
+			t.Errorf("%s: err %v, %d copies, sent %q", name, err, copies, c.Cmds)
+		}
+	}
+}
+
+// A job that tries to pause during our copy is refused and takes nothing, so
+// the hold stays ours to end. Neither do a player's words count as the server's.
+func TestFetchStillResumesItsOwnHold(t *testing.T) {
+	noise := "[2026-10-01 05:48:31:684 INFO] <Steve> The command is already running\n" +
+		"[2026-10-01 05:48:31:684 INFO] <Steve> Server started."
+	for name, tc := range map[string]struct{ hold, query string }{
+		"another job was refused": {serverSaving, serverBusy},
+		"players quoting it":      {"", noise},
+	} {
+		c := answers(savingConsole(tc.hold, nil), "save query", tc.query+"\n"+readyFiles)
+		if _, err := snapshotter(t, c, wholeCopy).Fetch(context.Background(), t.TempDir()); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if c.Count("save resume") != 1 {
+			t.Errorf("%s: sent %q", name, c.Cmds)
+		}
+	}
+}
+
+func TestFetchStopsResendingWhenTheHoldMayNotBeItsOwn(t *testing.T) {
+	for name, tc := range map[string]struct{ hold, sign string }{
+		"another hold accepted": {serverSaving, serverSaving},
+		"another job's files":   {serverSaving, "Data saved. Files are now ready to be copied."},
+		"the server restarted":  {serverSaving, "[2026-10-01 05:48:39:699 INFO] Server started."},
+		"our hold was refused":  {"", serverBusy},
+	} {
+		for _, refusals := range []int{0, 2} {
+			c, sent := savingConsole(tc.hold, nil), 0
+			base := c.Respond
+			c.Respond = func(cmd string) (string, error) {
+				if cmd != "save resume" {
+					return base(cmd)
+				}
+				if sent++; sent <= refusals {
+					return serverAgain, nil
+				}
+				return serverAgain + "\n" + tc.sign, nil
+			}
+			_, err := snapshotter(t, c, wholeCopy).Fetch(context.Background(), t.TempDir())
+			if !errors.Is(err, errResume) || !strings.Contains(err.Error(), "not sent again") {
+				t.Errorf("%s after %d: err = %v", name, refusals, err)
+			}
+			if sent != refusals+1 {
+				t.Errorf("%s after %d: resume sent %d times", name, refusals, sent)
+			}
+		}
+	}
+}
+
 func TestFetchClearsAnEarlierCopy(t *testing.T) {
 	dest := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dest, "db"), 0o755); err != nil {

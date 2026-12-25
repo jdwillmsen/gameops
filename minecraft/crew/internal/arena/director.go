@@ -799,9 +799,9 @@ const (
 
 var serverPrefix = regexp.MustCompile(`^(?:NO LOG FILE! - )?\[\d{4}-\d{2}-\d{2} [\d:]+ [A-Z]+\] `)
 
-// serverSaid reports whether message is a whole line of out. The console also
+// ServerSaid reports whether message is a whole line of out. The console also
 // carries player names and script output, so containing the words is not enough.
-func serverSaid(out, message string) bool {
+func ServerSaid(out, message string) bool {
 	for _, line := range strings.Split(out, "\n") {
 		if serverPrefix.ReplaceAllString(strings.TrimSpace(line), "") == message {
 			return true
@@ -809,6 +809,10 @@ func serverSaid(out, message string) bool {
 	}
 	return false
 }
+
+// SaveRefused reports whether out holds the server's refusal of a `save hold`
+// because saving is already paused.
+func SaveRefused(out string) bool { return ServerSaid(out, saveHeld) }
 
 // resumedLine is the server's answer to a `save resume` that took. The case,
 // the noun and the full stop are left open: read too strictly, a reworded line
@@ -835,7 +839,7 @@ func (d *Director) saveWorld() {
 	// leaves nothing to resume: that pause is another job's, and resuming it
 	// would change the world under its copy.
 	for asked := 0; err == nil; asked++ {
-		if serverSaid(out, saveHeld) {
+		if SaveRefused(out) {
 			d.logf("arena: the arena was not saved: another job has paused saving")
 			return
 		}

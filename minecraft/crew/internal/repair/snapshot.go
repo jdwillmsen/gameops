@@ -22,8 +22,9 @@ import (
 // hold` flushes pending chunk writes and pauses the world's file writes, `save
 // query` says when the files are stable and how many bytes of each are valid,
 // the copy is a tar of the db directory streamed from the container, each file
-// is cut back to its listed length, and `save resume` always follows. Recent
-// block changes can still be missing from the copy, which is what Settler is for.
+// is cut back to its listed length, and `save resume` follows, unless the
+// server has shown that the hold is not this copy's. Recent block changes can
+// still be missing from the copy, which is what Settler is for.
 type Snapshotter struct {
 	Console arena.Console
 	// Tar starts a process that writes a tar of the world's db directory
@@ -63,8 +64,51 @@ var errResume = errors.New("repair: save resume failed, saving may still be held
 
 var errFileChanged = errors.New("repair: a world file changed while tar read it")
 
+var errHeld = errors.New("repair: world saving is already paused, so nothing was copied and save resume was not sent: " +
+	"run this again once the other job has finished (if none is running, send `save resume` from the server console)")
+
+var errHoldEnded = errors.New("repair: the save hold ended during the copy (saving was resumed by someone else, or the server restarted), " +
+	"so nothing was copied and save resume was not sent: run this again once no other job is running")
+
+// Server lines that bear on whose hold is in force.
+const (
+	holdStarted   = "Saving..."
+	filesReady    = "Data saved. Files are now ready to be copied."
+	serverStarted = "Server started."
+)
+
+// saveHold is what the server has shown about the hold one copy sent. Replies
+// name no sender and nothing says who holds, so it rests on lines that would not
+// be there if the hold were still this copy's. A release followed by another
+// job's hold, with no such line in a reply to this copy, goes unseen.
+type saveHold struct {
+	taken bool // the server acknowledged it
+}
+
+// ended reports why, going by a reply to `save query`, no resume may be sent.
+// A refusal after our hold was acknowledged is some other job's, which took
+// nothing.
+func (h saveHold) ended(out string) error {
+	switch {
+	case !h.taken && arena.SaveRefused(out):
+		return errHeld
+	case arena.ResumeConfirmed(out), arena.ServerSaid(out, serverStarted),
+		h.taken && arena.ServerSaid(out, holdStarted):
+		return errHoldEnded
+	}
+	return nil
+}
+
+// doubts reports whether a refused resume's reply leaves it unsafe to send
+// another, since that one could end a hold taken in between.
+func (h saveHold) doubts(out string) bool {
+	return !h.taken && arena.SaveRefused(out) || arena.ServerSaid(out, holdStarted) ||
+		arena.ServerSaid(out, filesReady) || arena.ServerSaid(out, serverStarted)
+}
+
 // Fetch writes the db directory into dest, replacing any earlier db/ there.
-// Cancelling ctx stops the poll or the copy; saving is resumed either way.
+// Cancelling ctx stops the poll or the copy; saving is resumed either way. When
+// another job already has saving paused, nothing is copied or resumed.
 //
 // A copy that failed only because a file changed under tar is redone from a
 // new hold, since the listed lengths belong to the hold they came from.
@@ -105,23 +149,66 @@ func (s Snapshotter) fetchOnce(ctx context.Context, dest string) (snap Snapshot,
 		now = time.Now
 	}
 	held := now()
-	_, holdErr := s.Console.Exec("save hold")
+	reply, holdErr := s.Console.Exec("save hold")
+	if arena.SaveRefused(reply) {
+		return Snapshot{}, errHeld
+	}
+	hold := saveHold{taken: arena.ServerSaid(reply, holdStarted)}
+	var late *arena.Unanswered
+	errors.As(holdErr, &late)
+	// ended, once set, means there is no hold of this copy's left to resume.
+	var ended error
+	// A late reply is logged between its own command's markers, so no later
+	// command shows it.
+	readLate := func() {
+		if late == nil {
+			return
+		}
+		reply, err := late.Again()
+		if err != nil {
+			return
+		}
+		late = nil
+		if arena.SaveRefused(reply) {
+			ended = errHeld
+		}
+		hold.taken = hold.taken || arena.ServerSaid(reply, holdStarted)
+	}
 	// A failed hold may still have reached the server, so resume either way.
 	defer func() {
+		if ended != nil {
+			return
+		}
+		if readLate(); ended != nil {
+			err = errors.Join(err, ended)
+			return
+		}
 		var out string
 		var rerr error
+		doubted := false
 		arena.RetryResume(sleep, func() bool {
 			// An unanswered resume is waited for and not sent again: a late
 			// one still runs, and only its answer is missing. One answered
-			// without confirmation may have been refused, so it is repeated.
+			// without confirmation may have been refused, so it is repeated
+			// while nothing puts the hold in doubt.
 			out, rerr = arena.ExecPatiently(s.Console, "save resume")
-			return rerr != nil || arena.ResumeConfirmed(out)
+			if rerr != nil || arena.ResumeConfirmed(out) {
+				return true
+			}
+			doubted = hold.doubts(out)
+			return doubted
 		})
 		if rerr == nil && !arena.ResumeConfirmed(out) {
 			rerr = fmt.Errorf("server said %q", strings.TrimSpace(out))
+			if doubted {
+				rerr = fmt.Errorf("%w; not sent again, as another job or a restart may have ended this copy's hold: check that saving is on", rerr)
+			}
 		}
 		if rerr != nil {
 			err = errors.Join(err, fmt.Errorf("%w: %w", errResume, rerr))
+		}
+		if err != nil && (late != nil || holdErr != nil && !errors.Is(holdErr, arena.ErrNoReply)) {
+			err = fmt.Errorf("%w (nothing showed that save hold took, so the save resume sent for it may have ended another job's)", err)
 		}
 	}()
 	// An unanswered hold is still queued, and `save query` says whether it took.
@@ -137,6 +224,15 @@ func (s Snapshotter) fetchOnce(ctx context.Context, dest string) (snap Snapshot,
 		// No answer is asked for again, as "not ready yet" is.
 		if qerr != nil && !errors.Is(qerr, arena.ErrNoReply) {
 			return Snapshot{}, fmt.Errorf("repair: save query: %w", qerr)
+		}
+		if qerr == nil {
+			// The server runs commands in order, so a late hold is answered by now.
+			if readLate(); ended == nil {
+				ended = hold.ended(out)
+			}
+			if ended != nil {
+				return Snapshot{}, ended
+			}
 		}
 		// The ready line and the file list can arrive in separate log reads;
 		// asking again repeats both.
