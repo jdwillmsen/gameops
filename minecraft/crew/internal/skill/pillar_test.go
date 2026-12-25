@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 
@@ -272,5 +273,36 @@ func TestBuildNamesAnUnbreakableBlockBeforeStarting(t *testing.T) {
 		if !dry && (st != Failed || !strings.Contains(err.Error(), "light_block_15 (1)")) {
 			t.Errorf("start: %v, %v", st, err)
 		}
+	}
+}
+
+// A unit never comes to rest exactly on the middle of its pillar, and a cell the
+// pillar was chosen for has to stay within its reach from where it did: to read
+// it and to place in it.
+func TestAPerchedUnitReachesACellFromOffTheMiddleOfItsPillar(t *testing.T) {
+	w := flatWorld(14)
+	cell := protocol.BlockPos{3, 3, 7}
+	w[protocol.BlockPos{3, 2, 7}] = "stone"
+	feet := feetAt(3, 1, 3).Sub(mgl32.Vec3{0, 0, 0.03})
+	r := newRig(t, w, feet)
+	r.give(0, idOakPlanks, 1)
+	if off := centre(cell).Sub(eyeOf(feet)).Len(); off <= perchReach || off > placeReach {
+		t.Fatalf("the cell is %.3f away, not between %.3f and %.3f", off, perchReach, placeReach)
+	}
+	b := NewBuild(w, r.self, BuildSpec{Cells: []BuildCell{{Pos: cell, Block: "oak_planks"}}})
+	b.perch = &perch{base: cellOf(feet), up: true}
+	b.stage = bsApproach
+	b.approach(r)
+	if len(b.perch.held) != 0 || !b.approached {
+		t.Fatalf("held %v, approached %v", b.perch.held, b.approached)
+	}
+	b.stage = bsPlace
+	for i := 0; i < 100 && b.stage == bsPlace; i++ {
+		if o := b.placeCell(r); o.st == Failed {
+			t.Fatal(o.err)
+		}
+	}
+	if w[cell] != "oak_planks" || len(b.perch.held) != 0 {
+		t.Errorf("cell holds %q, held %v", w[cell], b.perch.held)
 	}
 }
