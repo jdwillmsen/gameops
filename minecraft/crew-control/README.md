@@ -949,11 +949,19 @@ tombstoned. `POST /v1/events/prune` with `{"dry_run":true}` counts the rows a
 pass would delete and lists the oldest 100, without deleting anything, and
 `exempted` counts the rows past 30 days that the longer retention keeps.
 
-The Postgres tests run when `CREW_PG_TEST_DSN` is set (the events tests apply V11 and V12
-and truncate `crew_event`, the alerts tests apply V13 and truncate `crew_alert`,
-so point them at a scratch database; run the packages with `-p 1`, as they share
-it) and skip otherwise; everything else runs without a database. CI runs
-the events and alerts packages against a Postgres service container.
+The Postgres tests run when `CREW_PG_TEST_DSN` is set and skip otherwise;
+everything else runs without a database. They empty the tables they use, so point
+them at a scratch database, and run the packages with `-p 1`, as they share it.
+
+CI builds that database from the migrations on `jdwlabs/platform` main, plus any
+in `migrations/` that are not shipped yet. A version in both places must be the
+same SQL. To do the same locally, with a fresh database and a checkout of the
+platform repo:
+
+```sh
+go run ./minecraft/crew-control/internal/pgschema -source local -configmap \
+  <platform>/tenants/jdwillmsen/services/jdwillmsen-schemas/postInstall/migrations-configmap.yaml
+```
 
 ## Event-window export
 

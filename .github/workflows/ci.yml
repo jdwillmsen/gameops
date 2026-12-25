@@ -85,15 +85,17 @@ jobs:
           file: ${{ matrix.dir }}/Dockerfile
           push: false
 
-  # The stores that own their schema are tested against a real Postgres, not
-  # only the in-memory twin: the migrations here are applied by the tests, so a
-  # change that breaks SQL, an index or a migration fails before it ships.
-  # Other crew-control stores read tables created by the platform repo, so they
-  # stay out of this job.
+  # crew-control's stores are tested against a real Postgres, not only the
+  # in-memory twin. The platform repo ships the migrations, so the schema is
+  # read from its main branch at test time: a copy or a pinned commit here
+  # would go stale without anything turning red.
   crew-control-db:
     needs: plan
     if: contains(needs.plan.outputs.matrix, 'crew-control')
     runs-on: ubuntu-latest
+    # The job runs SQL from another repo, so it holds nothing worth taking.
+    permissions:
+      contents: read
     services:
       postgres:
         image: postgres:19
@@ -106,16 +108,44 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+    env:
+      CREW_PG_TEST_DSN: postgres://postgres:ci@localhost:5432/postgres?sslmode=disable
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
+      - name: schema from the platform's migrations
+        run: |
+          set -euo pipefail
+          head=
+          for attempt in 1 2 3 4 5; do
+            head=$(git ls-remote --exit-code https://github.com/jdwlabs/platform refs/heads/main) && break
+            sleep $((attempt * 3))
+          done
+          sha=${head%%[[:space:]]*}
+          [[ -n "$sha" ]] || { echo "::error::could not read jdwlabs/platform main"; exit 1; }
+          echo "jdwlabs/platform main is $sha"
+          path=tenants/jdwillmsen/services/jdwillmsen-schemas/postInstall/migrations-configmap.yaml
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 \
+            -o "$RUNNER_TEMP/migrations-configmap.yaml" \
+            "https://raw.githubusercontent.com/jdwlabs/platform/$sha/$path"
+          go run ./minecraft/crew-control/internal/pgschema \
+            -configmap "$RUNNER_TEMP/migrations-configmap.yaml" \
+            -source "jdwlabs/platform@$sha:$path"
       - name: test against postgres
-        env:
-          CREW_PG_TEST_DSN: postgres://postgres:ci@localhost:5432/postgres?sslmode=disable
-        run: go test -p 1 -race -count=1 ./minecraft/crew-control/internal/events/... ./minecraft/crew-control/internal/alerts/...
+        run: >-
+          go test -p 1 -race -count=1
+          ./minecraft/crew-control/internal/alerts/...
+          ./minecraft/crew-control/internal/events/...
+          ./minecraft/crew-control/internal/export/...
+          ./minecraft/crew-control/internal/jobs/...
+          ./minecraft/crew-control/internal/ledger/...
+          ./minecraft/crew-control/internal/replay/...
+          ./minecraft/crew-control/internal/work/...
 
   # The one required check. Its name never changes, however many component
   # jobs a change fans out to; a change touching no component skips them and
