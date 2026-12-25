@@ -8,6 +8,7 @@ import (
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/scaffold"
 )
 
 // hung is a unit the world holds where it is, taking every input and going
@@ -75,5 +76,84 @@ func TestAResumedRemovalHasItsFullWaitAgain(t *testing.T) {
 		if st, err := td.Step(context.Background(), a); st != Running {
 			t.Fatalf("tick %d: status %v, err %v", i, st, err)
 		}
+	}
+}
+
+// hopping is a unit that leaves the ground and comes back to the same spot.
+type hopping struct {
+	*rig
+	at act.Pose
+}
+
+func (h hopping) Pose() act.Pose {
+	p := h.at
+	if h.ticks%20 < 10 {
+		p.Feet[1] += 1.25
+		p.OnGround = false
+	}
+	return p
+}
+
+func TestAUnitHoppingInPlaceStillStalls(t *testing.T) {
+	w := flatWorld(90)
+	far := protocol.BlockPos{80, 1, 80}
+	w[far] = "netherrack"
+	r := newRig(t, w, feetAt(2, 1, 2))
+	td := NewTeardown(w, r.self, record(t, far))
+	a := hopping{rig: r, at: r.Pose()}
+
+	var st Status
+	var err error
+	for i := 0; st == Running && i < 4*stallTicks; i++ {
+		st, err = td.Step(context.Background(), a)
+	}
+
+	if st != Failed || !errors.Is(err, errCleanupStalled) {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+}
+
+// aloft is a unit left hanging off the ground once nothing is recorded.
+type aloft struct {
+	*rig
+	journal *scaffold.Journal
+	at      *act.Pose
+}
+
+func (h aloft) Pose() act.Pose {
+	if len(h.journal.All(0)) > 0 {
+		return h.rig.Pose()
+	}
+	if *h.at == (act.Pose{}) {
+		*h.at = h.rig.Pose()
+		h.at.OnGround = false
+	}
+	return *h.at
+}
+
+func TestAStallOnTheWayBackWithEverythingDownIsDone(t *testing.T) {
+	w := flatWorld(20)
+	pillar := protocol.BlockPos{9, 1, 6}
+	w[pillar] = "netherrack"
+	r := newRig(t, w, feetAt(2, 1, 6))
+	j := record(t)
+	if err := j.AddAway(0, [3]int32(pillar), "netherrack"); err != nil {
+		t.Fatal(err)
+	}
+	td := NewTeardown(w, r.self, j)
+	a := aloft{rig: r, journal: j, at: &act.Pose{}}
+
+	var st Status
+	var err error
+	ticks := 0
+	for ; st == Running && ticks < 4*stallTicks; ticks++ {
+		st, err = td.Step(context.Background(), a)
+	}
+
+	if st != Done || err != nil || len(j.All(0)) != 0 {
+		t.Fatalf("status %v, err %v, %d recorded", st, err, len(j.All(0)))
+	}
+	if ticks < stallTicks {
+		t.Errorf("done after %d ticks, so the walk back never stuck", ticks)
 	}
 }
