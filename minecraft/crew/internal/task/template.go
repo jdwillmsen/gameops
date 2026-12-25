@@ -956,7 +956,14 @@ func Expand(t Template, world skill.ChestWorld, self func() belief.Snapshot, opt
 	}
 	if t.Template == gotoTemplate && t.To != nil {
 		goal := protocol.BlockPos{t.To.X, t.To.Y, t.To.Z}
-		return []skill.Skill{skill.NewNavigate(world, self, goal, gotoWithin)}, nil
+		walk := skill.NewNavigate(world, self, goal, gotoWithin)
+		// The sender meant the dimension the unit is in now, which it may have
+		// left by the time the task starts. One not in the world, or dead, says
+		// nothing about where it will be.
+		if s := self(); s.Spawned && !s.Dead {
+			skill.AnchorTo(walk, s.Dimension)
+		}
+		return []skill.Skill{walk}, nil
 	}
 	if t.Template == placeTemplate && t.Block != nil {
 		goal := protocol.BlockPos{t.Block.X, t.Block.Y, t.Block.Z}

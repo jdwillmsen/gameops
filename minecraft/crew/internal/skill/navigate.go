@@ -432,8 +432,8 @@ func (n *navigator) replan(p act.Pose) (ready bool, err error) {
 type Navigate struct {
 	self func() belief.Snapshot
 	nav  *navigator
-	// dimension is the one the goal is in, held only once Ready has been asked:
-	// a reflex's walk is never asked and is replaced as the fight moves.
+	// dimension is the one the goal is in, held from AnchorTo or Ready: a
+	// reflex's walk has neither and is replaced as the fight moves.
 	dimension int32
 	anchored  bool
 }
@@ -446,6 +446,14 @@ func NewNavigate(world path.Blocks, self func() belief.Snapshot, goal protocol.B
 
 func (n *Navigate) Name() string { return "navigate" }
 
+// AnchorTo says which dimension the goal is in, for a walk that may wait
+// before it starts. Without it the walk takes the one it starts in.
+func AnchorTo(s Skill, dimension int32) {
+	if n, ok := s.(*Navigate); ok {
+		n.dimension, n.anchored = dimension, true
+	}
+}
+
 // Holds reports whether a walk should be kept rather than replaced by one to
 // goal.
 func Holds(s Skill, goal protocol.BlockPos) bool {
@@ -457,7 +465,17 @@ func Holds(s Skill, goal protocol.BlockPos) bool {
 func (n *Navigate) Resume() { n.nav.resume() }
 
 func (n *Navigate) Ready(s belief.Snapshot) error {
-	n.dimension, n.anchored = s.Dimension, true
+	if err := n.check(s); err != nil {
+		return err
+	}
+	AnchorTo(n, s.Dimension)
+	return nil
+}
+
+func (n *Navigate) check(s belief.Snapshot) error {
+	if n.anchored && s.Dimension != n.dimension {
+		return errDimensionChanged
+	}
 	return walkable(s)
 }
 
@@ -465,11 +483,7 @@ func (n *Navigate) Step(ctx context.Context, a Actuator) (Status, error) {
 	if err := ctx.Err(); err != nil {
 		return Failed, err
 	}
-	s := n.self()
-	if n.anchored && s.Dimension != n.dimension {
-		return Failed, errDimensionChanged
-	}
-	if err := walkable(s); err != nil {
+	if err := n.check(n.self()); err != nil {
 		return Failed, err
 	}
 	return n.nav.step(a)

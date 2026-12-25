@@ -1,6 +1,7 @@
 package skill
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/go-gl/mathgl/mgl32"
@@ -37,5 +38,25 @@ func TestNavigateFailsWhenTheUnitChangesDimension(t *testing.T) {
 				t.Fatalf("status %v, err %v; want the walk to end for the change", st, err)
 			}
 		})
+	}
+}
+
+// A fight can carry the unit through a portal, and the walk resumed after it
+// still belongs to the dimension it started in.
+func TestNavigateResumedInAnotherDimensionFails(t *testing.T) {
+	w := flatWorld(14)
+	r := newRig(t, w, feetAt(1, 1, 1))
+	nav := NewNavigate(w, r.self, protocol.BlockPos{11, 1, 11}, 0.8)
+	if err := nav.Ready(r.self()); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := drive(r, nav, 5); st != Running {
+		t.Fatalf("before the fight: status %v, err %v", st, err)
+	}
+	r.send(&packet.ChangeDimension{Dimension: packet.DimensionEnd, Position: feetAt(1, 1, 1).Add(mgl32.Vec3{0, eyeHeight, 0})})
+	nav.(Resumer).Resume()
+	st, err := nav.Step(t.Context(), r)
+	if st != Failed || !errors.Is(err, errDimensionChanged) {
+		t.Fatalf("status %v, err %v; want the walk to end for the change", st, err)
 	}
 }

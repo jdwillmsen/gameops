@@ -1246,8 +1246,10 @@ loaded server, and diamond-depth dives (lava lakes are common there).
 `goto` walks the unit to within a block and a half of a cell.
 It works in the Overworld and the End; every task that changes the world stays
 Overworld only, and the camera still draws only the Overworld.
-A `goto` whose unit changes dimension on the way fails as `dimension_changed`,
-since `to` names a place in the dimension the walk started in.
+`to` names a place in the dimension the unit is in when it accepts the task. A
+`goto` that starts in another one, or changes on the way, fails as
+`dimension_changed`. A unit that is dead or not in the world when it accepts
+takes the dimension the walk starts in.
 `to` is bounded to the lab's flat square: x and z -500 to 499, y -64 to 320:
 
 ```json
