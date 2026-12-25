@@ -1825,7 +1825,8 @@ warns whenever a palette contains a repeater.
 | infrastructure | `bridge`, `wall_gate`, `road_lamps`, `lighthouse`, `well`, `market_stall`, `mine_entrance` |
 
 A unit can place every cell of `starter_hut`, `wall_gate` and `farm_plot`
-(the plot is fenced dirt: tilling and planting are not builds).
+(the plot is fenced dirt: tilling and planting are not builds). `well` is a dry
+shaft one block deep, since a unit pours no water.
 
 `lab/courses.sh <lab> gallery` stamps them all east of both arenas,
 x 304..439, z -860..-697, one numbered pad each in name order; only the crew
