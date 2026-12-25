@@ -82,13 +82,18 @@ func (l *Life) perchApproach(ctx context.Context, a skill.Actuator, p act.Pose, 
 		return l.stillFacing(a, p, e)
 	}
 	cell := cellOf(e.Pos)
+	clouds := l.breath()
+	if len(clouds) != b.pools {
+		// The planned way may now run through a pool that was not there.
+		b.walk, b.pools = nil, len(clouds)
+	}
 	if b.walk == nil || (l.tick-b.walkAt >= chaseEvery && b.walkGoal != cell && !skill.Holds(b.walk, cell)) {
-		goal, ok := l.strikeCell(p, e)
+		goal, ok := l.strikeCell(p, e, clouds)
 		if !ok {
 			b.walkRetry = l.tick + regroupRetry
 			return l.stillFacing(a, p, e)
 		}
-		b.walk = skill.NewNavigate(l.world, l.self, goal, perchStand)
+		b.walk = skill.NewNavigate(l.ground(clouds), l.self, goal, perchStand)
 		b.walkGoal, b.walkAt = cell, l.tick
 	}
 	switch st, _ := b.walk.Step(ctx, a); st {
@@ -103,7 +108,8 @@ func (l *Life) perchApproach(ctx context.Context, a skill.Actuator, p act.Pose, 
 
 // strikeCell is the nearest ground to the unit from which a perched boss is in
 // reach of a swing.
-func (l *Life) strikeCell(p act.Pose, e belief.Entity) (protocol.BlockPos, bool) {
+func (l *Life) strikeCell(p act.Pose, e belief.Entity, clouds []cloud) (protocol.BlockPos, bool) {
+	world := l.ground(clouds)
 	at := cellOf(e.Pos)
 	var best protocol.BlockPos
 	nearest := math.MaxFloat64
@@ -111,7 +117,7 @@ func (l *Life) strikeCell(p act.Pose, e belief.Entity) (protocol.BlockPos, bool)
 		for dz := int32(-perchSearch); dz <= perchSearch; dz++ {
 			for y := at.Y(); y >= at.Y()-perchDepth; y-- {
 				c := protocol.BlockPos{at.X() + dx, y, at.Z() + dz}
-				if !safeStand(l.world, c) || !l.stepsOn(c) {
+				if !safeStand(world, c) || !l.stepsOn(c) {
 					continue
 				}
 				stand := mgl32.Vec3{float32(c.X()) + 0.5, float32(y), float32(c.Z()) + 0.5}

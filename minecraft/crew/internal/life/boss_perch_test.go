@@ -177,7 +177,7 @@ func TestThePillarTopIsNotAStrikeCell(t *testing.T) {
 	for dy := int32(0); dy < tall; dy++ {
 		r.w.over[protocol.BlockPos{c.X(), c.Y() + dy, c.Z()}] = "minecraft:bedrock"
 	}
-	if cell, ok := r.l.strikeCell(r.a.Pose(), belief.Entity{Pos: perch}); ok {
+	if cell, ok := r.l.strikeCell(r.a.Pose(), belief.Entity{Pos: perch}, nil); ok {
 		t.Errorf("chose %v, on top of a pillar with no ground beside it", cell)
 	}
 }
