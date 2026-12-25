@@ -24,9 +24,9 @@ const (
 	// groundReach is how high a stamp may rise above its lowest cell and still
 	// be built without scaffolding.
 	groundReach = 4
-	// perchReach allows for how far off the middle of its pillar a unit may
-	// stand. A pillar leaves no room to step closer, so it cannot afford the
-	// slack a walking arrival needs.
+	// perchReach is what a pillar is planned with: it allows for how far off
+	// the middle a unit may stand. A pillar leaves no room to step closer, so
+	// it cannot afford the slack a walking arrival needs.
 	perchReach = placeReach - pillarArrive
 	// scaffoldLoad is what one trip to the chest takes: broken by hand a
 	// scaffold block drops nothing, so every pillar uses its blocks up.

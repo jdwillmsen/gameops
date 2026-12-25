@@ -744,8 +744,11 @@ func (b *Build) approach(a Actuator) outcome {
 	c := b.cell()
 	pose := a.Pose()
 	reach := float32(placeReach - arriveSlack)
+	// A pillar was chosen for the cells perchReach from its middle. Where the
+	// unit came to rest on it uses up the rest of the reach, and it cannot
+	// step closer.
 	if b.perched() {
-		reach = perchReach
+		reach = placeReach
 	}
 	if centre(c.Pos).Sub(eyeOf(pose.Feet)).Len() <= reach {
 		b.approached, b.nav, b.stage = true, nil, bsRead
@@ -857,7 +860,7 @@ func (b *Build) placeCell(a Actuator) outcome {
 	if b.place == nil {
 		b.place = newPlaceAs(b.world, b.self, c.Pos, blueprint.Item(c.Block), c.Block, WithLogger(b.log))
 		if b.perched() {
-			b.place.(*Place).ap.reach, b.place.(*Place).ap.stay = perchReach, true
+			b.place.(*Place).ap.reach, b.place.(*Place).ap.stay = placeReach, true
 		}
 	}
 	st, err := b.place.Step(context.Background(), a)
