@@ -275,7 +275,9 @@ func main() {
 			poller.SetWorkSource(api.Feed)
 			events.NewAPI(eventLog).MountOperator(mux, operators)
 			appearance.Mount(mux, appearance.NewStore(dataDir()), operators, log)
-			explorer.NewAPI(explorer.StoreSource{Store: eventLog}, explorer.NewMemoryViews(), operators).Mount(mux)
+			explore := explorer.NewAPI(explorer.StoreSource{Store: eventLog}, explorer.NewMemoryViews(), operators)
+			explore.Units = life
+			explore.Mount(mux)
 			heatmap.MountOperator(mux, operators, units.Has)
 			replay.NewAPI(positions).MountOperator(mux, operators, units.Has)
 			explain.NewAPI(eventLog).Mount(mux, operators)

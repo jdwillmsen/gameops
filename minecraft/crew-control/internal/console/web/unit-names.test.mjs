@@ -7,10 +7,10 @@ test('names retired units only, and keeps them when a later read fails', async (
   const paths = [];
   const names = createUnitNames(async (method, path) => {
     paths.push(path);
-    return { ok, data: ok ? [{ id: 'crew-01', name: 'Agate', state: 'ready' }, { id: 'crew-03', name: 'Opal', state: 'retired' }] : { error: 'lifecycle not ready' } };
+    return { ok, data: ok ? [{ id: 'crew-01', name: 'Agate', retired: false }, { id: 'crew-03', name: 'Opal', retired: true }] : { error: 'lifecycle not ready' } };
   });
   await Promise.all([names.load(), names.load()]);
-  assert.deepEqual(paths, ['/v1/units?include_retired=true']);
+  assert.deepEqual(paths, ['/v1/explorer/unit-names']);
   assert.equal(names.of('crew-03'), 'Opal');
   assert.equal(names.of('crew-01'), '');
   ok = false;
