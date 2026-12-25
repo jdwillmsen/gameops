@@ -724,3 +724,67 @@ func TestFuelForSkipsMoreThanTheSlotHolds(t *testing.T) {
 		t.Errorf("FuelFor = %d %s, want none: the fuel slot holds 64", n, name)
 	}
 }
+
+// stock puts a stack in one of the furnace's slots before the unit looks.
+func (f *furnaceSim) stock(slot int, item int32, count int) {
+	f.r.nextID++
+	f.slots[slot] = slotStack{item: item, id: f.r.nextID, count: count}
+}
+
+func TestSmeltLeavesAnotherItemsResultAlone(t *testing.T) {
+	r, w, f := smeltRig(t)
+	f.stock(2, idCobblestone, 5)
+	r.give(0, idRawIron, 8)
+	r.give(1, idCoal, 1)
+	st, err := r.run(newSmelt(t, w, r, "raw_iron", 8, nil), 12000)
+	if st != Failed || err == nil || err.Error() != "the furnace's result slot holds something else" {
+		t.Errorf("status %v, err %v", st, err)
+	}
+	if got := f.slots[2]; got.item != idCobblestone || got.count != 5 {
+		t.Errorf("result slot = %+v, want the 5 cobblestone left there", got)
+	}
+	if f.slots[0].count != 0 || f.slots[1].count != 0 {
+		t.Errorf("loaded %d ingredient and %d fuel, want nothing", f.slots[0].count, f.slots[1].count)
+	}
+	if r.have("raw_iron") != 8 || r.have("coal") != 1 || r.have("cobblestone") != 0 {
+		t.Errorf("unit holds %d raw iron, %d coal, %d cobblestone", r.have("raw_iron"), r.have("coal"), r.have("cobblestone"))
+	}
+}
+
+func TestSmeltLeavesWhatAnotherPutInTheResultWhileItCooked(t *testing.T) {
+	r, w, f := smeltRig(t)
+	r.give(0, idRawIron, 4)
+	r.give(1, idCoal, 1)
+	s := newSmelt(t, w, r, "raw_iron", 4, nil)
+	for i := 0; s.(*Smelt).phase != smCook; i++ {
+		if i > 500 {
+			t.Fatal("never started cooking")
+		}
+		if st, err := s.Step(t.Context(), r); st != Running {
+			t.Fatalf("status %v, err %v", st, err)
+		}
+	}
+	f.stall = true
+	f.stock(2, idCobblestone, 5)
+	st, err := r.run(s, 4000)
+	if st != Failed || err == nil || err.Error() != "the furnace's result slot holds something else" {
+		t.Errorf("status %v, err %v", st, err)
+	}
+	if f.slots[2].count != 5 || r.have("cobblestone") != 0 {
+		t.Errorf("result slot holds %d and the unit took %d cobblestone", f.slots[2].count, r.have("cobblestone"))
+	}
+}
+
+func TestSmeltCollectsItsOwnResultLeftByAnEarlierRun(t *testing.T) {
+	r, w, f := smeltRig(t)
+	f.stock(2, idIronIngot, 3)
+	r.give(0, idRawIron, 8)
+	r.give(1, idCoal, 1)
+	st, err := r.run(newSmelt(t, w, r, "raw_iron", 8, nil), 12000)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if r.have("iron_ingot") != 8 || r.have("raw_iron") != 3 {
+		t.Errorf("unit holds %d ingots and %d raw iron, want 8 and 3", r.have("iron_ingot"), r.have("raw_iron"))
+	}
+}
