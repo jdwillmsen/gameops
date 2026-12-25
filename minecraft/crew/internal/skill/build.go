@@ -165,7 +165,9 @@ type Build struct {
 	settling int
 	sliding  int
 	// sourced counts the ticks waited for poured water to show as a source.
-	sourced     int
+	sourced int
+	// wade says no dry spot serves the cell being poured.
+	wade        bool
 	approached  bool
 	skipAfter   bool
 	place       Skill
@@ -688,6 +690,7 @@ func (b *Build) pick() outcome {
 	delete(b.retry, b.cur)
 	b.nav, b.cb, b.place = nil, cellBreak{}, nil
 	b.clears, b.settling, b.sliding, b.sourced, b.approached, b.skipAfter, b.verifyState = 0, 0, 0, 0, false, false, false
+	b.wade = false
 	b.click = clickState{}
 	b.stage = bsRead
 	return next
@@ -893,12 +896,12 @@ func (b *Build) stepOff(a Actuator) outcome {
 		// Judged only once the unit has stopped: a moving one can glide back
 		// into the cell, and the server's view of it trails the unit's own.
 		// The walk off ends as soon as the unit is clear, so that it stops too.
-		if (b.nav == nil || !bodyIn(pose.Feet, c.Pos)) && stillBeside(pose, c.Pos) && b.settling < waitTicks {
+		if (b.nav == nil || !b.inTheWay(c, pose.Feet)) && stillBeside(pose, c.Pos) && b.settling < waitTicks {
 			b.nav = nil
 			b.settling++
 			return b.stand(a)
 		}
-		if !bodyIn(pose.Feet, c.Pos) {
+		if !b.inTheWay(c, pose.Feet) {
 			b.nav, b.stage = nil, bsPlace
 			return next
 		}
@@ -907,8 +910,14 @@ func (b *Build) stepOff(a Actuator) outcome {
 		return b.giveUp(a, errReach)
 	}
 	if b.nav == nil {
-		stand, ok := standNear(b.world, c.Pos, pose, stepOffApart)
-		if !ok {
+		var stand protocol.BlockPos
+		var ok bool
+		if b.pours(c) && !b.wade {
+			if stand, ok = b.dryStand(c, pose); !ok {
+				b.wade = true
+				return next
+			}
+		} else if stand, ok = standNear(b.world, c.Pos, pose, stepOffApart); !ok {
 			return b.giveUp(a, fmt.Errorf("%w: no standing spot beside the cell", errReach))
 		}
 		b.nav = newNavigator(b.world, stand, arriveSlack)
