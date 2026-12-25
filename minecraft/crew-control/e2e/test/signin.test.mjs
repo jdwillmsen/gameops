@@ -142,6 +142,23 @@ test('sign-in, reload, restart and sign-out', async () => {
   }
 });
 
+// The route answers 503 for good if the server is started without handing it
+// the lifecycle, which no package test can see.
+test('a signed-in operator reads unit names from the lifecycle', async () => {
+  const { context, page } = await newSession();
+  try {
+    await context.addCookies(signedInCookies());
+    await page.goto(`${ORIGIN}/healthz`);
+    const got = await page.evaluate(async () => {
+      const r = await fetch('/v1/explorer/unit-names');
+      return { status: r.status, body: await r.json() };
+    });
+    assert.deepEqual(got, { status: 200, body: [{ id: 'crew-01', name: 'Agate', retired: false }] });
+  } finally {
+    await context.close();
+  }
+});
+
 test('the appearance choice follows the signed-in operator', async () => {
   const { context, page } = await newSession();
   const calls = [], errors = [];
