@@ -85,15 +85,18 @@ type Position struct {
 // changed. The zero value has seen nothing, so the first poll sets a baseline
 // instead of announcing every unit as newly online.
 type track struct {
-	seeded     bool
-	online     bool
-	dead       bool
-	lowHP      bool
-	lowFood    bool
-	taskID     string
-	template   string
-	progress   int
-	progressAt time.Time
+	// doneStamp is the unit's own time on the newest finished task in its
+	// list, and doneAt when this service saw it: the two clocks may differ.
+	doneStamp, doneAt time.Time
+	seeded            bool
+	online            bool
+	dead              bool
+	lowHP             bool
+	lowFood           bool
+	taskID            string
+	template          string
+	progress          int
+	progressAt        time.Time
 	// anchor is where the unit stood when progressAt last moved.
 	anchor      [3]float32
 	anchorKnown bool

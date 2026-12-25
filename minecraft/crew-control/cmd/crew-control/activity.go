@@ -50,3 +50,13 @@ func unitActivity(ctx context.Context, snap []telemetry.Status, progress map[str
 	}
 	return out
 }
+
+// addPlans adds what each unit says of its standing plan.
+func addPlans(units map[string]insight.UnitNow, live func(string) (telemetry.Live, bool)) {
+	for id, u := range units {
+		if l, ok := live(id); ok {
+			u.PlanDue, u.PlanDoneAt = l.PlanDue, l.DoneAt
+			units[id] = u
+		}
+	}
+}

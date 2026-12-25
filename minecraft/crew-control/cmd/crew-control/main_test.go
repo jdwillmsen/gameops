@@ -29,6 +29,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/insight"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/jobs"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/ledger"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/lifecycle"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/metrics"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/roster"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/telemetry"
@@ -830,7 +831,7 @@ func TestTheRulesAreToldWhichUnitsAreInTheWorld(t *testing.T) {
 	defer cancel()
 	go poller.Run(ctx)
 	r := insight.NewRunner(events.NewMemory(), insight.NewTracker())
-	watchUnits(r, units, poller)
+	watchUnits(r, units, poller, nil, nil)
 
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		if online := r.Online(); online["crew-01"] && online["crew-02"] {
@@ -842,5 +843,49 @@ func TestTheRulesAreToldWhichUnitsAreInTheWorld(t *testing.T) {
 	}
 	if got := r.InWorld(); len(got) != 1 || got["crew-01"] != "abc" {
 		t.Fatalf("in the world = %v, want crew-01 on its connection alone", got)
+	}
+}
+
+// A unit built before the plan field says nothing of a plan, and the rules
+// take that as none.
+func TestTheRulesAreToldWhatUnitsSayOfTheirPlans(t *testing.T) {
+	state := func(body string) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprint(w, body)
+		}))
+	}
+	planned := state(`{"state":{"spawned":true},"plan":{"due":true},"tasks":{"recent":[
+		{"id":"a","state":"failed","updated":"2026-12-25T10:00:00Z"},
+		{"id":"b","state":"done","updated":"2026-12-25T09:00:00Z"}]}}`)
+	defer planned.Close()
+	old := state(`{"state":{"spawned":true}}`)
+	defer old.Close()
+	units, err := roster.Parse(fmt.Sprintf(
+		`[{"id":"crew-01","name":"Agate","url":%q},{"id":"crew-02","name":"Basalt","url":%q}]`, planned.URL, old.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	poller := telemetry.NewPoller(units, &http.Client{}, 100*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go poller.Run(ctx)
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if online := onlineUnits(poller); online["crew-01"] && online["crew-02"] {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("units never polled")
+		}
+	}
+	r := insight.NewRunner(events.NewMemory(), insight.NewTracker())
+	watchUnits(r, units, poller,
+		func(string) (lifecycle.Record, bool) { return lifecycle.Record{}, false },
+		func(context.Context, string) ([]work.Item, error) { return nil, nil })
+	got := r.Activity(ctx)
+	if u := got["crew-01"]; !u.PlanDue || u.PlanDoneAt.IsZero() {
+		t.Errorf("planned unit = %+v", u)
+	}
+	if u := got["crew-02"]; u.PlanDue || !u.PlanDoneAt.IsZero() {
+		t.Errorf("older unit = %+v", u)
 	}
 }

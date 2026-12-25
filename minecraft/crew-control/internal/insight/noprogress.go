@@ -42,6 +42,11 @@ type UnitNow struct {
 	// cancelled on it.
 	DoneAt    time.Time
 	Cancelled []string
+	// PlanDue is a unit that says its standing plan has work to do now, and
+	// PlanDoneAt when it was last seen to have finished a task, which counts
+	// the ones too short to be recorded as events.
+	PlanDue    bool
+	PlanDoneAt time.Time
 }
 
 // stillByDesign are the templates that stand or wait for as long as they are

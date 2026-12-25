@@ -41,6 +41,7 @@ type Runner struct {
 	// the lookback and R3 must not lose it when it is most overdue.
 	open   []OpenTask
 	stalls Stalls
+	idle   map[string]idling
 	// watching is when the first tick ran.
 	watching time.Time
 	// Stopped, when set, says which units are declared as not running.
@@ -124,6 +125,9 @@ func (r *Runner) Once(ctx context.Context) {
 			f.Evidence = stallEvidence(evs, f.Unit, activity[f.Unit].Task)
 			fs = append(fs, f)
 		}
+		var idle []Finding
+		r.idle, idle = IdleUnits(r.Cfg, now, r.idle, activity)
+		fs = append(fs, uncovered(idle, fs)...)
 	}
 	r.Tracker.Apply(now, fs)
 }
