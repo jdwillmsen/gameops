@@ -67,6 +67,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -109,7 +110,7 @@ func usage() {
 		"       arenadirector reset --lab <lab> [--crew-names names]\n"+
 		"       arenadirector status --lab <lab> [--warriors names]\n"+
 		"       arenadirector boss --lab <lab> --layout <file> --mob <id> [--name W] [--effects \"cmd1,cmd2\"] [--runs N] [--timeout 5m] [--warriors names] [--log <path>] [--trace <path>] [--summary] [--scorecards <path> [--profile name] [--run-id id] [--side s] [--seed n] [--status-url url]]\n"+
-		"       arenadirector dragon --lab <lab> [--runs N] [--timeout 5m] [--warriors names] [--tasks-url name=url,...] [--summon-fallback] [--log <path>] [--status-url url] [--scorecards <path> ...]\n"+
+		"       arenadirector dragon --lab <lab> [--runs N] [--timeout 5m] [--warriors names] [--tasks-url name=url,...] [--summon-fallback] [--state <path>] [--log <path>] [--status-url url] [--scorecards <path> ...]\n"+
 		"       arenadirector duel --lab <lab> --layout <file> --red A,B --blue C,D [--kits vanguard/t5,ranger/t5] [--rounds N] [--timeout 2m] [--max-wall 30m] [--red-profile P] [--blue-profile P] [--crew-names names] [--duelists-allow names] [--duelists-roster <file>] [--scores <path>] [--stop-file <path>]")
 	os.Exit(2)
 }
@@ -429,6 +430,7 @@ func dragon(args []string) {
 	warriors := fs.String("warriors", "Rusty,Slate,Tinder", "comma-separated warrior names")
 	crew := fs.String("crew-names", strings.Join(arena.DefaultCrewNames, ","), "players allowed online during a test")
 	logPath := fs.String("log", "", "run log (default ~/.local/state/arena-runs.jsonl)")
+	state := fs.String("state", "", "where the squad's homes are kept until it is back (default beside the run log)")
 	poll := fs.Duration("poll", 3*time.Second, "delay between squad and dragon checks")
 	settle := fs.Duration("settle", 25*time.Second, "wait for the End to load and for a killed dragon to clear")
 	tasksURL := fs.String("tasks-url", "", "name=url of each unit's task API, comma separated, its token in TASKS_TOKEN; the first warrior respawns the dragon with end crystals")
@@ -438,6 +440,15 @@ func dragon(args []string) {
 		os.Exit(2)
 	}
 	requireLab(*t.lab, *t.compose)
+	if strings.HasPrefix(*t.lab, "k8s:") {
+		out, err := exec.Command("kubectl", "config", "current-context").Output()
+		if err != nil {
+			fail("arenadirector: read the kube context: " + err.Error())
+		}
+		if err := arena.ValidateLabContext(*t.lab, string(out)); err != nil {
+			fail("arenadirector: " + err.Error())
+		}
+	}
 	if *runs < 1 {
 		fail("arenadirector: --runs must be at least 1")
 	}
@@ -456,12 +467,18 @@ func dragon(args []string) {
 			fail("arenadirector: " + err.Error())
 		}
 	}
+	homes := *state
+	if homes == "" {
+		homes = filepath.Join(filepath.Dir(path), "arena-dragon-homes-"+strings.NewReplacer("/", "-", ":", "-").Replace(*t.lab)+".json")
+	}
 	console, err := newConsole(*t.lab, *t.compose)
 	if err != nil {
 		fail("arenadirector: " + err.Error())
 	}
 	units, _ := (*sf.damage).(arena.TotalsSource)
 	d := &arena.DragonTest{
+		Lab:            *t.lab,
+		StateFile:      homes,
 		Tasks:          tasks,
 		SummonFallback: *summon,
 		Console:        console,
@@ -490,7 +507,7 @@ func dragon(args []string) {
 		}
 		return json.NewEncoder(os.Stdout).Encode(r)
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	// The first signal brings the squad home; a second one kills.
 	context.AfterFunc(ctx, stop)

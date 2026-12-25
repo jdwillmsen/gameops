@@ -74,6 +74,10 @@ func (t *DragonTest) respawn(ctx context.Context) (err error) {
 	}
 	// The unit is protected only while it places, so the fight is unchanged.
 	defer func() {
+		// Sent even when the run was interrupted.
+		was := t.d.cleaning
+		t.d.cleaning = true
+		defer func() { t.d.cleaning = was }()
 		for _, cmd := range []string{
 			fmt.Sprintf("clear %q end_crystal", unit),
 			fmt.Sprintf("effect %q resistance 0", unit),

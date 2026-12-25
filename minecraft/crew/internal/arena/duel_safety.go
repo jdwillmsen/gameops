@@ -68,3 +68,26 @@ func ValidateLabConsole(lab, compose string) error {
 	}
 	return ValidateComposeFile(compose)
 }
+
+// labKubeContext is the kube context of the cluster the crew lab runs in.
+const labKubeContext = "admin@core"
+
+// ValidateLabContext refuses a k8s lab while kubectl points anywhere else: the
+// pod is named on the command line, the cluster is not.
+func ValidateLabContext(lab, current string) error {
+	if strings.HasPrefix(lab, "k8s:") && strings.TrimSpace(current) != labKubeContext {
+		return fmt.Errorf("arena: kube context %q is not the crew lab's %q", strings.TrimSpace(current), labKubeContext)
+	}
+	return nil
+}
+
+var labUnitHost = regexp.MustCompile(`^(localhost|127\.0\.0\.1|::1|crew-\d\d(\.jdwillmsen-prd(\.svc(\.cluster\.local)?)?)?)$`)
+
+// ValidateLabTaskHost accepts a unit's task API only on this host, where the
+// lab's compose ports and port-forwards are, or at a lab unit's service.
+func ValidateLabTaskHost(host string) error {
+	if !labUnitHost.MatchString(host) {
+		return fmt.Errorf("arena: tasks url host %q is not a lab unit's", host)
+	}
+	return nil
+}

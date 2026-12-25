@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"strconv"
@@ -29,6 +31,9 @@ type endSim struct {
 	dieAt    map[string][]int
 	stuck    bool
 	onSummon func()
+	// areas are the ticking areas the server took, at most areaRoom.
+	areas    []string
+	areaRoom int
 	// onPlace runs for every crystal a unit is asked to set; an error fails
 	// the task.
 	onPlace   func() error
@@ -45,6 +50,7 @@ func newEndSim() *endSim {
 		dims:     map[string]int{},
 		pos:      map[string]TargetPosition{},
 		aliveFor: 3,
+		areaRoom: 10,
 		dieAt:    map[string][]int{},
 	}
 	for i, n := range []string{"Rusty", "Slate", "Tinder"} {
@@ -61,6 +67,12 @@ func (s *endSim) Exec(cmd string) (string, error) {
 	switch {
 	case cmd == "list":
 		return s.list, nil
+	case strings.Contains(cmd, "tickingarea add"):
+		if len(s.areas) < s.areaRoom {
+			s.areas = append(s.areas, cmd[strings.LastIndex(cmd, " ")+1:])
+		}
+	case cmd == "tickingarea list all-dimensions":
+		return strings.Join(s.areas, "\n"), nil
 	case strings.HasPrefix(cmd, "querytarget "):
 		p := s.pos[name]
 		return fmt.Sprintf(`[{"dimension":%d,"position":{"x":%g,"y":%g,"z":%g}}]`, s.dims[name], p.X, p.Y+eyeHeight, p.Z), nil
@@ -275,7 +287,7 @@ func TestDragonWipeAndTimeoutStartTheNextRunOnAWholeDragon(t *testing.T) {
 	if recs[0].Deaths["total"] != 3 {
 		t.Errorf("wipe deaths = %v", recs[0].Deaths)
 	}
-	if f.Count("kill @e[type=ender_dragon]") != 1 || s.summoned != 2 {
+	if f.Count("kill @e[type=ender_dragon]") != 2 || s.summoned != 2 {
 		t.Errorf("the wounded dragon was not replaced: summoned %d", s.summoned)
 	}
 	assertHome(t, s)
@@ -337,5 +349,169 @@ func TestParseUnitPlaceReadsBedrockReplies(t *testing.T) {
 	p, err := parseUnitPlace(out)
 	if err != nil || p.Dimension != dimEnd || p.Position.Y < 61.99 || p.Position.Y > 62.01 {
 		t.Errorf("parseUnitPlace = %+v, %v", p, err)
+	}
+}
+
+func TestDragonStopsWhenTheServerRefusesATickingArea(t *testing.T) {
+	s := newEndSim()
+	s.areaRoom = 3
+	f := &FakeConsole{Respond: s.Exec}
+	recs, err := newDragonTest(f).Run(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "crew-dragon-3") || len(recs) != 0 {
+		t.Fatalf("Run = %v, %v", recs, err)
+	}
+	if f.Count("crew-arena") != 0 || f.Count("spreadplayers") != 0 {
+		t.Errorf("touched the arena's areas or moved the squad:\n%s", strings.Join(f.Cmds, "\n"))
+	}
+	assertHome(t, s)
+}
+
+// killed stands for a run that died with the squad in the End.
+func TestDragonBringsBackASquadAnEarlierRunLeft(t *testing.T) {
+	state := filepath.Join(t.TempDir(), "homes.json")
+	first := newEndSim()
+	d := newDragonTest(&FakeConsole{Respond: first.Exec})
+	d.StateFile, d.Lab = state, "lab"
+	if _, _, err := func() (homesFile, bool, error) {
+		d.d = &Director{Console: d.Console, Now: d.Now, Sleep: d.Sleep}
+		return d.homes()
+	}(); err != nil {
+		t.Fatal(err)
+	}
+
+	s := newEndSim()
+	for _, n := range d.Warriors {
+		s.dims[n], s.pos[n] = dimEnd, TargetPosition{X: 0, Y: 62, Z: 24}
+	}
+	s.dragons = 1
+	f := &FakeConsole{Respond: s.Exec}
+	next := newDragonTest(f)
+	next.StateFile, next.Lab = state, "lab"
+	if _, err := next.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if f.Count("kill @e[type=ender_dragon]") != 1 {
+		t.Error("the dragon the earlier run left was not replaced")
+	}
+	assertHome(t, s)
+	if _, err := os.Stat(state); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the homes are still on file: %v", err)
+	}
+}
+
+func TestDragonKeepsTheHomesOfAUnitItCouldNotReturn(t *testing.T) {
+	s := newEndSim()
+	lost := false
+	f := &FakeConsole{Respond: func(cmd string) (string, error) {
+		if lost && strings.Contains(cmd, `execute as @a[name="Slate"] in overworld`) {
+			return "", errors.New("console gone")
+		}
+		lost = lost || strings.Contains(cmd, "testfor @e[type=ender_dragon]")
+		return s.Exec(cmd)
+	}}
+	d := newDragonTest(f)
+	d.StateFile = filepath.Join(t.TempDir(), "homes.json")
+	if _, err := d.Run(context.Background()); err == nil {
+		t.Fatal("Run succeeded with Slate still away")
+	}
+	data, err := os.ReadFile(d.StateFile)
+	if err != nil || !strings.Contains(string(data), "Slate") || strings.Contains(string(data), "Rusty") {
+		t.Errorf("state = %s, %v; want Slate alone", data, err)
+	}
+}
+
+func TestDragonCountsAWarriorThatCannotBeSentBackAsDown(t *testing.T) {
+	s := newEndSim()
+	s.aliveFor = 6
+	s.dieAt["Slate"] = []int{2}
+	fought := false
+	f := &FakeConsole{Respond: func(cmd string) (string, error) {
+		fought = fought || strings.Contains(cmd, "testfor @e[type=ender_dragon]")
+		if fought && strings.Contains(cmd, `execute as @a[name="Slate"] in the_end`) {
+			return "", nil
+		}
+		return s.Exec(cmd)
+	}}
+	recs, err := newDragonTest(f).Run(context.Background())
+	if err != nil || len(recs) != 1 || recs[0].Deaths["Slate"] != 1 || recs[0].Outcome != BossKilled {
+		t.Fatalf("Run = %+v, %v", recs, err)
+	}
+	assertHome(t, s)
+}
+
+func TestDragonRecordsAFightThatFailsAndKillsTheWoundedDragon(t *testing.T) {
+	s := newEndSim()
+	s.aliveFor, s.natural = 1000, 1
+	f := &FakeConsole{Respond: func(cmd string) (string, error) {
+		if s.counts >= 2 && strings.HasPrefix(cmd, "testfor ") {
+			return "", errors.New("console gone")
+		}
+		return s.Exec(cmd)
+	}}
+	d := newDragonTest(f)
+	var logged []BossRecord
+	d.Record = func(r BossRecord) error { logged = append(logged, r); return nil }
+	recs, err := d.Run(context.Background())
+	if err == nil || len(recs) != 1 || recs[0].Outcome != BossAborted || len(logged) != 1 {
+		t.Fatalf("Run = %+v, %v, logged %d", recs, err, len(logged))
+	}
+	if f.Count("kill @e[type=ender_dragon]") != 1 {
+		t.Errorf("the wounded dragon was left:\n%s", strings.Join(f.Cmds, "\n"))
+	}
+	assertHome(t, s)
+}
+
+func TestDragonProtectsThePlacingUnitOnlyWhileItPlaces(t *testing.T) {
+	for name, interrupt := range map[string]bool{"respawned": false, "interrupted": true} {
+		t.Run(name, func(t *testing.T) {
+			s := newEndSim()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if interrupt {
+				s.onPlace = func() error {
+					if len(s.placed) == 1 {
+						cancel()
+						return context.Canceled
+					}
+					return nil
+				}
+			}
+			f := &FakeConsole{Respond: s.Exec}
+			d := newDragonTest(f)
+			d.Tasks, d.SummonFallback = s, false
+			_, err := d.Run(ctx)
+			if (err != nil) != interrupt {
+				t.Fatalf("Run = %v", err)
+			}
+			on, off := -1, -1
+			for i, cmd := range f.Cmds {
+				if cmd == `effect "Rusty" resistance 60 255 true` {
+					on = i
+				}
+				if cmd == `effect "Rusty" resistance 0` {
+					off = i
+				}
+			}
+			if on < 0 || off < on || f.Count(`clear "Rusty" end_crystal`) < 2 {
+				t.Errorf("resistance on at %d, off at %d:\n%s", on, off, strings.Join(f.Cmds, "\n"))
+			}
+		})
+	}
+}
+
+func TestLabGuardsOfTheDragonRun(t *testing.T) {
+	const pod = "k8s:jdwillmsen-prd/jdwillmsen-crew-lab-prd-minecraft-bedrock-0"
+	if ValidateLabContext(pod, "admin@core\n") != nil || ValidateLabContext("lab", "other") != nil || ValidateLabContext(pod, "admin@other") == nil {
+		t.Error("kube context guard")
+	}
+	for _, host := range []string{"localhost", "127.0.0.1", "crew-01", "crew-01.jdwillmsen-prd.svc.cluster.local"} {
+		if err := ValidateLabTaskHost(host); err != nil {
+			t.Errorf("%s: %v", host, err)
+		}
+	}
+	for _, host := range []string{"crew-01.fwb-prd", "10.0.0.7", "example.com", "crew-01.jdwillmsen-prd.evil.com"} {
+		if ValidateLabTaskHost(host) == nil {
+			t.Errorf("%s accepted", host)
+		}
 	}
 }
