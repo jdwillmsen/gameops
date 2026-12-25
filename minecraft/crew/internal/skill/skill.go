@@ -230,6 +230,10 @@ type Equipper interface {
 	// Equip moves one inventory stack onto an empty armour slot (0 helmet, 1
 	// chest, 2 legs, 3 boots) and returns the request to poll with Response.
 	Equip(from belief.Item, armourSlot int) (int32, error)
+	// OpenInventory shows the unit's own inventory screen, which the server
+	// requires before it moves anything onto an armour slot. It blocks for the
+	// answer and reports whether the screen is up.
+	OpenInventory() bool
 }
 
 var (

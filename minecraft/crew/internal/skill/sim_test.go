@@ -190,6 +190,9 @@ type rig struct {
 	refusePickups bool
 	// refuseWear turns every armour request down.
 	refuseWear bool
+	// ignoreInventory leaves a request for the inventory screen unanswered.
+	ignoreInventory bool
+	wearRequests    int
 	// leafDropEvery makes every nth broken leaf block drop a sapling; zero
 	// means none do.
 	leafDropEvery int
@@ -266,6 +269,10 @@ type fall struct {
 // statusScreenShut is what the server answers a move with no screen open.
 const statusScreenShut = 49
 
+// statusNoSlot is what the server answers a move onto a slot the screen shown
+// does not have, such as armour while a chest is open.
+const statusNoSlot = 50
+
 type breakSession struct {
 	pos  protocol.BlockPos
 	left int
@@ -324,6 +331,9 @@ func (r *rig) WritePacket(pk packet.Packet) error {
 	if in, ok := pk.(*packet.Interact); ok && in.ActionType == packet.InteractActionOpenInventory {
 		// Answered from another goroutine: the unit waits for the window
 		// while it is still writing.
+		if r.ignoreInventory {
+			return nil
+		}
 		r.inventoryOpen = true
 		go r.send(&packet.ContainerOpen{WindowID: 0, ContainerType: 0xff, ContainerEntityUniqueID: -1})
 		return nil
@@ -866,6 +876,11 @@ func (r *rig) onRequest(p *packet.ItemStackRequest) {
 // onWear answers a piece put on: the armour slot and the inventory slot it
 // left, with no slot update, as the server does.
 func (r *rig) onWear(id int32, pl *protocol.PlaceStackRequestAction) {
+	r.wearRequests++
+	if !r.chestClosed || !r.inventoryOpen {
+		r.send(&packet.ItemStackResponse{Responses: []protocol.ItemStackResponse{{Status: statusNoSlot, RequestID: id}}})
+		return
+	}
 	src := &r.inv[pl.Source.Slot]
 	if r.refuseWear || src.count == 0 || src.id != pl.Source.StackNetworkID {
 		r.send(&packet.ItemStackResponse{Responses: []protocol.ItemStackResponse{{Status: act.StatusBadSource, RequestID: id}}})

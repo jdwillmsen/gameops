@@ -87,7 +87,10 @@ type wPhaseState struct {
 	before   int
 	settling bool
 	rejected map[int]bool
-	// The armour piece in flight, and the pieces the server turned down.
+	// Whether the inventory screen is up to wear on, the armour piece in flight,
+	// and the pieces the server turned down.
+	screen      bool
+	wearItem    string
 	wearPending bool
 	wearReq     int32
 	wearSlot    int
@@ -146,7 +149,7 @@ func (w *Withdraw) Resume() {
 	w.exit.interrupt()
 	ph.p, ph.nav, ph.opened, ph.waited, ph.clicks = wStart, nil, false, 0, 0
 	ph.pending, ph.settling, ph.drain = false, false, nil
-	ph.wearPending, ph.wearSettle = false, false
+	ph.screen, ph.wearPending, ph.wearSettle = false, false, false
 }
 
 func (w *Withdraw) Step(ctx context.Context, a Actuator) (Status, error) {
@@ -413,11 +416,7 @@ func (w *Withdraw) take(a Actuator, snap belief.Snapshot) outcome {
 		ph.pending, ph.reqID, ph.item, ph.n, ph.toSlot, ph.before, ph.waited = true, id, name, n, to.Slot, count(snap, name), 0
 		return w.idle(a)
 	}
-	if w.wear {
-		ph.p, ph.waited = wWear, 0
-		return next
-	}
-	return w.finish(a)
+	return w.finish(a, snap)
 }
 
 // present lists the items the chest holds right now.
@@ -496,7 +495,9 @@ func (w *Withdraw) destination(s belief.Snapshot, item string, rejected map[int]
 // Seen is the chest's contents as they stood when the visit finished.
 func (w *Withdraw) Seen() (ChestSeen, bool) { return w.seen, w.hasSeen }
 
-func (w *Withdraw) finish(a Actuator) outcome {
+// finish records what the chest holds and shuts it, then goes on to wear any
+// piece carried for an empty slot.
+func (w *Withdraw) finish(a Actuator, snap belief.Snapshot) outcome {
 	items := chestItems(a, w.phase.names)
 	if w.log != nil {
 		w.log.Info("chest_contents", map[string]any{"items": items})
@@ -505,6 +506,12 @@ func (w *Withdraw) finish(a Actuator) outcome {
 		return w.failed(a, err)
 	}
 	w.seen, w.hasSeen = ChestSeen{Chest: w.chest, Items: items, At: time.Now()}, true
+	if _, ok := a.(Equipper); w.wear && ok {
+		if _, _, found := w.wearable(snap); found {
+			w.phase.p, w.phase.screen, w.phase.waited = wWear, false, 0
+			return w.idle(a)
+		}
+	}
 	return outcome{st: Done}
 }
 
@@ -534,32 +541,58 @@ func isWorn(s belief.Snapshot, slot int) bool {
 	return false
 }
 
+// wearable is the next carried piece for a slot with nothing worn on it.
+func (w *Withdraw) wearable(snap belief.Snapshot) (it belief.Item, slot int, ok bool) {
+	for _, it := range snap.Inventory {
+		slot := armourSlotOf(it.Name)
+		if slot >= 0 && !isWorn(snap, slot) && !w.phase.wearSkip[slot] {
+			return it, slot, true
+		}
+	}
+	return belief.Item{}, 0, false
+}
+
 // wearing puts on carried armour wherever nothing is worn, one piece at a time.
 // Not only what this visit took: a visit that failed part way leaves its pieces
-// carried, and a later one does not take them again. A piece the server will
-// not wear, or an actuator that cannot, leaves it in the inventory: the visit
-// still brought it.
+// carried, and a later one does not take them again.
+//
+// The chest is already shut: its screen has no armour slots, and the server
+// refuses a move onto one unless the inventory screen is shown. A screen that
+// will not open or a piece the server will not wear leaves it in the inventory
+// and ends the visit normally, since the visit still brought it.
 func (w *Withdraw) wearing(a Actuator, snap belief.Snapshot) outcome {
 	ph := &w.phase
 	eq, ok := a.(Equipper)
 	if !ok {
-		return w.finish(a)
+		return w.doneWearing(a)
 	}
-	if open, _, pos := a.Container(); !open || pos != w.chest {
-		return w.finish(a)
+	if !ph.screen {
+		if !eq.OpenInventory() {
+			w.wearLog("kit_wear_no_screen", nil)
+			return w.doneWearing(a)
+		}
+		ph.screen = true
+		return w.idle(a)
+	}
+	if open, _, _ := a.Container(); !open {
+		w.wearLog("kit_wear_screen_closed", nil)
+		return w.doneWearing(a)
 	}
 	if ph.wearPending {
 		status, answered := a.Response(ph.wearReq)
 		if !answered {
 			if ph.waited++; ph.waited >= answerTicks {
-				return w.finish(a)
+				w.wearLog("kit_wear_no_answer", map[string]any{"item": ph.wearItem})
+				return w.doneWearing(a)
 			}
 			return w.idle(a)
 		}
 		ph.wearPending, ph.waited = false, 0
 		if status == act.StatusOK {
+			w.wearLog("kit_wear_accepted", map[string]any{"item": ph.wearItem, "status": status})
 			ph.wearSettle = true
 		} else {
+			w.wearLog("kit_wear_rejected", map[string]any{"item": ph.wearItem, "status": status})
 			ph.wearSkip[ph.wearSlot] = true
 		}
 	}
@@ -567,30 +600,45 @@ func (w *Withdraw) wearing(a Actuator, snap belief.Snapshot) outcome {
 		// Belief reads the same answer, so wait until it shows the piece.
 		if !isWorn(snap, ph.wearSlot) {
 			if ph.waited++; ph.waited >= answerTicks {
-				return w.finish(a)
+				return w.doneWearing(a)
 			}
 			return w.idle(a)
 		}
 		ph.wearSettle, ph.waited = false, 0
 		ph.worn++
 	}
-	for _, it := range snap.Inventory {
-		slot := armourSlotOf(it.Name)
-		if slot < 0 || isWorn(snap, slot) || ph.wearSkip[slot] {
-			continue
-		}
+	if it, slot, found := w.wearable(snap); found {
 		id, err := eq.Equip(it, slot)
 		if err != nil {
-			return w.finish(a)
+			w.wearLog("kit_wear_not_sent", map[string]any{"item": it.Name, "error": err.Error()})
+			return w.doneWearing(a)
 		}
-		ph.wearPending, ph.wearReq, ph.wearSlot, ph.waited = true, id, slot, 0
+		w.wearLog("kit_wear_sent", map[string]any{"item": it.Name})
+		ph.wearPending, ph.wearReq, ph.wearSlot, ph.wearItem, ph.waited = true, id, slot, it.Name, 0
 		return w.idle(a)
 	}
-	if ph.full && ph.worn > 0 {
-		// Wearing freed slots that the withdrawals skipped for want of room.
-		ph.worn = 0
-		ph.p = wTake
-		return next
+	return w.doneWearing(a)
+}
+
+func (w *Withdraw) wearLog(event string, fields map[string]any) {
+	if w.log != nil {
+		w.log.Info(event, fields)
 	}
-	return w.finish(a)
+}
+
+// doneWearing shuts the inventory screen. Wearing that freed slots the
+// withdrawals had skipped for want of room sends the unit back into the chest.
+func (w *Withdraw) doneWearing(a Actuator) outcome {
+	ph := &w.phase
+	if open, _, _ := a.Container(); open {
+		if err := a.CloseContainer(); err != nil {
+			return w.failed(a, err)
+		}
+	}
+	if ph.full && ph.worn > 0 {
+		ph.worn = 0
+		ph.p, ph.nav, ph.opened, ph.waited, ph.clicks = wStart, nil, false, 0, 0
+		return w.idle(a)
+	}
+	return outcome{st: Done}
 }
