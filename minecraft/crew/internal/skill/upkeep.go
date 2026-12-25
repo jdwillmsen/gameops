@@ -141,12 +141,35 @@ type ToolUpkeep struct {
 	// frozen is the progress reported while the inventory holds what a
 	// replacement took out to spend.
 	frozen int
+	*upkeepBackoff
+	waiting string
+}
+
+// upkeepBackoff is what failed replacements have taught about when to try
+// again.
+type upkeepBackoff struct {
 	// craftWait and visitWait are the ticks before the next replacement from
 	// what is carried, and before the next look in the chest.
 	craftWait, visitWait int
 	fails                int
 	short                bool
-	waiting              string
+}
+
+// UpkeepMemory carries the backoff from one task to the next. Every task builds
+// its skills afresh, which would otherwise start the quick retries again for
+// ever. A unit has one, and runs one task at a time.
+type UpkeepMemory struct{ tools map[string]*upkeepBackoff }
+
+func NewUpkeepMemory() *UpkeepMemory { return &UpkeepMemory{tools: map[string]*upkeepBackoff{}} }
+
+func (m *UpkeepMemory) backoff(kind string) *upkeepBackoff {
+	if m == nil {
+		return &upkeepBackoff{}
+	}
+	if m.tools[kind] == nil {
+		m.tools[kind] = &upkeepBackoff{}
+	}
+	return m.tools[kind]
 }
 
 // NewToolUpkeep wraps a Mine or Fell that gathers item with a tool of the kind,
@@ -171,7 +194,7 @@ func NewToolUpkeep(world ChestWorld, self func() belief.Snapshot, chest protocol
 	for _, f := range opts {
 		f(&o)
 	}
-	return &ToolUpkeep{world: world, self: self, chest: chest, kind: kind, item: item, inner: tu, log: o.log, opts: opts}
+	return &ToolUpkeep{upkeepBackoff: o.memory.backoff(kind), world: world, self: self, chest: chest, kind: kind, item: item, inner: tu, log: o.log, opts: opts}
 }
 
 func (u *ToolUpkeep) Name() string { return u.inner.Name() }
@@ -320,6 +343,10 @@ func (u *ToolUpkeep) Step(ctx context.Context, a Actuator) (Status, error) {
 	}
 	s := u.self()
 	state := u.state(s)
+	// A tool that turned up by some other way ends the spell of failures.
+	if state == toolGood {
+		u.fails, u.craftWait, u.visitWait, u.short = 0, 0, 0, false
+	}
 	// A worn tool on the hotbar still digs, so the unit is not waiting.
 	onBar := carries(s, u.kind)
 	if onBar {

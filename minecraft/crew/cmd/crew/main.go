@@ -147,13 +147,14 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 	if err != nil {
 		log.Error("scaffold_record_unreadable", logging.Fields{"error": err.Error()})
 	}
+	upkeep := skill.NewUpkeepMemory()
 	runner := newUnitRunner(func(t task.Template) ([]skill.Skill, error) {
 		opts := []skill.Option{skill.WithLogger(logAdapter{log}), skill.WithGuard(guard)}
 		if journal != nil {
 			opts = append(opts, skill.WithScaffold(journal))
 		}
 		if cfg.ToolUpkeep {
-			opts = append(opts, skill.WithToolUpkeep())
+			opts = append(opts, skill.WithToolUpkeep(), skill.WithUpkeepMemory(upkeep))
 		}
 		if h := cfg.Home; h != nil {
 			opts = append(opts, skill.WithHome(protocol.BlockPos{h[0], h[1], h[2]}))
