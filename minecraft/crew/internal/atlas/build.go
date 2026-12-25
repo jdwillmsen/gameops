@@ -129,7 +129,7 @@ func BuildWithOptions(packDir string, opts Options) (*Atlas, error) {
 		if r.material == "" {
 			r.material = "default"
 		}
-		for _, f := range stageFaces[name] {
+		for _, f := range stageKeys(name) {
 			s := b.stages(primary[f])
 			if s == nil {
 				r.stages = nil

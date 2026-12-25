@@ -88,6 +88,24 @@ func renderName(name string, props map[string]any) string {
 			s += "p"
 		}
 		return s
+	case base == "bed":
+		return fmt.Sprintf("%s@%d,%d", name, stateInt(props, "direction"), stateInt(props, "head_piece_bit"))
+	case base == "chest", base == "trapped_chest", base == "ender_chest":
+		facing, _ := props["minecraft:cardinal_direction"].(string)
+		return name + "@" + facing
+	case base == "campfire", base == "soul_campfire":
+		facing, _ := props["minecraft:cardinal_direction"].(string)
+		return name + "@" + facing + "," + strconv.Itoa(1-stateInt(props, "extinguished"))
+	case base == "candle", strings.HasSuffix(base, "_candle"):
+		return fmt.Sprintf("%s@%d,%d", name, stateInt(props, "candles"), stateInt(props, "lit"))
+	case base == "amethyst_cluster", strings.HasSuffix(base, "_amethyst_bud"):
+		face, _ := props["minecraft:block_face"].(string)
+		return name + "@" + face
+	case base == "pointed_dripstone":
+		thickness, _ := props["dripstone_thickness"].(string)
+		return name + "@" + thickness + "," + strconv.Itoa(stateInt(props, "hanging"))
+	case base == "big_dripleaf":
+		return name + "@" + strconv.Itoa(stateInt(props, "big_dripleaf_head"))
 	default:
 		return name
 	}

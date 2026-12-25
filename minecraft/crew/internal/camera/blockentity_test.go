@@ -320,3 +320,13 @@ func TestLegacyChunkSendsItsBlockEntities(t *testing.T) {
 		t.Fatalf("%d still held", h.blockEntityCount)
 	}
 }
+
+func TestBedColourIsEncoded(t *testing.T) {
+	e, ok := blockEntityOf(map[string]any{"id": "Bed", "color": uint8(11)})
+	if !ok || e.kind() != beBed || len(e) != 2 || e[1] != 11 {
+		t.Fatalf("bed: %v %v", e, ok)
+	}
+	if kindOfBlock("bed@0,1") != beBed {
+		t.Fatal("a bed block is not matched to its entity")
+	}
+}

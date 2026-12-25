@@ -97,6 +97,18 @@ var stageFaces = map[string][]string{
 	"melon_stem": {"up"}, "pumpkin_stem": {"up"},
 	"torchflower_crop": {"up"}, "cocoa": {"up"}, "chorus_flower": {"up"},
 	"pitcher_crop": {"south", "east"},
+	// Each face lists one thickness, hanging then standing: tip, frustum,
+	// middle, base, merge.
+	"pointed_dripstone": {"north", "down", "south", "up", "west"},
+}
+
+// stageKeys is stageFaces for a block, with candles, which come in every
+// colour and list unlit then lit.
+func stageKeys(name string) []string {
+	if name == "candle" || strings.HasSuffix(name, "_candle") {
+		return []string{"up"}
+	}
+	return stageFaces[name]
 }
 
 // blockAliases maps names the pack still uses to the names the server sends.

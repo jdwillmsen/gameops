@@ -28,6 +28,7 @@ const (
 	beSign   byte = 1
 	beBanner byte = 2
 	beHead   byte = 3
+	beBed    byte = 4
 
 	signGlowing   byte = 1
 	bannerOminous byte = 1
@@ -63,6 +64,8 @@ func kindOfBlock(name string) byte {
 	case base == "skull", strings.HasSuffix(base, "_skull"),
 		strings.HasSuffix(base, "_head") && !strings.Contains(base, "piston"):
 		return beHead
+	case base == "bed":
+		return beBed
 	}
 	return 0
 }
@@ -104,6 +107,8 @@ func blockEntityOf(data map[string]any) (e blockEntity, ok bool) {
 			turn = 0
 		}
 		return blockEntity{beHead, byte(nbtNumber(data["SkullType"])), angleByte(turn)}, true
+	case "Bed":
+		return blockEntity{beBed, byte(nbtNumber(data["color"]) & 15)}, true
 	}
 	return nil, false
 }

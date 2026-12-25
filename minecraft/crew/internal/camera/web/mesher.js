@@ -29,6 +29,7 @@ let scheduled = false;
 const lightDirty = new Set();
 // Sub-chunk -> the cells of the heads the page draws from the pack's art.
 const artCells = new Map();
+const bedColours = new Map(); // sub-chunk key -> Map(cell -> colour)
 let biomeTable = null;    // Map id -> { grass, foliage, water: [r, g, b], alpha }
 const biomeCols = new Map(); // "cx,cz" -> Uint16Array(256), indexed x * 16 + z
 const tintCache = new Map(); // "cx,cz" -> blended colours, or null when unknown
@@ -355,6 +356,104 @@ function lilyPad(blk) {
   return [{ face: blk.up, col: LILY.map(v => lin(v / 255)), p: [[0, y, 1], [1, y, 1], [1, y, 0], [0, y, 0]], st: WHOLE_ST, both: true }];
 }
 
+// By the cardinal direction state, quarter turns from facing south.
+const CARDINAL = { south: 0, west: 1, north: 2, east: 3 };
+const flush = (q, axis, v) => q.p.every(p => p[axis] === v / 16);
+// A chest is modelled facing south, its latch standing on the front.
+function chest(state, blk) {
+  const box = [1, 0, 1, 15, 14, 15], rim = [1, 1, 15, 15];
+  const sides = part(blk.east, box, [1, 2, 15, 16])
+    .map(q => flush(q, 2, 15) ? { ...q, face: blk.south } : q);
+  return yawed([
+    ...sides, ...part(blk.up, box, null, rim), ...part(blk.down, box, null, null, rim),
+    ...part(blk.south, [7, 7, 15, 9, 11, 16], [7, 5, 9, 9], [7, 5, 9, 6], [7, 8, 9, 9]),
+  ], CARDINAL[state] || 0);
+}
+// Two logs each way, the upper pair crossing the lower, around an ash bed. The
+// pack files the flame under up, the unlit log under down and the lit under side.
+function campfire(state, blk) {
+  const [facing, lit] = String(state || 'south,1').split(',');
+  const bark = [0, 0, 16, 4], end = [0, 4, 4, 8], ash = [0, 8, 16, 14];
+  const log = (face, box, along) => part(face, box, bark, bark, bark).map(q => {
+    if (flush(q, along, box[along]) || flush(q, along, box[along + 3])) return { ...q, st: stOf(end) };
+    // Turned a quarter where the bark would otherwise run across the log.
+    const up = flush(q, 1, box[1]) || flush(q, 1, box[4]);
+    return up && along === 2 ? { ...q, st: [...q.st.slice(1), q.st[0]] } : q;
+  });
+  const top = lit === '1' ? blk.side : blk.down;
+  const quads = [
+    ...log(blk.down, [1, 0, 0, 5, 4, 16], 2), ...log(blk.down, [11, 0, 0, 15, 4, 16], 2),
+    ...log(top, [0, 3, 1, 16, 7, 5], 0), ...log(top, [0, 3, 11, 16, 7, 15], 0),
+    ...part(blk.down, [5, 0, 0, 11, 1, 16], ash, ash, ash),
+  ];
+  if (lit === '1') quads.push(...crossed(blk.up, 16, 1 / 16));
+  return yawed(quads, CARDINAL[facing] || 0);
+}
+// Where one to four candles stand in their block: x, z and height in pixels.
+const CANDLES = [
+  [[7, 7, 6]], [[5, 7, 5], [9, 6, 6]], [[7, 9, 3], [5, 6, 5], [9, 6, 6]], [[5, 9, 3], [9, 8, 5], [5, 5, 5], [8, 5, 6]],
+];
+function candle(state, blk) {
+  const [extra, lit] = String(state || '0,0').split(',').map(Number);
+  const face = blk.stages?.[lit] || blk.side;
+  return (CANDLES[extra] || CANDLES[0]).flatMap(([x, z, h]) => [
+    ...part(face, [x, 0, z, x + 2, h, z + 2], [0, 8, 2, 8 + h], [0, 6, 2, 8], [0, 14, 2, 16]),
+    { face, st: stOf([0, 5, 1, 6]), both: true,
+      p: [[x + .5, h, z + 1], [x + 1.5, h, z + 1], [x + 1.5, h + 1, z + 1], [x + .5, h + 1, z + 1]].map(p => p.map(v => v / 16)) },
+  ]);
+}
+// A bud or cluster grows out of the face it names.
+function amethyst(state, blk) {
+  return turned(crossed(blk.side, 16, 0), TURN[state] ? state : 'up');
+}
+const THICKNESS = ['tip', 'frustum', 'middle', 'base', 'merge'];
+function dripstone(state, blk) {
+  const [thickness, hanging] = String(state || 'tip,0').split(',');
+  // An atlas from before the stages has one picture for them all.
+  const stage = Math.max(0, THICKNESS.indexOf(thickness)) * 2 + (hanging === '1' ? 0 : 1);
+  return crossed(blk.stages?.[stage] || blk.north, 16, 0);
+}
+function conduit(state, blk) {
+  // The pack's picture is a 24x12 box unwrap, squeezed into a square tile.
+  return part(blk.side, [5, 5, 5, 11, 11, 11], [0, 8, 4, 16], [4, 0, 8, 8], [8, 0, 12, 8]);
+}
+// The pack files the stem under north, the leaf from above under east and its
+// edges under down.
+function dripleaf(state, blk) {
+  if (state !== '1') return crossed(blk.north, 16, 0);
+  const leaf = [0, 11, 0, 16, 15, 16], all = [0, 0, 16, 16];
+  return [...crossed(blk.north, 11, 0), ...part(blk.down, leaf, [0, 0, 16, 4]), ...part(blk.east, leaf, null, all, all)];
+}
+// A leafy crown on a stem. The pack files the stem under east.
+function azalea(state, blk) {
+  const box = [0, 8, 0, 16, 16, 16];
+  return [...part(blk.side, box, [0, 0, 16, 8]).map(q => ({ ...q, both: true })),
+    ...part(blk.up, box, null, [0, 0, 16, 16]), ...crossed(blk.east, 16, 0)];
+}
+const AZALEA = /^(flowering_)?azalea$/;
+const MODELLED = {
+  chest, trapped_chest: chest, ender_chest: chest, campfire, soul_campfire: campfire, pointed_dripstone: dripstone,
+  big_dripleaf: dripleaf, conduit, amethyst_cluster: amethyst, small_amethyst_bud: amethyst,
+  medium_amethyst_bud: amethyst, large_amethyst_bud: amethyst,
+};
+// The bed colours in the order its block entity numbers them.
+const BED_DYES = ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'light_gray', 'cyan',
+  'purple', 'blue', 'brown', 'green', 'red', 'black'];
+// A mattress on the two legs at its own end, the head half with a pillow.
+// Modelled with the head to the south, which direction 0 names.
+function bed(state, colour) {
+  const [dir, isHead] = String(state || '0,0').split(',').map(Number);
+  const wool = name => atlas.table.blocks['minecraft:' + name + '_wool'];
+  const cloth = wool(BED_DYES[colour] || 'red') || wool('red'), white = wool('white');
+  const planks = atlas.table.blocks['minecraft:bed'];
+  const solid = (face, box) => part(face, box, [0, 0, 16, 6], [0, 0, 16, 16], [0, 0, 16, 16]);
+  const z = isHead ? 13 : 0;
+  const quads = [...solid(planks.side, [0, 0, z, 3, 3, z + 3]), ...solid(planks.side, [13, 0, z, 16, 3, z + 3])];
+  if (isHead && white && cloth) quads.push(...solid(cloth.side, [0, 3, 0, 16, 9, 9]), ...solid(white.side, [0, 3, 9, 16, 9, 16]));
+  else quads.push(...solid((cloth || planks).side, [0, 3, 0, 16, 9, 16]));
+  return yawed(quads, dir & 3);
+}
+
 // Signs, banners and heads, as plain shapes. What is written on a sign, a
 // banner's patterns and a head's art are drawn over them by blockent.js, from
 // block entity data.
@@ -489,6 +588,11 @@ function info(id) {
   else if (blk && CROP.test(base)) quads = crop(base, boxText, blk);
   else if (blk && PLANT.test(base)) quads = plant(base, boxText, blk);
   else if (blk && base === 'waterlily') quads = lilyPad(blk);
+  else if (blk && (base === 'candle' || CANDLE.test(base))) quads = candle(boxText, blk);
+  else if (blk && AZALEA.test(base)) quads = azalea(boxText, blk);
+  // A state suffix is not a box list, so hasOwn keeps plain names out too.
+  else if (blk && Object.hasOwn(MODELLED, base)) quads = MODELLED[base](boxText, blk);
+  else if (blk && base === 'bed') quads = bed(boxText, 14);
   else if (blk && SIGN.test(base)) quads = sign(base, boxText, blk);
   else if (blk && BANNER.test(base)) quads = banner(base, boxText, blk, atlas.table.blocks['minecraft:white_wool']?.side);
   else if (blk && HEAD.test(base)) quads = head(boxText, blk);
@@ -499,13 +603,13 @@ function info(id) {
   if (custom && (shape !== 'skip' || blk)) { shape = 'boxes'; boxes = custom; }
   // Some of these the flat list marks as non-cube, which hid them while there
   // was no shape to draw them in.
-  else if ((shape === 'cube' || blk?.model === 'cube') && Object.hasOwn(SHAPED, base)) { shape = 'boxes'; boxes = SHAPED[base]; }
+  else if (!quads && (shape === 'cube' || blk?.model === 'cube') && Object.hasOwn(SHAPED, base)) { shape = 'boxes'; boxes = SHAPED[base]; }
   const trans = !!m && (m.alpha < 1 || BLENDED.test(base));
   const leaves = LEAVES.test(base);
   const opaque = shape === 'cube' && !trans && !leaves;
   const water = !!m && WATER.test(base);
   r = {
-    m, blk, shape, boxes, quads, head: HEAD.test(base), trans, pane: bars || base.endsWith('_pane'), leaves, opaque, water, fire: !!blk && FIRE.test(base),
+    m, blk, shape, boxes, quads, bed: blk && base === 'bed' ? boxText ?? '' : null, head: HEAD.test(base), trans, pane: bars || base.endsWith('_pane'), leaves, opaque, water, fire: !!blk && FIRE.test(base),
     tint: blk && atlas.tints[blk.tint] || null,
     tintKind: blk && blk.tint || '',
     // Water is clear but for its biome colour; the pack's texture alone is too
@@ -870,7 +974,14 @@ function mesh(key) {
     }
     if (inf.shape === 'quads') {
       const lt = cellLight(x, y, z);
-      for (const q of inf.quads) {
+      // A bed's colour is its own, not its block's.
+      const colour = inf.bed === null ? undefined : bedColours.get(key)?.get((y << 4 | z) << 4 | x);
+      let shapes = inf.quads;
+      if (colour !== undefined) {
+        shapes = bed(inf.bed, colour);
+        for (const q of shapes) q.shade = shadeOf(q.p);
+      }
+      for (const q of shapes) {
         const pos = q.p.map(v => [wx + v[0], wy + v[1], wz + v[2]]), uv = faceUVW(q.face, q.st);
         quad(g, pos, q.col || WHITE, 1, q.shade, uv, null, false, lt);
         if (q.both) quad(g, pos, q.col || WHITE, 1, q.shade, uv, null, true, lt);
@@ -1044,13 +1155,19 @@ onmessage = ev => {
       break;
     }
     case 'clear':
-      artCells.clear();
+      artCells.clear(); bedColours.clear();
       blocks.clear(); columns.clear(); dirty.clear(); lightDirty.clear(); missing.clear(); skyCache.clear();
       biomeCols.clear(); tintCache.clear(); epoch = m.epoch;
       break;
     case 'art':
       if (m.cells.length) artCells.set(m.key, new Set(m.cells));
       else artCells.delete(m.key);
+      if (blocks.has(m.key)) dirty.add(m.key);
+      break;
+    case 'beds':
+      if (!m.cells.length && !bedColours.has(m.key)) return;
+      if (m.cells.length) bedColours.set(m.key, new Map(m.cells));
+      else bedColours.delete(m.key);
       if (blocks.has(m.key)) dirty.add(m.key);
       break;
     case 'at':

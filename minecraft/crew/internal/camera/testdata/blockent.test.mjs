@@ -75,3 +75,8 @@ test('a wall banner gives back its texture, and a reset redraws plain heads', t 
   assert.equal(live, 0);
   assert.deepEqual(told.at(-1), []);
 });
+
+test('beds hand the mesher their colours', () => {
+  const entries = new Map([[1, { kind: 4, colour: 11 }], [2, { kind: 1 }]]);
+  assert.deepEqual(m.bedCells(entries), [[1, 11]]);
+});

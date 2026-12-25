@@ -5,7 +5,7 @@
 // Sign text is what a player typed. It reaches the screen only through
 // fillText on a canvas.
 
-const SIGN = 1, BANNER = 2, HEAD = 3;
+const SIGN = 1, BANNER = 2, HEAD = 3, BED = 4;
 const HEADS = ['skeleton_skull', 'wither_skeleton_skull', 'zombie_head', 'player_head', 'creeper_head', 'dragon_head', 'piglin_head'];
 const HEAD_ENTITY = {
   skeleton_skull: 'skeleton', wither_skeleton_skull: 'wither_skeleton', zombie_head: 'zombie', player_head: 'player',
@@ -59,12 +59,19 @@ export function decodeBlockEntities(u8) {
     } else if (kind === HEAD) {
       e = { kind, type: u8[p], turn: u8[p + 1] };
       p += 2;
+    } else if (kind === BED) {
+      e = { kind, colour: u8[p++] & 15 };
     } else break; // its length is unknown, so nothing after it can be read
     // What the record says, to tell a changed one from one sent again.
     e.sig = u8.subarray(start - 1, p).join();
     entries.set(cell, e);
   }
   return { key, entries };
+}
+
+// The mesher draws a bed, and needs only its colour.
+export function bedCells(entries) {
+  return [...entries].filter(([, e]) => e.kind === BED).map(([cell, e]) => [cell, e.colour]);
 }
 
 // A sign shows four lines.
@@ -329,6 +336,8 @@ export function createBlockEntities(deps) {
       for (const [key, entries] of held) {
         const [cx, cy, cz] = key.split(',').map(Number);
         for (const [cell, e] of entries) {
+          // The mesher draws beds itself.
+          if (e.kind === BED) continue;
           const x = cx * 16 + (cell & 15), y = cy * 16 + (cell >> 8), z = cz * 16 + ((cell >> 4) & 15);
           const d = (x + .5 - eye.x) ** 2 + (y + .5 - eye.y) ** 2 + (z + .5 - eye.z) ** 2;
           if (d <= RANGE[e.kind] ** 2) near[e.kind].push({ key, cell, e, x, y, z, d });
