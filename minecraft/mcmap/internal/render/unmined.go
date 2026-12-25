@@ -108,8 +108,10 @@ type Unmined struct {
 	run func(ctx context.Context, bin string, args, env []string) ([]byte, error)
 
 	mu sync.Mutex
-	// refused remembers a download that failed its digest check, so the same
-	// archive is not fetched again on every cycle only to be refused.
+	// refused remembers a failed install that is being held off: a download
+	// that failed its digest check, so the same archive is not fetched again
+	// on every cycle only to be refused, or any failure an earlier build is
+	// standing in for.
 	refused      error
 	refusedUntil time.Time
 }
@@ -119,13 +121,27 @@ type Unmined struct {
 // asking again sooner.
 const refusalHold = 6 * time.Hour
 
+// retryHold is how long any other failed install is left alone while an
+// older build is standing in, so that a cycle's renders ask only once.
+const retryHold = 10 * time.Minute
+
 func (u *Unmined) Prepare(ctx context.Context) error {
-	_, err := u.Ensure(ctx)
-	return err
+	bin, err := u.Ensure(ctx)
+	if err != nil {
+		return err
+	}
+	if have := filepath.Base(filepath.Dir(bin)); have != u.SHA256 {
+		u.mu.Lock()
+		cause := u.refused
+		u.mu.Unlock()
+		u.Logger.Warn("the pinned renderer could not be installed; drawing with an earlier one", "pinned", u.SHA256, "using", have, "error", cause)
+	}
+	return nil
 }
 
-// Ensure returns the path of the installed binary, downloading it first if
-// this digest has never been installed here.
+// Ensure returns the path of the binary to draw with: the pinned build,
+// downloaded first if it has never been installed here, or else the newest
+// one that was. Every installed build passed the digest pinned at the time.
 func (u *Unmined) Ensure(ctx context.Context) (string, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -135,11 +151,53 @@ func (u *Unmined) Ensure(ctx context.Context) (string, error) {
 	if _, err := os.Stat(bin); err == nil {
 		return bin, nil
 	}
-	if u.refused != nil && time.Now().Before(u.refusedUntil) {
-		return "", u.refused
+	err := u.refused
+	if err == nil || !time.Now().Before(u.refusedUntil) {
+		if err = u.install(ctx, home); err == nil {
+			u.refused = nil
+			return bin, nil
+		}
 	}
-	if err := os.MkdirAll(u.Dir, 0o755); err != nil {
+	earlier := u.earlier()
+	if earlier == "" || ctx.Err() != nil {
 		return "", err
+	}
+	if u.refused == nil || !time.Now().Before(u.refusedUntil) {
+		u.refused, u.refusedUntil = err, time.Now().Add(retryHold)
+	}
+	return earlier, nil
+}
+
+var digestName = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// earlier is the binary of the most recently installed build, if any.
+func (u *Unmined) earlier() string {
+	entries, err := os.ReadDir(u.Dir)
+	if err != nil {
+		return ""
+	}
+	var newest string
+	var at time.Time
+	for _, e := range entries {
+		if !e.IsDir() || !digestName.MatchString(e.Name()) {
+			continue
+		}
+		bin := filepath.Join(u.Dir, e.Name(), binaryName)
+		if _, err := os.Stat(bin); err != nil {
+			continue
+		}
+		if info, err := e.Info(); err == nil && (newest == "" || info.ModTime().After(at)) {
+			newest, at = bin, info.ModTime()
+		}
+	}
+	return newest
+}
+
+// install downloads the pinned build and unpacks it into home. The caller
+// holds u.mu.
+func (u *Unmined) install(ctx context.Context, home string) error {
+	if err := os.MkdirAll(u.Dir, 0o755); err != nil {
+		return err
 	}
 	// Whatever a killed install left half-done; nothing else writes here.
 	for _, pattern := range []string{"download-*", "install-*"} {
@@ -151,52 +209,52 @@ func (u *Unmined) Ensure(ctx context.Context) (string, error) {
 
 	archive, err := os.CreateTemp(u.Dir, "download-*.tar.gz")
 	if err != nil {
-		return "", err
+		return err
 	}
 	defer os.Remove(archive.Name())
 	defer archive.Close()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.URL, nil)
 	if err != nil {
-		return "", err
+		return err
 	}
 	resp, err := u.HTTP.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("downloading the renderer: %w", err)
+		return fmt.Errorf("downloading the renderer: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("downloading the renderer: %s", resp.Status)
+		return fmt.Errorf("downloading the renderer: %s", resp.Status)
 	}
 	sum := sha256.New()
 	if _, err := io.Copy(io.MultiWriter(archive, sum), resp.Body); err != nil {
-		return "", fmt.Errorf("downloading the renderer: %w", err)
+		return fmt.Errorf("downloading the renderer: %w", err)
 	}
 	if got := hex.EncodeToString(sum.Sum(nil)); got != u.SHA256 {
 		u.refused = fmt.Errorf("the renderer download has sha256 %s, not the pinned %s; a new build was probably published, and the pin moves only after that build is reviewed", got, u.SHA256)
 		u.refusedUntil = time.Now().Add(refusalHold)
-		return "", u.refused
+		return u.refused
 	}
 
 	staging, err := os.MkdirTemp(u.Dir, "install-*")
 	if err != nil {
-		return "", err
+		return err
 	}
 	defer os.RemoveAll(staging)
 	if _, err := archive.Seek(0, io.SeekStart); err != nil {
-		return "", err
+		return err
 	}
 	if err := extract(archive, staging); err != nil {
-		return "", err
+		return err
 	}
 	if _, err := os.Stat(filepath.Join(staging, binaryName)); err != nil {
-		return "", fmt.Errorf("the renderer archive has no %s in it", binaryName)
+		return fmt.Errorf("the renderer archive has no %s in it", binaryName)
 	}
 	if err := os.Rename(staging, home); err != nil {
-		return "", err
+		return err
 	}
-	u.Logger.Info("renderer installed", "sha256", u.SHA256, "path", bin)
-	return bin, nil
+	u.Logger.Info("renderer installed", "sha256", u.SHA256, "path", filepath.Join(home, binaryName))
+	return nil
 }
 
 // extract unpacks a .tar.gz into dir without its single top-level directory.

@@ -428,3 +428,52 @@ func TestTail_KeepsOnlyTheEndOfLongOutput(t *testing.T) {
 		t.Errorf("kept %d bytes ending %q", len(got), got[max(0, len(got)-10):])
 	}
 }
+
+// A volume that has drawn before goes on drawing when the newly pinned build
+// cannot be fetched.
+func TestEnsure_FallsBackToABuildItInstalledBefore(t *testing.T) {
+	archive, sha := release(t)
+	u, downloads := newUnmined(t, archive, sha)
+	old, err := u.Ensure(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	u.SHA256 = strings.Repeat("0", 64)
+	for range 2 {
+		got, err := u.Ensure(context.Background())
+		if err != nil || got != old {
+			t.Fatalf("got %q, %v; want the installed %q", got, err, old)
+		}
+	}
+	if n := downloads.Load(); n != 2 {
+		t.Errorf("%d downloads, want one for the install and one for the refused pin", n)
+	}
+}
+
+// A failure that is not a refusal is held too, or every render of a cycle
+// would try the download again.
+func TestEnsure_FallsBackWhenTheDownloadFails(t *testing.T) {
+	archive, sha := release(t)
+	u, _ := newUnmined(t, archive, sha)
+	old, err := u.Ensure(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var asked atomic.Int64
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked.Add(1)
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	t.Cleanup(down.Close)
+
+	u.URL, u.SHA256 = down.URL, strings.Repeat("0", 64)
+	for range 2 {
+		if got, err := u.Ensure(context.Background()); err != nil || got != old {
+			t.Fatalf("got %q, %v; want the installed %q", got, err, old)
+		}
+	}
+	if n := asked.Load(); n != 1 {
+		t.Errorf("%d downloads of an address that is down, want 1", n)
+	}
+}
