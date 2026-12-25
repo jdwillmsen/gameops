@@ -481,12 +481,33 @@ func TestTendDoesNotCountAnAnimalItLostSightOf(t *testing.T) {
 	}
 }
 
-func TestTendDoesNotFeedASaddledAnimal(t *testing.T) {
+// Left out of the choice, not walked up to and then dropped.
+func TestTendDoesNotGoToASaddledAnimalToFeedIt(t *testing.T) {
 	saddled := cow(1, 6.5, 6.5)
 	saddled.Saddled = true
 	r, h := tendRig(t, saddled, cow(2, 8.5, 8.5), cow(3, 10.5, 10.5))
 	r.give(0, idWheat, 8)
-	_, st, err := runTend(t, r, h, Herd{Pairs: 1})
+	log := &capture{}
+	sk := startTend(t, r, h, Herd{Pairs: 1}, WithLogger(log))
+	st, err := r.run(sk, herdTicks)
+	if st != Done || err != nil || h.fed[1] != 0 || len(h.fed) != 2 {
+		t.Fatalf("status %v, err %v, fed %v", st, err, h.fed)
+	}
+	for _, l := range log.lines {
+		if l.event == "tend_skip" {
+			t.Fatalf("went after it and gave up: %v", l.fields)
+		}
+	}
+}
+
+// A player may saddle the animal the unit is already walking to.
+func TestTendDoesNotFeedAnAnimalSaddledMidChase(t *testing.T) {
+	r, h := tendRig(t, cow(1, 6.5, 6.5), cow(2, 8.5, 8.5), cow(3, 10.5, 10.5))
+	r.give(0, idWheat, 8)
+	sk := startTend(t, r, h, Herd{Pairs: 1})
+	steps(t, r, sk, 3, func() bool { return sk.target == 1 })
+	h.get(1).Saddled = true
+	st, err := r.run(sk, herdTicks)
 	if st != Done || err != nil || h.fed[1] != 0 || len(h.fed) != 2 {
 		t.Fatalf("status %v, err %v, fed %v", st, err, h.fed)
 	}
