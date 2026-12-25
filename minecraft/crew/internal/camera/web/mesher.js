@@ -366,7 +366,7 @@ function chest(state, blk) {
     .map(q => flush(q, 2, 15) ? { ...q, face: blk.south } : q);
   return yawed([
     ...sides, ...part(blk.up, box, null, rim), ...part(blk.down, box, null, null, rim),
-    ...part(blk.south, [7, 7, 15, 9, 11, 16], [7, 5, 9, 9], [7, 5, 9, 6], [7, 8, 9, 9]),
+    ...part(blk.south, [7, 9, 15, 9, 13, 16], [7, 3, 9, 7], [7, 3, 9, 4], [7, 6, 9, 7]),
   ], CARDINAL[state] || 0);
 }
 // Two logs each way, the upper pair crossing the lower, around an ash bed. The
@@ -414,15 +414,17 @@ function dripstone(state, blk) {
   return crossed(blk.stages?.[stage] || blk.north, 16, 0);
 }
 function conduit(state, blk) {
-  // The pack's picture is a 24x12 box unwrap, squeezed into a square tile.
-  return part(blk.side, [5, 5, 5, 11, 11, 11], [0, 8, 4, 16], [4, 0, 8, 8], [8, 0, 12, 8]);
+  // The atlas keeps the left square of the pack's 24x12 box unwrap, which holds
+  // one whole face.
+  const uv = [0, 8, 8, 16];
+  return part(blk.side, [5, 5, 5, 11, 11, 11], uv, uv, uv);
 }
 // The pack files the stem under north, the leaf from above under east and its
-// edges under down.
+// edges under up.
 function dripleaf(state, blk) {
   if (state !== '1') return crossed(blk.north, 16, 0);
   const leaf = [0, 11, 0, 16, 15, 16], all = [0, 0, 16, 16];
-  return [...crossed(blk.north, 11, 0), ...part(blk.down, leaf, [0, 0, 16, 4]), ...part(blk.east, leaf, null, all, all)];
+  return [...crossed(blk.north, 11, 0), ...part(blk.up, leaf, [0, 0, 16, 4]), ...part(blk.east, leaf, null, all, all)];
 }
 // A leafy crown on a stem. The pack files the stem under east.
 function azalea(state, blk) {
@@ -527,6 +529,8 @@ const EMIT = {
   candle: 3, copper_torch: 14,
 };
 const CANDLE = /_candle$/;
+// Candles and campfires say in their state whether they burn.
+const unlit = (base, state) => /(^|_)(candle|campfire)$/.test(base) && String(state).endsWith(',0');
 const ICE = /^(ice|frosted_ice)$/;
 const LAVA = /^(flowing_)?lava$/;
 function boxVolume(boxes) {
@@ -622,7 +626,7 @@ function info(id) {
       : leaves || water || ICE.test(base) || LAVA.test(base) ? 1
       // Scaffolding fills its cell but light passes through it.
       : (shape === 'slab' || shape === 'stairs' || shape === 'boxes') && base !== 'scaffolding' && boxVolume(boxes || BOXES[shape]) >= .5 ? 15 : 0,
-    emit: EMIT[base] ?? (CANDLE.test(base) ? 3 : base.endsWith('copper_lantern') ? 15 : 0),
+    emit: unlit(base, boxText) ? 0 : EMIT[base] ?? (CANDLE.test(base) ? 3 : base.endsWith('copper_lantern') ? 15 : 0),
   };
   infoCache.set(id, r);
   return r;
