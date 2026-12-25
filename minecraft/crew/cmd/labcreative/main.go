@@ -241,6 +241,11 @@ func (w *watcher) tick(ctx context.Context) error {
 		}
 		w.sent++
 		out, err := w.c.Exec(fmt.Sprintf("gamemode creative %q", u))
+		// Unanswered, the unit stays pending and is asked about again.
+		if errors.Is(err, arena.ErrNoReply) {
+			fmt.Fprintf(w.out, "labcreative: no answer for %s yet\n", u)
+			continue
+		}
 		if err != nil {
 			return err
 		}
@@ -259,6 +264,10 @@ func (w *watcher) online() (names []string, ok bool, err error) {
 	var all string
 	for range listAttempts {
 		out, err := w.c.Exec("list")
+		// A console that is behind is not a reason to stop watching.
+		if errors.Is(err, arena.ErrNoReply) {
+			continue
+		}
 		if err != nil {
 			return nil, false, err
 		}

@@ -2,98 +2,244 @@ package arena
 
 import (
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 )
 
-func TestShellConsoleReturnsOnlyNewLogLines(t *testing.T) {
-	clock := newFakeClock()
-	logs := "server booted\n"
-	sent := []string{}
-	c := &shellConsole{
+const (
+	foreignCreeper = "[2026-01-01 12:00:00:000 INFO] Found Creeper"
+	foreignMiss    = "[2026-01-01 12:00:00:000 ERROR] No targets matched selector"
+	realMiss       = "[2026-01-01 12:00:01:000 ERROR] No targets matched selector"
+	realFound      = "[2026-01-01 12:00:01:000 INFO] Found Zombie, Zombie"
+)
+
+// fakeServer is a server console as the shell sees it: each line written to it
+// is run in order, and its reply reaches the log after lag reads.
+type fakeServer struct {
+	clock   *fakeClock
+	log     []string
+	queued  []string
+	replies map[string]string
+	sent    []string // every line written, markers included
+
+	lag, waiting int
+	// ahead is logged at once, before anything written is run.
+	ahead []string
+	// inside is logged just before the reply, as another writer's line that
+	// got between two of ours would be.
+	inside []string
+	dead   bool // runs nothing that is written
+}
+
+func newFakeServer(replies map[string]string) *fakeServer {
+	return &fakeServer{clock: newFakeClock(), log: []string{"server booted"}, replies: replies}
+}
+
+func (s *fakeServer) console() *shellConsole {
+	return &shellConsole{
 		sendArgs: []string{"send-command"},
 		logsArgs: []string{"logs"},
-		run: func(name string, args []string) ([]byte, error) {
-			if name == "send-command" {
-				sent = append(sent, args[0])
-				if args[0] == "testfor @e[tag=arena_wave]" {
-					logs += "Found Zombie\n"
-				} else {
-					logs += "Found Skeleton\n"
+		run:      s.run,
+		now:      s.clock.Now,
+		sleep:    s.clock.Sleep,
+	}
+}
+
+func (s *fakeServer) run(name string, args []string) ([]byte, error) {
+	if name == "logs" {
+		if s.waiting--; s.waiting < 0 {
+			s.log, s.queued = append(s.log, s.queued...), nil
+		}
+		return []byte(strings.Join(s.log, "\n") + "\n"), nil
+	}
+	s.log = append(s.log, s.ahead...)
+	if s.dead {
+		return nil, nil
+	}
+	for _, cmd := range strings.Split(args[0], "\n") {
+		s.sent = append(s.sent, cmd)
+		if area, ok := strings.CutPrefix(cmd, "tickingarea remove "); ok {
+			s.queued = append(s.queued, "[2026-01-01 12:00:01:000 ERROR] No ticking areas named "+area+" exist in the current dimension.")
+			continue
+		}
+		s.queued = append(s.queued, s.inside...)
+		if reply := s.replies[cmd]; reply != "" {
+			s.queued = append(s.queued, strings.Split(reply, "\n")...)
+		}
+	}
+	s.waiting = s.lag
+	return nil, nil
+}
+
+func mustExec(t *testing.T, c Console, cmd string) string {
+	t.Helper()
+	out, err := c.Exec(cmd)
+	if err != nil {
+		t.Fatalf("Exec(%q): %v", cmd, err)
+	}
+	return out
+}
+
+func TestShellConsoleReturnsOnlyItsOwnReply(t *testing.T) {
+	s := newFakeServer(map[string]string{"testfor a": "Found Zombie", "testfor b": "Found Skeleton"})
+	c := s.console()
+	if got := mustExec(t, c, "testfor a"); got != "Found Zombie" {
+		t.Errorf("first output = %q", got)
+	}
+	if got := mustExec(t, c, "testfor b"); got != "Found Skeleton" {
+		t.Errorf("second output = %q", got)
+	}
+}
+
+func TestShellConsoleKeepsAMultiLineReplyWhole(t *testing.T) {
+	reply := "There are 2/30 players online:\nRusty, Slate"
+	s := newFakeServer(map[string]string{"list": reply})
+	if got := mustExec(t, s.console(), "list"); got != reply {
+		t.Errorf("output = %q, want %q", got, reply)
+	}
+}
+
+func TestShellConsoleReturnsNothingForASilentCommand(t *testing.T) {
+	s := newFakeServer(nil)
+	s.ahead = []string{foreignCreeper}
+	if got := mustExec(t, s.console(), "scoreboard players add x y 1"); got != "" {
+		t.Errorf("output = %q, want none", got)
+	}
+}
+
+func TestShellConsoleIgnoresALineLoggedBeforeTheSend(t *testing.T) {
+	s := newFakeServer(map[string]string{"testfor x": realMiss})
+	c := s.console()
+	mustExec(t, c, "testfor x")
+	s.log = append(s.log, foreignCreeper)
+	s.lag = 3
+	if got := mustExec(t, c, "testfor x"); got != realMiss {
+		t.Errorf("output = %q, want only the reply", got)
+	}
+}
+
+func TestShellConsoleIgnoresOthersLinesAheadOfTheReply(t *testing.T) {
+	for name, foreign := range map[string]string{"a foreign find": foreignCreeper, "a foreign miss": foreignMiss} {
+		for answer, tc := range map[string]struct {
+			reply string
+			want  int
+		}{"zero": {realMiss, 0}, "two": {realFound, 2}} {
+			t.Run(name+", answer "+answer, func(t *testing.T) {
+				s := newFakeServer(map[string]string{"testfor x": tc.reply})
+				s.ahead, s.lag = []string{foreign}, 3
+				got := mustExec(t, s.console(), "testfor x")
+				if got != tc.reply {
+					t.Errorf("output = %q, want %q", got, tc.reply)
 				}
-				return nil, nil
-			}
-			return []byte(logs), nil
-		},
-		now:   clock.Now,
-		sleep: clock.Sleep,
+				if n, err := ParseCount(got); err != nil || n != tc.want {
+					t.Errorf("count = %d, %v, want %d", n, err, tc.want)
+				}
+			})
+		}
 	}
-	first, err := c.Exec("testfor @e[tag=arena_wave]")
-	if err != nil {
-		t.Fatalf("Exec: %v", err)
+}
+
+func TestShellConsoleDoesNotGuessWhenAnotherReplyGetsBetweenTheMarkers(t *testing.T) {
+	for name, tc := range map[string]struct{ foreign, real string }{
+		"a find beside zero": {foreignCreeper, realMiss},
+		"a miss beside two":  {foreignMiss, realFound},
+		"a find beside two":  {foreignCreeper, realFound},
+	} {
+		s := newFakeServer(map[string]string{"testfor x": tc.real})
+		s.inside = []string{tc.foreign}
+		if n, err := ParseCount(mustExec(t, s.console(), "testfor x")); err == nil {
+			t.Errorf("%s: count = %d, want an error", name, n)
+		}
 	}
-	if first != "Found Zombie" {
-		t.Errorf("first output = %q, want only the new line", first)
+}
+
+func TestShellConsoleWaitsForALateReply(t *testing.T) {
+	s := newFakeServer(map[string]string{"testfor x": realFound})
+	s.lag, s.ahead = 40, []string{foreignMiss}
+	if got := mustExec(t, s.console(), "testfor x"); got != realFound {
+		t.Errorf("output = %q, want the reply", got)
 	}
-	second, err := c.Exec("testfor @e[tag=arena_boss]")
-	if err != nil {
-		t.Fatalf("Exec: %v", err)
+}
+
+func TestShellConsoleSaysWhenNoReplyComes(t *testing.T) {
+	s := newFakeServer(nil)
+	s.dead, s.ahead = true, []string{foreignMiss}
+	start := s.clock.Now()
+	got, err := s.console().Exec("testfor x")
+	if !errors.Is(err, ErrNoReply) || got != "" {
+		t.Errorf("Exec = %q, %v, want ErrNoReply and no output", got, err)
 	}
-	if second != "Found Skeleton" {
-		t.Errorf("second output = %q, want only the new line", second)
+	if took := s.clock.Now().Sub(start); took < replyWait || took > replyWait+time.Second {
+		t.Errorf("gave up after %v, want about %v", took, replyWait)
 	}
-	if len(sent) != 2 || sent[0] != "testfor @e[tag=arena_wave]" || sent[1] != "testfor @e[tag=arena_boss]" {
-		t.Errorf("sent = %q", sent)
+}
+
+func TestShellConsoleSurvivesARestart(t *testing.T) {
+	s := newFakeServer(map[string]string{"testfor x": realFound})
+	for i := range 20 {
+		s.log = append(s.log, fmt.Sprintf("old line %d", i))
+	}
+	c := s.console()
+	mustExec(t, c, "testfor x")
+	s.log = []string{"server booted"}
+	if got := mustExec(t, c, "testfor x"); got != realFound {
+		t.Errorf("output = %q after the log got shorter", got)
+	}
+
+	// Restarted between the send and the reply: the marker goes with the log.
+	lost := s.console()
+	lost.run = func(name string, args []string) ([]byte, error) {
+		out, err := s.run(name, args)
+		if name != "logs" {
+			s.queued = s.queued[1:]
+			s.log = []string{"server booted"}
+		}
+		return out, err
+	}
+	if got, err := lost.Exec("testfor x"); !errors.Is(err, ErrNoReply) {
+		t.Errorf("Exec = %q, %v, want ErrNoReply", got, err)
+	}
+}
+
+// The marker must change nothing, and must not read as the arena being used.
+func TestShellConsoleMarkersAreHarmless(t *testing.T) {
+	s := newFakeServer(map[string]string{"testfor x": realMiss})
+	c := s.console()
+	mustExec(t, c, "testfor x")
+	mustExec(t, c, "testfor x")
+	if len(s.sent) != 6 {
+		t.Fatalf("sent %q, want each command between two markers", s.sent)
+	}
+	var markers []string
+	for i, cmd := range s.sent {
+		if i%3 == 1 {
+			continue
+		}
+		name, ok := strings.CutPrefix(cmd, "tickingarea remove crew-reply-")
+		if !ok || slices.Contains(markers, name) {
+			t.Errorf("marker %q, want a removal of an area with its own unused name", cmd)
+		}
+		markers = append(markers, name)
+	}
+	for _, line := range s.log {
+		if strings.Contains(line, "Added ticking area") || strings.Contains(line, "Removed ticking area") {
+			t.Errorf("a marker logged %q", line)
+		}
 	}
 }
 
 func TestShellConsoleRespectsTheCommandRate(t *testing.T) {
-	clock := newFakeClock()
-	c := &shellConsole{
-		sendArgs: []string{"send-command"},
-		logsArgs: []string{"logs"},
-		run:      func(string, []string) ([]byte, error) { return nil, nil },
-		now:      clock.Now,
-		sleep:    clock.Sleep,
-	}
-	start := clock.Now()
-	if _, err := c.Exec("one"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := c.Exec("two"); err != nil {
-		t.Fatal(err)
-	}
-	if elapsed := clock.Now().Sub(start); elapsed < time.Second/commandRate {
-		t.Errorf("two commands took %v, want at least %v", elapsed, time.Second/commandRate)
-	}
-}
-
-func TestShellConsoleResetsOnAShortLog(t *testing.T) {
-	clock := newFakeClock()
-	logs := "a\nb\nc\n"
-	c := &shellConsole{
-		sendArgs: []string{"send-command"},
-		logsArgs: []string{"logs"},
-		run: func(name string, _ []string) ([]byte, error) {
-			if name == "logs" {
-				return []byte(logs), nil
-			}
-			return nil, nil
-		},
-		now:   clock.Now,
-		sleep: clock.Sleep,
-	}
-	if _, err := c.Exec("one"); err != nil {
-		t.Fatal(err)
-	}
-	logs = "fresh\n"
-	out, err := c.Exec("two")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if out != "fresh" {
-		t.Errorf("output = %q after the log shrank", out)
+	s := newFakeServer(nil)
+	c := s.console()
+	c.run = func(name string, args []string) ([]byte, error) { return s.run(name, args) }
+	mustExec(t, c, "one")
+	sentAt := c.last
+	mustExec(t, c, "two")
+	if gap := c.last.Sub(sentAt); gap < time.Second/commandRate {
+		t.Errorf("two sends %v apart, want at least %v", gap, time.Second/commandRate)
 	}
 }
 
@@ -110,80 +256,5 @@ func TestShellConsoleReportsFailures(t *testing.T) {
 	}
 	if _, err := c.Exec("testfor @e[tag=arena_wave]"); err == nil || !strings.Contains(err.Error(), "no container") {
 		t.Errorf("Exec error = %v", err)
-	}
-}
-
-func TestShellConsoleWaitsPastFillNoiseForTheReply(t *testing.T) {
-	clock := newFakeClock()
-	logs := "server booted\n"
-	polls := 0
-	c := &shellConsole{
-		sendArgs: []string{"send-command"},
-		logsArgs: []string{"logs"},
-		run: func(name string, args []string) ([]byte, error) {
-			if name == "send-command" {
-				logs += "[t] 3 blocks filled\n[t] 1 blocks filled\n"
-				return nil, nil
-			}
-			polls++
-			if polls == 3 {
-				logs += "[t] Found Rusty\n"
-			}
-			return []byte(logs), nil
-		},
-		now:   clock.Now,
-		sleep: clock.Sleep,
-	}
-	out, err := c.Exec("testfor Rusty")
-	if err != nil {
-		t.Fatalf("Exec: %v", err)
-	}
-	if n, err := ParseCount(out); err != nil || n != 1 {
-		t.Errorf("count = %d, %v from %q, want 1", n, err, out)
-	}
-}
-
-func TestShellConsoleReturnsFillNoiseWhenNothingElseComes(t *testing.T) {
-	clock := newFakeClock()
-	logs := ""
-	c := &shellConsole{
-		sendArgs: []string{"send-command"},
-		logsArgs: []string{"logs"},
-		run: func(name string, args []string) ([]byte, error) {
-			if name == "send-command" {
-				logs += "[t] 3 blocks filled\n"
-			}
-			return []byte(logs), nil
-		},
-		now:   clock.Now,
-		sleep: clock.Sleep,
-	}
-	out, err := c.Exec("fill 0 0 0 1 1 1 air")
-	if err != nil || !strings.Contains(out, "3 blocks filled") {
-		t.Errorf("output = %q, %v, want the fill reply", out, err)
-	}
-}
-
-func TestShellConsoleDoesNotDelayAFillsOwnReply(t *testing.T) {
-	clock := newFakeClock()
-	logs := ""
-	c := &shellConsole{
-		sendArgs: []string{"send-command"},
-		logsArgs: []string{"logs"},
-		run: func(name string, args []string) ([]byte, error) {
-			if name == "send-command" {
-				logs += "[t] 3 blocks filled\n"
-			}
-			return []byte(logs), nil
-		},
-		now:   clock.Now,
-		sleep: clock.Sleep,
-	}
-	start := clock.Now()
-	if _, err := c.Exec("fill 0 0 0 1 1 1 air"); err != nil {
-		t.Fatalf("Exec: %v", err)
-	}
-	if took := clock.Now().Sub(start); took > time.Second {
-		t.Errorf("a fill waited %v for its own reply", took)
 	}
 }

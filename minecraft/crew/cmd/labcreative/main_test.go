@@ -142,6 +142,24 @@ func TestAUnitThatLeftBeforeTheCommandIsRetried(t *testing.T) {
 	}
 }
 
+func TestAConsoleThatIsBehindDoesNotStopTheWatcher(t *testing.T) {
+	c := &arena.FakeConsole{}
+	scripted(c, listOf("Agate"))
+	base := c.Respond
+	seen := map[string]bool{}
+	c.Respond = func(cmd string) (string, error) {
+		if !seen[cmd] {
+			seen[cmd] = true
+			return "", arena.ErrNoReply
+		}
+		return base(cmd)
+	}
+	code, _, errs := runArgs(t, c, "--lab", "lab", "--units", "Agate", "--poll", "1s", "--max-duration", "3s")
+	if code != 0 || len(gamemodes(c)) != 2 {
+		t.Fatalf("exit %d, gamemodes %q: %s", code, gamemodes(c), errs)
+	}
+}
+
 func TestMaxCommandsStopsTheWatcher(t *testing.T) {
 	c := &arena.FakeConsole{}
 	// The unit flaps online and offline, so it would be set on every cycle.
