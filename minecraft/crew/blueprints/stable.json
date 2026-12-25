@@ -14,16 +14,17 @@
       "name": "oak_log"
     },
     {
-      "name": "oak_fence"
+      "name": "fence_gate",
+      "states": {
+        "minecraft:cardinal_direction": "north",
+        "open_bit": false
+      }
     },
     {
       "name": "oak_planks"
     },
     {
       "name": "hay_block"
-    },
-    {
-      "name": "cauldron"
     },
     {
       "name": "lantern"
@@ -36,15 +37,15 @@
     }
   ],
   "layers": [
-    "12010213002003300200334525431333331",
-    "10010013006003700000730000031333331",
+    "12212213003003300300334030431333331",
+    "10010013005003600000630000031333331",
     "10010013000003300000330000031333331",
-    "88888888888888888888888888888888888"
+    "77777777777777777777777777777777777"
   ],
   "materials": [
     {
-      "item": "cauldron",
-      "count": 2
+      "item": "fence_gate",
+      "count": 4
     },
     {
       "item": "glass",
@@ -59,16 +60,12 @@
       "count": 1
     },
     {
-      "item": "oak_fence",
-      "count": 5
-    },
-    {
       "item": "oak_log",
       "count": 15
     },
     {
       "item": "oak_planks",
-      "count": 31
+      "count": 34
     },
     {
       "item": "spruce_planks",
