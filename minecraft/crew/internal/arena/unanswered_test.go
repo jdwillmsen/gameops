@@ -16,7 +16,7 @@ func lateConsole(waits int, reply string) *FakeConsole {
 				return reply, nil
 			}
 			left--
-			return "", &unanswered{cmd: cmd, again: again}
+			return "", &Unanswered{Cmd: cmd, Again: again}
 		}
 		return again()
 	}}

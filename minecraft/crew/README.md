@@ -1598,8 +1598,8 @@ to any other command is not.
 A command whose closing marker is not logged within 10 s has no reply, which is
 not the same as an empty one or a count of zero. The director asks a count
 again and lets other commands pass; the player list and `save query` are asked
-again; duel setup and tag commands are waited for without being sent twice. A
-check that still has no answer refuses.
+again, the latter for about 90 s at most; `save resume`, duel setup and tag
+commands are waited for without being sent twice. A check that still has no answer refuses.
 
 ### Creative for menders and builders
 
