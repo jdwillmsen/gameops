@@ -1,6 +1,9 @@
 package act
 
-import "github.com/sandertv/gophertunnel/minecraft/protocol"
+import (
+	"github.com/go-gl/mathgl/mgl32"
+	"github.com/sandertv/gophertunnel/minecraft/protocol"
+)
 
 // LeapSlack is how far below the takeoff a landing may be and still have made
 // the jump, in blocks.
@@ -28,10 +31,14 @@ type Leap struct {
 
 // landed judges a jump the moment the unit is down, whatever is steering it by
 // then.
-func (l *Leap) landed(y float32, tick uint64) {
+func (l *Leap) landed(feet mgl32.Vec3, tick uint64) {
 	l.Under = false
-	if y >= l.FromY-LeapSlack {
-		delete(l.Missed, l.To)
+	if feet.Y() >= l.FromY-LeapSlack {
+		// A jump stopped in the air can drop back onto its takeoff ledge,
+		// which neither makes it nor costs a fall.
+		if over(feet, l.To) {
+			delete(l.Missed, l.To)
+		}
 		return
 	}
 	if l.Missed == nil {
@@ -40,6 +47,14 @@ func (l *Leap) landed(y float32, tick uint64) {
 	l.Missed[l.To]++
 	l.Fell, l.FellAt = true, tick
 }
+
+// over reports whether a body standing at feet overlaps a cell's column.
+func over(feet mgl32.Vec3, c protocol.BlockPos) bool {
+	const reach = 0.5 + halfWidth
+	return abs(feet.X()-float32(c.X())-0.5) < reach && abs(feet.Z()-float32(c.Z())-0.5) < reach
+}
+
+func abs(x float32) float32 { return max(x, -x) }
 
 // drop forgets the jump under way: a unit moved by the server, or dead, is no
 // longer on it.
