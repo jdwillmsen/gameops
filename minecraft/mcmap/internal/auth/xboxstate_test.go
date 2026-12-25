@@ -89,12 +89,19 @@ func TestXboxState_Refusals(t *testing.T) {
 	if _, err := callback(f, "", c); err != ErrXboxMismatch {
 		t.Errorf("an empty state = %v", err)
 	}
+	payload, sig, _ := strings.Cut(c.Value, ".")
+	// The signature's first character, because the last carries padding bits
+	// that decode to the same signature, and a fixed replacement can match what
+	// is there.
+	flipped := "A" + sig[1:]
+	if flipped == sig {
+		flipped = "B" + sig[1:]
+	}
 	forged := *c
-	forged.Value = c.Value[:len(c.Value)-2] + "AA"
+	forged.Value = payload + "." + flipped
 	if _, err := callback(f, state, &forged); err != ErrXboxNoState {
 		t.Errorf("a cookie with a bad signature = %v", err)
 	}
-	payload, _, _ := strings.Cut(c.Value, ".")
 	unsigned := *c
 	unsigned.Value = payload
 	if _, err := callback(f, state, &unsigned); err != ErrXboxNoState {
