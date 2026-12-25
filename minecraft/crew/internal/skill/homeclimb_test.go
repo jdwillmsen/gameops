@@ -176,8 +176,8 @@ func TestGoHomeBuildsNothingToGetPastWhatSomebodyBuilt(t *testing.T) {
 func TestInterruptedClimbsDoNotSpendTheTrip(t *testing.T) {
 	w, r, j := pit(t, 4, 4)
 	g := NewGoHome(w, r.self, pitHome, 2, WithScaffold(j)).(*GoHome)
-	for fights := 0; fights < homeMaxClimbs+1; fights++ {
-		for i := 0; g.cl == nil; i++ {
+	for fights := 0; fights < pitClimbs+1; fights++ {
+		for i := 0; g.exit.cl == nil; i++ {
 			if st, err := g.Step(context.Background(), r); st != Running || i > 4000 {
 				t.Fatalf("after %d fights: status %v, err %v", fights, st, err)
 			}
@@ -251,7 +251,7 @@ func TestPillarsLeftBehindHaveTheirOwnCap(t *testing.T) {
 func TestAClimbInterruptedAfterABlockIsStillSpent(t *testing.T) {
 	w, r, j := pit(t, 4, 4)
 	g := NewGoHome(w, r.self, pitHome, 2, WithScaffold(j)).(*GoHome)
-	for i := 0; g.cl == nil || g.cl.built == 0; i++ {
+	for i := 0; g.exit.cl == nil || g.exit.cl.built == 0; i++ {
 		if st, err := g.Step(context.Background(), r); st != Running || i > 4000 {
 			t.Fatalf("status %v, err %v", st, err)
 		}
@@ -259,8 +259,8 @@ func TestAClimbInterruptedAfterABlockIsStillSpent(t *testing.T) {
 
 	g.Resume()
 
-	if g.climbs != 1 {
-		t.Errorf("%d climbs counted, want the one that built", g.climbs)
+	if g.exit.climbs != 1 {
+		t.Errorf("%d climbs counted, want the one that built", g.exit.climbs)
 	}
 }
 
@@ -322,5 +322,20 @@ func TestGivingUpOnHopsThatGainNothingClimbsOnlyOutOfAPit(t *testing.T) {
 				t.Errorf("status %v, err %v after %d jumps and %d blocks", st, err, r.jumps, r.placed)
 			}
 		})
+	}
+}
+
+func TestATripWithItsClimbsSpentStillSearchesTheLongWay(t *testing.T) {
+	w, r, j := pit(t, 3, 4)
+	g := NewGoHome(w, r.self, pitHome, 2, WithScaffold(j)).(*GoHome)
+	g.exit.climbs = pitClimbs
+
+	st, err := r.run(g, 8000)
+
+	if st != Failed || !errors.Is(err, errHomeStuck) || !strings.Contains(err.Error(), "no way round") {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if n := w.count("cobblestone"); n != 0 {
+		t.Errorf("%d blocks placed", n)
 	}
 }

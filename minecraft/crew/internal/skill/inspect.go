@@ -36,6 +36,7 @@ type Inspect struct {
 	walk Skill
 	// reach counts the waits for the ground round the chest to load.
 	reach chestApproach
+	exit  pitExit
 
 	phase   inspectPhase
 	opened  bool
@@ -46,8 +47,12 @@ type Inspect struct {
 
 // NewInspect walks within reach of the chest, opens it, records its contents
 // and closes it.
-func NewInspect(world ChestWorld, self func() belief.Snapshot, chest protocol.BlockPos) Skill {
-	return &Inspect{world: world, self: self, chest: chest}
+func NewInspect(world ChestWorld, self func() belief.Snapshot, chest protocol.BlockPos, opts ...Option) Skill {
+	var o options
+	for _, f := range opts {
+		f(&o)
+	}
+	return &Inspect{world: world, self: self, chest: chest, exit: pitExit{journal: o.scaffold, log: o.log}}
 }
 
 func (i *Inspect) Name() string { return "inspect" }
@@ -61,6 +66,7 @@ func (i *Inspect) Seen() (ChestSeen, bool) { return i.seen, i.hasSeen }
 func (i *Inspect) Resume() {
 	i.phase, i.opened, i.waited = iWalk, false, 0
 	i.walk, i.reach = nil, chestApproach{}
+	i.exit.interrupt()
 }
 
 // Stop shuts the chest when the skill is abandoned.
@@ -93,6 +99,16 @@ func (i *Inspect) Step(ctx context.Context, a Actuator) (Status, error) {
 	if err := overworld(snap); err != nil {
 		return i.fail(a, err)
 	}
+	if i.exit.cl != nil {
+		done, err := i.exit.step(a)
+		switch {
+		case err != nil:
+			return i.fail(a, err)
+		case done:
+			return i.idle(a)
+		}
+		return Running, nil
+	}
 	if i.phase == iWalk {
 		if i.walk == nil {
 			// A wrong block fails here, without a trip to it. An unknown one
@@ -122,7 +138,12 @@ func (i *Inspect) Step(ctx context.Context, a Actuator) (Status, error) {
 		case Running:
 			return Running, nil
 		case Failed:
-			return i.fail(a, fmt.Errorf("getting to the chest: %w", err))
+			err = fmt.Errorf("getting to the chest: %w", err)
+			if err = i.exit.outOfPit(i.world, i.self, i.chest, a.Pose(), err); err != nil {
+				return i.fail(a, err)
+			}
+			i.walk = nil
+			return i.idle(a)
 		}
 		i.phase = iOpen
 	}

@@ -888,7 +888,7 @@ func Expand(t Template, world skill.ChestWorld, self func() belief.Snapshot, opt
 		return out, nil
 	}
 	if t.Template == inspectTemplate {
-		return []skill.Skill{skill.NewInspect(world, self, protocol.BlockPos{t.Chest.X, t.Chest.Y, t.Chest.Z})}, nil
+		return []skill.Skill{skill.NewInspect(world, self, protocol.BlockPos{t.Chest.X, t.Chest.Y, t.Chest.Z}, opts...)}, nil
 	}
 	if t.Template == observeTemplate && t.Box != nil {
 		return []skill.Skill{skill.NewObserve(world, self,
