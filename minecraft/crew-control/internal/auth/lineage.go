@@ -48,6 +48,10 @@ func (p *Passkeys) readLineage() (lineage, error) {
 	if err == nil {
 		err = json.Unmarshal(raw, &l)
 	}
+	// A file holding null unmarshals into no map at all.
+	if err == nil && l == nil {
+		err = errors.New("holds no record")
+	}
 	if err != nil {
 		return lineage{}, errors.Join(errLineageUnknown, err)
 	}
@@ -169,16 +173,17 @@ func (p *Passkeys) CanRemove(q removal) error {
 }
 
 // Remove takes the whole set out in one write, so a crash or a failed write
-// leaves all of it or none of it.
-func (p *Passkeys) Remove(q removal) ([]string, error) {
+// leaves all of it or none of it. bare names the operators it left with no
+// passkey.
+func (p *Passkeys) Remove(q removal) (set, bare []string, err error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	l, set, err := p.plan(q)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if q.live != nil && !q.live() {
-		return nil, ErrActorGone
+		return nil, nil, ErrActorGone
 	}
 	// The history goes first: once an entry is gone, this is the only place
 	// that says who it invited.
@@ -186,7 +191,7 @@ func (p *Passkeys) Remove(q removal) ([]string, error) {
 		l.note(name, k.Operator, k.InvitedBy)
 	}
 	if err := p.writeLineage(l); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	before := p.byKey
 	p.byKey = map[string]*Passkey{}
@@ -197,13 +202,19 @@ func (p *Passkeys) Remove(q removal) ([]string, error) {
 	}
 	if err := p.save(); err != nil {
 		p.byKey = before
-		return nil, err
+		return nil, nil, err
 	}
 	p.handles = map[string][]byte{}
 	for _, k := range p.byKey {
 		p.handles[k.Operator] = k.UserHandle
 	}
-	return set, nil
+	for _, name := range set {
+		op := before[name].Operator
+		if _, held := p.handles[op]; !held && !slices.Contains(bare, op) {
+			bare = append(bare, op)
+		}
+	}
+	return set, bare, nil
 }
 
 // listedKey is one passkey as the operator page needs it.

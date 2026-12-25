@@ -393,7 +393,7 @@ func TestTwoRemovalsAtOnce(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, errs[i] = e.a.keys.Remove(q)
+			_, _, errs[i] = e.a.keys.Remove(q)
 		}()
 	}
 	wg.Wait()
@@ -450,7 +450,7 @@ func TestAFailedWriteRemovesNothing(t *testing.T) {
 			// The passkey check cannot record its use either.
 			rec := owner.remove(t, thief.name, thief.name, second.name, third.name)
 			refusedWith(t, http.StatusInternalServerError, "internal", rec.Code, rec.Body.String())
-			_, err := e.a.keys.Remove(removal{
+			_, _, err := e.a.keys.Remove(removal{
 				target: thief.name, actor: owner.name, expect: []string{thief.name, second.name, third.name},
 				listed: e.a.listed,
 			})
@@ -462,11 +462,46 @@ func TestAFailedWriteRemovesNothing(t *testing.T) {
 	}
 }
 
+// The history can fail while the passkeys file would still take a write.
+func TestAFailedHistoryWriteRemovesNothing(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes to a read-only directory")
+	}
+	e := newEnv(t)
+	owner, thief, second, third := theft(t, e)
+	sealed := t.TempDir()
+	raw, err := os.ReadFile(e.a.keys.lineagePath)
+	if err == nil {
+		err = os.WriteFile(filepath.Join(sealed, "passkey-lineage.json"), raw, 0o600)
+	}
+	if err == nil {
+		err = os.Chmod(sealed, 0o500)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(sealed, 0o700) })
+	e.a.keys.lineagePath = filepath.Join(sealed, "passkey-lineage.json")
+
+	rec := owner.remove(t, thief.name, thief.name, second.name, third.name)
+	refusedWith(t, http.StatusInternalServerError, "internal", rec.Code, rec.Body.String())
+	if len(held(t, e)) != 4 {
+		t.Fatalf("held %v", held(t, e))
+	}
+}
+
 func TestADamagedHistoryStopsRemovalAndNothingElse(t *testing.T) {
+	for _, damage := range []string{"{", "null"} {
+		t.Run(damage, func(t *testing.T) { damagedHistory(t, damage) })
+	}
+}
+
+func damagedHistory(t *testing.T, damage string) {
+	t.Helper()
 	e := newEnv(t)
 	owner, thief, _, _ := theft(t, e)
 	path := filepath.Join(e.data, "passkey-lineage.json")
-	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(damage), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	e.build(opJSON)
@@ -477,7 +512,7 @@ func TestADamagedHistoryStopsRemovalAndNothingElse(t *testing.T) {
 	refusedWith(t, http.StatusConflict, codeHistoryBroken, rec.Code, rec.Body.String())
 	mustOK(t, thief.c.login(thief.k, owner.c.handle()), "sign-in still works")
 	owner.invitesAnother(t, "owner")
-	if raw, err := os.ReadFile(path); err != nil || string(raw) != "{" {
+	if raw, err := os.ReadFile(path); err != nil || string(raw) != damage {
 		t.Fatalf("the damaged file was written over: %v %s", err, raw)
 	}
 }
@@ -580,12 +615,70 @@ func TestASignOutStopsARemovalStillArriving(t *testing.T) {
 func TestASignOutBeforeTheWriteStopsTheRemoval(t *testing.T) {
 	e := newEnv(t)
 	owner, thief, second, third := theft(t, e)
-	_, err := e.a.keys.Remove(removal{
+	_, _, err := e.a.keys.Remove(removal{
 		target: thief.name, actor: owner.name, expect: []string{thief.name, second.name, third.name},
 		listed: e.a.listed, live: func() bool { return false },
 	})
 	if !errors.Is(err, ErrActorGone) || len(held(t, e)) != 4 {
 		t.Fatalf("%v, held %v", err, held(t, e))
+	}
+}
+
+func TestRemovalKeepsInvitesForPeopleItDidNotTouch(t *testing.T) {
+	e := newEnv(t)
+	owner := seeded(t, e, "owner", "owner-code-0001")
+	phone := owner.invitesAnother(t, "owner")
+	waiting := makeInvite(t, owner.c, "josh")
+	mustOK(t, owner.remove(t, phone.name, phone.name), "remove")
+	mustOK(t, e.client().enrol(newSoftKey(t), "josh", waiting), "josh's invite")
+}
+
+// A passkey used without the person being verified is only a device in hand.
+func TestRemovalRequiresUserVerification(t *testing.T) {
+	e := newEnv(t)
+	owner, thief, second, third := theft(t, e)
+	asked := owner.c.askToRemove(thief.name, thief.name, second.name, third.name)
+	mustOK(t, asked, "options")
+	var options struct {
+		PublicKey struct {
+			UserVerification string `json:"userVerification"`
+		} `json:"publicKey"`
+	}
+	if err := json.Unmarshal(asked.Body.Bytes(), &options); err != nil || options.PublicKey.UserVerification != "required" {
+		t.Fatalf("options: %v %s", err, asked.Body)
+	}
+	rec := owner.c.postFrom(origin, "/auth/passkeys/remove",
+		owner.k.get(answer{rpID: rpID, origin: origin, challenge: challengeOf(t, asked), unverified: true}, nil, 0))
+	refusedWith(t, http.StatusForbidden, "passkey_refused", rec.Code, rec.Body.String())
+	if len(held(t, e)) != 4 {
+		t.Fatal("something was removed")
+	}
+}
+
+func TestASignOutStopsRemovalOptionsStillArriving(t *testing.T) {
+	e := newEnv(t)
+	owner, thief, second, third := theft(t, e)
+	body, _ := json.Marshal(map[string]any{"passkey": thief.name, "expect": []string{thief.name, second.name, third.name}})
+	tab := &client{e: e, cookies: maps.Clone(owner.c.cookies)}
+	rec := owner.c.during(e.mux, "/auth/passkeys/remove/options", body, func() {
+		mustOK(t, tab.post("/auth/logout", map[string]string{}), "sign out")
+	})
+	refusedWith(t, http.StatusUnauthorized, "signed_out", rec.Code, rec.Body.String())
+}
+
+func TestXbox_ARemovalCannotFinishAfterTheSignInGoesStale(t *testing.T) {
+	x := newXboxEnv(t, accounts)
+	first := seeded(t, x.env, "owner", "owner-code-0001")
+	phone := first.invitesAnother(t, "owner")
+	owner := x.client()
+	x.signIn(owner, xboxtest.Account{XUID: ownerXUID, Gamertag: "O"})
+	x.clk.advance(issueFreshFor - time.Minute)
+	mustOK(t, owner.askToRemove(phone.name, phone.name), "options while fresh")
+	x.clk.advance(2 * time.Minute)
+	rec := owner.postFrom(origin, "/auth/passkeys/remove", []byte(`{}`))
+	refusedWith(t, http.StatusForbidden, codeReauthRequired, rec.Code, rec.Body.String())
+	if len(held(t, x.env)) != 2 {
+		t.Fatal("something was removed")
 	}
 }
 
