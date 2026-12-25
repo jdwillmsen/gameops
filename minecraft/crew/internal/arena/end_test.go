@@ -520,9 +520,59 @@ func TestDragonKillsTheLeftoverDragonWhenTheNextRunFailsEarly(t *testing.T) {
 	if f.Count("kill @e[type=ender_dragon]") != 1 {
 		t.Errorf("the dragon the earlier run left was kept:\n%s", strings.Join(f.Cmds, "\n"))
 	}
-	// The End never loaded, so the next run must still know of that dragon.
-	if _, err := os.Stat(state); err != nil {
-		t.Errorf("the homes were forgotten: %v", err)
+	// The End never loaded, so the next run must still know of that dragon,
+	// with nobody left to bring back.
+	data, err := os.ReadFile(state)
+	if err != nil || !strings.Contains(string(data), `"leftover_dragon":true`) || strings.Contains(string(data), "Rusty") {
+		t.Fatalf("state = %s, %v; want the leftover dragon alone", data, err)
+	}
+
+	again := newEndSim()
+	again.dragons = 1
+	g := &FakeConsole{Respond: again.Exec}
+	third := newDragonTest(g)
+	third.StateFile = state
+	if _, err := third.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if g.Count("kill @e[type=ender_dragon]") != 1 {
+		t.Error("the leftover dragon was not replaced once the End loaded")
+	}
+	if _, err := os.Stat(state); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the file outlived its dragon: %v", err)
+	}
+}
+
+func TestDragonReadsStateFilesWithAndWithoutTheLeftoverFlag(t *testing.T) {
+	away := `"homes":{"Flint":{"Dimension":0}}`
+	for name, tc := range map[string]struct {
+		file  string
+		kills int
+	}{
+		"older file, a unit still away":  {`{"lab":"",` + away + `}`, 1},
+		"a unit away, the dragon fine":  {`{"lab":"",` + away + `,"leftover_dragon":false}`, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			state := filepath.Join(t.TempDir(), "homes.json")
+			if err := os.WriteFile(state, []byte(tc.file), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			s := newEndSim()
+			s.natural = 1
+			f := &FakeConsole{Respond: s.Exec}
+			d := newDragonTest(f)
+			d.StateFile = state
+			if _, err := d.Run(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if got := f.Count("kill @e[type=ender_dragon]"); got != tc.kills {
+				t.Errorf("killed the dragon %d times, want %d", got, tc.kills)
+			}
+			data, err := os.ReadFile(state)
+			if err != nil || !strings.Contains(string(data), "Flint") || strings.Contains(string(data), `"leftover_dragon":true`) {
+				t.Errorf("state = %s, %v; want Flint alone and no leftover dragon", data, err)
+			}
+		})
 	}
 }
 
