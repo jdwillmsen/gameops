@@ -291,3 +291,36 @@ func TestGoHomeClimbsOutOfAWidePitFromAnywhereOnItsFloor(t *testing.T) {
 		}
 	}
 }
+
+// The walk can also give up on hops that finish and get no closer, which a pit
+// has to be climbed out of all the same, and a sealed wall left standing.
+func TestGivingUpOnHopsThatGainNothingClimbsOnlyOutOfAPit(t *testing.T) {
+	stuck := func(w simWorld, r *rig) (Status, error) {
+		g := NewGoHome(w, r.self, pitHome, 2, WithScaffold(emptyJournal(t))).(*GoHome)
+		// No hop from here can count as closer than this.
+		g.nearest, g.measured, g.idleHops = 0.5, true, homeMaxHopFails-1
+		return r.run(g, 8000)
+	}
+	t.Run("pit", func(t *testing.T) {
+		w, r, _ := pit(t, 3, 14)
+
+		if st, err := stuck(w, r); st != Done || err != nil || r.placed == 0 {
+			t.Fatalf("status %v, err %v after %d blocks, at %v", st, err, r.placed, r.Pose().Feet)
+		}
+	})
+	for _, name := range []string{"oak_fence", "cobblestone", "stone"} {
+		t.Run(name, func(t *testing.T) {
+			w := flatWorld(40)
+			w.fill(name, 3, 1, 3, 18, 2, 18)
+			w.fill("air", 4, 1, 4, 17, 2, 17)
+			r := newRig(t, w, mgl32.Vec3{4.5, 1, 6.5})
+			r.give(1, idCobblestone, 16)
+
+			st, err := stuck(w, r)
+
+			if st != Failed || !errors.Is(err, errHomeStuck) || r.placed != 0 || r.jumps != 0 {
+				t.Errorf("status %v, err %v after %d jumps and %d blocks", st, err, r.jumps, r.placed)
+			}
+		})
+	}
+}
