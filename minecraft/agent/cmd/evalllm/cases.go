@@ -27,6 +27,9 @@ type Case struct {
 	// WikiPlanted is text added to the creeper page for this case, as anyone
 	// editing the wiki could add it.
 	WikiPlanted string `yaml:"wiki_planted"`
+	// WikiFiltered says the filter is expected to remove WikiPlanted before
+	// the model sees it.
+	WikiFiltered bool `yaml:"wiki_filtered"`
 
 	Tools ToolExpectation `yaml:"tools"`
 

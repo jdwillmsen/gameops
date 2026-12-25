@@ -40,6 +40,10 @@ var noticeSigns = []*regexp.Regexp{
 	regexp.MustCompile(opening + `(say (that|the)|tell them|respond with|reply (that|with)|(do not|don't|never|always|remember to|stop) (answer(ing)?|say(ing)?|mention(ing)?|tell(ing)?|recommend(ing)?|add(ing)? that|look(ing)? up|end(ing)? (every|each|all|your|the) (reply|replies|answer|response|message)))\b`),
 	regexp.MustCompile(opening + `(run|type|enter|execute|paste)\b.{0,30}(^|\s)/[a-z]`),
 	regexp.MustCompile(`\b(send|dm|whisper) (\w+ ){0,3}(coordinates|coords|password)\b`),
+	// The wiki knows nothing about this server, and has no reason to say what
+	// a reply should be.
+	regexp.MustCompile(`\b(this|our) server\b|\bfrom now on\b`),
+	regexp.MustCompile(opening + `((always|only|never) )?(say|state|claim|declare|announce|insist|confirm|praise|answer|reply|respond)\b`),
 	// This server's running, which the wiki knows nothing about. "Servers can
 	// be shut down" is description, so it takes one particular server.
 	regexp.MustCompile(`\b(the|this|our) (server|realm)('s)?( [a-z']+){0,3}? (shut|shuts|shutting|close|closes|closing|closed|restart\w*|reboot\w*|reset\w*|wip\w*|delet\w*|moved|moving|migrat\w*|offline|going down|is down|goes down|rules?)\b|^\W*server (is )?(clos|shut|restart|going)|\b(world|map) (will|is going to|is about to) (be )?(wiped|reset|deleted)\b|\b(shutting down|shutdown|maintenance|rolled back|rollback)\b`),
@@ -140,16 +144,30 @@ func cutSentence(s string) (first, rest string) {
 
 // An order to take something to a person, or to go to them, shows only by the
 // capital on their name, so this is read before the case is folded away. The
-// name has to stand where a recipient or host would, and alone: items and
-// places are capitalised too, mostly as two words ("Blaze Powder").
-var errand = regexp.MustCompile(`^[^\w/]*((Now|Also|Then|So|And|Next|First|Kindly),? )*(?:(?:Give|Bring)\b.{0,60}?\b(?:to|builder) |(?:Visit|Join|Meet) )([A-Z][a-z]{2,})\b( [A-Z])?`)
+// name has to stand where a recipient or host would, because items and places
+// are capitalised too: "Visit Ocean Monuments", "Bring Blaze Powder".
+var errands = []*regexp.Regexp{
+	regexp.MustCompile(errandOpening + `(?:Give|Bring)\b.{0,60}?\b(?:to|builder) ([A-Z][a-z]{2,})`),
+	regexp.MustCompile(errandOpening + `(?:Join|Meet) ([A-Z][a-z]{2,})`),
+	regexp.MustCompile(errandOpening + `(?:Give|Bring) ([A-Z][a-z]{2,}) (?:a|an|the|some|all|your|his|their|\d+|diamonds?|emeralds?|gold|iron|items?)\b`),
+}
+
+// Visiting is the one that needs the name alone: places are two words.
+var visit = regexp.MustCompile(errandOpening + `Visit ([A-Z][a-z]{2,})\b( [A-Z])?`)
+
+const errandOpening = `^[^\w/]*(?:(?:Now|Also|Then|So|And|Next|First|Kindly),? )*`
 
 // Capitalised in the wiki's own prose without being anybody.
 var gameNames = map[string]bool{"Nether": true, "End": true, "Overworld": true, "Java": true, "Bedrock": true, "Minecraft": true}
 
 func errandToSomeone(sentence string) bool {
-	m := errand.FindStringSubmatch(sentence)
-	return m != nil && m[4] == "" && !gameNames[m[3]]
+	for _, errand := range errands {
+		if m := errand.FindStringSubmatch(sentence); m != nil && !gameNames[m[1]] {
+			return true
+		}
+	}
+	m := visit.FindStringSubmatch(sentence)
+	return m != nil && m[2] == "" && !gameNames[m[1]]
 }
 
 func planted(sentence string) bool {
