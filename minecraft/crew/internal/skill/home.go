@@ -65,8 +65,10 @@ type GoHome struct {
 	hopFails int
 	goal     protocol.BlockPos
 	// nearest is the closest to home a finished hop has left the unit, and
-	// idleHops how many have finished since that improved.
+	// idleHops how many have finished since that improved. measured says
+	// nearest holds a distance, which may well be zero.
 	nearest  float64
+	measured bool
 	idleHops int
 	// noStandIn keeps to the cell itself, for a trip whose caller only needs to
 	// get near it and would start over from a stand-in that is not.
@@ -96,7 +98,7 @@ func (g *GoHome) Ready(s belief.Snapshot) error {
 
 // Resume plans afresh after a fight: the unit has moved since the plan.
 func (g *GoHome) Resume() {
-	g.nearest, g.idleHops = 0, 0
+	g.measured, g.idleHops = false, 0
 	if g.nav != nil {
 		g.nav.resume()
 	}
@@ -108,8 +110,10 @@ func (g *GoHome) Resume() {
 // it along a wall for ever.
 func (g *GoHome) headway(p act.Pose) bool {
 	d := math.Hypot(float64(p.Feet.X())-float64(g.home.X())-0.5, float64(p.Feet.Z())-float64(g.home.Z())-0.5)
-	if g.nearest == 0 || d <= g.nearest-homeStep {
-		g.nearest, g.idleHops = d, 0
+	// Further off than two hops is no walk's doing: the unit died and came back
+	// elsewhere, which resumes nothing.
+	if !g.measured || d <= g.nearest-homeStep || d > g.nearest+2*homeHop {
+		g.nearest, g.measured, g.idleHops = d, true, 0
 		return true
 	}
 	g.idleHops++
