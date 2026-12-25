@@ -35,6 +35,7 @@ const (
 	// Failures in a row after which even the short retry waits the long one.
 	upkeepTries  = 3
 	needsPickaxe = "needs a tool: no pickaxe, and could not make or fetch one"
+	stuckPickaxe = "needs a tool: no room to move the pickaxe onto the hotbar"
 	// How far from the deposit chest a standing crafting table is used.
 	tableSearch = 6
 	tableStand  = 2.5
@@ -135,8 +136,8 @@ type ToolUpkeep struct {
 	before int
 	// bringing is a move to the hotbar under way, and holdWait the ticks
 	// before another is tried after one that failed.
-	bringing bool
-	holdWait int
+	bringing, holdFailed bool
+	holdWait             int
 	// frozen is the progress reported while the inventory holds what a
 	// replacement took out to spend.
 	frozen int
@@ -232,20 +233,33 @@ func (u *ToolUpkeep) state(s belief.Snapshot) toolState {
 	return best
 }
 
-// stowed names a tool with wear to spare that is in the main inventory when the
-// hotbar has none, and how many of that item the hotbar must hold to have it.
-func (u *ToolUpkeep) stowed(s belief.Snapshot) (string, int, bool) {
-	name := ""
+// stowed names a tool in the main inventory that belongs on the hotbar: one
+// with wear to spare when the hotbar has none such, or a worn one when the
+// hotbar has no tool of the kind at all. n is how many of that item the hotbar
+// must hold to have it.
+func (u *ToolUpkeep) stowed(s belief.Snapshot) (name string, n int, ok bool) {
+	worn := ""
+	onBar := false
 	for _, it := range s.Inventory {
-		if it.Count < 1 || inventory.ToolKind(it.Name) != u.kind || it.DurabilityPct != nil && *it.DurabilityPct <= wornPct {
+		if it.Count < 1 || inventory.ToolKind(it.Name) != u.kind {
 			continue
 		}
+		good := it.DurabilityPct == nil || *it.DurabilityPct > wornPct
 		if it.Slot < hotbarSlots {
-			return "", 0, false
+			if good {
+				return "", 0, false
+			}
+			onBar = true
+		} else if good {
+			name = it.Name
+		} else {
+			worn = it.Name
 		}
-		name = it.Name
 	}
-	n := 1
+	if name == "" && !onBar {
+		name = worn
+	}
+	n = 1
 	for _, it := range s.Inventory {
 		if it.Slot < hotbarSlots && it.Name == name {
 			n += it.Count
@@ -269,6 +283,7 @@ func (u *ToolUpkeep) bringUp(a Actuator, h holder, name string, n int) (Status, 
 		// Asked again only after a rest, in case the unit's own view of the
 		// hotbar is slower than the server's answer or the move failed.
 		u.holdWait = upkeepRetryTicks
+		u.holdFailed = err != nil
 		if err != nil {
 			u.emit("tool_replace_failed", map[string]any{"tool": u.kind, "error": err.Error()})
 		}
@@ -305,11 +320,12 @@ func (u *ToolUpkeep) Step(ctx context.Context, a Actuator) (Status, error) {
 	}
 	s := u.self()
 	state := u.state(s)
-	// A worn tool still digs, so the unit is not waiting.
-	if state != toolNone {
-		u.waiting = ""
+	// A worn tool on the hotbar still digs, so the unit is not waiting.
+	onBar := carries(s, u.kind)
+	if onBar {
+		u.waiting, u.holdFailed = "", false
 	}
-	if h, ok := a.(holder); ok && state == toolGood && (u.bringing || u.holdWait == 0 && u.inner.atRest()) {
+	if h, ok := a.(holder); ok && state != toolNone && (u.bringing || u.holdWait == 0 && u.inner.atRest()) {
 		if name, n, ok := u.stowed(s); ok {
 			return u.bringUp(a, h, name, n)
 		}
@@ -317,6 +333,9 @@ func (u *ToolUpkeep) Step(ctx context.Context, a Actuator) (Status, error) {
 			u.bringing = false
 			u.inner.Resume()
 		}
+	}
+	if u.kind == "pickaxe" && !onBar && u.holdFailed && u.inner.atRest() {
+		return u.wait(a, stuckPickaxe)
 	}
 	if state != toolGood && u.inner.atRest() {
 		if chain := u.replacement(s); chain != nil {
@@ -327,18 +346,32 @@ func (u *ToolUpkeep) Step(ctx context.Context, a Actuator) (Status, error) {
 			return Running, nil
 		}
 		if state == toolNone && u.kind == "pickaxe" {
-			if u.waiting == "" {
-				u.waiting = needsPickaxe
-				u.emit("tool_needed", map[string]any{"tool": u.kind})
+			// A retry that is only moments off, as after losing a race, is not
+			// yet a want of anything.
+			if u.craftWait > 0 && !u.short && u.fails < upkeepTries {
+				return u.idle(a)
 			}
-			p := a.Pose()
-			if err := a.Tick(act.Input{Yaw: p.Yaw, Pitch: p.Pitch}); err != nil {
-				return Failed, err
-			}
-			return Running, nil
+			return u.wait(a, needsPickaxe)
 		}
 	}
 	return u.inner.Step(ctx, a)
+}
+
+// wait holds the unit still and says why.
+func (u *ToolUpkeep) wait(a Actuator, reason string) (Status, error) {
+	if u.waiting != reason {
+		u.waiting = reason
+		u.emit("tool_needed", map[string]any{"tool": u.kind})
+	}
+	return u.idle(a)
+}
+
+func (u *ToolUpkeep) idle(a Actuator) (Status, error) {
+	p := a.Pose()
+	if err := a.Tick(act.Input{Yaw: p.Yaw, Pitch: p.Pitch}); err != nil {
+		return Failed, err
+	}
+	return Running, nil
 }
 
 func (u *ToolUpkeep) endChain(st Status, err error) {
@@ -446,7 +479,9 @@ func (u *ToolUpkeep) craftSteps(s belief.Snapshot) ([]Skill, error) {
 		out = append(out, NewCraft(u.world, u.self, stickItem, 2))
 	}
 	if !standing {
-		cell, ok := freeCellBeside(u.world, u.chest)
+		// After a failure the next cell is tried: one that reads as air can
+		// still be refused, as with another unit standing in it.
+		cell, ok := freeCellBeside(u.world, u.chest, u.fails)
 		if !ok {
 			return nil, errors.New("no room for a crafting table beside the chest")
 		}
@@ -485,16 +520,20 @@ func findBlock(world ChestWorld, around protocol.BlockPos, name string, span int
 
 // freeCellBeside is an empty cell next to the chest with ground under it. The
 // cell above the chest is never used: a block there would keep the lid shut.
-func freeCellBeside(world ChestWorld, chest protocol.BlockPos) (protocol.BlockPos, bool) {
+func freeCellBeside(world ChestWorld, chest protocol.BlockPos, nth int) (protocol.BlockPos, bool) {
+	var free []protocol.BlockPos
 	for _, d := range [][2]int32{{-1, 0}, {0, 1}, {0, -1}, {1, 0}, {-1, 1}, {-1, -1}, {1, 1}, {1, -1}} {
 		c := protocol.BlockPos{chest.X() + d[0], chest.Y(), chest.Z() + d[1]}
 		name, known := world.Block(c)
 		below, under := world.Block(protocol.BlockPos{c.X(), c.Y() - 1, c.Z()})
 		if known && name == "air" && under && below != "air" && !strings.Contains(below, "water") && !strings.Contains(below, "chest") {
-			return c, true
+			free = append(free, c)
 		}
 	}
-	return protocol.BlockPos{}, false
+	if len(free) == 0 {
+		return protocol.BlockPos{}, false
+	}
+	return free[nth%len(free)], true
 }
 
 // noop is a step with nothing left to do.
