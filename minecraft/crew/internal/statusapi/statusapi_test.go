@@ -400,3 +400,14 @@ func TestStateReportsAZeroCountAndOmitsMovementForAUnitWithNoSource(t *testing.T
 		t.Errorf("state carries movement without a source: %s", body)
 	}
 }
+
+func TestStateReportsThePlanOnlyOfAUnitThatHasOne(t *testing.T) {
+	without := get(t, Handler(fixed{}, "dev", Unit{}, nil), "/v1/state").Body.String()
+	if strings.Contains(without, `"plan"`) {
+		t.Errorf("a unit with no plan reports one: %s", without)
+	}
+	with := get(t, Handler(fixed{}, "dev", Unit{}, nil, WithPlan(func() bool { return false })), "/v1/state").Body.String()
+	if !strings.Contains(with, `"plan":{"due":false}`) {
+		t.Errorf("body = %s", with)
+	}
+}
