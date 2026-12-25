@@ -22,11 +22,18 @@ case " $* " in
   *" send-command "*) ;;
   *" cp "*) ;;
   *" sh -c "*)
+    echo built >>"$SERVER_LOG.plans"
     if [[ -n $DURING ]]; then printf '%s\n' "$DURING" >>"$SERVER_LOG"; fi
     printf '%s INFO] Successfully found the block at 16,318,-800.\n' "$ts" >>"$SERVER_LOG"
     if [[ -n $AFTER ]]; then printf '%s\n' "$AFTER" >>"$SERVER_LOG"; fi
     ;;
-  *" logs "*) cat "$SERVER_LOG" ;;
+  *" logs "*)
+    if [[ ${REFUSE_LOGS:-} == true || ! "$*" =~ --since-time=[0-9-]+T[0-9:]+(\.[0-9]+)?Z ]]; then
+      echo 'error: invalid argument for --since-time' >&2
+      exit 1
+    fi
+    cat "$SERVER_LOG"
+    ;;
   *) exit 1 ;;
 esac
 EOF
@@ -34,14 +41,21 @@ cat >"$work/bin/sleep" <<'EOF'
 #!/usr/bin/env bash
 exit 0
 EOF
-chmod +x "$work/bin/kubectl" "$work/bin/sleep"
+# BusyBox date: no %N, and the format ends there.
+cat >"$work/bin/date" <<'STUB'
+#!/usr/bin/env bash
+exec "$REAL_DATE" "${@%\%N*}"
+STUB
+REAL_DATE=$(command -v date)
+export REAL_DATE
+chmod +x "$work/bin/kubectl" "$work/bin/sleep" "$work/bin/date"
 printf '# area 16 -800 31 -785\nfill 16 0 -800 31 0 -785 stone\n' >"$work/grounds.plan"
 
 # <during> and <after> are server log lines, newline-separated.
 run() {
   : >"$work/server.log"
   env PATH="$work/bin:$PATH" SERVER_LOG="$work/server.log" DURING="$1" AFTER="$2" \
-    bash "$here/courses.sh" --confirm-overwrite --plan "$work/grounds.plan" k8s:lab/server grounds
+    timeout 20 bash "$here/courses.sh" --confirm-overwrite --plan "$work/grounds.plan" k8s:lab/server grounds
 }
 
 # A unit kit script error mid-build is the server's business, not the field's.
@@ -86,4 +100,16 @@ if run '[2026-11-27 08:15:01:000 ERROR] Cannot place blocks outside of the world
 fi
 grep -Fx 'courses.sh: built grounds (2 commands, 1 errors)' "$work/unloaded.out"
 
-echo 'PASS: courses build error count'
+# A log that cannot be read stops the build before it touches the field.
+rm -f "$work/server.log.plans"
+if REFUSE_LOGS=true run '' '' >"$work/refused.out" 2>&1; then
+  echo 'a build passed without a readable log' >&2
+  exit 1
+fi
+grep -F 'courses.sh: cannot read the server log since ' "$work/refused.out"
+[[ ! -e $work/server.log.plans ]] || {
+  echo 'a plan was sent without a readable log' >&2
+  exit 1
+}
+
+echo 'PASS: courses build error count and log time'

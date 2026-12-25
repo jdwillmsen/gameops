@@ -28,12 +28,25 @@ case " $* " in
     echo "${args##*send-command }" >>"$COMMANDS"
     ;;
   # Only the newest reply: the stub does not honour --since-time.
-  *" logs "*) tail -n 1 "$SERVER_LOG" ;;
+  *" logs "*)
+    if [[ ${REFUSE_LOGS:-} == true || ! "$*" =~ --since-time=[0-9-]+T[0-9:]+\.[0-9]+Z ]]; then
+      echo 'error: invalid argument for --since-time' >&2
+      exit 1
+    fi
+    tail -n 1 "$SERVER_LOG"
+    ;;
   *) exit 1 ;;
 esac
 STUB
 printf '#!/usr/bin/env bash\nexit 0\n' >"$work/bin/sleep"
-chmod +x "$work/bin/kubectl" "$work/bin/sleep"
+# BusyBox date: no %N, and the format ends there.
+cat >"$work/bin/date" <<'STUB'
+#!/usr/bin/env bash
+exec "$REAL_DATE" "${@%\%N*}"
+STUB
+REAL_DATE=$(command -v date)
+export REAL_DATE
+chmod +x "$work/bin/kubectl" "$work/bin/sleep" "$work/bin/date"
 
 cat >"$work/checks" <<'PLAN'
 area 150 -860 285 -725
@@ -70,6 +83,11 @@ run "$lab" || fail 'a passing circuit failed'
 grep -Fx 'sample#1 PASS' "$work/out" >/dev/null || fail 'no PASS line'
 grep -Fx 'tickingarea add 150 0 -860 285 0 -725 crew-redstone-0' "$work/commands" >/dev/null || fail 'no ticking area'
 grep -Fx 'tickingarea remove crew-redstone-0' "$work/commands" >/dev/null || fail 'ticking area left behind'
+
+# A log that cannot be read is named as such, before a command is sent.
+if REFUSE_LOGS=true run "$lab"; then fail 'passed without a readable log'; fi
+grep -F 'redstone-check.sh: cannot read the server log since ' "$work/out" >/dev/null || fail 'no clear message for an unreadable log'
+[[ ! -s $work/commands ]] || fail 'sent commands without a readable log'
 
 # No gallery: nothing is written, and the ticking area still goes.
 if run "$lab" grass_path; then fail 'ran without a gallery'; fi
