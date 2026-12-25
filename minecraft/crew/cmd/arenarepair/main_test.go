@@ -408,14 +408,14 @@ func TestCopyingCommandsSayWhenTheyRetry(t *testing.T) {
 		d.snapshot = func(c arena.Console, _, _, _ string) repair.Snapshotter {
 			return repair.Snapshotter{Console: c, Sleep: func(time.Duration) {}, Start: func(context.Context, []string, io.Writer) error {
 				if copies++; copies == 1 {
-					return errors.New("exit status 1: tar: db/735579.ldb: file changed as we read it")
+					return errors.New("exit status 1: tar: db/735579.ldb: file changed as we read it\ncommand terminated with exit code 1")
 				}
 				return errors.New("stop here")
 			}}
 		}
 		var errb bytes.Buffer
 		run(context.Background(), append([]string{cmd, "--lab", "lab"}, more...), &bytes.Buffer{}, &errb, d)
-		if got := errb.String(); copies != 2 || strings.Count(got, "retrying the copy: ") != 1 || !strings.Contains(got, "735579.ldb: file changed") {
+		if got := errb.String(); copies != 2 || strings.Count(got, "retrying the copy: ") != 1 || !strings.Contains(got, "735579.ldb: file changed as we read it; command terminated") {
 			t.Errorf("%s: %d copies, said %q", cmd, copies, got)
 		}
 	}

@@ -376,8 +376,8 @@ func TestFetchDoesNotRetryWhenResumeFails(t *testing.T) {
 		return base(cmd)
 	}
 	_, err := s.Fetch(context.Background(), t.TempDir())
-	if err == nil || !strings.Contains(err.Error(), "resume boom") || copies != 1 {
-		t.Errorf("copies %d, err %v", copies, err)
+	if err == nil || !strings.Contains(err.Error(), "resume boom") || copies != 1 || told != 0 {
+		t.Errorf("copies %d, told of %d retries, err %v", copies, told, err)
 	}
 	pairedSaves(t, s, 1)
 }

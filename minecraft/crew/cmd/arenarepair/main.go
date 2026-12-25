@@ -405,7 +405,8 @@ func fetchWorld(ctx context.Context, o options, c arena.Console, d deps, stderr 
 func copyWorld(ctx context.Context, o options, c arena.Console, d deps, stderr io.Writer, dest string) (repair.Snapshot, error) {
 	s := d.snapshot(c, o.lab, o.compose, o.worldPath)
 	s.Retrying = func(err error) {
-		fmt.Fprintf(stderr, "arenarepair: retrying the copy: %v\n", err)
+		// On a line of its own, kubectl's exit notice reads as if this command failed.
+		fmt.Fprintln(stderr, "arenarepair: retrying the copy: "+strings.ReplaceAll(err.Error(), "\n", "; "))
 	}
 	return s.Fetch(ctx, dest)
 }
