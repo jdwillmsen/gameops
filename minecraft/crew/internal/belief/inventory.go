@@ -128,6 +128,9 @@ func (t *Tracker) applyInventoryLocked(pk packet.Packet) bool {
 				continue
 			}
 			leftBehind := t.leftInContainer(r)
+			// Taken before the slots change: a move may name its destination
+			// after it has named the source it emptied.
+			before := t.inv
 			t.wearLocked(r)
 			for _, c := range r.ContainerInfo {
 				if c.Container.ContainerID != protocol.ContainerCombinedHotBarAndInventory {
@@ -146,11 +149,18 @@ func (t *Tracker) applyInventoryLocked(pk packet.Packet) bool {
 						// belief has lost cannot be rebuilt from it.
 						cur.count, cur.stackID = int(s.Count), s.StackNetworkID
 					default:
-						// A withdraw into an empty slot: the response gives
-						// only a stack ID, which a whole stack keeps from the
-						// chest and a split one does not.
-						from, ok := t.opened[s.StackNetworkID]
-						if !ok {
+						// A withdraw or a move into an empty slot: the response
+						// gives only a stack ID, which a whole stack keeps and a
+						// split or renamed one does not.
+						var from protocol.ItemStack
+						chest, ok := t.opened[s.StackNetworkID]
+						if ok {
+							from = chest
+						} else if moved, found := movedFrom(before, r, s.StackNetworkID); found {
+							moved.count, moved.stackID = int(s.Count), s.StackNetworkID
+							*cur = moved
+							continue
+						} else {
 							from, ok = leftBehind()
 						}
 						if ok {
@@ -192,11 +202,16 @@ func (t *Tracker) wearLocked(r protocol.ItemStackResponse) {
 	}
 }
 
-// wornFrom finds the inventory stack a response moved onto the armour: the
-// one that kept the stack ID, else the one the same response emptied, because
-// a server may issue the worn piece a new ID.
+// wornFrom finds the inventory stack a response moved onto the armour.
 func (t *Tracker) wornFrom(r protocol.ItemStackResponse, id int32) (stackRef, bool) {
-	for _, from := range t.inv {
+	return movedFrom(t.inv, r, id)
+}
+
+// movedFrom finds the stack of the unit's own inventory that a response moved
+// elsewhere: the one that kept the stack ID, else the one the same response
+// emptied, because a server may issue the moved stack a new ID.
+func movedFrom(inv [inventorySize]stackRef, r protocol.ItemStackResponse, id int32) (stackRef, bool) {
+	for _, from := range inv {
 		if !from.empty() && from.stackID == id {
 			return from, true
 		}
@@ -206,8 +221,8 @@ func (t *Tracker) wornFrom(r protocol.ItemStackResponse, id int32) (stackRef, bo
 			continue
 		}
 		for _, s := range c.SlotInfo {
-			if s.Count == 0 && int(s.Slot) < inventorySize && !t.inv[s.Slot].empty() {
-				return t.inv[s.Slot], true
+			if s.Count == 0 && int(s.Slot) < inventorySize && !inv[s.Slot].empty() {
+				return inv[s.Slot], true
 			}
 		}
 	}

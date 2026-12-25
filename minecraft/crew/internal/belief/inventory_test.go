@@ -374,3 +374,36 @@ func TestTheInventoryIsPendingFromSpawnUntilTheServerSendsIt(t *testing.T) {
 		t.Error("inventory still pending once sent, even though it is empty")
 	}
 }
+
+// The answer to a move names no item, so a stack moved into an empty slot is
+// known only by where it came from.
+func TestAStackMovedIntoAnEmptySlotIsStillKnown(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		stackID int32
+		slots   []protocol.StackResponseSlotInfo
+	}{
+		{"same stack ID", 90, []protocol.StackResponseSlotInfo{{Slot: 9}, {Slot: 2, Count: 1, StackNetworkID: 90}}},
+		{"destination named first", 90, []protocol.StackResponseSlotInfo{{Slot: 2, Count: 1, StackNetworkID: 90}, {Slot: 9}}},
+		{"new stack ID", 91, []protocol.StackResponseSlotInfo{{Slot: 9}, {Slot: 2, Count: 1, StackNetworkID: 91}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tr := New(time.Now)
+			tr.Spawn(1, mgl32.Vec3{}, 0, 0, 0)
+			tr.Placed(9, 7, 1, 90)
+			tr.Apply(&packet.ItemStackResponse{Responses: []protocol.ItemStackResponse{{
+				RequestID: -3,
+				ContainerInfo: []protocol.StackResponseContainerInfo{{
+					Container: protocol.FullContainerName{ContainerID: protocol.ContainerCombinedHotBarAndInventory},
+					SlotInfo:  tc.slots,
+				}},
+			}}})
+			if got := tr.inv[2]; got.itemID != 7 || got.count != 1 || got.stackID != tc.stackID || got.wire == nil {
+				t.Errorf("slot 2 = %+v, want the moved stack under %d", got, tc.stackID)
+			}
+			if !tr.inv[9].empty() {
+				t.Errorf("slot 9 = %+v, want it empty", tr.inv[9])
+			}
+		})
+	}
+}
