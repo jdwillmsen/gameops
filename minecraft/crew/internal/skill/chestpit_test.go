@@ -37,6 +37,7 @@ var chestVisits = map[string]func(simWorld, *rig, ...Option) Skill{
 }
 
 func TestAChestVisitPillarsOutOfAPit(t *testing.T) {
+	t.Parallel()
 	for name, visit := range chestVisits {
 		for _, tc := range []struct{ depth, side int32 }{{2, 1}, {3, 4}, {4, 4}, {3, 14}} {
 			t.Run(fmt.Sprintf("%s_depth_%d_side_%d", name, tc.depth, tc.side), func(t *testing.T) {

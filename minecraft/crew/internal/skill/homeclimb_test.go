@@ -44,6 +44,7 @@ func due(j *scaffold.Journal, r *rig) bool {
 var pits = []struct{ depth, side int32 }{{2, 1}, {2, 4}, {3, 1}, {3, 4}, {4, 4}, {6, 4}, {2, 10}, {3, 14}}
 
 func TestGoHomePillarsOutOfAPitAndTheCleanupDoesNotGoBackIn(t *testing.T) {
+	t.Parallel()
 	for _, tc := range pits {
 		t.Run(fmt.Sprintf("depth_%d_side_%d", tc.depth, tc.side), func(t *testing.T) {
 			w, r, j := pit(t, tc.depth, tc.side)
@@ -115,6 +116,7 @@ func TestAUnitCarryingOnlyNetherrackClimbsOutAndTheRecordEmpties(t *testing.T) {
 
 // Pillaring is for holes in the land, never for getting past what was built.
 func TestGoHomeBuildsNothingToGetPastWhatSomebodyBuilt(t *testing.T) {
+	t.Parallel()
 	pen := func(name string, height int32) simWorld {
 		w := flatWorld(40)
 		w.fill(name, 3, 1, 3, 9, height, 9)
@@ -281,6 +283,7 @@ func TestABlockedCleanupJudgesItsCellsAgain(t *testing.T) {
 // In a wide pit the walk can stop mid-floor, where the nearest columns are all
 // too far from a side to lead anywhere.
 func TestGoHomeClimbsOutOfAWidePitFromAnywhereOnItsFloor(t *testing.T) {
+	t.Parallel()
 	for _, z := range []float32{5.5, 8.5, 11, 14.5} {
 		w, _, j := pit(t, 3, 14)
 		r := withPickaxe(newRig(t, w, mgl32.Vec3{4.5, -2, z}))

@@ -136,6 +136,7 @@ func TestRepairRefusesDamageTooBigToWalk(t *testing.T) {
 }
 
 func TestRepairPlacesMoreBlockTypesThanTheHotbarHolds(t *testing.T) {
+	t.Parallel()
 	w := flatWorld(12)
 	r := newRig(t, w, feetAt(1, 1, 2))
 	r.goCreative()

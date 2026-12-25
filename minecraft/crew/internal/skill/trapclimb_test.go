@@ -37,6 +37,7 @@ func pitShaft(t *testing.T, j *scaffold.Journal) (simWorld, *rig, Skill) {
 }
 
 func TestShaftStaysPutWhenNoHeightGivesAWayToTheEntrance(t *testing.T) {
+	t.Parallel()
 	w := mineWorld()
 	// The ground round the entrance is gone, leaving it on a stalk.
 	w.fill("air", 7, -6, 7, 13, 0, 13)

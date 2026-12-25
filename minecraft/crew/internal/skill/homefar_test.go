@@ -86,6 +86,7 @@ func wallWorld(x, wallX int32) simWorld {
 
 // A wall a hop's search cannot get round, met where home is not loaded yet.
 func TestGoHomeGoesRoundALongWallWithHomeOutOfView(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name              string
 		unit, wall, homeX int32
@@ -112,6 +113,7 @@ func TestGoHomeGoesRoundALongWallWithHomeOutOfView(t *testing.T) {
 // The first way ahead runs into a pocket whose end is out of view until the
 // unit is inside it.
 func TestGoHomeBacksOutOfADeadEndThatLoadsLate(t *testing.T) {
+	t.Parallel()
 	w := wallWorld(390, 370)
 	// Walls along both sides of the line home, closed at the far end, too far
 	// back for an ordinary hop to plan the way out.
@@ -183,6 +185,7 @@ func TestGoHomeDoesNotSearchForTheEdgeOfADrop(t *testing.T) {
 
 // A unit shut in gives up after a few searches, wherever home is.
 func TestGoHomeGivesUpWalledInWithHomeOutOfView(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		half int32
@@ -252,6 +255,7 @@ var (
 // Where there is no way to the ground on the line home, the ground to a side of
 // it is searched for instead.
 func TestGoHomeSearchesToASideWhereTheLineHomeIsShut(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		shut     [][2]int32
@@ -283,6 +287,7 @@ func TestGoHomeSearchesToASideWhereTheLineHomeIsShut(t *testing.T) {
 
 // A search to a side counts toward the trip's limit like any other.
 func TestGoHomeSearchesToNoSideOnceItsSearchesAreSpent(t *testing.T) {
+	t.Parallel()
 	w := wallWorld(190, 180)
 	ringOff(w, straightGoal[0], straightGoal[1])
 	f := newFarTrip(t, w, protocol.BlockPos{190, 1, 100}, protocol.BlockPos{30, 1, 100})

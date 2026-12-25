@@ -25,6 +25,7 @@ func leafWorld() simWorld {
 }
 
 func TestSeekingMineLooksFurtherWhenNothingIsInReach(t *testing.T) {
+	t.Parallel()
 	w := leafWorld()
 	r, ww := exploreRig(t, w, 5, 1, 20)
 	r.leafDropEvery = 3
@@ -45,6 +46,7 @@ func TestSeekingMineLooksFurtherWhenNothingIsInReach(t *testing.T) {
 }
 
 func TestMineWithoutASearchBoxStillFailsWhereItStands(t *testing.T) {
+	t.Parallel()
 	w := leafWorld()
 	r, ww := exploreRig(t, w, 5, 1, 20)
 	m := NewMineBlockWith(ww, r.self, "oak_leaves", "oak_sapling", "", 1, 0, Chancy(ChancyMisses))
@@ -55,6 +57,7 @@ func TestMineWithoutASearchBoxStillFailsWhereItStands(t *testing.T) {
 }
 
 func TestSeekingMineFailsOnceTheBoxHasNothingToReach(t *testing.T) {
+	t.Parallel()
 	w := leafWorld()
 	w.fill("air", 70, 1, 20, 73, 2, 22)
 	r, ww := exploreRig(t, w, 5, 1, 20)

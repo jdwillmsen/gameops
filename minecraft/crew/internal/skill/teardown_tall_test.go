@@ -37,6 +37,7 @@ func wantNoneLeft(t *testing.T, r *rig, w simWorld, j *scaffold.Journal) {
 }
 
 func TestACreativeUnitTakesDownATallPillarCarryingNothing(t *testing.T) {
+	t.Parallel()
 	r, w, j := leftPillar(t, 16)
 	r.creative = true
 	r.tracker.SetUniqueID(1)
@@ -45,6 +46,7 @@ func TestACreativeUnitTakesDownATallPillarCarryingNothing(t *testing.T) {
 }
 
 func TestCleanupFetchesWhatItNeedsToClimbBack(t *testing.T) {
+	t.Parallel()
 	for name, height := range map[string]int32{"a tall pillar": 16, "after a death on a low one": 8} {
 		t.Run(name, func(t *testing.T) {
 			r, w, j := leftPillar(t, height)
@@ -60,6 +62,7 @@ func TestCleanupFetchesWhatItNeedsToClimbBack(t *testing.T) {
 // Every height must come down from the ground, above all those just past what
 // a unit standing there can break.
 func TestCleanupTakesDownAPillarOfAnyHeight(t *testing.T) {
+	t.Parallel()
 	for height := int32(1); height <= pillarMax; height++ {
 		t.Run(fmt.Sprint(height), func(t *testing.T) {
 			r, w, j := leftPillar(t, height)

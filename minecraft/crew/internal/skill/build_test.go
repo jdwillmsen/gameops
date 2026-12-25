@@ -267,6 +267,7 @@ func TestBuildStampsTheSmallHouse(t *testing.T) {
 }
 
 func TestBuildPlacesMoreBlockTypesThanTheHotbarHolds(t *testing.T) {
+	t.Parallel()
 	w := flatWorld(14)
 	r := newRig(t, w, feetAt(1, 1, 1))
 	r.goCreative()
@@ -290,6 +291,7 @@ func TestBuildPlacesMoreBlockTypesThanTheHotbarHolds(t *testing.T) {
 // Twelve block types cycled over thirty-six cells: every take after the ninth
 // replaces a slot, and a slot may be replaced again before its type returns.
 func TestBuildPlacesEveryCellOfARotationOverTwelveBlockTypes(t *testing.T) {
+	t.Parallel()
 	w := flatWorld(14)
 	r := newRig(t, w, feetAt(1, 1, 1))
 	r.goCreative()

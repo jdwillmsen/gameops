@@ -466,6 +466,7 @@ func TestWithdrawWearsACarriedPieceWithNothingToTake(t *testing.T) {
 }
 
 func TestWithdrawFinishesWhenTheInventoryScreenDoesNotOpen(t *testing.T) {
+	t.Parallel()
 	w := haulWorld()
 	r := haulRig(t, w)
 	gearChest(r)
