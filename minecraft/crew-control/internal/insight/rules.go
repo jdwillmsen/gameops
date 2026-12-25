@@ -94,10 +94,12 @@ type Config struct {
 	SameOutage      time.Duration
 
 	// R2 after a unit comes back: see upToSpeed. A second return within
-	// RejoinEvery is given nothing.
+	// RejoinEvery is given nothing. JoinLimit is how long a unit that is
+	// online may take to be in the world before those minutes count.
 	RejoinSettle time.Duration
 	RejoinLimit  time.Duration
 	RejoinEvery  time.Duration
+	JoinLimit    time.Duration
 }
 
 func DefaultConfig() Config {
@@ -131,6 +133,9 @@ func DefaultConfig() Config {
 		// its first one to three minutes. Two minutes past its first
 		// completion, four at most, keeps those out.
 		RejoinSettle: 2 * time.Minute, RejoinLimit: 4 * time.Minute, RejoinEvery: 15 * time.Minute,
+		// The lab staggers joins by 6 s a unit, under three minutes for the
+		// last one, before sign-in and the join itself.
+		JoinLimit: 10 * time.Minute,
 	}
 }
 

@@ -12,41 +12,66 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/events"
 )
 
-// A unit completes four a minute until the 25th, is away, and comes back.
+// A unit completes four a minute until the 25th, and is then away, out of the
+// world, or on a new connection.
 func TestThroughputAfterAUnitComesBack(t *testing.T) {
+	const m = time.Minute
 	for name, c := range map[string]struct {
 		// away is the span the unit is offline for, stopped whether that was
-		// declared, and resume when it completes again, if it does.
-		away    [2]time.Duration
-		stopped bool
-		resume  time.Duration
+		// declared, out the span it is not in the world, reconnect when its
+		// connection is replaced, and resume when it completes again, if it
+		// does.
+		away      [2]time.Duration
+		stopped   bool
+		out       [2]time.Duration
+		reconnect time.Duration
+		resume    time.Duration
 		// by is when the warning must be raised, zero for never.
 		by time.Duration
 	}{
-		"rejoins and never works":   {away: [2]time.Duration{25 * time.Minute, 27 * time.Minute}, by: 34 * time.Minute},
-		"restarted and never works": {away: [2]time.Duration{25 * time.Minute, 29 * time.Minute}, stopped: true, by: 36 * time.Minute},
-		"rejoins slow to start":     {away: [2]time.Duration{25 * time.Minute, 26 * time.Minute}, resume: 28 * time.Minute},
+		"rejoins and never works":   {away: [2]time.Duration{25 * m, 27 * m}, by: 34 * m},
+		"restarted and never works": {away: [2]time.Duration{25 * m, 29 * m}, stopped: true, by: 36 * m},
+		"rejoins slow to start":     {away: [2]time.Duration{25 * m, 26 * m}, resume: 28 * m},
+		"joins long after its status API answers": {
+			away: [2]time.Duration{25 * m, 26 * m}, out: [2]time.Duration{26 * m, 28*m + 30*time.Second}, resume: 32 * m,
+		},
+		"joins long after its status API answers and never works": {
+			away: [2]time.Duration{25 * m, 26 * m}, out: [2]time.Duration{26 * m, 28*m + 30*time.Second}, by: 35 * m,
+		},
+		"server restarts under it":                 {out: [2]time.Duration{25 * m, 27 * m}, resume: 29*m + 30*time.Second},
+		"server restarts and it never works again": {out: [2]time.Duration{25 * m, 27 * m}, by: 34 * m},
+		"never gets into the world":                {out: [2]time.Duration{25 * m, 60 * m}, by: 37 * m},
+		"reconnects between two ticks":             {reconnect: 25*m + 5*time.Second, resume: 28*m + 30*time.Second},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var evs []events.Event
-			for at := time.Duration(0); at < 45*time.Minute; at += 15 * time.Second {
-				if at < c.away[0] || (c.resume > 0 && at >= c.resume) {
+			for at := time.Duration(0); at < 45*m; at += 15 * time.Second {
+				if at < 25*m || (c.resume > 0 && at >= c.resume) {
 					evs = append(evs, stored("u", t0.Add(at), "task_done", ""))
 				}
 			}
-			m := events.NewMemory()
-			if err := m.Append(context.Background(), evs); err != nil {
+			mem := events.NewMemory()
+			if err := mem.Append(context.Background(), evs); err != nil {
 				t.Fatal(err)
 			}
 			tr := NewTracker()
-			r := NewRunner(m, tr)
+			r := NewRunner(mem, tr)
 			now := t0
 			r.Now = func() time.Time { return now }
-			away := func() bool { d := now.Sub(t0); return d >= c.away[0] && d < c.away[1] }
-			r.Online = func() map[string]bool { return map[string]bool{"u": !away()} }
-			r.Stopped = func() map[string]bool { return map[string]bool{"u": c.stopped && away()} }
+			within := func(span [2]time.Duration) bool { d := now.Sub(t0); return d >= span[0] && d < span[1] }
+			r.Online = func() map[string]bool { return map[string]bool{"u": !within(c.away)} }
+			r.Stopped = func() map[string]bool { return map[string]bool{"u": c.stopped && within(c.away)} }
+			r.InWorld = func() map[string]string {
+				switch {
+				case within(c.away) || within(c.out):
+					return map[string]string{}
+				case c.reconnect > 0 && now.Sub(t0) >= c.reconnect:
+					return map[string]string{"u": "second"}
+				}
+				return map[string]string{"u": "first"}
+			}
 			var raised time.Duration
-			for ; !now.After(t0.Add(45 * time.Minute)); now = now.Add(Tick) {
+			for ; !now.After(t0.Add(45 * m)); now = now.Add(Tick) {
 				r.Once(context.Background())
 				if raised == 0 && countRules(tr.List(), StateFiring)[RuleThroughput] == 1 {
 					raised = now.Sub(t0)

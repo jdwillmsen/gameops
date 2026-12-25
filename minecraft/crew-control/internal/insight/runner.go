@@ -43,13 +43,24 @@ type Runner struct {
 	stalls Stalls
 	// Stopped, when set, says which units are declared as not running.
 	Stopped func() map[string]bool
+	// InWorld, when set, maps each unit that is in the world to the name of
+	// its connection. Without it every online unit counts as being there. A
+	// unit can be online and not in it: a server restart leaves it running
+	// and polled while it reconnects.
+	InWorld func() map[string]string
 	// gone is, per unit, the minutes that are no sample of its work; wasGone
-	// whether it was away at the last tick, lastBack when it last came back,
-	// and warming since when it has been back and not yet up to speed.
-	gone     map[string]map[int64]bool
-	wasGone  map[string]bool
-	lastBack map[string]time.Time
-	warming  map[string]time.Time
+	// whether it was offline or stopped at the last tick, and out whether it
+	// was not in the world, for that or any reason. joining is since when it
+	// has been online and not in the world, connection the one it was last in
+	// on, lastBack when it last came back, and warming since when it has been
+	// back and not yet up to speed.
+	gone       map[string]map[int64]bool
+	wasGone    map[string]bool
+	out        map[string]bool
+	joining    map[string]time.Time
+	connection map[string]string
+	lastBack   map[string]time.Time
+	warming    map[string]time.Time
 	// lastStop is when each unit was last seen declared stopped, for R8.
 	lastStop map[string]time.Time
 }
@@ -125,18 +136,24 @@ func (r *Runner) load(ctx context.Context, now time.Time) ([]unitlog.Event, erro
 }
 
 // away notes who is not there to work now, and returns each unit's minutes
-// that R2 is not to sample and can still look at. A unit that comes back is
-// given until it is up to speed, since joining and taking up work take a while
-// and are no drop. One that was already being warned about, or that came back
+// that R2 is not to sample and can still look at. A unit that comes back to
+// the world, from being offline or from a connection lost under it, is given
+// until it is up to speed, since joining and taking up work take a while and
+// are no drop. One that was already being warned about, or that came back
 // a short while ago, is given none: a slow unit must not hide in its blips.
 func (r *Runner) away(now time.Time, online map[string]bool, evs []unitlog.Event) map[string]map[int64]bool {
 	if r.gone == nil {
 		r.gone, r.wasGone = map[string]map[int64]bool{}, map[string]bool{}
+		r.out, r.joining, r.connection = map[string]bool{}, map[string]time.Time{}, map[string]string{}
 		r.lastBack, r.warming, r.lastStop = map[string]time.Time{}, map[string]time.Time{}, map[string]time.Time{}
 	}
 	var stopped map[string]bool
 	if r.Stopped != nil {
 		stopped = r.Stopped()
+	}
+	var inWorld map[string]string
+	if r.InWorld != nil {
+		inWorld = r.InWorld()
 	}
 	minute := now.Unix() / 60
 	oldest := minute - int64(r.Cfg.BaselineMinutes+r.Cfg.RecentMinutes+1)
@@ -146,18 +163,39 @@ func (r *Runner) away(now time.Time, online map[string]bool, evs []unitlog.Event
 			delete(r.lastBack, u)
 		}
 		gone := !up || stopped[u]
-		if gone {
+		connection, in := inWorld[u]
+		in = in || r.InWorld == nil
+		eligible := now.Sub(r.lastBack[u]) >= r.Cfg.RejoinEvery && !r.Tracker.firing(RuleThroughput, u)
+		excused, back := false, false
+		switch {
+		case gone:
 			delete(r.warming, u)
-		} else if r.wasGone[u] {
-			if now.Sub(r.lastBack[u]) >= r.Cfg.RejoinEvery && !r.Tracker.firing(RuleThroughput, u) {
-				r.warming[u] = now
+			delete(r.joining, u)
+			excused = true
+		case !in:
+			delete(r.warming, u)
+			from, ok := r.joining[u]
+			if !ok {
+				from, r.joining[u] = now, now
 			}
-			r.lastBack[u] = now
+			excused = eligible && now.Sub(from) < r.Cfg.JoinLimit
+		default:
+			delete(r.joining, u)
+			// A connection replaced between two ticks is a return too.
+			last, seen := r.connection[u]
+			if r.out[u] || (seen && connection != last) {
+				back = true
+				if eligible {
+					r.warming[u] = now
+				}
+				r.lastBack[u] = now
+			}
+			r.connection[u] = connection
 		}
 		since, warming := r.warming[u]
 		// The minute it is first back in, or up to speed in, is only part of
 		// one.
-		if gone || r.wasGone[u] || warming {
+		if excused || back || r.wasGone[u] || warming {
 			if r.gone[u] == nil {
 				r.gone[u] = map[int64]bool{}
 			}
@@ -166,7 +204,7 @@ func (r *Runner) away(now time.Time, online map[string]bool, evs []unitlog.Event
 		if warming && !now.Before(upToSpeed(r.Cfg, u, since, evs)) {
 			delete(r.warming, u)
 		}
-		r.wasGone[u] = gone
+		r.wasGone[u], r.out[u] = gone, gone || !in
 	}
 	for u, ms := range r.gone {
 		maps.DeleteFunc(ms, func(m int64, _ bool) bool { return m < oldest })
