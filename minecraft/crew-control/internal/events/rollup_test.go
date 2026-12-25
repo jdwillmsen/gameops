@@ -2,6 +2,7 @@ package events
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 )
@@ -242,5 +243,23 @@ func TestInventoryChangeLeavesAHeldIdleStartAlone(t *testing.T) {
 	e, h = finish("crew-01", t0.Add(2*time.Second), "task_done", "t1", "haul", time.Second)
 	if out := c.Push(e, h); len(out) != 0 {
 		t.Errorf("the short pair no longer folds: %v", kinds(out))
+	}
+}
+
+func TestAClipDoesNotCloseARollup(t *testing.T) {
+	c := NewCollapser()
+	haul := func(at time.Duration, task string) []Event {
+		e, h := finish("crew-01", t0.Add(at), "task_done", task, "haul", time.Second)
+		return c.Push(e, h)
+	}
+	haul(time.Second, "t1")
+	out := c.Push(Event{Unit: "crew-01", At: t0.Add(2 * time.Second), Kind: "movement_clip", Severity: SevInfo}, Hint{})
+	if got := kinds(out); len(got) != 1 || got[0] != "movement_clip" {
+		t.Fatalf("out = %v, want only the clip", got)
+	}
+	haul(3*time.Second, "t2")
+	out = c.Flush()
+	if len(out) != 1 || !strings.Contains(string(out[0].Payload), `"count":2`) {
+		t.Errorf("out = %v, want one roll-up of both hauls", kinds(out))
 	}
 }
