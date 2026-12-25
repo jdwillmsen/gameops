@@ -122,6 +122,12 @@ type Template struct {
 	// Crop is what farm sows in farmland it finds empty. Without it only the
 	// cells the run harvests itself are sown.
 	Crop string `json:"crop,omitempty"`
+	// Animal, Pairs, Cull and Keep are tend_animals': the kind, the pairs to
+	// feed, the adults to kill at most and the adults always left.
+	Animal string `json:"animal,omitempty"`
+	Pairs  int    `json:"pairs,omitempty"`
+	Cull   int    `json:"cull,omitempty"`
+	Keep   int    `json:"keep,omitempty"`
 	// Spacing is plant_trees' distance between saplings, in blocks.
 	Spacing int `json:"spacing,omitempty"`
 	// Until and MaxTicks are shelter's: what ends the wait and the most
@@ -299,6 +305,8 @@ func ParseTemplate(body []byte) (Template, error) {
 		return parsePlant(body)
 	case farmTemplate:
 		return parseFarm(body)
+	case animalsTemplate:
+		return parseAnimals(body)
 	case bedTemplate, crystalTemplate:
 		return parseBed(body)
 	case shelterTemplate:
@@ -939,6 +947,9 @@ func Expand(t Template, world skill.ChestWorld, self func() belief.Snapshot, opt
 			skill.NewFarm(world, self, skillArea(t.Area), t.Crop, opts...),
 			skill.NewFarmStore(world, self, chest, opts...),
 		}, nil
+	}
+	if t.Template == animalsTemplate {
+		return expandAnimals(t, world, self, opts)
 	}
 	if t.Template == shelterTemplate {
 		return []skill.Skill{skill.NewShelter(world, self, t.MaxTicks, opts...)}, nil
