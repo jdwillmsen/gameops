@@ -43,7 +43,7 @@ var actorIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 // as honoured to whoever set it.
 var idleRefused = []string{
 	"TASKS_TOKEN", "WORK_PLAN", "CONTROL_URL", "CREW_ROLE", "CREW_SQUAD",
-	"CREW_HARNESS", "CREW_LAB", "KIT_CHEST", "INV_CHEST", "HOME_POS",
+	"CREW_HARNESS", "CREW_LAB", "KIT_CHEST", "INV_CHEST", "HOME_POS", "MEMORY_FILE",
 }
 
 // idleBehaviours are forced off in idle mode whatever their defaults, and

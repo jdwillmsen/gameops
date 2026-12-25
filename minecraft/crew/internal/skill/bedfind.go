@@ -4,6 +4,8 @@ import (
 	"math"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
 )
 
 const (
@@ -16,7 +18,7 @@ const (
 // FindBed looks for a bed in the loaded blocks around a respawn point, nearest
 // first, and says where it is. The server remembers only the point and not the
 // bed, so a bed that was broken since is simply not found.
-func FindBed(world ChestWorld, near protocol.BlockPos) (protocol.BlockPos, bool) {
+func FindBed(world path.Blocks, near protocol.BlockPos) (protocol.BlockPos, bool) {
 	best, bestD, found := protocol.BlockPos{}, math.MaxFloat64, false
 	for dx := int32(-findBedSpan); dx <= findBedSpan; dx++ {
 		for dz := int32(-findBedSpan); dz <= findBedSpan; dz++ {

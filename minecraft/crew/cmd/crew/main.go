@@ -37,6 +37,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/control"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/dnsevict"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/life"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/memory"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/scaffold"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/sessiondiag"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/sessionid"
@@ -138,7 +139,12 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 	dec := newDecoder(log)
 	hub, beginSession := newCamera(cfg, tracker, dec, log)
 	world := blocks.New(dec, storedSubChunks(cfg.ViewDistance))
-	lf := life.New(lifeConfig(cfg, world), world, tracker.Snapshot, logAdapter{log}, rand.New(rand.NewSource(time.Now().UnixNano())))
+	remembered := openMemory(cfg.MemoryFile, log)
+	lifeCfg := lifeConfig(cfg, world)
+	if remembered != nil {
+		lifeCfg.Memory = remembered
+	}
+	lf := life.New(lifeCfg, world, tracker.Snapshot, logAdapter{log}, rand.New(rand.NewSource(time.Now().UnixNano())))
 	idle := newIdleReflex(cfg, tracker, lf, logAdapter{log})
 	guard := skill.Guard{Each: lf.EachEntity, Threat: life.Threat, Crew: arena.DefaultCrewNames}
 	// A record that cannot be read leaves the unit without scaffolding rather
@@ -277,7 +283,7 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 		},
 		gate,
 		func(ctx context.Context, spawned func()) error {
-			return session(ctx, cfg, auth, tracker, world, hub, runner, journal, lf, idle, beginSession, spawned, lc, log)
+			return session(ctx, cfg, auth, tracker, world, hub, runner, journal, remembered, lf, idle, beginSession, spawned, lc, log)
 		},
 		tracker.Reset,
 		logAdapter{log},
@@ -380,7 +386,7 @@ func scaffoldOptions(opts []statusapi.Option, journal *scaffold.Journal, tracker
 	}))
 }
 
-func session(ctx context.Context, cfg config.Config, auth authn, tracker *belief.Tracker, world *blocks.Store, hub *camera.Hub, runner *task.Runner, journal *scaffold.Journal, lf *life.Life, idle *afk.Reflex, beginSession func(ctx context.Context, addr string), spawned func(), lc *control.Lifecycle, log *logging.Logger) error {
+func session(ctx context.Context, cfg config.Config, auth authn, tracker *belief.Tracker, world *blocks.Store, hub *camera.Hub, runner *task.Runner, journal *scaffold.Journal, remembered *memory.Store, lf *life.Life, idle *afk.Reflex, beginSession func(ctx context.Context, addr string), spawned func(), lc *control.Lifecycle, log *logging.Logger) error {
 	unitSkin := unitSkinFor(cfg, log)
 	addr := cfg.Address()
 
@@ -409,6 +415,9 @@ func session(ctx context.Context, cfg config.Config, auth authn, tracker *belief
 		// The server and the level's name tell one world from another; the
 		// seed would too, and must never be written anywhere.
 		journal.SetWorld(addr + "/" + gd.WorldName)
+	}
+	if remembered != nil {
+		remembered.SetWorld(addr + "/" + gd.WorldName)
 	}
 	defer world.Reset()
 	stats := sessiondiag.NewStats(time.Now)
@@ -509,6 +518,24 @@ func diedFields(pk packet.Packet) logging.Fields {
 		f["messages"] = d.Messages
 	}
 	return f
+}
+
+// openMemory is the unit's record, or nil when none is asked for. One that
+// cannot be read leaves the unit without it rather than being overwritten; one
+// that does not parse is moved aside and started afresh.
+func openMemory(path string, log *logging.Logger) *memory.Store {
+	if path == "" {
+		return nil
+	}
+	m, err := memory.Open(path)
+	if err != nil {
+		log.Error("memory_unreadable", logging.Fields{"error": err.Error()})
+		return nil
+	}
+	if aside := m.SetAside(); aside != "" {
+		log.Warn("memory_set_aside", logging.Fields{"path": aside})
+	}
+	return m
 }
 
 // seedClock sets the time of day at the join, which the game data carries only

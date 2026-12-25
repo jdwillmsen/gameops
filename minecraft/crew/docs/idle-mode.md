@@ -41,7 +41,8 @@ give an FWB bot a worker's behaviour:
   explicit value would not be enough.
 - **Startup error if set**: `TASKS_TOKEN`, `WORK_PLAN`, `CONTROL_URL`,
   `CREW_ROLE`, `CREW_SQUAD`, `CREW_HARNESS`, `CREW_LAB`, `KIT_CHEST`,
-  `INV_CHEST`, `HOME_POS`, and any of them set to turn a behaviour on.
+  `INV_CHEST`, `HOME_POS`, `MEMORY_FILE`, and any of them set to turn a
+  behaviour on.
   Failing loudly beats ignoring: an ignored `DEFEND=true` reads as "the bot
   defends itself" to whoever set it.
 - **Unchanged**: `CAMERA_ENABLED` (default off; the FWB chart never sets it)

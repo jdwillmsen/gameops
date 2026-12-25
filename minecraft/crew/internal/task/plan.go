@@ -76,9 +76,11 @@ func parseStep(body []byte) (Step, error) {
 			}
 			st.Hold = hold
 			delete(fields, "hold")
-			if body, err = json.Marshal(fields); err != nil {
+			var rest bytes.Buffer
+			if err := json.NewEncoder(&rest).Encode(fields); err != nil {
 				return st, err
 			}
+			body = rest.Bytes()
 		}
 	}
 	t, err := ParseTemplate(body)
