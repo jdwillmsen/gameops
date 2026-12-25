@@ -13,7 +13,9 @@ import (
 func Harmful(name string) bool {
 	switch name {
 	case "lava", "flowing_lava", "fire", "soul_fire", "magma", "cactus", "campfire", "soul_campfire",
-		"powder_snow", "sweet_berry_bush", "wither_rose":
+		"powder_snow", "sweet_berry_bush", "wither_rose",
+		// The End's ways out: one takes the unit from where it was working.
+		"end_portal", "end_gateway":
 		return true
 	}
 	return false
@@ -23,7 +25,8 @@ func Harmful(name string) bool {
 // inside it rather than on or against it.
 func passThrough(name string) bool {
 	switch name {
-	case "fire", "soul_fire", "powder_snow", "sweet_berry_bush", "wither_rose":
+	case "fire", "soul_fire", "powder_snow", "sweet_berry_bush", "wither_rose",
+		"end_portal", "end_gateway":
 		return true
 	}
 	return false

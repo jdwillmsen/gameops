@@ -64,6 +64,16 @@ func newUnit(runtimeID uint64, tracker *belief.Tracker, world *blocks.Store, hub
 	return &unit{runtimeID: runtimeID, tracker: tracker, world: world, hub: hub, runner: runner, life: lf, conn: conn, book: craft.NewBook()}
 }
 
+// closeCredits dismisses the screen the server shows a unit leaving the End
+// by its exit portal. The server ignores the unit's movement until it is
+// answered.
+func closeCredits(w packetWriter, runtimeID uint64, sc *packet.ShowCredits) error {
+	if sc.PlayerRuntimeID != runtimeID || sc.StatusType != packet.ShowCreditsStatusStart {
+		return nil
+	}
+	return w.WritePacket(&packet.ShowCredits{PlayerRuntimeID: runtimeID, StatusType: packet.ShowCreditsStatusEnd})
+}
+
 // arrive tells the server the unit has finished loading the dimension it was
 // moved to. Until then the server holds it behind a loading screen, as at
 // spawn, and drops every action. The Nether is left unfinished on purpose: the

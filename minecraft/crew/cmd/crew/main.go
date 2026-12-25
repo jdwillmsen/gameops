@@ -467,6 +467,13 @@ func session(ctx context.Context, cfg config.Config, auth authn, tracker *belief
 			return fmt.Errorf("start acting: %w", err)
 		}
 
+		if sc, ok := pk.(*packet.ShowCredits); ok {
+			if err := closeCredits(conn, gd.EntityRuntimeID, sc); err != nil {
+				return fmt.Errorf("close credits: %w", err)
+			}
+			log.Info("credits_closed", logging.Fields{"session_id": sessionid.Current()})
+		}
+
 		if cd, ok := pk.(*packet.ChangeDimension); ok {
 			if err := arrive(conn, gd.EntityRuntimeID, cd); err != nil {
 				return fmt.Errorf("finish dimension change: %w", err)
