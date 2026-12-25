@@ -123,10 +123,10 @@ agent can send them; `run.py <target> --at X Y Z on|off <name>` sends them.
 - Breaks if: anything else makes a vibration nearby (fights, pistons, doors),
   so arm it only when the arena is quiet. Wool between the sensor and the
   walker hides them.
-- `run.py <target> --at X Y Z intro` resets the trip, refuses if it will not stay
-  reset, waits for it, shuts the gate, wipes
+- `run.py <target> --at X Y Z intro` puts the gate, lights, dais and trip back to their
+  start, refuses if one will not reset, waits for it, shuts the gate, wipes
   the lights, raises the dais in two strokes with sound and particles, and shows
-  a title. The whole sequence passed once on the same server: gate shut, bulbs lit, dais raised.
+  a title. On the same server it ran three times in a row, each ending gate shut, bulbs lit, dais raised.
   A pig standing on the dais was carried down, flush, raised and down again
   (one run).
 
@@ -149,7 +149,9 @@ stops, listing what is there, if a box holds anything but air or its own parts
 of every box, so allow some minutes for it in the lab. `remove` in place of `build` clears them again
 (to air; the grass at y 63 is not touched). `on`, `off` and `intro` write only
 where the mechanism is found built. Ticking areas are removed on the way out,
-and `clean` removes any a killed run left behind.
+and `clean` removes any a killed run left behind. It cannot tell those from the
+areas of a run still going, so it lists them and stops unless `--any-run` is
+given.
 
 Where each would go inside the arena, once the showroom is accepted. None of
 these is drawn into `colosseum.py` yet, and each needs checking against the
@@ -177,7 +179,7 @@ of `build`); only the door has a button.
 | Split gate | -356 | `on gate`, `off gate` | leaves vanish into the piers |
 | Lighting wipe | -324 | `on lights`, `off lights` | bulbs run on, then off |
 | Boss dais | -292 | `on dais`, `off dais` | pit, floor, podium |
-| Intro | -260 | `on gate` first, start `intro`, step near the sensor | gate shuts, lights run, dais rises |
+| Intro | -260 | start `intro`, step near the sensor | gate shuts, lights run, dais rises |
 
 ## Not tested
 
