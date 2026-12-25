@@ -149,8 +149,9 @@ func (t *Teardown) Step(ctx context.Context, a Actuator) (Status, error) {
 		return t.climbAgain(a)
 	}
 	// Breaking the block underfoot leaves the unit falling; reach is judged
-	// from where it lands.
-	if !pose.OnGround && !t.cb.open {
+	// from where it lands. A walk goes on, since a jump up needs its push for
+	// the whole of the rise.
+	if !pose.OnGround && !t.cb.open && t.nav == nil && t.trip == nil {
 		return Running, a.Tick(idle)
 	}
 	if !t.busy {
