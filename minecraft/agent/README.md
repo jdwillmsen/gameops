@@ -2024,8 +2024,9 @@ LLM_BASE_URL=http://<host>:8000/v1 LLM_MODEL=<model> scripts/eval.sh -label base
 ```
 
 Every setting defaults from the variable the agent reads (`LLM_MAX_TOKENS`,
-`LLM_TIMEOUT_MS`, `LLM_TOTAL_TIMEOUT_MS`, `LLM_API_KEY`), so a run with no
-flags measures production. `-only <regexp>` re-runs a subset by case id or
+`LLM_TIMEOUT_MS`, `LLM_TOTAL_TIMEOUT_MS`, `MAX_TOOL_ROUNDS`, `LLM_API_KEY`),
+falling back to what the live deployment sets (256 tokens, 45 s, 4 rounds), so
+a run with no flags measures what players get. `-only <regexp>` re-runs a subset by case id or
 category. Each case is scored on whether it got an answer, tool selection,
 content, grounding (below), no tool-call markup or markdown, privacy
 (whispered when it should be, never carrying another player's coordinates),
