@@ -689,23 +689,57 @@ func TestJobsPublishesCoalesce(t *testing.T) {
 			t.Fatal("no event")
 		}
 	}
-	for i := 0; i < 50; i++ {
-		p.PublishJobs()
-	}
-	time.Sleep(300 * time.Millisecond)
-	got := 0
-	for done := false; !done; {
-		select {
-		case s := <-ch:
-			if strings.HasPrefix(s, "jobs ") {
-				got++
+	// The stream is held in its render while the rest are published, so how
+	// many it can write does not depend on how fast it is scheduled.
+	var renders atomic.Int32
+	rendering, release := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(unblock)
+	p.SetJobsSource(func(context.Context) ([]byte, error) {
+		n := renders.Add(1)
+		if n == 1 {
+			close(rendering)
+			<-release
+		}
+		return []byte(fmt.Sprintf(`{"jobs":[],"n":%d}`, n)), nil
+	})
+	next := func() string {
+		t.Helper()
+		for {
+			select {
+			case s := <-ch:
+				if strings.HasPrefix(s, "jobs ") {
+					return s
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("no jobs event")
 			}
-		default:
-			done = true
 		}
 	}
-	if got < 1 || got > 3 {
-		t.Fatalf("50 publishes produced %d events", got)
+
+	p.PublishJobs()
+	select {
+	case <-rendering:
+	case <-time.After(2 * time.Second):
+		t.Fatal("never rendered")
+	}
+	for i := 0; i < 49; i++ {
+		p.PublishJobs()
+	}
+	unblock()
+
+	// One for the render that was under way, and one for everything since.
+	for _, want := range []string{`"n":1}`, `"n":2}`} {
+		if got := next(); !strings.Contains(got, want) {
+			t.Fatalf("event %q, want %s", got, want)
+		}
+	}
+	select {
+	case s := <-ch:
+		if strings.HasPrefix(s, "jobs ") {
+			t.Fatalf("50 publishes produced a third event: %q", s)
+		}
+	case <-time.After(100 * time.Millisecond):
 	}
 }
 
