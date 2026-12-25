@@ -12,7 +12,7 @@ test('reduced-motion playback snaps to recorded positions', () => {
   const tracks = new Map([['a', { t: [1000, 11000, 21000] }], ['b', { t: [1000, 11000, 21000] }]]);
   const times = recordedTimes(tracks);
   assert.equal(snapTime(times, 16800), 11000);
-  assert.equal(snapTime(times, 500), 1000);
+  assert.equal(snapTime(times, 500), 500);
 });
 
 test('positionAt returns the recorded values exactly at sample times', () => {

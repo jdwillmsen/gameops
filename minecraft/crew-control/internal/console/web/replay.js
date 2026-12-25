@@ -103,7 +103,7 @@ export function snapTime(times, time) {
     if (times[mid] <= time) lo = mid + 1;
     else hi = mid;
   }
-  return times[Math.max(0, lo - 1)] ?? time;
+  return lo ? times[lo - 1] : time;
 }
 
 export function boundsOf(tracks, boxes = []) {

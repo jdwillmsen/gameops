@@ -17,7 +17,8 @@ doc.createElement = tag => {
   return e;
 };
 globalThis.getComputedStyle = () => ({ getPropertyValue: () => '' });
-globalThis.addEventListener = () => {};
+const listeners = {};
+globalThis.addEventListener = (type, fn) => { listeners[type] = fn; };
 globalThis.removeEventListener = () => {};
 const frames = [];
 globalThis.requestAnimationFrame = fn => { frames.push(fn); return frames.length; };
@@ -48,14 +49,14 @@ function answer(path) {
   ] });
 }
 
-function page({ operator = { id: 'owner' } } = {}) {
+function page({ operator = { id: 'owner' }, reply = answer } = {}) {
   const calls = [];
   const live = { operator };
   const host = {
     statuses: new Map(),
     order: () => ['crew-01', 'crew-02'],
     operator: () => live.operator,
-    api: async (method, path) => { calls.push(path); return answer(path); },
+    api: async (method, path) => { calls.push(path); return reply(path); },
   };
   const ui = initReplay(host);
   const stage = doc.createElement('div');
@@ -210,6 +211,73 @@ test('pausing reduced-motion playback keeps the painted sample, and resuming kee
   // 14.4 s had played before the pause, so under 6 s more reaches the next sample.
   for (let i = 0; i < 400; i++) frames.shift()(now += 16);
   assert.equal(Number(scrub.value), 20_000);
+  p.ui.unmount();
+});
+
+// Samples every 30 s over [from, to] seconds, and one event after the last.
+const sparse = (from, to) => path => {
+  const q = new URL(path, 'http://x').searchParams;
+  const start = Date.parse(q.get('until')) - 600_000;
+  if (path.startsWith('/v1/replay/positions')) {
+    const samples = [];
+    for (let s = from; s <= to; s += 30) samples.push({ u: 'crew-01', t: start + s * 1000, x: 300 + s, y: 64, z: -450 });
+    return ok({ samples });
+  }
+  if (path.startsWith('/v1/events')) return ok({ events: [{ id: 1, unit: 'crew-01', at: new Date(start + 595_000).toISOString(), kind: 'died', severity: 'warn' }] });
+  return answer(path);
+};
+
+test('reduced-motion playback that has ended shows the end, past the last sample', async t => {
+  t.after(() => { motion.matches = false; });
+  const p = page({ reply: sparse(0, 570) });
+  await p.mount();
+  const painted = playFrames(p, { speed: 16, frameCount: 5000 });
+  assert.equal(frames.length, 0);
+  assert.equal(painted.at(-1), 600_000);
+  assert.match(one(p.stage, 'rp-clock').textContent, /600s of 600s/);
+  assert.match(byClass(p.stage, 'rp-events')[0].textContent, /died/);
+  p.ui.unmount();
+});
+
+test('arrows during reduced-motion playback step from the clock, not the painted sample', async t => {
+  t.after(() => { motion.matches = false; });
+  const p = page({ reply: sparse(0, 570) });
+  await p.mount();
+  const scrub = one(p.stage, 'rp-scrub');
+  // 1600 frames is 25.6 s of clock, painted as the sample at 0 s.
+  playFrames(p, { speed: 1, frameCount: 1600 });
+  p.ui.key({ key: 'ArrowRight', target: {} });
+  assert.equal(Number(scrub.value), 30_000);
+  p.ui.key({ key: 'ArrowLeft', target: {} });
+  motion.matches = false;
+  // With the setting off, a repaint shows the clock itself.
+  listeners.resize();
+  assert.ok(Math.abs(Number(scrub.value) - 25_600) < 200, scrub.value);
+  p.ui.unmount();
+});
+
+test('reduced-motion playback before the first sample never paints ahead of the clock', async t => {
+  t.after(() => { motion.matches = false; });
+  const p = page({ reply: sparse(90, 570) });
+  await p.mount();
+  const painted = playFrames(p, { speed: 1, frameCount: 100 });
+  assert.ok(painted.every(v => v <= 1700), String(Math.max(...painted)));
+  p.ui.unmount();
+});
+
+test('a resize repaints the scrubber and the label with the map', async t => {
+  t.after(() => { motion.matches = false; });
+  const p = page();
+  await p.mount();
+  playFrames(p, { speed: 1, frameCount: 900 });
+  one(p.stage, 'rp-play').click();
+  assert.equal(Number(one(p.stage, 'rp-scrub').value), 10_000);
+  motion.matches = false;
+  draws.length = 0;
+  listeners.resize();
+  assert.equal(draws.length, 2);
+  assert.ok(Number(one(p.stage, 'rp-scrub').value) > 14_000);
+  assert.match(one(p.stage, 'rp-clock').textContent, /14s of 600s/);
   p.ui.unmount();
 });
 

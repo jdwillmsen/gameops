@@ -47,13 +47,16 @@ export function initReplay(host) {
   let time = 0;
   // Set while the position came from playback rather than the scrubber or keys.
   let played = false;
+  // What the last paint showed, which is also what a click on the map refers to.
+  let onScreen = 0;
   let colors = new Map();
 
   const nameOf = id => (host.statuses.get(id) || {}).name || host.names?.of(id) || id;
 
   // Reduced motion snaps only what is shown: writing the sample back into the
   // clock would discard each frame's progress and playback would never move.
-  const shownTime = () => (played && matchMedia('(prefers-reduced-motion: reduce)').matches ? snapTime(steps, time) : time);
+  // The end is shown as it is, or whatever follows the last sample stays hidden.
+  const shownTime = () => (played && time < data.until && matchMedia('(prefers-reduced-motion: reduce)').matches ? snapTime(steps, time) : time);
 
   function showState(...kids) {
     stop();
@@ -137,7 +140,7 @@ export function initReplay(host) {
     });
     const scrub = h('input', { type: 'range', className: 'rp-scrub', min: 0, max: data.until - data.since, step: 100, value: 0 });
     scrub.setAttribute('aria-label', 'Replay position');
-    scrub.addEventListener('input', () => { time = data.since + Number(scrub.value); played = false; paint(); });
+    scrub.addEventListener('input', () => { time = data.since + Number(scrub.value); played = playing; paint(); });
     ui = {
       windowSel, unitSel, end, play, speeds, scrub,
       title: h('h2', { textContent: 'Replay' }), sum: h('p', { className: 'rp-sum' }),
@@ -169,7 +172,7 @@ export function initReplay(host) {
     if (data.truncated) notes.push('This range is larger than the view reads; the end of it is missing. Pick a shorter window.');
     if (data.eventsError) notes.push(`Events could not be read: ${data.eventsError}`);
     ui.warn.textContent = notes.join(' ');
-    const at = shownTime();
+    const at = onScreen = shownTime();
     // The name beside the tint keeps the phase readable without the colour.
     const phase = phaseAt(data.marks, at);
     ui.clock.textContent = `${clock(at)} (${((at - data.since) / 1000).toFixed(0)}s of ${((data.until - data.since) / 1000).toFixed(0)}s)${phase ? ` · ${phase}` : ''}`;
@@ -197,7 +200,7 @@ export function initReplay(host) {
     proj = fit(b, w, h);
     ctx.fillStyle = cs.getPropertyValue('--rp-bg').trim() || themeColor('--map-bg', '#0b100c');
     ctx.fillRect(0, 0, w, h);
-    const at = shownTime();
+    const at = onScreen;
     const phase = phaseAt(data.marks, at);
     if (phase) {
       ctx.fillStyle = PHASE_TINT[phase];
@@ -253,7 +256,7 @@ export function initReplay(host) {
     const px = ((ev.clientX - r.left) / r.width) * ui.canvas.width;
     const py = ((ev.clientY - r.top) / r.height) * ui.canvas.height;
     let best = null, bestD = (DOT + 6) ** 2;
-    for (const f of frameAt(data.tracks, shownTime())) {
+    for (const f of frameAt(data.tracks, onScreen)) {
       const d = (proj.x(f.x) - px) ** 2 + (proj.y(f.z) - py) ** 2;
       if (d < bestD) { best = f.unit; bestD = d; }
     }
@@ -287,7 +290,8 @@ export function initReplay(host) {
     cancelAnimationFrame(raf);
   }
 
-  const onResize = () => { if (data && ui) draw(); };
+  // A full paint, since the motion setting may have changed since the last one.
+  const onResize = () => paint();
 
   return {
     mount(into) {
@@ -324,8 +328,8 @@ export function initReplay(host) {
       if (ev.target && /^(BUTTON|INPUT|SELECT|TEXTAREA|A)$/.test(ev.target.tagName)) return false;
       if (ev.key === ' ') { toggle(); return true; }
       if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
-        time = Math.min(data.until, Math.max(data.since, shownTime() + (ev.key === 'ArrowRight' ? 5000 : -5000)));
-        played = false;
+        time = Math.min(data.until, Math.max(data.since, time + (ev.key === 'ArrowRight' ? 5000 : -5000)));
+        played = playing;
         paint();
         return true;
       }
