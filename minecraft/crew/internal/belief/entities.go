@@ -50,6 +50,11 @@ type Entity struct {
 	// Tamed and Sitting are the pet flags, valid with FlagsKnown.
 	Tamed   bool
 	Sitting bool
+	// The farm animal flags, valid with FlagsKnown.
+	Baby    bool
+	InLove  bool
+	Saddled bool
+	Leashed bool
 	// Owner is the unique id of the entity that owns this one, and Target the
 	// one it is going for; both are 0 when the metadata names none.
 	Owner  int64
@@ -101,6 +106,10 @@ func (e Entity) withFlags(md protocol.EntityMetadata) Entity {
 	e.Angry = set(protocol.EntityDataFlagAngry)
 	e.Tamed = set(protocol.EntityDataFlagTamed)
 	e.Sitting = set(protocol.EntityDataFlagSitting)
+	e.Baby = set(protocol.EntityDataFlagBaby)
+	e.InLove = set(protocol.EntityDataFlagInLove)
+	e.Saddled = set(protocol.EntityDataFlagSaddled)
+	e.Leashed = set(protocol.EntityDataFlagLeashed)
 	return e
 }
 
