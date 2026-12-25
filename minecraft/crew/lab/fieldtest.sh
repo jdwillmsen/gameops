@@ -97,10 +97,12 @@ haul-storage|158 64 -446|{"template":"haul","items":{"cobblestone":8,"oak_log":8
 # trees: fixed oaks 1-3 in cell (0,0), each confined to its own trunk, into
 # the lumber yard's first chest; then the dense wood in cell (0,1). Each oak is
 # asked for one log fewer than its trunk holds: a drop can lodge in the canopy.
-# The third is asked for 7: a 2-block pillar reaches 8 at most, and not always.
+# The third is asked for 8, which takes the full 2-block pillar. A drop can
+# lodge in the leaves and leave it one short, so repeat a miss before calling it
+# a failure.
 fell-oak-1|-430 64 -498|{"template":"gather_and_deposit","item":"oak_log","qty":3,"area":{"min":{"x":-435,"y":64,"z":-491},"max":{"x":-425,"y":70,"z":-481}},"chest":{"x":-388,"y":64,"z":-398}}|done
 fell-oak-2|-418 64 -498|{"template":"gather_and_deposit","item":"oak_log","qty":5,"area":{"min":{"x":-423,"y":64,"z":-491},"max":{"x":-413,"y":72,"z":-481}},"chest":{"x":-388,"y":64,"z":-398}}|done
-fell-oak-3|-406 64 -498|{"template":"gather_and_deposit","item":"oak_log","qty":7,"area":{"min":{"x":-411,"y":64,"z":-491},"max":{"x":-401,"y":80,"z":-481}},"chest":{"x":-388,"y":64,"z":-398}}|done
+fell-oak-3|-406 64 -498|{"template":"gather_and_deposit","item":"oak_log","qty":8,"area":{"min":{"x":-411,"y":64,"z":-491},"max":{"x":-401,"y":80,"z":-481}},"chest":{"x":-388,"y":64,"z":-398}}|done
 fell-dense-wood|-420 64 -452|{"template":"gather_and_deposit","item":"oak_log","qty":8,"area":{"min":{"x":-438,"y":64,"z":-448},"max":{"x":-399,"y":76,"z":-409}},"chest":{"x":-388,"y":64,"z":-398}}|done
 # works: bridges cell (2,1), north to south over the 3-, 2- and 1-wide decks
 bridge-3-wide|253 64 -140|goto 253 64 -117|done
