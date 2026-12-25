@@ -680,12 +680,14 @@ func TestBossWaveRequiresABossSpawn(t *testing.T) {
 }
 
 func TestResetKillsOnlyWaveMobs(t *testing.T) {
-	f := &FakeConsole{}
+	f := &FakeConsole{Respond: func(cmd string) (string, error) {
+		return "No objective was found by the name 'arenalootoff'", nil
+	}}
 	d := &Director{Console: f}
 	if err := d.Reset(); err != nil {
 		t.Fatalf("Reset: %v", err)
 	}
-	if len(f.Cmds) != 2 || f.Cmds[0] != "kill @e[tag=arena_wave]" || f.Cmds[1] != "scoreboard objectives list" {
+	if len(f.Cmds) != 2 || f.Cmds[0] != "kill @e[tag=arena_wave]" || f.Cmds[1] != "scoreboard players set director arenalootoff 1" {
 		t.Errorf("commands = %v", f.Cmds)
 	}
 }
