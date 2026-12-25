@@ -107,3 +107,10 @@ test('worn armour is humanoid sized on a thin wearer', () => {
   assert.deepEqual(eq.wornBox({ n: 'leftLeg', pv: [1.9, 12, 0] }).sz, [4, 12, 4]);
   assert.equal(eq.wornBox({ n: 'baseplate', pv: [0, 0, 0] }), null);
 });
+
+test('worn armour follows a wider wearer and a baby', () => {
+  const piglinHead = { n: 'head', pv: [0, 24, 0], c: [{ o: [-5, 24, -4], sz: [10, 8, 8] }] };
+  assert.deepEqual(eq.wornBox(piglinHead), { o: [-5, 24, -4], sz: [10, 8, 8] });
+  const babyLeg = { n: 'rightLeg', pv: [-1.5, 4, 0], c: [{ o: [-3, 0, -1.5], sz: [3, 4, 3] }] };
+  assert.deepEqual(eq.wornBox(babyLeg, true), { o: [-3, 0, -1.5], sz: [3, 4, 3] });
+});

@@ -114,9 +114,11 @@ export function lookParts(look, traits) {
   return over.length || base[0] !== look.base[0] || base[1] !== look.base[1] ? [base, ...over] : null;
 }
 
-// Armour is cut for the humanoid body whatever the wearer's own boxes are: an
-// armour stand's head is a thin post and a skeleton's limbs are half as wide.
-// Offsets are from the bone's pivot.
+// Armour is cut for the humanoid body where the wearer's own boxes are thinner:
+// an armour stand's head is a post and a skeleton's limbs are half as wide. A
+// box at least that big on every side is kept, so a wide head or a robe does
+// not cut through the piece. A baby model's boxes are kept whatever their size,
+// as its limbs sit far lower than a grown body's. Offsets are from the pivot.
 const WORN_BOXES = {
   head: { o: [-4, 0, -4], sz: [8, 8, 8] },
   body: { o: [-4, -12, -2], sz: [8, 12, 4] },
@@ -125,7 +127,10 @@ const WORN_BOXES = {
   rightleg: { o: [-2, -12, -2], sz: [4, 12, 4] },
   leftleg: { o: [-2, -12, -2], sz: [4, 12, 4] },
 };
-export function wornBox(bone) {
+export function wornBox(bone, babyModel) {
   const box = WORN_BOXES[bone.n.toLowerCase()];
-  return box ? { o: box.o.map((v, i) => v + bone.pv[i]), sz: box.sz } : null;
+  if (!box) return null;
+  const own = (bone.c ?? []).find(c => !c.i);
+  if (own && (babyModel || box.sz.every((v, i) => own.sz[i] >= v))) return { o: own.o, sz: own.sz };
+  return { o: box.o.map((v, i) => v + bone.pv[i]), sz: box.sz };
 }
