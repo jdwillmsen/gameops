@@ -9,6 +9,7 @@ import (
 	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 )
 
@@ -412,6 +413,32 @@ func TestMineBlockDoesNotStepOverAGapForADrop(t *testing.T) {
 				if st != Running {
 					return
 				}
+			}
+		})
+	}
+}
+
+func TestMineBlockLeansOnlyWhereTheWholeWayIsSafe(t *testing.T) {
+	// The drop lies at (4,1,2); the unit waits off to one side, so that its
+	// step towards the drop runs diagonally past the cell (3,1,2).
+	cases := map[string]struct {
+		feet  mgl32.Vec3
+		world func(simWorld)
+		step  float32
+	}{
+		"open floor": {mgl32.Vec3{3, 1, 1.5}, func(simWorld) {}, 1},
+		// Only the unit's side reaches the fire: its middle stays clear.
+		"fire beside the step": {mgl32.Vec3{3, 1, 1.4}, func(w simWorld) { w.fill("fire", 3, 1, 2, 3, 1, 2) }, 0},
+		// The step ends short of the hole, and only momentum reaches it.
+		"a hole just past the step": {mgl32.Vec3{3, 1, 1.52}, func(w simWorld) { w.fill("air", 3, 0, 2, 3, 0, 2) }, 0},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			w := flatWorld(20)
+			c.world(w)
+			m := &Mine{world: w, target: protocol.BlockPos{4, 1, 2}}
+			if in := m.lean(act.Pose{Feet: c.feet, OnGround: true}); in.Forward != c.step {
+				t.Errorf("forward = %v, want %v", in.Forward, c.step)
 			}
 		})
 	}
