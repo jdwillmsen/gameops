@@ -1625,7 +1625,9 @@ LAB=k8s:<ns>/<pod> FIELDS="grounds courses trees works" PLANS=<dir> \
 #### Field tests
 
 `lab/fieldtest.sh k8s:<namespace> [case-glob] [timeout-s]` drives idle units
-(only those that join the lab's own server) through the fields and prints one line per case as it finishes, then a summary:
+(only those that join the lab's own server, and never a mender, whose home is
+outside the lab square) through the fields and prints one line per case as it
+finishes, then a summary:
 
 ```
 drops-ledge-1 crew-07 pass done,server_pos=-283.5,64.0,-487.5 41

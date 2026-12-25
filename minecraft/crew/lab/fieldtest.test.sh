@@ -92,8 +92,8 @@ code=0; "$script" --borrow k8s:x >/dev/null 2>&1 || code=$?
 code=0; "$script" k8s:x '*' 0 >/dev/null 2>&1 || code=$?
 ((code == 2)) || fail "zero timeout exits $code, want 2"
 [[ $("$script" --list 'pad-1*') == "pad-13" ]] || fail "--list glob"
-# A whole run against stand-ins for kubectl and curl: a warrior, a unit
-# standing outside the lab square and one inside it, which must get the case.
+# A whole run against stand-ins for kubectl and curl: a warrior, a mender, a
+# unit standing outside the lab square and one inside it, which must get the case.
 stub=$(mktemp -d)
 trap 'rm -rf "$stub"' EXIT
 # The server log as kubectl --timestamps gives it: asked for its last line, then
@@ -123,9 +123,10 @@ case "$*" in
   *"get pod "*) echo server ;;
   *"get deploy"*)
     printf '{"items":['
-    for u in 1 2 3; do
+    for u in 1 2 3 4; do
       role=miner
       [[ $u == 1 ]] && role=warrior
+      [[ $u == 4 ]] && role=mender
       printf '{"metadata":{"name":"crew-0%s"},"spec":{"template":{"spec":{"containers":[{"env":[{"name":"MC_HOST","value":"x-crew-lab-prd-minecraft-bedrock.ns.svc"},{"name":"MC_USERNAME","value":"U%s"},{"name":"CREW_UNIT_ROLE","value":"%s"}]}]}}}}' "$u" "$u" "$role"
       printf ,
     done
@@ -150,10 +151,20 @@ esac
 STUB
 chmod +x "$stub/kubectl" "$stub/curl"
 out=$(STUB=$stub PATH="$stub:$PATH" "$script" k8s:x pad-13 5 2>&1) || true
-grep -q 'crew-02 stands outside the lab square' <<<"$out" || fail "a unit outside the lab was kept: $out"
+grep -q 'crew-02 stands outside the lab square; retiring it' <<<"$out" || fail "a unit outside the lab was kept: $out"
 grep -q '^pad-13 crew-03 ' <<<"$out" || fail "the case did not move to the other unit: $out"
 grep -q 'crew-01' <<<"$out" && fail "a warrior was used: $out"
 grep -q 'crew-23' "$stub/forwarded" && fail "another world's unit was reached: $(<"$stub/forwarded")"
+
+# A mender's home is outside the square, so it is left alone, named or not.
+mender='fieldtest.sh: skipping crew-04: a mender, whose home is outside the lab square'
+grep -qF "$mender" <<<"$out" || fail "a mender skipped without saying why: $out"
+grep -q 'crew-04' "$stub/forwarded" && fail "a mender was reached: $(<"$stub/forwarded")"
+rm -f "$stub"/{asked,forwarded}
+out=$(STUB=$stub PATH="$stub:$PATH" "$script" --units crew-03,crew-04 k8s:x pad-13 5 2>&1) || true
+grep -qF "$mender" <<<"$out" || fail "a named mender was not refused: $out"
+grep -q '^pad-13 crew-03 ' <<<"$out" || fail "the other named unit got no case: $out"
+grep -q 'crew-04' "$stub/forwarded" && fail "a named mender was reached: $(<"$stub/forwarded")"
 
 # One unit, standing by pad 13, and a server stand-in that answers only while
 # its port-forward is alive. $MODE says what becomes of the task.
