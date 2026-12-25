@@ -140,6 +140,9 @@ type Input struct {
 	// Online is each rostered unit's connection state now. A unit missing
 	// from it is taken as connected.
 	Online map[string]bool
+	// Away marks units that were not connected at some time R2 is judging, so
+	// that their empty minutes are not read as slow work.
+	Away map[string]bool
 }
 
 func byUnit(es []unitlog.Event) map[string][]unitlog.Event {
@@ -425,7 +428,7 @@ func Evaluate(cfg Config, in Input, history map[string][]time.Duration) []Findin
 			Detail: "most working units slowed together alongside session errors"})
 	}
 	for _, u := range names {
-		if f, ok := raised[u]; ok && !(common && inWindow[u]) {
+		if f, ok := raised[u]; ok && !(common && inWindow[u]) && !in.Away[u] {
 			out = append(out, *f)
 		}
 	}
