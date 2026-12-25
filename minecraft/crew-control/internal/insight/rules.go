@@ -71,6 +71,13 @@ type Config struct {
 	R6MinUnitHours float64
 	R6MinDone      int
 	R6MinDelta     float64
+
+	// R7: how long work may run or wait with nothing moving, the health under
+	// which a unit is taken to be resting, and the age at which its last poll
+	// is too old to judge.
+	StallAfter   time.Duration
+	StallHealth  float32
+	StallPollAge time.Duration
 }
 
 func DefaultConfig() Config {
@@ -80,6 +87,12 @@ func DefaultConfig() Config {
 		R3K: 3.5, SigmaFloorFrac: 0.05, SigmaFloorMin: time.Second,
 		CommonShare: 0.5, CommonUnits: 2, CommonWindow: 2 * time.Minute, CommonErrors: 5,
 		R6Window: time.Hour, R6Band: 0.5, R6MinUnitHours: 1, R6MinDone: 5, R6MinDelta: 1,
+		// Five minutes is R1Quiet again: over three times the poller's 90 s
+		// stuck mark and longer than a rest or a kit visit, yet inside the
+		// 15 minutes after which a unit fails its own task and inside one
+		// ten-minute Minecraft day, since dusk restarts the clock. 12 is the
+		// health a unit waits for before starting a task.
+		StallAfter: 5 * time.Minute, StallHealth: 12, StallPollAge: 30 * time.Second,
 	}
 }
 

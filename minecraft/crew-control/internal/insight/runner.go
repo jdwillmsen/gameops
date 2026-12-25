@@ -33,9 +33,13 @@ type Runner struct {
 	Worlds func() map[string]string
 	// Online, when set, says which units are connected now.
 	Online func() map[string]bool
+	// Activity, when set, says what each unit is doing now. R7 is off without
+	// it.
+	Activity func(context.Context) map[string]UnitNow
 	// open is the last tick's running tasks, kept because a task can outlast
 	// the lookback and R3 must not lose it when it is most overdue.
-	open []OpenTask
+	open   []OpenTask
+	stalls Stalls
 }
 
 func NewRunner(s events.Store, t *Tracker) *Runner {
@@ -75,6 +79,15 @@ func (r *Runner) Once(ctx context.Context) {
 		in.Online = r.Online()
 	}
 	fs := Evaluate(r.Cfg, in, history)
+	if r.Activity != nil {
+		activity := r.Activity(ctx)
+		var stalled []Finding
+		r.stalls, stalled = NoProgress(r.Cfg, now, r.stalls, activity)
+		for _, f := range uncovered(stalled, fs) {
+			f.Evidence = stallEvidence(evs, f.Unit, activity[f.Unit].Task)
+			fs = append(fs, f)
+		}
+	}
 	r.Tracker.Apply(now, fs)
 }
 
