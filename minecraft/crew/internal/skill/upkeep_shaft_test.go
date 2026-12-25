@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
+
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 )
 
@@ -34,6 +36,10 @@ func TestUpkeepKeepsAShaftInPickaxes(t *testing.T) {
 		st, err := s.run(t, up, 20000, nil)
 		if st != Done || err != nil {
 			t.Fatalf("%d uses: status %v, err %v: %s", uses, st, err, s.events())
+		}
+		// Worn out on the way down, it is replaced while it can still dig.
+		if events := s.events(); strings.Contains(events, "worn:false") || !strings.Contains(events, "worn:true") {
+			t.Errorf("%d uses: not replaced while worn: %s", uses, events)
 		}
 		if got := up.(Progresser).Progress(); got < 15 {
 			t.Errorf("%d uses: opened %d cells, want the whole plan", uses, got)
@@ -131,5 +137,68 @@ func TestUpkeepCopesWithAPickaxeThatVanishesMidStep(t *testing.T) {
 	}
 	if !gone || !strings.Contains(s.events(), "tool_replaced") {
 		t.Errorf("gone %v: %s", gone, s.events())
+	}
+}
+
+// A spare on the hotbar means nothing is replaced, so the shaft has to take it
+// up itself once the one in hand breaks.
+func TestUpkeepTakesUpASparePickaxeDownAShaft(t *testing.T) {
+	s := shaftShop(t)
+	s.tool(0, idStonePick, 3)
+	s.tool(1, idStonePick, stonePickUses)
+	spare := s.inv[1].id
+	if st, err := s.run(t, s.shaft(t), 20000, nil); st != Done || err != nil {
+		t.Fatalf("status %v, err %v: %s", st, err, s.events())
+	}
+	if s.damage[spare] <= 0 {
+		t.Error("the spare was never dug with")
+	}
+}
+
+func TestUpkeepCopesWithAPickaxeThatVanishesBeforeTheOreLook(t *testing.T) {
+	s := shaftShop(t)
+	s.tool(0, idStonePick, stonePickUses)
+	s.stockChest(3, idStonePick, 1)
+	coal, ok := OreByName("coal")
+	if !ok {
+		t.Fatal("no coal")
+	}
+	spec := shaftSpec(4, 0, 0)
+	spec.Ores = []OreKind{coal}
+	inner, err := NewMineShaft(s.world, s.self, spec, WithLogger(&s.log))
+	if err != nil {
+		t.Fatal(err)
+	}
+	shaft := inner.(*MineShaft)
+	up := NewToolUpkeep(s.world, s.self, chestPos, "pickaxe", inner, WithLogger(&s.log))
+	gone := false
+	s.onTick = func() {
+		s.wear()
+		// Gone on the walk down a step, so the look for ore is what meets it.
+		if !gone && shaft.phase == shWalk && s.breaks >= 2 {
+			gone, s.inv[0] = true, slotStack{}
+			s.tell(0)
+		}
+	}
+	if st, err := s.run(t, up, 20000, nil); st != Done || err != nil {
+		t.Fatalf("status %v, err %v: %s", st, err, s.events())
+	}
+	if !gone || !strings.Contains(s.events(), "tool_replaced") {
+		t.Errorf("gone %v: %s", gone, s.events())
+	}
+}
+
+type heldUp struct{ noop }
+
+func (heldUp) Waiting() (string, bool) { return "needs a tool", true }
+
+func TestLazySaysWhatItsStepWaitsFor(t *testing.T) {
+	self := func() belief.Snapshot { return belief.Snapshot{} }
+	l := NewLazy("chain", self, func(belief.Snapshot) ([]Skill, error) { return []Skill{heldUp{}}, nil })
+	if err := l.Ready(self()); err != nil {
+		t.Fatal(err)
+	}
+	if reason, waiting := l.Waiting(); !waiting || reason != "needs a tool" {
+		t.Errorf("waiting %v %q", waiting, reason)
 	}
 }

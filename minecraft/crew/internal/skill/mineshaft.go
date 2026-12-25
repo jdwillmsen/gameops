@@ -196,6 +196,9 @@ type MineShaft struct {
 	// one selected, chosen again once its slot no longer holds it.
 	upkept bool
 	held   belief.Item
+	// rested says the unit has stood still once before the step in hand, the
+	// only moment a worn pickaxe can be replaced while it still digs.
+	rested bool
 	brk    cellBreak
 	nav    *navigator
 
@@ -368,7 +371,7 @@ func (m *MineShaft) Step(ctx context.Context, a Actuator) (Status, error) {
 		case shEntrance:
 			o = m.walk(a, m.spec.Entrance, arriveSlack, func() { m.startSegment(0) }, "walking to the entrance")
 		case shSeg:
-			o = m.segment()
+			o = m.segment(a)
 		case shDig:
 			o = m.dig(a, snap)
 		case shBreak:
@@ -439,7 +442,7 @@ func (m *MineShaft) walk(a Actuator, to protocol.BlockPos, within float64, then 
 }
 
 func (m *MineShaft) startSegment(n int) {
-	m.seg, m.si, m.ci, m.tries, m.reachTried = n, 0, 0, 0, false
+	m.seg, m.si, m.ci, m.tries, m.reachTried, m.rested = n, 0, 0, 0, false, false
 	m.phase = shSeg
 	switch {
 	case n == 0:
@@ -464,7 +467,7 @@ func (m *MineShaft) stepDone() {
 	if m.seg == 0 {
 		m.stepsDone++
 	}
-	m.si, m.ci, m.tries, m.reachTried = m.si+1, 0, 0, false
+	m.si, m.ci, m.tries, m.reachTried, m.rested = m.si+1, 0, 0, false, false
 	m.phase = shTorch
 }
 
@@ -487,7 +490,7 @@ func (m *MineShaft) abort(kind string) outcome {
 
 // segment checks a whole step before any of it is dug, so a hazard anywhere
 // in it leaves every cell closed.
-func (m *MineShaft) segment() outcome {
+func (m *MineShaft) segment(a Actuator) outcome {
 	if m.si >= len(m.steps) {
 		m.endSegment()
 		return next
@@ -495,6 +498,10 @@ func (m *MineShaft) segment() outcome {
 	if m.goalsMet() {
 		m.phase, m.mendThen = shMend, shReturn
 		return next
+	}
+	if m.upkept && !m.rested {
+		m.rested = true
+		return m.idle(a)
 	}
 	st := m.steps[m.si]
 	for _, c := range st.cells {
