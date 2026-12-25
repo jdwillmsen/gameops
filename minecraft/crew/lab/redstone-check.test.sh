@@ -63,12 +63,13 @@ PLAN
 
 lab=k8s:jdwillmsen-prd/jdwillmsen-crew-lab-prd-minecraft-bedrock-0
 
-# run <target> [missing block]
+# run <target> [missing block]. With no time to wait, every state is looked at
+# once, so what was seen decides the result and not when the clock ticked.
 run() {
   : >"$work/server.log"
   : >"$work/commands"
   env PATH="$work/bin:$PATH" SERVER_LOG="$work/server.log" COMMANDS="$work/commands" MISSING="${2:-}" \
-    CHECK_TIMEOUT_S=1 bash "$here/redstone-check.sh" --plan "$work/checks" "$1" >"$work/out" 2>&1
+    CHECK_TIMEOUT_S=0 bash "$here/redstone-check.sh" --plan "$work/checks" "$1" >"$work/out" 2>&1
 }
 
 fail() {
