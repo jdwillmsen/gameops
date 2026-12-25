@@ -23,10 +23,10 @@ const settleRecheck = 5 * time.Second
 // have agreed and both been wrong.
 //
 // The arena's last use is read from the server log as ticking areas added or
-// removed, which director runs, repairs and rebuilds all do. It misses a run
-// still going whose areas were added before the window, one killed before it
-// removed them, and blocks changed without a ticking area. Fill replies are no
-// use: the lab's unit kit fills its work yards every minute, so they never stop.
+// removed, which director runs, repairs and rebuilds all do. A run longer than
+// the window leaves nothing recent there, which is what Check is for. Both miss
+// blocks changed without a ticking area. Fill replies are no use: the lab's
+// unit kit fills its work yards every minute, so they never stop.
 type Settler struct {
 	Window time.Duration // zero or less turns the wait off
 	// Log returns what the server logged in the last since, by the server's
@@ -35,6 +35,9 @@ type Settler struct {
 	Now   func() time.Time
 	Sleep func(context.Context, time.Duration)
 	Say   func(string)
+	// Check, when set, can refuse the copy outright. It runs before any wait
+	// and again before Wait returns, since a run can start during one.
+	Check func() error
 }
 
 // Wait returns once a copy may be taken. changed is when this process last
@@ -45,7 +48,15 @@ func (s Settler) Wait(ctx context.Context, changed time.Time) error {
 		return nil
 	}
 	var newest time.Time // latest use the log has shown
-	for said := false; ; {
+	for said, waitedOut := false, false; ; {
+		if s.Check != nil {
+			if err := s.Check(); err != nil {
+				return err
+			}
+		}
+		if waitedOut {
+			return nil
+		}
 		used, err := s.lastUse(ctx)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -54,7 +65,11 @@ func (s Settler) Wait(ctx context.Context, changed time.Time) error {
 			s.Say(fmt.Sprintf("waiting %s before copying the world, in case the arena was just used: cannot read the server log (%s)",
 				s.Window, strings.ReplaceAll(err.Error(), "\n", "; ")))
 			s.Sleep(ctx, s.Window)
-			return ctx.Err()
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			waitedOut = true
+			continue
 		}
 		now := s.Now()
 		var left time.Duration
