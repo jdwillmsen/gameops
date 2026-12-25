@@ -520,6 +520,10 @@ func TestDragonKillsTheLeftoverDragonWhenTheNextRunFailsEarly(t *testing.T) {
 	if f.Count("kill @e[type=ender_dragon]") != 1 {
 		t.Errorf("the dragon the earlier run left was kept:\n%s", strings.Join(f.Cmds, "\n"))
 	}
+	// The End never loaded, so the next run must still know of that dragon.
+	if _, err := os.Stat(state); err != nil {
+		t.Errorf("the homes were forgotten: %v", err)
+	}
 }
 
 func TestDragonKeepsAKillThatAnInterruptFollows(t *testing.T) {
