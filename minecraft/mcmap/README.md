@@ -49,6 +49,11 @@ depend on the renderer; map history keeps no days meanwhile. The log names the
 digest it was served, and `/internal/v1/status` reports the problem as
 `renderer`.
 
+A download that fails is left alone for an hour, and a refused one for six, so
+that one that hangs does not delay every snapshot. A restart asks again at
+once. The quiet windows are checked again after the download, so a slow one
+never starts a snapshot inside them.
+
 So move the pin only after checking the new build renders correctly, and check
 that the address still serves it (`curl -sSL "$UNMINED_URL" | sha256sum`). Each build installs
 into a directory of its own under `tools/unmined`, and the older ones are

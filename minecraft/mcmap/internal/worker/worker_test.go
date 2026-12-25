@@ -67,10 +67,15 @@ type fakeRenderer struct {
 	hangOnTopY int
 	prepareErr error
 	prepared   int
+	// onPrepare runs inside Prepare, to stand for the time it takes.
+	onPrepare func()
 }
 
 func (f *fakeRenderer) Prepare(context.Context) error {
 	f.prepared++
+	if f.onPrepare != nil {
+		f.onPrepare()
+	}
 	return f.prepareErr
 }
 
@@ -273,6 +278,26 @@ func TestCycle_DoesNotStartASnapshotThatCouldRunIntoAQuietWindow(t *testing.T) {
 	}
 	if got := w.Cycle(context.Background(), noon.Add(-2*time.Minute)); got != Applied {
 		t.Errorf("at 11:58 the window is more than the lead away: outcome %v, want applied", got)
+	}
+}
+
+// Preparing the renderer can hang on a download for minutes, and the window
+// has to be clear when the snapshot starts, not when the cycle did.
+func TestCycle_ASlowPrepareDoesNotCarryTheSnapshotIntoAQuietWindow(t *testing.T) {
+	for name, prepareErr := range map[string]error{
+		"no renderer":      errors.New("download timed out"),
+		"an earlier build": nil,
+	} {
+		var spent time.Duration
+		s, r := &fakeSyncer{}, &fakeRenderer{prepareErr: prepareErr}
+		r.onPrepare = func() { spent += 10 * time.Minute }
+		w := newWorker(s, r, "12:05-13:00")
+		w.Lead = 6 * time.Minute
+		w.clock = func() time.Time { return noon.Add(spent) }
+
+		if got := w.Cycle(context.Background(), noon.Add(-10*time.Minute)); got != Quiet || s.calls != 0 {
+			t.Errorf("%s: outcome %v, %d syncs; want quiet and none", name, got, s.calls)
+		}
 	}
 }
 
