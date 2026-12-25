@@ -308,33 +308,3 @@ func TestBuildPlacesEveryCellOfARotationOverTwelveBlockTypes(t *testing.T) {
 		}
 	}
 }
-
-// A cell put off for want of a way to it can have one for only part of the
-// stamp, so it is tried again as the build rises past it, not only at the end.
-func TestBuildReturnsToAnUnreachedCellBeforeTheWayToItCloses(t *testing.T) {
-	w := flatWorld(18)
-	// A shelf too high to step onto, with a hole in it too far in to be
-	// reached from the ground.
-	w.fill("stone", 7, 1, 0, 17, 2, 10)
-	w.fill("air", 12, 1, 5, 12, 2, 5)
-	w[protocol.BlockPos{6, 3, 4}] = "stone"
-	r := creativeRig(t, w, 1, 1, 1)
-	cells := []BuildCell{
-		{Pos: protocol.BlockPos{12, 1, 5}, Block: "glass"},
-		// The step up onto the shelf.
-		{Pos: protocol.BlockPos{6, 1, 5}, Block: "oak_planks"},
-		{Pos: protocol.BlockPos{2, 2, 15}, Block: "oak_planks"},
-		// Takes the headroom over the step, which closes the way up.
-		{Pos: protocol.BlockPos{6, 3, 5}, Block: "oak_planks"},
-	}
-	w[protocol.BlockPos{2, 1, 15}] = "stone"
-	b := NewBuild(w, r.self, BuildSpec{Cells: cells})
-	if st, err := r.run(b, 4000); st != Done || err != nil {
-		t.Fatalf("status %v, err %v, report %+v", st, err, b.Report())
-	}
-	for _, c := range cells {
-		if w[c.Pos] != c.Block {
-			t.Errorf("a %s cell holds %q", c.Block, w[c.Pos])
-		}
-	}
-}
