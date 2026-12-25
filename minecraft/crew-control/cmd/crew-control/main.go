@@ -178,7 +178,8 @@ func main() {
 	}
 	alertEngine.Degraded = func(id string) (string, bool) {
 		r, ok := life.Get(id)
-		return r.Degraded, ok && r.Degraded != ""
+		// A failed unit is not working at all, whatever it last went without.
+		return r.Degraded, ok && r.Degraded != "" && r.State != lifecycle.Failed
 	}
 	inventory := invhistory.NewTracker()
 	gathered := gather.NewTracker()

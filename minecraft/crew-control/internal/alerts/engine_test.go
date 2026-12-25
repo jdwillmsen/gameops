@@ -668,3 +668,23 @@ func TestADegradedUnitRaisesTheSameRuleAsAWarning(t *testing.T) {
 		t.Fatalf("alert = %+v", a)
 	}
 }
+
+func TestAFiringFailedAlertFollowsItsSeverity(t *testing.T) {
+	now := time.Unix(1_000_000, 0)
+	e := NewEngine(Config{Failures: 3, SilentFor: time.Minute}, now)
+	failed := false
+	e.Failed = func(string) (string, bool) { return "kit_timeout", failed }
+	e.Degraded = func(string) (string, bool) { return "kit_no_path", true }
+	units := []telemetry.Status{st("crew-01", true, nil, now)}
+	for _, want := range []string{SevWarn, SevCrit, SevWarn} {
+		failed = want == SevCrit
+		e.Poll(now, units, nil)
+		e.mu.Lock()
+		a := e.alerts[alertID(RuleFailed, "crew-01")]
+		got := a.Severity
+		e.mu.Unlock()
+		if got != want {
+			t.Fatalf("severity = %s, want %s", got, want)
+		}
+	}
+}
