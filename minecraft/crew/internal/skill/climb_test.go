@@ -25,6 +25,7 @@ func (h held) Pose() act.Pose {
 }
 
 func TestClimbStillJumpsWhenWalkingToTheCentreGetsNowhere(t *testing.T) {
+	t.Parallel()
 	w := mineWorld()
 	at := feetAt(25, 1, 3).Add(mgl32.Vec3{0.3, 0, 0})
 	r := newRig(t, w, at)

@@ -40,6 +40,7 @@ func TestClimbUnderARoofWalksToWhereAPillarGetsOut(t *testing.T) {
 }
 
 func TestClimbUnderARoofWithNoOpeningStillGivesUp(t *testing.T) {
+	t.Parallel()
 	w := roofed(false)
 	r := newRig(t, w, feetAt(5, 1, 5))
 	r.give(1, idCobblestone, 16)
@@ -75,6 +76,7 @@ func climbOut(t *testing.T, w simWorld, goal protocol.BlockPos) {
 
 // Open columns behind a wall are no use, and must not use up the tries.
 func TestClimbDoesNotSpendItsTriesOnColumnsItCannotReach(t *testing.T) {
+	t.Parallel()
 	w := roofed(false)
 	w.fill("air", 12, 5, 0, 13, 5, 23)
 	w.fill("stone", 4, 1, 0, 4, 4, 23)

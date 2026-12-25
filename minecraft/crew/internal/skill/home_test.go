@@ -224,6 +224,7 @@ func TestGoHomeStandsOnTheRimNotALedgeInTheHole(t *testing.T) {
 // A home walled in on every side cannot be reached, and the short hops along
 // its wall that do end must not keep the trip alive.
 func TestGoHomeGivesUpAtASealedPen(t *testing.T) {
+	t.Parallel()
 	for _, z := range []int32{2, 6, 10, 14} {
 		w := flatWorld(24)
 		w.fill("oak_fence", 3, 1, 3, 9, 1, 3)
@@ -271,6 +272,7 @@ func TestGoHomeFinishesALongDetour(t *testing.T) {
 
 // These ways round are too long for one hop's plan to find.
 func TestGoHomeFindsTheWayRoundAVeryLongWall(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name       string
 		size       int32
@@ -309,6 +311,7 @@ func TestGoHomeFindsTheWayRoundAVeryLongWall(t *testing.T) {
 
 // A walk that may climb is not in a pit for meeting a wall, and goes round.
 func TestGoHomeThatMayClimbStillGoesRoundALongWall(t *testing.T) {
+	t.Parallel()
 	w := flatWorld(128)
 	w.fill("stone", 30, 1, 4, 30, 3, 124)
 	r := newRig(t, w, feetAt(50, 1, 64))
@@ -333,6 +336,7 @@ func sealedPocket() simWorld {
 }
 
 func TestGoHomeSaysThereIsNoWayRound(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, sealedPocket(), feetAt(60, 1, 64))
 	st, err := r.run(NewGoHome(r.world, r.self, protocol.BlockPos{34, 1, 64}, 2), 4000)
 	if st != Failed || !errors.Is(err, errHomeStuck) || !strings.Contains(err.Error(), "no way round") {
@@ -360,6 +364,7 @@ func longWay(t *testing.T) (*rig, *GoHome) {
 }
 
 func TestGoHomeDropsTheLongWayAfterAFight(t *testing.T) {
+	t.Parallel()
 	r, g := longWay(t)
 	g.Resume()
 	if g.route != nil || g.nav != nil || g.routes != 0 {
@@ -373,6 +378,7 @@ func TestGoHomeDropsTheLongWayAfterAFight(t *testing.T) {
 
 // One walk failing, as after a knock or a missed jump, keeps the route.
 func TestGoHomeKeepsTheLongWayAfterOneFailedHop(t *testing.T) {
+	t.Parallel()
 	r, g := longWay(t)
 	for g.nav == nil {
 		if st, err := g.Step(t.Context(), r); st != Running {
@@ -397,6 +403,7 @@ func TestGoHomeKeepsTheLongWayAfterOneFailedHop(t *testing.T) {
 // A jump missed for good has had its falls, so the route through it is dropped
 // without trying the hop again.
 func TestGoHomeDropsTheLongWayAtAJumpItKeepsMissing(t *testing.T) {
+	t.Parallel()
 	r, g := longWay(t)
 	for g.nav == nil {
 		if st, err := g.Step(t.Context(), r); st != Running {
@@ -419,6 +426,7 @@ func TestGoHomeDropsTheLongWayAtAJumpItKeepsMissing(t *testing.T) {
 
 // The stretch of route being walked is shut off after it was found.
 func TestGoHomeLooksAgainWhenTheLongWayIsShut(t *testing.T) {
+	t.Parallel()
 	r, g := longWay(t)
 	// The gap the route goes through closes and another opens.
 	end := g.route.plan[len(g.route.plan)/2].Z()

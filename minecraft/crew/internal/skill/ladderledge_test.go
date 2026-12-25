@@ -65,6 +65,7 @@ func (f ladderFacing) rig(t *testing.T, h int32, a, b float32) (*rig, stateSim) 
 }
 
 func TestNavigateComesDownFromAnywhereOnTheLedge(t *testing.T) {
+	t.Parallel()
 	for f := ladderFacing(2); f <= 5; f++ {
 		for _, h := range []int32{1, 2, 4, 8, 16, 31} {
 			// The goal is the ladder's foot, the cell before it, and well clear.
@@ -88,6 +89,7 @@ func TestNavigateComesDownFromAnywhereOnTheLedge(t *testing.T) {
 }
 
 func TestANavigatorInterruptedOnTheWayDownALadderArrives(t *testing.T) {
+	t.Parallel()
 	for f := ladderFacing(2); f <= 5; f++ {
 		for _, b := range []float32{1, 3} {
 			var failed []string

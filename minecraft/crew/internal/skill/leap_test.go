@@ -132,6 +132,7 @@ func stepCourse() simWorld {
 // A retreat that turns the unit round in mid-air, then hands it back, must
 // never leave it where it cannot finish.
 func TestARetreatOutOfALeapNeverStrandsTheUnit(t *testing.T) {
+	t.Parallel()
 	trench := func() simWorld {
 		w := flatWorld(24)
 		w.fill("air", 0, 1, 0, 23, 16, 23)

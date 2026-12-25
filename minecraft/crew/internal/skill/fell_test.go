@@ -235,6 +235,7 @@ func TestFellStaysInsideTheArea(t *testing.T) {
 }
 
 func TestFellResumesAfterAFightAtAnyPoint(t *testing.T) {
+	t.Parallel()
 	for n := 1; n < 700; n += 11 {
 		w := oak(7)
 		r := fellRig(t, w, 3)

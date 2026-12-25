@@ -39,6 +39,7 @@ func stockChest(r *rig, cells []BuildCell) {
 // The two tallest buildings need both pillars and their own ladders, so they are
 // stamped whole, by a survival unit, at every rotation.
 func TestBuildStampsTheTallBlueprintsWholeAtEveryRotation(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"two_storey_house", "lighthouse"} {
 		bp, err := blueprint.LoadFS(blueprints.Files, name+".json")
 		if err != nil {

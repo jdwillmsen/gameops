@@ -164,6 +164,7 @@ func TestBuildClimbsAPillarFromASplitStack(t *testing.T) {
 // A unit knocked off a tall pillar cannot break its top from the ground, so it
 // has to climb back beside it.
 func TestTeardownClimbsBackToATallPillarsTop(t *testing.T) {
+	t.Parallel()
 	r, w, _ := towerBuild(t, 0, 1)
 	j := record(t)
 	for y := int32(1); y <= 12; y++ {
@@ -183,6 +184,7 @@ func TestTeardownClimbsBackToATallPillarsTop(t *testing.T) {
 }
 
 func TestBuildTakesDownATallPillar(t *testing.T) {
+	t.Parallel()
 	r, w, b := towerBuild(t, 64, 16)
 	if st, err := r.run(b, 20000); st != Done || err != nil {
 		t.Fatalf("status %v, err %v, report %+v", st, err, b.Report())
