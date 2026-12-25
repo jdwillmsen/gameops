@@ -44,8 +44,13 @@ type Snapshot struct {
 	At  time.Time // when the copy finished
 }
 
-// holdTries bounds the wait for `save query` to report the files ready.
+// holdTries bounds how often `save query` is asked whether the files are ready.
 const holdTries = 30
+
+// queryLimit is how long after `save hold` the asking goes on, however the
+// console answers, since saving stays paused meanwhile. The ask under way when
+// it passes can add one reply wait, about 90 s in all.
+const queryLimit = 80 * time.Second
 
 // ErrSnapshotNotReady is returned when the server never reported its files
 // stable. Nothing was copied and saving was resumed.
@@ -99,10 +104,13 @@ func (s Snapshotter) fetchOnce(ctx context.Context, dest string) (snap Snapshot,
 	if now == nil {
 		now = time.Now
 	}
+	held := now()
 	_, holdErr := s.Console.Exec("save hold")
 	// A failed hold may still have reached the server, so resume either way.
 	defer func() {
-		out, rerr := s.Console.Exec("save resume")
+		// Waited for and not sent again: a late resume still runs, and only
+		// its answer is missing.
+		out, rerr := arena.ExecPatiently(s.Console, "save resume")
 		if rerr == nil && strings.Contains(strings.ToLower(out), "unknown command") {
 			rerr = fmt.Errorf("server said %q", strings.TrimSpace(out))
 		}
@@ -115,7 +123,7 @@ func (s Snapshotter) fetchOnce(ctx context.Context, dest string) (snap Snapshot,
 		return Snapshot{}, fmt.Errorf("repair: save hold: %w", holdErr)
 	}
 	var lengths map[string]int64
-	for i := 0; i < holdTries && lengths == nil; i++ {
+	for i := 0; i < holdTries && lengths == nil && now().Sub(held) < queryLimit; i++ {
 		if err = ctx.Err(); err != nil {
 			return Snapshot{}, fmt.Errorf("repair: snapshot cancelled: %w", err)
 		}
@@ -134,7 +142,7 @@ func (s Snapshotter) fetchOnce(ctx context.Context, dest string) (snap Snapshot,
 		}
 	}
 	if lengths == nil {
-		return Snapshot{}, ErrSnapshotNotReady
+		return Snapshot{}, fmt.Errorf("%w: gave up %s after save hold", ErrSnapshotNotReady, now().Sub(held).Round(time.Second))
 	}
 	pr, pw := io.Pipe()
 	done := make(chan error, 1)

@@ -122,6 +122,92 @@ func TestFetchGivesUpOnAConsoleThatNeverAnswers(t *testing.T) {
 	}
 }
 
+// Saving stays paused while the server is asked, so the asking stops by the
+// clock, whether it says nothing or answers slowly with something else.
+func TestFetchLimitsHowLongSavingIsHeld(t *testing.T) {
+	for name, tc := range map[string]struct {
+		takes time.Duration
+		reply string
+		err   error
+	}{
+		"silence":              {takes: 10 * time.Second, err: arena.ErrNoReply},
+		"slow fill noise":      {takes: 9 * time.Second, reply: "1 blocks filled"},
+		"slow not ready yet":   {takes: 7 * time.Second, reply: "A previous save has not been completed."},
+		"slower than the wait": {takes: 25 * time.Second},
+	} {
+		clock := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+		var held, resumed time.Time
+		c := &arena.FakeConsole{Respond: func(cmd string) (string, error) {
+			switch cmd {
+			case "save hold":
+				held = clock
+			case "save resume":
+				resumed = clock
+				return "Changes to the world are resumed.", nil
+			}
+			clock = clock.Add(tc.takes)
+			return tc.reply, tc.err
+		}}
+		s := snapshotter(t, c, nil)
+		s.Now = func() time.Time { return clock }
+		s.Sleep = func(d time.Duration) { clock = clock.Add(d) }
+		_, err := s.Fetch(context.Background(), t.TempDir())
+		if !errors.Is(err, ErrSnapshotNotReady) || !strings.Contains(err.Error(), "after save hold") {
+			t.Errorf("%s: err = %v", name, err)
+		}
+		// One ask under way at the limit may still finish.
+		if took := resumed.Sub(held); took > queryLimit+tc.takes+time.Second {
+			t.Errorf("%s: saving held %v", name, took)
+		}
+		if c.Count("save resume") != 1 {
+			t.Errorf("%s: resumes %d", name, c.Count("save resume"))
+		}
+	}
+}
+
+// lateResume answers `save resume` only once it has been waited for again
+// waits times over, and counts those waits.
+func lateResume(waits int, waited *int) *arena.FakeConsole {
+	c := readyConsole()
+	ready := c.Respond
+	c.Respond = func(cmd string) (string, error) {
+		if cmd != "save resume" {
+			return ready(cmd)
+		}
+		var again func() (string, error)
+		again = func() (string, error) {
+			if *waited++; *waited == waits {
+				return "Changes to the world are resumed.", nil
+			}
+			return "", &arena.Unanswered{Cmd: cmd, Again: again}
+		}
+		return "", &arena.Unanswered{Cmd: cmd, Again: again}
+	}
+	return c
+}
+
+func TestFetchWaitsForALateResume(t *testing.T) {
+	files := map[string]string{"db/CURRENT": "MANIFEST-1\n", "db/000001.ldb": "x"}
+	waited := 0
+	c := lateResume(2, &waited)
+	if _, err := snapshotter(t, c, files).Fetch(context.Background(), t.TempDir()); err != nil {
+		t.Errorf("err = %v", err)
+	}
+	if waited != 2 || c.Count("save resume") != 1 {
+		t.Errorf("waited %d times, sent %q", waited, c.Cmds)
+	}
+
+	waited = 0
+	c = lateResume(100, &waited)
+	_, err := snapshotter(t, c, files).Fetch(context.Background(), t.TempDir())
+	if !errors.Is(err, arena.ErrNoReply) || !strings.Contains(err.Error(), "may still be held") {
+		t.Errorf("err = %v", err)
+	}
+	if waited != 2 || c.Count("save resume") != 1 {
+		t.Errorf("waited %d times, sent %q", waited, c.Cmds)
+	}
+}
+
 func TestFetchRefusesEntriesOutsideDB(t *testing.T) {
 	for _, name := range []string{"../evil", "db/../../evil", "other/file", "db/sub/file"} {
 		c := readyConsole()

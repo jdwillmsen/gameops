@@ -28,18 +28,18 @@ const replyWait = 10 * time.Second
 // nothing about what the answer is.
 var ErrNoReply = errors.New("arena: no reply from the server console")
 
-// unanswered is ErrNoReply for a command the server still has queued, so its
-// reply can be waited for again without sending it twice.
-type unanswered struct {
-	cmd   string
-	again func() (string, error)
+// Unanswered is ErrNoReply for a command the server still has queued, so Again
+// can wait for its reply without sending it twice.
+type Unanswered struct {
+	Cmd   string
+	Again func() (string, error)
 }
 
-func (u *unanswered) Error() string {
-	return fmt.Sprintf("%v to %q within %s", ErrNoReply, u.cmd, replyWait)
+func (u *Unanswered) Error() string {
+	return fmt.Sprintf("%v to %q within %s", ErrNoReply, u.Cmd, replyWait)
 }
 
-func (u *unanswered) Unwrap() error { return ErrNoReply }
+func (u *Unanswered) Unwrap() error { return ErrNoReply }
 
 // replyTries bounds the waits ExecPatiently gives one send.
 const replyTries = 3
@@ -49,9 +49,9 @@ const replyTries = 3
 // second set of items.
 func ExecPatiently(c Console, cmd string) (string, error) {
 	out, err := c.Exec(cmd)
-	var late *unanswered
+	var late *Unanswered
 	for try := 1; try < replyTries && errors.As(err, &late); try++ {
-		out, err = late.again()
+		out, err = late.Again()
 	}
 	return out, err
 }
@@ -142,7 +142,7 @@ func (c *shellConsole) Exec(cmd string) (string, error) {
 				return reply, nil
 			}
 			if !c.now().Before(deadline) {
-				return "", &unanswered{cmd: cmd, again: await}
+				return "", &Unanswered{Cmd: cmd, Again: await}
 			}
 		}
 	}
