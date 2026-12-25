@@ -199,18 +199,41 @@ func (t *Tend) inPen(p mgl32.Vec3) bool {
 		outside(float64(p.Y()), float64(a.Min.Y())-1, float64(a.Max.Y())+herdAirborne) == 0
 }
 
-// adults lists the grown, living animals of the herd's kind in the pen. One
-// whose flags the server has not sent may be a young one, so it is not listed.
-func (t *Tend) adults() []belief.Entity {
-	var out []belief.Entity
+// tally is every animal of the herd's kind the unit lists: the adults in the
+// pen, and why each of the others in it is not one.
+type tally struct {
+	seen, inArea, young, noFlags, dead int
+	adults                             []belief.Entity
+}
+
+func (t *Tend) tally() tally {
+	var n tally
 	t.each(func(e belief.Entity) {
-		if sameType(e.Type, t.herd.Animal) && e.FlagsKnown && !e.Baby &&
-			!(e.HealthKnown && e.Health <= 0) && t.inPen(e.Pos) {
-			out = append(out, e)
+		if !sameType(e.Type, t.herd.Animal) {
+			return
+		}
+		n.seen++
+		if !t.inPen(e.Pos) {
+			return
+		}
+		n.inArea++
+		switch {
+		// Without its flags an animal may be a young one, so it is not counted.
+		case !e.FlagsKnown:
+			n.noFlags++
+		case e.Baby:
+			n.young++
+		case e.HealthKnown && e.Health <= 0:
+			n.dead++
+		default:
+			n.adults = append(n.adults, e)
 		}
 	})
-	return out
+	return n
 }
+
+// adults lists the grown, living animals of the herd's kind in the pen.
+func (t *Tend) adults() []belief.Entity { return t.tally().adults }
 
 // somebodys says an animal has been claimed by a player.
 func somebodys(e belief.Entity) bool {
@@ -330,7 +353,12 @@ func (t *Tend) finish(a Actuator) (Status, error) {
 	}
 	if t.log != nil {
 		report, _ := t.Report()
-		t.log.Info("tend_done", map[string]any{"animal": t.herd.Animal, "report": report})
+		// A short count looks the same from outside whether an animal is
+		// young, has walked out or was never listed.
+		n := t.tally()
+		t.log.Info("tend_done", map[string]any{"animal": t.herd.Animal, "report": report,
+			"seen": n.seen, "in_area": n.inArea, "adults": len(n.adults),
+			"young": n.young, "no_flags": n.noFlags, "dead": n.dead})
 	}
 	p := a.Pose()
 	if err := a.Tick(act.Input{Yaw: p.Yaw, Pitch: p.Pitch}); err != nil {

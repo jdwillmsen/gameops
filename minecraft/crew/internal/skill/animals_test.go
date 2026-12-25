@@ -435,6 +435,37 @@ func TestTendGivesUpTheChase(t *testing.T) {
 	steps(t, r, sk, herdChaseTicks+20, gaveUp)
 }
 
+// A count short of what stands there has to say what it left out.
+func TestTendLogsWhatItLeftOutOfTheCount(t *testing.T) {
+	calf := cow(3, 8.5, 8.5)
+	calf.Baby = true
+	untold := cow(4, 9.5, 9.5)
+	untold.FlagsKnown = false
+	body := cow(5, 10.5, 10.5)
+	body.Health, body.HealthKnown = 0, true
+	sheep := cow(7, 7.5, 7.5)
+	sheep.Type = "minecraft:sheep"
+	r, h := tendRig(t, cow(1, 6.5, 6.5), cow(2, 12.5, 12.5), calf, untold, body, cow(6, 20.5, 8.5), sheep)
+	log := &capture{}
+	sk := startTend(t, r, h, Herd{Cull: 1, Keep: 8}, WithLogger(log))
+	if st, err := r.run(sk, herdTicks); st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	want := map[string]any{"seen": 6, "in_area": 5, "adults": 2, "young": 1, "no_flags": 1, "dead": 1}
+	for _, l := range log.lines {
+		if l.event != "tend_done" {
+			continue
+		}
+		for k, v := range want {
+			if l.fields[k] != v {
+				t.Errorf("%s is %v, want %v", k, l.fields[k], v)
+			}
+		}
+		return
+	}
+	t.Fatal("no tend_done logged")
+}
+
 // A player may claim the animal the unit is already walking to.
 func TestTendSparesAnAnimalNamedMidChase(t *testing.T) {
 	r, h := tendRig(t, cow(1, 6.5, 6.5), cow(2, 8.5, 8.5), cow(3, 10.5, 10.5))
