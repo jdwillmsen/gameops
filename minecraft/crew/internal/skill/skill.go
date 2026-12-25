@@ -109,6 +109,9 @@ type Option func(*options)
 // for a unit nothing else hands tools to.
 func WithToolUpkeep() Option { return func(o *options) { o.upkeep = true } }
 
+// WithUpkeepMemory keeps tool upkeep's backoff across the tasks of one unit.
+func WithUpkeepMemory(m *UpkeepMemory) Option { return func(o *options) { o.memory = m } }
+
 // UpkeepOf says whether the options ask for tool upkeep.
 func UpkeepOf(opts ...Option) bool {
 	var o options
@@ -120,6 +123,7 @@ func UpkeepOf(opts ...Option) bool {
 
 type options struct {
 	upkeep bool
+	memory *UpkeepMemory
 	log    Logger
 	groups []group
 	hotbar bool

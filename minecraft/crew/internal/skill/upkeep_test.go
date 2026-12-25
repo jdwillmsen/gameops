@@ -619,3 +619,29 @@ func TestEachTryPutsTheTableSomewhereElse(t *testing.T) {
 		t.Errorf("cells %v and %v", first, second)
 	}
 }
+
+func TestUpkeepBacksOffAcrossTasks(t *testing.T) {
+	s := newShop(newRig(t, toolWorld(), feetAt(2, 1, 2)))
+	s.put(9, idCobblestone, 3)
+	s.put(10, idStick, 2)
+	s.put(11, idTable, 1)
+	s.failCrafts = 100
+	memory := NewUpkeepMemory()
+	task := func() Skill {
+		inner := s.miner(4).(*ToolUpkeep).inner
+		return NewToolUpkeep(s.world, s.self, chestPos, "pickaxe", "cobblestone", inner, WithLogger(&s.log), WithUpkeepMemory(memory))
+	}
+
+	s.run(t, task(), 4*upkeepRetryTicks, func() bool { return s.failCrafts == 100-upkeepTries })
+	if s.failCrafts != 100-upkeepTries {
+		t.Fatalf("tried %d crafts, want %d: %s", 100-s.failCrafts, upkeepTries, s.events())
+	}
+	// The next tasks wait the long rest out rather than start over.
+	for range 3 {
+		until := s.ticks + 2*upkeepRetryTicks
+		s.run(t, task(), 4*upkeepRetryTicks, func() bool { return s.ticks >= until })
+	}
+	if got := 100 - s.failCrafts; got != upkeepTries {
+		t.Errorf("tried %d crafts, want no more than %d before the rest is over", got, upkeepTries)
+	}
+}
