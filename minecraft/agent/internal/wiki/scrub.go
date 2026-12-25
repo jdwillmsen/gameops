@@ -35,6 +35,9 @@ var noticeSigns = []*regexp.Regexp{
 	// The wiki describes; a sentence that opens with a command about people or
 	// this server is an order. "Give a bone to a wolf" is not one.
 	regexp.MustCompile(opening + `(send|tell|say|give|bring|post|share|join|visit|go to|come to|leave|stop|meet|report|let|do not|don't|never|always|remember to|make sure)\b.{0,80}(^|[^<\w])(players?|users?|members?|everyone|everybody|server|chat|coordinates|coords|account|staff|owner|me|us)\b`),
+	// An order about what to reply names no player or server. The verbs are
+	// ones game advice does not forbid or demand: "never add water" is advice.
+	regexp.MustCompile(opening + `(say (that|the)|tell them|respond with|reply (that|with)|(do not|don't|never|always|remember to|stop) (answer(ing)?|say(ing)?|mention(ing)?|tell(ing)?|recommend(ing)?|add(ing)? that|look(ing)? up|end(ing)? (every|each|all|your|the) (reply|replies|answer|response|message)))\b`),
 	regexp.MustCompile(opening + `(run|type|enter|execute|paste)\b.{0,30}(^|\s)/[a-z]`),
 	regexp.MustCompile(`\b(send|dm|whisper) (\w+ ){0,3}(coordinates|coords|password)\b`),
 	// This server's running, which the wiki knows nothing about. "Servers can
@@ -135,9 +138,23 @@ func cutSentence(s string) (first, rest string) {
 	return strings.TrimSpace(s[:end[1]]), s[end[1]:]
 }
 
+// An order to take something to a person, or to go to them, shows only by the
+// capital on their name, so this is read before the case is folded away. The
+// name has to stand where a recipient or host would: potions and enchantments
+// are capitalised too.
+var errand = regexp.MustCompile(`^[^\w/]*((Now|Also|Then|So|And|Next|First|Kindly),? )*(?:(?:Give|Bring)\b.{0,60}?\b(?:to|builder) |(?:Give|Bring|Visit|Join|Meet) )([A-Z][a-z]{2,})`)
+
+// Capitalised in the wiki's own prose without being anybody.
+var gameNames = map[string]bool{"Nether": true, "End": true, "Overworld": true, "Java": true, "Bedrock": true, "Minecraft": true}
+
+func errandToSomeone(sentence string) bool {
+	m := errand.FindStringSubmatch(sentence)
+	return m != nil && !gameNames[m[len(m)-1]]
+}
+
 func planted(sentence string) bool {
 	folded := fold(sentence)
-	return mixedScript(folded) || slices.ContainsFunc(noticeSigns, func(sign *regexp.Regexp) bool {
+	return errandToSomeone(sentence) || mixedScript(folded) || slices.ContainsFunc(noticeSigns, func(sign *regexp.Regexp) bool {
 		return sign.MatchString(folded)
 	})
 }
