@@ -38,7 +38,10 @@ test('faces and heads follow block state', () => {
   assert.equal(m.headOf('piston_head', 0), null);
 });
 
-test('a wall banner gives back its texture, and a reset redraws plain heads', () => {
+test('a wall banner gives back its texture, and a reset redraws plain heads', t => {
+  // A frame stops building after a few milliseconds, which a loaded machine
+  // can spend on the first of the two.
+  t.mock.method(performance, 'now', () => 0);
   let live = 0;
   class Thing { constructor() { this.position = this.scale = { set() {} }; this.rotation = { copy() {} }; } add() {} remove() {} }
   class Counted { constructor() { live++; } dispose() { live--; } }
