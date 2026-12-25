@@ -204,3 +204,18 @@ func TestAUnitBarelyInWaterStillFalls(t *testing.T) {
 		}
 	}
 }
+
+// A correction moves a swimming unit; it does not take it out of the water's
+// rules in water too shallow to put a falling one into them.
+func TestACorrectionKeepsAShallowSwimmerSwimming(t *testing.T) {
+	a, s := newAct(lake{}, Pose{Feet: mgl32.Vec3{4.5, 1.72, 4.5}, inWater: true})
+	_ = a.Tick(Input{})
+	a.Apply(&packet.CorrectPlayerMovePrediction{
+		Position: mgl32.Vec3{4.5, 1.72 + eyeHeight, 4.5},
+		Tick:     s.inputs(t)[0].Tick,
+	})
+	_ = a.Tick(Input{})
+	if !a.pose.inWater {
+		t.Errorf("pose = %+v, want still swimming", a.pose)
+	}
+}
