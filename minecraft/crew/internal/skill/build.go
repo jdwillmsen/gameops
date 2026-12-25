@@ -24,6 +24,9 @@ const (
 	// maxClears is how often one cell is cleared before it is given up: a
 	// block that comes back each time is being put there by something else.
 	maxClears = 3
+	// retryLevels is how far above a cell the build may be and still go back to
+	// it early.
+	retryLevels = 3
 	// bodyReach is how close, centre to centre, a cell must be to the unit's
 	// feet column to count as inside its body. The server refuses a placement
 	// under 0.8; the rest covers the last glide of a unit coming to rest.
@@ -133,6 +136,14 @@ type Build struct {
 	queue    []int
 	deferred []int
 	tried    map[int]bool
+	// A way to a cell can exist for only part of a stamp, so the deferred
+	// cells refused for want of one are tried again each time the build rises
+	// past level, the height it has reached. early marks such a try, which
+	// costs the cell nothing when it is refused.
+	unreached map[int]bool
+	retry     map[int]bool
+	early     bool
+	level     int32
 	// last holds the doors and water, which wait for everything else: a house
 	// stays open while there may be scaffolding inside it, or materials still
 	// to fetch.
@@ -177,7 +188,7 @@ func NewBuild(world path.Blocks, self func() belief.Snapshot, spec BuildSpec, op
 	for _, f := range opts {
 		f(&o)
 	}
-	return &Build{world: world, self: self, spec: spec, log: o.log, journal: o.scaffold, tried: map[int]bool{}, rep: BuildReport{DryRun: spec.DryRun}}
+	return &Build{world: world, self: self, spec: spec, log: o.log, journal: o.scaffold, tried: map[int]bool{}, unreached: map[int]bool{}, retry: map[int]bool{}, rep: BuildReport{DryRun: spec.DryRun}}
 }
 
 func (b *Build) Name() string { return "build_blueprint" }
@@ -666,12 +677,36 @@ func (b *Build) pick() outcome {
 	if len(b.queue) == 0 {
 		return b.finish()
 	}
+	b.retryUnreached()
 	b.cur, b.queue = b.queue[0], b.queue[1:]
+	b.early = b.retry[b.cur]
+	delete(b.retry, b.cur)
 	b.nav, b.cb, b.place = nil, cellBreak{}, nil
 	b.clears, b.settling, b.sliding, b.sourced, b.approached, b.skipAfter, b.verifyState = 0, 0, 0, 0, false, false, false
 	b.click = clickState{}
 	b.stage = bsRead
 	return next
+}
+
+// retryUnreached puts the cells that had no way to them ahead of the next one,
+// when that one is higher than anything handled so far. Only cells just below
+// it are worth the search.
+func (b *Build) retryUnreached() {
+	y := b.spec.Cells[b.queue[0]].Pos.Y()
+	if b.perched() || y <= b.level {
+		return
+	}
+	b.level = y
+	var again, rest []int
+	for _, i := range b.deferred {
+		if below := y - b.spec.Cells[i].Pos.Y(); b.unreached[i] && below > 0 && below <= retryLevels {
+			again = append(again, i)
+			b.retry[i] = true
+			continue
+		}
+		rest = append(rest, i)
+	}
+	b.queue, b.deferred = append(again, b.queue...), rest
 }
 
 func (b *Build) cell() BuildCell { return b.spec.Cells[b.cur] }
@@ -683,6 +718,13 @@ func (b *Build) giveUp(a Actuator, err error) outcome {
 	// down again.
 	if b.perched() {
 		b.perch.held = append(b.perch.held, b.cur)
+		b.stage = bsPick
+		return next
+	}
+	if b.early {
+		// Kept in the order they must be placed, as one may support another.
+		b.deferred = append(b.deferred, b.cur)
+		slices.Sort(b.deferred)
 		b.stage = bsPick
 		return next
 	}
@@ -706,6 +748,7 @@ func (b *Build) giveUp(a Actuator, err error) outcome {
 		return outcome{st: Failed, err: fmt.Errorf("placing %s: %w", b.cell().Block, err)}
 	}
 	b.tried[b.cur] = true
+	b.unreached[b.cur] = errors.Is(err, errReach)
 	b.deferred = append(b.deferred, b.cur)
 	b.stage = bsPick
 	return next
