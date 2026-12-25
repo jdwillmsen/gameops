@@ -834,6 +834,10 @@ func answerInventoryRequest(a *Actuator, s *sink, kinds ...byte) {
 			s.mu.Unlock()
 		}
 		for i, kind := range kinds {
+			// Apart by several polls, so the waiter sees each window on its own.
+			if i > 0 {
+				time.Sleep(5 * craftPoll)
+			}
 			a.Apply(&packet.ContainerOpen{WindowID: byte(i + 1), ContainerType: kind, ContainerEntityUniqueID: -1})
 		}
 	}()
