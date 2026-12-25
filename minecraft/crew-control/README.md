@@ -75,7 +75,7 @@ A unit added or removed takes effect without a restart, and the others keep thei
 
 A file that would remove or move to another world more than **3** units (`MaxDrop` in `internal/registry`) is taken for a mistake, such as a shortened list, a rollback or a renamed world. It is refused whole like any faulty file: the last good declaration stays in force, `registry_invalid` names the units and `crew_registry_valid` reads 0.
 
-A unit counts from the moment the file removes it until it is retired, about a minute later, so changes made close together add up.
+A removed unit counts until it is retired, about a minute later, and a moved unit for one minute (`MoveWindow`), so changes made close together add up.
 
 - **To remove many on purpose**, take out 3 at a time. Wait until the lifecycle lists them as `retired` (about a minute) before the next 3. A change made sooner is not lost: it is refused until then, and applies by itself on a later read.
 - **A changed unit id is a removal and an addition**, so changing more than 3 ids is refused too. A changed name is not.

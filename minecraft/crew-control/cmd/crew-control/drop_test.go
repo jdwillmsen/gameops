@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/logging"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/alerts"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/events"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/jobs"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/lifecycle"
@@ -127,6 +128,18 @@ func TestEveryUnitReadsAsDeclaredUntilTheHistoryIsRead(t *testing.T) {
 	units.Restore(nil)
 	if release.declared("crew-09") || stillDeclared(units, "crew-09") || !release.declared("crew-01") {
 		t.Error("the declaration does not decide after the history")
+	}
+}
+
+func TestAlertsTreatEveryUnitAsDeclaredUntilTheHistoryIsRead(t *testing.T) {
+	units, _ := twoUnits(t)
+	engine := alertsFor(units, alerts.Config{}, time.Now())
+	if !engine.Declared("crew-09") {
+		t.Fatal("an unlisted unit reads as gone before the history is read")
+	}
+	units.Restore(nil)
+	if engine.Declared("crew-09") || !engine.Declared("crew-01") {
+		t.Fatal("not what is declared, once the history is read")
 	}
 }
 

@@ -213,6 +213,26 @@ func TestMovesBeforeTheHistoryIsReadAddUp(t *testing.T) {
 	}
 }
 
+// A move fails the unit's work at once, so moves close together count as one.
+func TestMovesMadeCloseTogetherAddUp(t *testing.T) {
+	r := openTomb(t, eight...)
+	r.Restore(atWork(eight...))
+	now := retiredAt
+	r.now = func() time.Time { return now }
+	moveTo(t, r, 3, eight...)
+	now = now.Add(MoveWindow - time.Second)
+	moveTo(t, r, 6, eight...)
+	if inOther(r) != 3 || r.Valid() {
+		t.Fatalf("%d moved, valid %v", inOther(r), r.Valid())
+	}
+	now = now.Add(time.Second)
+	r.Reload()
+	r.Reload()
+	if inOther(r) != 6 || !r.Valid() {
+		t.Fatalf("later: %d moved, valid %v", inOther(r), r.Valid())
+	}
+}
+
 func TestAnEmptyHistoryIsWarnedAbout(t *testing.T) {
 	r := openTomb(t, eight...)
 	r.Restore(nil)

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/logging"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/alerts"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/jobs"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/registry"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/work"
@@ -60,6 +61,13 @@ func releaserFor(units *registry.Registry, log *logging.Logger) *releaser {
 // treat it as gone.
 func stillDeclared(units *registry.Registry, unit string) bool {
 	return !closed(units.HistoryRead()) || declaredIn(units.Snapshot(), unit)
+}
+
+// alertsFor is the alert engine reading the declaration the way jobs do.
+func alertsFor(units *registry.Registry, cfg alerts.Config, now time.Time) *alerts.Engine {
+	e := alerts.NewEngine(cfg, now)
+	e.Declared = func(id string) bool { return stillDeclared(units, id) }
+	return e
 }
 
 // closed reports whether ch is closed. A nil channel stands for one that needs
