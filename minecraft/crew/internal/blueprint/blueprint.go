@@ -250,6 +250,20 @@ func (b *Blueprint) validateStacks(stacks []Stack) error {
 	return nil
 }
 
+// plants are what stands only while something is under it, and is not named
+// like any of the other attached blocks. Full blocks that share a word with
+// one, such as a mushroom block or a bamboo block, are left out.
+var plants = map[string]bool{
+	"allium": true, "azure_bluet": true, "bamboo": true, "blue_orchid": true,
+	"brown_mushroom": true, "cactus": true, "cactus_flower": true,
+	"closed_eyeblossom": true, "cornflower": true, "crimson_fungus": true,
+	"dandelion": true, "flower_pot": true, "golden_dandelion": true, "lilac": true,
+	"lily_of_the_valley": true, "mangrove_propagule": true, "open_eyeblossom": true,
+	"oxeye_daisy": true, "peony": true, "pink_petals": true, "pitcher_plant": true,
+	"poppy": true, "red_mushroom": true, "rose_bush": true, "snow_layer": true,
+	"sunflower": true, "warped_fungus": true, "wildflowers": true, "wither_rose": true,
+}
+
 // needsSupport reports whether a block can only exist attached to, sitting
 // on or hanging from another block: both the derived placement order and
 // the support check must place these after their support. sea_lantern is
@@ -259,7 +273,8 @@ func needsSupport(name string) bool {
 	if clean == "redstone_lamp" || clean == "lit_redstone_lamp" || clean == "redstone_block" {
 		return false
 	}
-	if clean == "lantern" || clean == "soul_lantern" || clean == "ladder" || clean == "redstone_wire" {
+	if clean == "lantern" || clean == "soul_lantern" || clean == "ladder" || clean == "redstone_wire" ||
+		plants[clean] || strings.HasSuffix(clean, "_sapling") || strings.HasSuffix(clean, "_tulip") {
 		return true
 	}
 	return strings.Contains(clean, "torch") || strings.Contains(clean, "door") ||
