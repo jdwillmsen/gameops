@@ -123,11 +123,14 @@ type Tend struct {
 	fed      int
 	attempts int
 	killed   int
-	before   int
-	last     mgl32.Vec3
-	noFeed   bool
-	spare    string
-	start    map[string]int
+	// lost counts animals that vanished under the unit's blows without being
+	// seen to die: they may be dead, so they use up the cull all the same.
+	lost   int
+	before int
+	last   mgl32.Vec3
+	noFeed bool
+	spare  string
+	start  map[string]int
 }
 
 // NewTend tends the herd. It needs the entity source of a Guard.
@@ -154,6 +157,9 @@ func (t *Tend) Report() (string, bool) {
 	msg := fmt.Sprintf("fed %d, culled %d", t.fed, t.killed)
 	if t.noFeed {
 		msg += ", no feed on the hotbar"
+	}
+	if t.lost > 0 {
+		msg += fmt.Sprintf(", lost sight of %d", t.lost)
 	}
 	if t.spare != "" {
 		msg += ", " + t.spare
@@ -270,7 +276,8 @@ func (t *Tend) pick(a Actuator, s belief.Snapshot) (Status, error) {
 	from := a.Pose().Feet
 	// One fed animal breeds nothing, so a pair is only started with two to
 	// hand, and finished once started.
-	ready := func(e belief.Entity) bool { return !t.done[e.ID] && !e.InLove }
+	// Using feed on a saddled animal may mount it instead.
+	ready := func(e belief.Entity) bool { return !t.done[e.ID] && !e.InLove && !e.Saddled }
 	if t.fed < 2*t.herd.Pairs && t.attempts < herdAttempts*t.herd.Pairs && !t.noFeed {
 		spare := 0
 		for _, e := range list {
@@ -287,7 +294,7 @@ func (t *Tend) pick(a Actuator, s belief.Snapshot) (Status, error) {
 			return t.still(a)
 		}
 	}
-	if t.killed < t.herd.Cull {
+	if t.killed+t.lost < t.herd.Cull {
 		if len(list) <= t.herd.Keep {
 			t.spare = fmt.Sprintf("kept %d adults", len(list))
 		} else if e, ok := nearest(list, from, func(e belief.Entity) bool {
@@ -443,8 +450,8 @@ func (t *Tend) face(a Actuator, e belief.Entity) (Status, error) {
 
 func (t *Tend) feed(a Actuator, s belief.Snapshot) (Status, error) {
 	e, ok := t.current()
-	if !ok || e.InLove {
-		return t.drop(a, "it left or is already fed")
+	if !ok || e.InLove || e.Saddled {
+		return t.drop(a, "it left or is not to be fed")
 	}
 	food, ok := t.food(s)
 	if !ok {
@@ -494,12 +501,15 @@ func (t *Tend) confirm(a Actuator, s belief.Snapshot) (Status, error) {
 func (t *Tend) cull(a Actuator, s belief.Snapshot) (Status, error) {
 	e, ok := t.current()
 	if !ok {
-		// Gone from the pen: dead if it went under the unit's blows where
-		// it could be reached, else it walked off or unloaded.
-		if t.swings > 0 && t.gone() {
+		listed, died := t.fate()
+		switch {
+		case t.swings > 0 && died:
 			t.killed++
 			t.phase, t.wait, t.nav = hdPickup, 0, nil
 			return t.still(a)
+		case t.swings > 0 && !listed:
+			t.lost++
+			return t.drop(a, "lost sight of it")
 		}
 		return t.drop(a, "it left the pen")
 	}
@@ -532,15 +542,15 @@ func (t *Tend) cull(a Actuator, s belief.Snapshot) (Status, error) {
 	return t.face(a, e)
 }
 
-// gone says the target is dead or removed, not merely outside the pen.
-func (t *Tend) gone() bool {
-	alive := false
+// fate says whether the target is still listed at all, and whether it has been
+// seen to die.
+func (t *Tend) fate() (listed, died bool) {
 	t.each(func(e belief.Entity) {
-		if e.ID == t.target && !(e.HealthKnown && e.Health <= 0) {
-			alive = true
+		if e.ID == t.target {
+			listed, died = true, e.HealthKnown && e.Health <= 0
 		}
 	})
-	return !alive
+	return listed, died
 }
 
 // pickup walks to where the animal fell and waits for its drops.

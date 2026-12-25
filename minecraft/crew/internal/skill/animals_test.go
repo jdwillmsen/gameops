@@ -1,6 +1,7 @@
 package skill
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -93,7 +94,7 @@ func (h *herdSim) apply(d *protocol.UseItemOnEntityTransactionData) {
 		return
 	}
 	if h.hp[id]--; h.hp[id] == 0 {
-		h.remove(id)
+		h.get(id).Health, h.get(id).HealthKnown = 0, true
 		h.r.give(5, idBeef, h.r.have("beef")+2)
 	}
 }
@@ -114,6 +115,16 @@ func (h *herdSim) remove(id uint64) {
 			return
 		}
 	}
+}
+
+func (h *herdSim) living() int {
+	n := 0
+	for _, e := range h.ents {
+		if !e.HealthKnown || e.Health > 0 {
+			n++
+		}
+	}
+	return n
 }
 
 func (h *herdSim) guard() Option {
@@ -185,8 +196,8 @@ func TestTendCullsOnlyDownToTheNumberKept(t *testing.T) {
 	if st != Done || err != nil {
 		t.Fatalf("status %v, err %v", st, err)
 	}
-	if len(h.ents) != 3 || sk.Progress() != 2 {
-		t.Fatalf("%d left, progress %d", len(h.ents), sk.Progress())
+	if h.living() != 3 || sk.Progress() != 2 {
+		t.Fatalf("%d left, progress %d", h.living(), sk.Progress())
 	}
 	if msg := tendReport(t, sk); msg != "fed 0, culled 2, kept 3 adults" {
 		t.Fatalf("report %q", msg)
@@ -296,8 +307,8 @@ func TestTendFailsWhenItCanOnlyFeedAndHasNoFeed(t *testing.T) {
 func TestTendCullsWithoutFeed(t *testing.T) {
 	r, h := tendRig(t, cow(1, 6.5, 6.5), cow(2, 8.5, 8.5), cow(3, 10.5, 10.5))
 	sk, st, err := runTend(t, r, h, Herd{Pairs: 1, Cull: 1, Keep: 2})
-	if st != Done || err != nil || len(h.ents) != 2 {
-		t.Fatalf("status %v, err %v, %d left", st, err, len(h.ents))
+	if st != Done || err != nil || h.living() != 2 {
+		t.Fatalf("status %v, err %v, %d left", st, err, h.living())
 	}
 	if msg := tendReport(t, sk); !strings.Contains(msg, "no feed") {
 		t.Fatalf("report %q", msg)
@@ -354,7 +365,129 @@ func TestTendFinishesAnAnimalKnockedIntoTheAir(t *testing.T) {
 	r, h := tendRig(t, cow(1, 6.5, 6.5), cow(2, 8.5, 8.5), cow(3, 10.5, 10.5))
 	h.onHit = func(id uint64) { h.get(id).Pos[1] = 2.1 }
 	sk, st, err := runTend(t, r, h, Herd{Cull: 1, Keep: 2})
-	if st != Done || err != nil || sk.Progress() != 1 || len(h.ents) != 2 {
-		t.Fatalf("status %v, err %v, progress %d, %d left", st, err, sk.Progress(), len(h.ents))
+	if st != Done || err != nil || sk.Progress() != 1 || h.living() != 2 {
+		t.Fatalf("status %v, err %v, progress %d, %d left", st, err, sk.Progress(), h.living())
+	}
+}
+
+func startTend(t *testing.T, r *rig, h *herdSim, herd Herd, opts ...Option) *Tend {
+	t.Helper()
+	herd.Animal, herd.Area = "cow", pen
+	sk := NewTend(r.world, r.self, herd, append(opts, h.guard())...)
+	if err := sk.Ready(r.self()); err != nil {
+		t.Fatal(err)
+	}
+	return sk
+}
+
+// steps runs the skill until ok or it ends, failing after most ticks.
+func steps(t *testing.T, r *rig, sk *Tend, most int, ok func() bool) {
+	t.Helper()
+	for range most {
+		if ok() {
+			return
+		}
+		if st, err := sk.Step(context.Background(), r); st != Running {
+			t.Fatalf("ended early: %v, %v", st, err)
+		}
+	}
+	t.Fatalf("not reached in %d ticks", most)
+}
+
+func TestTendStopsAtItsTimeLimit(t *testing.T) {
+	r, h := tendRig(t, cow(1, 6.5, 6.5), cow(2, 8.5, 8.5), cow(3, 10.5, 10.5))
+	sk := startTend(t, r, h, Herd{Cull: 1, Keep: 2})
+	sk.tick = herdTicks
+	st, err := r.run(sk, 2)
+	if st != Done || err != nil || len(h.hits) != 0 {
+		t.Fatalf("status %v, err %v, hits %v", st, err, h.hits)
+	}
+	if msg := tendReport(t, sk); !strings.Contains(msg, "ran out of time") {
+		t.Fatalf("report %q", msg)
+	}
+}
+
+// An animal that keeps running is given up on long before the run's own limit.
+func TestTendGivesUpTheChase(t *testing.T) {
+	r, h := tendRig(t, cow(1, 8.5, 8.5), cow(2, 9.5, 9.5), cow(3, 10.5, 10.5))
+	flee := r.onTick
+	r.onTick = func() {
+		flee()
+		// Always the far side of the pen from where the unit stands.
+		x := float32(13.5)
+		if r.Pose().Feet.X() > 9 {
+			x = 4.5
+		}
+		for _, e := range h.ents {
+			e.Pos[0] = x
+		}
+	}
+	log := &capture{}
+	sk := startTend(t, r, h, Herd{Cull: 1, Keep: 2}, WithLogger(log))
+	gaveUp := func() bool {
+		for _, l := range log.lines {
+			if l.event == "tend_skip" && l.fields["reason"] == "could not catch it" {
+				return true
+			}
+		}
+		return false
+	}
+	steps(t, r, sk, herdChaseTicks+20, gaveUp)
+}
+
+// A player may claim the animal the unit is already walking to.
+func TestTendSparesAnAnimalNamedMidChase(t *testing.T) {
+	r, h := tendRig(t, cow(1, 6.5, 6.5), cow(2, 8.5, 8.5), cow(3, 10.5, 10.5))
+	sk := startTend(t, r, h, Herd{Cull: 1, Keep: 2})
+	steps(t, r, sk, 3, func() bool { return sk.target == 1 })
+	h.get(1).CustomName = "Daisy"
+	st, err := r.run(sk, herdTicks)
+	if st != Done || err != nil || h.hits[1] != 0 || sk.Progress() != 1 {
+		t.Fatalf("status %v, err %v, hits %v, progress %d", st, err, h.hits, sk.Progress())
+	}
+}
+
+// A fight takes the unit away and changes what it holds; the cull goes on.
+func TestTendResumesAfterAnInterruption(t *testing.T) {
+	r, h := tendRig(t, cow(1, 6.5, 6.5), cow(2, 8.5, 8.5), cow(3, 10.5, 10.5))
+	sk := startTend(t, r, h, Herd{Cull: 1, Keep: 2})
+	steps(t, r, sk, 200, func() bool { return h.hits[1] > 0 })
+	r.held = -1
+	sk.Resume()
+	st, err := r.run(sk, herdTicks)
+	if st != Done || err != nil || sk.Progress() != 1 {
+		t.Fatalf("status %v, err %v, progress %d", st, err, sk.Progress())
+	}
+	if r.held < 0 {
+		t.Fatal("hit on without taking the weapon again")
+	}
+}
+
+// An animal that unloads under the unit's blows was not seen to die.
+func TestTendDoesNotCountAnAnimalItLostSightOf(t *testing.T) {
+	r, h := tendRig(t, cow(1, 6.5, 6.5), cow(2, 8.5, 8.5), cow(3, 10.5, 10.5), cow(4, 12.5, 12.5))
+	h.onHit = func(id uint64) {
+		if id == 1 {
+			h.remove(id)
+		}
+	}
+	sk, st, err := runTend(t, r, h, Herd{Cull: 1, Keep: 2})
+	// It may well be dead, so it still uses up the cull asked for.
+	if st != Done || err != nil || sk.Progress() != 0 || h.living() != 3 {
+		t.Fatalf("status %v, err %v, progress %d, %d left", st, err, sk.Progress(), h.living())
+	}
+	if msg := tendReport(t, sk); msg != "fed 0, culled 0, lost sight of 1" {
+		t.Fatalf("report %q", msg)
+	}
+}
+
+func TestTendDoesNotFeedASaddledAnimal(t *testing.T) {
+	saddled := cow(1, 6.5, 6.5)
+	saddled.Saddled = true
+	r, h := tendRig(t, saddled, cow(2, 8.5, 8.5), cow(3, 10.5, 10.5))
+	r.give(0, idWheat, 8)
+	_, st, err := runTend(t, r, h, Herd{Pairs: 1})
+	if st != Done || err != nil || h.fed[1] != 0 || len(h.fed) != 2 {
+		t.Fatalf("status %v, err %v, fed %v", st, err, h.fed)
 	}
 }

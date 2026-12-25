@@ -715,19 +715,26 @@ off unless a task asks for it:
 
 `animal` is `cow`, `sheep`, `pig` or `chicken`. Ask for `pairs` (0 to 4) to
 feed, `cull` (0 to 8) adults to kill at most, or both. `area` is the pen, at
-most 32 blocks on x and z; without it the unit takes 12 blocks each way around
-its `HOME_POS`, and refuses the task if it has none. Only animals inside it are
-counted or touched, and a pen more than 64 blocks away is refused.
+most 32 blocks on x and z. A cull is refused without it; a task that only feeds
+may leave it out, and the unit then takes 12 blocks each way around its
+`HOME_POS`, refusing the task if it has none or if that reaches outside the
+allowed area. Only animals inside the pen are counted or touched, and a pen
+more than 64 blocks away is refused.
 
 Feed is taken from the hotbar (wheat for cows and sheep; a carrot, potato or
 beetroot for pigs; seeds for chickens): the unit fetches none. A unit with no
-feed skips breeding, and fails a task that asked for nothing else.
+feed skips breeding, and fails a task that asked for nothing else. A saddled
+animal is not fed, since using the item on it may mount it.
 
 A cull leaves at least `keep` adults (default 4, never under 2), counting again
 before every hit. It never hits a young or just-fed animal, one with a name
 tag, a tamed, leashed or saddled one, or one the server has sent no flags for.
-The unit hits with a hotbar sword or axe, else a bare hand, collects what
-falls, and puts only what the cull gained into `chest` when one is given.
+The unit hits with a hotbar sword or axe, else a bare hand from an empty hotbar
+slot, and with a full hotbar whatever is in the first slot. It collects what
+falls, and puts only what the cull gained into `chest` when one is given. An
+animal counts as culled only when it is seen to die; one that drops out of view
+under the unit's blows is reported as lost sight of, and still counts against
+`cull`.
 
 A hit animal runs in a panic. Keep anything it can step up onto, a chest
 included, away from the inside of the fence: animals climb from a chest to the
