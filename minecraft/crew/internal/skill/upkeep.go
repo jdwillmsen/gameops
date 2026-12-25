@@ -78,6 +78,19 @@ type toolUser interface {
 	// brought, so that none of it is taken for something gathered.
 	absorb(before, after belief.Snapshot)
 	gathered() int
+	// needTier is the pickaxe tier the work takes to get all it is after.
+	needTier() int
+}
+
+func (m *Mine) needTier() int { return m.minTier }
+func (f *Fell) needTier() int { return f.mine.minTier }
+
+func (m *MineShaft) needTier() int {
+	tier := 0
+	for _, k := range m.oreBlocks {
+		tier = max(tier, k.Tier)
+	}
+	return tier
 }
 
 func (m *Mine) atRest() bool {
@@ -184,6 +197,8 @@ type ToolUpkeep struct {
 	// before another is tried after one that failed.
 	bringing, holdFailed bool
 	holdWait             int
+	// keptOff says a better tool was left in the inventory, so it is said once.
+	keptOff bool
 	// frozen is the progress reported while the inventory holds what a
 	// replacement took out to spend.
 	frozen int
@@ -326,29 +341,60 @@ func (u *ToolUpkeep) state(s belief.Snapshot) toolState {
 }
 
 // stowed names a tool in the main inventory that belongs on the hotbar: one
-// with wear to spare when the hotbar has none such, or a worn one when the
-// hotbar has no tool of the kind at all. n is how many of that item the hotbar
-// must hold to have it.
+// with wear to spare when the hotbar has none such, a worn one when the hotbar
+// has no tool of the kind at all, or a sound one of a tier the work needs and
+// none on the hotbar reaches. n is how many of that item the hotbar must hold
+// to have it.
+//
+// A worn tool is never brought up for its tier: the first rule would at once
+// put a sound one back in its place, and the two would be swapped for ever. For
+// the same reason an item whose worn copy the actuator would move first is not
+// brought up for its tier. A replacement is owed either way, so there that only
+// settles between two of the same tier.
 func (u *ToolUpkeep) stowed(s belief.Snapshot) (name string, n int, ok bool) {
+	need := u.inner.needTier()
 	worn := ""
-	onBar := false
+	onBar, soundBar := false, false
+	barTier, tier := -1, -1
+	// moves says the copy of name the actuator would move is a sound one.
+	moves := false
+	up, upTier := "", -1
 	for _, it := range s.Inventory {
 		if it.Count < 1 || inventory.ToolKind(it.Name) != u.kind {
 			continue
 		}
-		good := it.DurabilityPct == nil || *it.DurabilityPct > wornPct
-		if it.Slot < hotbarSlots {
-			if good {
-				return "", 0, false
-			}
-			onBar = true
-		} else if good {
-			name = it.Name
-		} else {
+		// A tier past what the work needs gets nothing more out of it.
+		t, _ := pickaxeTier(it.Name)
+		t = min(t, need)
+		good := hasSpareWear(it)
+		switch {
+		case it.Slot < hotbarSlots:
+			onBar, soundBar, barTier = true, soundBar || good, max(barTier, t)
+		case !good:
 			worn = it.Name
+		default:
+			m := movesSound(s, it.Name)
+			if t > tier || t == tier && (m || !moves) {
+				name, tier, moves = it.Name, t, m
+			}
+			if m && t >= upTier {
+				up, upTier = it.Name, t
+			}
 		}
 	}
-	if name == "" && !onBar {
+	if soundBar {
+		if upTier <= barTier {
+			return "", 0, false
+		}
+		name = up
+		if kept, free := makesWay(s, u.kind); !free {
+			if !u.keptOff {
+				u.keptOff = true
+				u.emit("tool_upgrade_blocked", map[string]any{"tool": u.kind, "item": name, "kept": kept})
+			}
+			return "", 0, false
+		}
+	} else if name == "" && !onBar {
 		name = worn
 	}
 	n = 1
@@ -358,6 +404,54 @@ func (u *ToolUpkeep) stowed(s belief.Snapshot) (name string, n int, ok bool) {
 		}
 	}
 	return name, n, name != ""
+}
+
+func hasSpareWear(it belief.Item) bool {
+	return it.DurabilityPct == nil || *it.DurabilityPct > wornPct
+}
+
+// movesSound says the stack of an item the actuator would move, the first in
+// the main inventory, has wear to spare. It is asked by name, not by slot.
+func movesSound(s belief.Snapshot, item string) bool {
+	first, sound := inventorySlots, false
+	for _, it := range s.Inventory {
+		if it.Name == item && it.Count > 0 && it.Slot >= hotbarSlots && it.Slot < first {
+			first, sound = it.Slot, hasSpareWear(it)
+		}
+	}
+	return sound
+}
+
+// makesWay reports what the actuator would put away to bring a tool up, and
+// whether the unit can do without it on the hotbar: nothing, or a tool of the
+// same kind. The actuator chooses, so this follows its choice: nothing while a
+// hotbar slot is empty, else the last stack of several, else the last slot.
+func makesWay(s belief.Snapshot, kind string) (string, bool) {
+	var bar [hotbarSlots]belief.Item
+	stored := 0
+	for _, it := range s.Inventory {
+		switch {
+		case it.Count < 1:
+		case it.Slot < hotbarSlots:
+			bar[it.Slot] = it
+		default:
+			stored++
+		}
+	}
+	out := bar[hotbarSlots-1]
+	for slot := hotbarSlots - 1; slot >= 0; slot-- {
+		it := bar[slot]
+		if it.Count == 0 {
+			return "", true
+		}
+		if out.Count == 1 && it.Count > 1 {
+			out = it
+		}
+	}
+	if stored == inventorySlots-hotbarSlots {
+		return "a full inventory", false
+	}
+	return out.Name, inventory.ToolKind(out.Name) == kind
 }
 
 // bringUp moves the tool onto the hotbar, standing still until it arrives.

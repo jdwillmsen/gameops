@@ -539,7 +539,11 @@ has 10% of its wear left, or is gone, it makes a new one from what it carries, e
 task's deposit chest for a ready tool or for sticks, planks, logs and cobblestone. It crafts at a
 crafting table within 6 blocks of the chest, and places one beside it if none stands there.
 
-- A tool that lands outside the hotbar, the only place it can be used from, is moved onto it.
+- A tool that lands outside the hotbar, the only place it can be used from, is moved onto it when
+  the hotbar has none with wear to spare. A sound pickaxe of a tier the ores need is also moved up
+  past a lesser one, but only into an empty hotbar slot or in place of a pickaxe. When anything
+  else would have to make way, it stays where it is until the lesser one is worn. It also stays
+  while a worn one of the same item is stored ahead of it, as that one would move instead.
 - With no pickaxe and no way to make or fetch one, the task stays running and reports
   `needs a tool` (`waiting` in the unit's state). That time does not count toward the task timeout,
   crew-control reads the unit as `stuck`, and the chest is looked in again once a minute. Once
