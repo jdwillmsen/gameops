@@ -40,16 +40,17 @@ in the image: the service downloads it on first use, checks it against
 
 The download address always serves the newest build, so the pinned digest
 stops matching the day a new one is published. A volume that holds the pinned
-build keeps working; one that does not, because it is new, was wiped, or has
-just been given a release with a new pin, installs nothing and draws nothing.
+build keeps working. One that holds only an earlier build, because a release
+has just moved the pin, goes on drawing with that one and warns "drawing with
+an earlier one" each cycle; its history days are still recorded under the new
+pin. One that holds none, because it is new or was wiped, draws nothing.
 Snapshots are still taken, counted and retained, so the restore points do not
 depend on the renderer; map history keeps no days meanwhile. The log names the
 digest it was served, and `/internal/v1/status` reports the problem as
 `renderer`.
 
-So before releasing a new pin to a volume that is working, check that the
-address still serves it (`curl -sSL "$UNMINED_URL" | sha256sum`), and move the
-pin only after checking the new build renders correctly. Each build installs
+So move the pin only after checking the new build renders correctly, and check
+that the address still serves it (`curl -sSL "$UNMINED_URL" | sha256sum`). Each build installs
 into a directory of its own under `tools/unmined`, and the older ones are
 left there, about 85 MB each. A new build keeps the tiles already drawn and
 draws again only what the world has changed.
