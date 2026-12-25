@@ -246,6 +246,9 @@ func (l *Life) giveUp(id uint64, reason string) {
 func (l *Life) Fight(ctx context.Context, a skill.Actuator, s belief.Snapshot) error {
 	l.idle = idleState{}
 	if l.warrior != nil {
+		if left, err := l.leaveBreath(ctx, a, s); left || err != nil {
+			return err
+		}
 		return l.warriorFight(ctx, a, s)
 	}
 	if l.fightMeal(a, s) {

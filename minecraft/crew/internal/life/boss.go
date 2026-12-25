@@ -194,4 +194,8 @@ type bossState struct {
 	walkGoal  [3]int32
 	walkAt    uint64
 	walkRetry uint64
+	// out is the walk out of dragon breath, and pools how many there were
+	// when the walk to the perch was planned.
+	out   skill.Skill
+	pools int
 }

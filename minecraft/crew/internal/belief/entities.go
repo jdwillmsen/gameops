@@ -61,6 +61,8 @@ type Entity struct {
 	Target int64
 	// CustomName is the entity's name tag, empty for none.
 	CustomName string
+	// Radius is how far an area effect cloud reaches, 0 for anything else.
+	Radius float32
 }
 
 // withHealth returns e with the health read from attrs, or e unchanged when
@@ -94,6 +96,9 @@ func (e Entity) withFlags(md protocol.EntityMetadata) Entity {
 	}
 	if v, ok := md[protocol.EntityDataKeyName].(string); ok {
 		e.CustomName = v
+	}
+	if v, ok := md[protocol.EntityDataKeyDataRadius].(float32); ok {
+		e.Radius = v
 	}
 	v, ok := md[protocol.EntityDataKeyFlags].(int64)
 	if !ok {
