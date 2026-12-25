@@ -71,9 +71,11 @@ const (
 	stepHeight = 0.6
 
 	// On a ladder the server lifts a unit that presses into it at a steady
-	// rate and lets one that does not slide down no faster than this.
+	// rate, lets one that does not slide down no faster than ladderSlide, and
+	// holds its sideways step to ladderCreep.
 	ladderClimb = 0.2
-	ladderSlide = 0.15
+	ladderSlide = 0.2
+	ladderCreep = 0.15
 )
 
 // Solid answers collision queries. Unknown blocks must report true, so the
@@ -230,7 +232,7 @@ func (p Pose) advance(forward float32, jump, sprint bool, w Solid) (Pose, stepIn
 	}
 	if climbing {
 		for i := range v {
-			v[i] = clamp(v[i], ladderSlide)
+			v[i] = clamp(v[i], ladderCreep)
 		}
 	}
 
@@ -272,6 +274,13 @@ func (p Pose) advance(forward float32, jump, sprint bool, w Solid) (Pose, stepIn
 	p.pushed = forward > 0 && v != wanted
 	if p.sprinting && p.pushed {
 		p.sprinting, p.sprintHalt = false, true
+	}
+	// The server starts a climb on the very tick the unit is first stopped
+	// while on a ladder, not on the one after.
+	if climbing && p.pushed && !info.stepUp && dy != ladderClimb {
+		feet[1], _, _ = moveY(w, feet, p.Feet[1]+ladderClimb-feet[1])
+		info.delta[1], info.landed = feet[1]-p.Feet[1], false
+		p.OnGround, p.jumped, p.vy = false, false, ladderClimb
 	}
 
 	if p.OnGround {

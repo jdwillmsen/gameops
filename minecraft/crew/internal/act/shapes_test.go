@@ -281,6 +281,23 @@ func TestUnitPressingIntoALadderClimbsAtASteadyRate(t *testing.T) {
 	}
 }
 
+func TestTheTickThatFirstPushesIntoALadderAlreadyClimbs(t *testing.T) {
+	a, _ := newAct(ladderColumn(4), Pose{Feet: mgl32.Vec3{0.5, 0, 2.5}, OnGround: true})
+	for i := 0; i < 20; i++ {
+		before := a.Pose()
+		_ = a.Tick(Input{Forward: 1})
+		after := a.Pose()
+		if after.pushed {
+			near(t, "rise on the first push", float64(after.Feet.Y()-before.Feet.Y()), ladderClimb, 1e-4)
+			if after.OnGround {
+				t.Error("still on the ground after starting to climb")
+			}
+			return
+		}
+	}
+	t.Fatal("never reached the ladder")
+}
+
 func TestUnitOnALadderSlidesNoFasterThanTheSlide(t *testing.T) {
 	a, _ := newAct(ladderColumn(30), Pose{Feet: mgl32.Vec3{0.5, 20, 3.5}})
 	a.pose.OnGround = false
