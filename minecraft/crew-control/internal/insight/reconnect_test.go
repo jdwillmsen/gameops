@@ -113,3 +113,22 @@ func TestReconnectingDoesNotHideNoProgress(t *testing.T) {
 		t.Errorf("no-progress findings = %d, want 1", len(got))
 	}
 }
+
+func TestOneDropStandsForOneOfTheOtherKind(t *testing.T) {
+	at := func(s int, session bool) drop { return drop{at: time.Unix(int64(s), 0), session: session} }
+	for name, tc := range map[string]struct {
+		drops []drop
+		want  int
+	}{
+		"one outage seen twice":   {[]drop{at(0, false), at(36, true)}, 1},
+		"session seen first":      {[]drop{at(0, true), at(20, false)}, 1},
+		"a second lost session":   {[]drop{at(0, false), at(20, true), at(50, true)}, 2},
+		"a second status drop":    {[]drop{at(0, true), at(20, false), at(50, false)}, 2},
+		"two outages close by":    {[]drop{at(0, false), at(20, false), at(36, true), at(56, true)}, 2},
+		"too far apart to be one": {[]drop{at(0, false), at(61, true)}, 2},
+	} {
+		if got := len(outages(tc.drops, time.Minute)); got != tc.want {
+			t.Errorf("%s: %d drops, want %d", name, got, tc.want)
+		}
+	}
+}

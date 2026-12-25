@@ -19,13 +19,23 @@ type drop struct {
 }
 
 // outages merges a unit's drops, oldest first, so that one outage seen both
-// ways is one drop: its session times out some while after the polls fail.
+// ways is one drop: its session times out some while after the polls fail. A
+// drop stands for at most one of the other kind, so a second one is its own.
 func outages(ds []drop, same time.Duration) []drop {
 	var out []drop
+	var paired []bool
 	for _, d := range ds {
-		if !slices.ContainsFunc(out, func(k drop) bool { return k.session != d.session && d.at.Sub(k.at) <= same }) {
-			out = append(out, d)
+		i := 0
+		for ; i < len(out); i++ {
+			if !paired[i] && out[i].session != d.session && d.at.Sub(out[i].at) <= same {
+				break
+			}
 		}
+		if i < len(out) {
+			paired[i] = true
+			continue
+		}
+		out, paired = append(out, d), append(paired, false)
 	}
 	return out
 }
