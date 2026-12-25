@@ -9,6 +9,7 @@ import (
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
 )
 
 // towerBuild is a survival unit with a column of planks to stamp, taller than
@@ -304,5 +305,31 @@ func TestAPerchedUnitReachesACellFromOffTheMiddleOfItsPillar(t *testing.T) {
 	}
 	if w[cell] != "oak_planks" || len(b.perch.held) != 0 {
 		t.Errorf("cell holds %q, held %v", w[cell], b.perch.held)
+	}
+}
+
+// Arriving is judged by distance, so it can happen in the air, where only more
+// input brings the unit down.
+func TestAPillarWalkThatArrivesInTheAirKeepsSendingInput(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		pose act.Pose
+	}{
+		{"in the air", act.Pose{Feet: feetAt(3, 1.25, 3)}},
+		// The climber takes whatever cell the unit is in, so one still sliding
+		// is not handed over to it.
+		{"still sliding", act.Pose{Feet: feetAt(3, 1, 3), OnGround: true, Carry: mgl32.Vec2{0, 0.2}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := flatWorld(14)
+			r := newRig(t, w, tc.pose.Feet)
+			r.Actuator = act.New(r, 1, tc.pose, path.NewSolid(w))
+			b := NewBuild(w, r.self, BuildSpec{}, WithScaffold(record(t)))
+			b.stage, b.perch = bsScaffoldWalk, &perch{base: protocol.BlockPos{3, 1, 3}, height: 2, block: "netherrack"}
+			o := b.scaffoldWalk(r)
+			if o.st != Running || o.again || r.ticks != 1 || b.stage != bsScaffoldWalk {
+				t.Errorf("outcome %+v, %d inputs, stage %d", o, r.ticks, b.stage)
+			}
+		})
 	}
 }
