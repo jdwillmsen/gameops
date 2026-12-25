@@ -305,8 +305,11 @@ func TestUnitOnALadderSlidesNoFasterThanTheSlide(t *testing.T) {
 	for i := 0; i < 12; i++ {
 		_ = a.Tick(Input{})
 		y := a.Pose().Feet.Y()
-		if prev-y > ladderSlide+1e-5 {
+		if prev-y > 0.2+1e-5 {
 			t.Fatalf("tick %d fell %v, faster than the slide", i, prev-y)
+		}
+		if i == 11 {
+			near(t, "settled slide", float64(prev-y), 0.2, 1e-4)
 		}
 		prev = y
 	}

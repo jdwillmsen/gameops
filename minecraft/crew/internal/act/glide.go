@@ -79,7 +79,7 @@ func (p Pose) glide(w Solid) (Pose, stepInfo) {
 	if !p.gliding {
 		p.gliding, p.glideAge = true, 0
 		p.glideV = mgl32.Vec3{p.Carry[0], p.vy, p.Carry[1]}
-		p.sprinting, p.jumped, p.launched = false, false, false
+		p.sprinting, p.jumped, p.launched, p.thrown = false, false, false, false
 	}
 	boosted := p.boost > 0
 	if boosted {
