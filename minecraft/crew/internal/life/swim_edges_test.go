@@ -86,6 +86,28 @@ func TestACeilingOverTheNearestShoreStillLetsTheUnitOut(t *testing.T) {
 	}
 }
 
+// The bank's top stands above the surface, so the unit is dry before it is over
+// the edge. It has to keep going, not fall back in and try again. A ceiling
+// leaves no room for a second kick to carry it over.
+func TestAUnitClimbingOutDoesNotDropBackIn(t *testing.T) {
+	r := newRig(t, defaults, mgl32.Vec3{11.5, -0.9, 14.5})
+	r.flood(10, 10, 19, 19)
+	r.raise(2, 3, 2, 9, 3, 27, "stone")
+	left, back := false, 0
+	for wet := true; r.ticks < 300 && !(left && r.onShore()); {
+		r.step()
+		now := r.inWater()
+		left = left || !now
+		if now && !wet {
+			back++
+		}
+		wet = now
+	}
+	if !r.onShore() || back != 0 {
+		t.Fatalf("at %v after %d ticks, dropped back in %d times, want out at once", r.feet(), r.ticks, back)
+	}
+}
+
 func TestAOneWideChannelIsSwamOutOf(t *testing.T) {
 	r := newRig(t, defaults, mgl32.Vec3{14.5, -0.9, 14.5})
 	r.flood(14, 10, 14, 19)
