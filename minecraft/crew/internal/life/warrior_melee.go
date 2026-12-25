@@ -22,7 +22,11 @@ func (l *Life) warriorMelee(ctx context.Context, a skill.Actuator, p act.Pose, e
 	w := l.warrior
 
 	if !inMeleeReach(p, e) {
-		w.critUntil = 0
+		// A mob that drifts out of reach mid-jump must not end the wait for
+		// the fall, or the swing on its return lands while still rising.
+		if p.OnGround {
+			w.critUntil = 0
+		}
 		if w.hold {
 			// The order is to keep position: face what stands off, and
 			// let it come.
