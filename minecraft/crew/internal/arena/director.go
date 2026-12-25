@@ -770,7 +770,43 @@ func (d *Director) cleanupRun() {
 	_ = d.closeAllPens()
 	// Before the areas go: a fill on unloaded chunks places nothing.
 	d.closeStartGate()
+	d.saveWorld()
 	d.removeTickingAreas()
+}
+
+// saveTries bounds the wait for `save query` to report the world flushed.
+const saveTries = 30
+
+// saveWorld writes the loaded chunks to disk before their areas are released:
+// the closing fills have been seen lost without it, probably because the chunks
+// unloaded unsaved. Best-effort, like the rest of cleanup.
+func (d *Director) saveWorld() {
+	// A hold that errored may still have reached the server, so resume either way.
+	defer func() {
+		out, err := d.exec("save resume")
+		if err == nil && strings.Contains(strings.ToLower(out), "unknown command") {
+			err = fmt.Errorf("server said %q", strings.TrimSpace(out))
+		}
+		if err != nil {
+			d.logf("arena: save resume failed, saving may still be held: %v", err)
+		}
+	}()
+	if _, err := d.exec("save hold"); err != nil {
+		d.logf("arena: the arena was not saved: %v", err)
+		return
+	}
+	for i := 0; i < saveTries; i++ {
+		out, err := d.exec("save query")
+		if err != nil {
+			d.logf("arena: the arena was not saved: %v", err)
+			return
+		}
+		if strings.Contains(strings.ToLower(out), "ready to be copied") {
+			return
+		}
+		d.sleep(time.Second)
+	}
+	d.logf("arena: the arena was not saved: the server never reported it ready")
 }
 
 func (d *Director) openStartGate() error {
