@@ -245,3 +245,18 @@ func TestEntitiesReadPetFlagsOwnerAndTarget(t *testing.T) {
 		t.Errorf("player unique id = %d", p.UniqueID)
 	}
 }
+
+func TestEntitiesReadFarmAnimalFlags(t *testing.T) {
+	e := NewEntities()
+	e.Spawn(1)
+	e.Apply(&packet.AddActor{EntityRuntimeID: 50, EntityUniqueID: 50, EntityType: "minecraft:cow",
+		EntityMetadata: flagWord(protocol.EntityDataFlagBaby)})
+	if got := listed(e)[50]; !got.Baby || got.InLove || got.Saddled || got.Leashed {
+		t.Fatalf("calf read as %+v", got)
+	}
+	e.Apply(&packet.SetActorData{EntityRuntimeID: 50,
+		EntityMetadata: flagWord(protocol.EntityDataFlagInLove, protocol.EntityDataFlagSaddled, protocol.EntityDataFlagLeashed)})
+	if got := listed(e)[50]; got.Baby || !got.InLove || !got.Saddled || !got.Leashed {
+		t.Fatalf("grown animal read as %+v", got)
+	}
+}
