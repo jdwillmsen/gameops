@@ -281,6 +281,21 @@ test('a resize repaints the scrubber and the label with the map', async t => {
   p.ui.unmount();
 });
 
+test('a resize that changes no time redraws the map and leaves the text alone', async () => {
+  const p = page();
+  await p.mount();
+  const scrub = one(p.stage, 'rp-scrub');
+  scrub.value = '400000';
+  scrub.dispatch('input');
+  const rows = () => byClass(p.stage, 'rp-events').flatMap(list => [...list.children]);
+  const before = rows();
+  draws.length = 0;
+  listeners.resize();
+  assert.equal(draws.length, 2);
+  assert.ok(before.length && rows().every((row, i) => row === before[i]), 'selected text lives in these nodes');
+  p.ui.unmount();
+});
+
 test('unmounting drops the positions it held', async () => {
   const p = page();
   await p.mount();
