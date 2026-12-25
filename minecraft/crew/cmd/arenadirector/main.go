@@ -109,7 +109,7 @@ func usage() {
 		"       arenadirector reset --lab <lab> [--crew-names names]\n"+
 		"       arenadirector status --lab <lab> [--warriors names]\n"+
 		"       arenadirector boss --lab <lab> --layout <file> --mob <id> [--name W] [--effects \"cmd1,cmd2\"] [--runs N] [--timeout 5m] [--warriors names] [--log <path>] [--trace <path>] [--summary] [--scorecards <path> [--profile name] [--run-id id] [--side s] [--seed n] [--status-url url]]\n"+
-		"       arenadirector dragon --lab <lab> [--runs N] [--timeout 5m] [--warriors names] [--log <path>] [--status-url url] [--scorecards <path> ...]\n"+
+		"       arenadirector dragon --lab <lab> [--runs N] [--timeout 5m] [--warriors names] [--tasks-url name=url,...] [--summon-fallback] [--log <path>] [--status-url url] [--scorecards <path> ...]\n"+
 		"       arenadirector duel --lab <lab> --layout <file> --red A,B --blue C,D [--kits vanguard/t5,ranger/t5] [--rounds N] [--timeout 2m] [--max-wall 30m] [--red-profile P] [--blue-profile P] [--crew-names names] [--duelists-allow names] [--duelists-roster <file>] [--scores <path>] [--stop-file <path>]")
 	os.Exit(2)
 }
@@ -429,6 +429,8 @@ func dragon(args []string) {
 	logPath := fs.String("log", "", "run log (default ~/.local/state/arena-runs.jsonl)")
 	poll := fs.Duration("poll", 3*time.Second, "delay between squad and dragon checks")
 	settle := fs.Duration("settle", 25*time.Second, "wait for the End to load and for a killed dragon to clear")
+	tasksURL := fs.String("tasks-url", "", "name=url of each unit's task API, comma separated, its token in TASKS_TOKEN; the first warrior respawns the dragon with end crystals")
+	summon := fs.Bool("summon-fallback", false, "summon a dragon when the respawn fails, instead of stopping; the record says so")
 	sf := addScoreFlags(fs)
 	if err := fs.Parse(args); err != nil {
 		os.Exit(2)
@@ -436,6 +438,14 @@ func dragon(args []string) {
 	requireLab(*t.lab, *t.compose)
 	if *runs < 1 {
 		fail("arenadirector: --runs must be at least 1")
+	}
+	var tasks arena.UnitTasks
+	if *tasksURL != "" {
+		h, err := arena.NewHTTPTasks(*tasksURL, os.Getenv("TASKS_TOKEN"))
+		if err != nil {
+			fail("arenadirector: " + err.Error())
+		}
+		tasks = h
 	}
 	path := *logPath
 	if path == "" {
@@ -450,15 +460,17 @@ func dragon(args []string) {
 	}
 	units, _ := (*sf.damage).(arena.TotalsSource)
 	d := &arena.DragonTest{
-		Console:   console,
-		Units:     units,
-		Warriors:  splitNames(*warriors),
-		CrewNames: splitNames(*crew),
-		Runs:      *runs,
-		Timeout:   *timeout,
-		Poll:      *poll,
-		Settle:    *settle,
-		Out:       os.Stderr,
+		Tasks:          tasks,
+		SummonFallback: *summon,
+		Console:        console,
+		Units:          units,
+		Warriors:       splitNames(*warriors),
+		CrewNames:      splitNames(*crew),
+		Runs:           *runs,
+		Timeout:        *timeout,
+		Poll:           *poll,
+		Settle:         *settle,
+		Out:            os.Stderr,
 	}
 	rec := sf.recorder(tactics.ScenarioBoss, tactics.FamilyBoss, "ender_dragon", d.Warriors, time.Now())
 	baseID := ""
