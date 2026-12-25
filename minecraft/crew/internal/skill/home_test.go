@@ -217,3 +217,20 @@ func TestGoHomeStandsOnTheRimNotALedgeInTheHole(t *testing.T) {
 		})
 	}
 }
+
+// A home walled in on every side cannot be reached, and the short hops along
+// its wall that do end must not keep the trip alive.
+func TestGoHomeGivesUpAtASealedPen(t *testing.T) {
+	for _, z := range []int32{2, 6, 10, 14} {
+		w := flatWorld(24)
+		w.fill("oak_fence", 3, 1, 3, 9, 1, 3)
+		w.fill("oak_fence", 3, 1, 9, 9, 1, 9)
+		w.fill("oak_fence", 3, 1, 3, 3, 1, 9)
+		w.fill("oak_fence", 9, 1, 3, 9, 1, 9)
+		r := newRig(t, w, feetAt(20, 1, float32(z)))
+		st, err := r.run(NewGoHome(r.world, r.self, protocol.BlockPos{6, 1, 6}, 2), 2000)
+		if st != Failed || !errors.Is(err, errHomeStuck) {
+			t.Errorf("from z=%d: status %v, err %v; want it to give up", z, st, err)
+		}
+	}
+}

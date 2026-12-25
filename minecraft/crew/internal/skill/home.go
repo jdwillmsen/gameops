@@ -37,6 +37,9 @@ const (
 	// homeGain is how much closer a hop off the straight line must bring the
 	// unit, so detours cannot walk it back and forth.
 	homeGain = 4
+	// homeStep is the least a finished hop must better the unit's closest
+	// approach by to count as headway.
+	homeStep = 1
 )
 
 var (
@@ -61,6 +64,10 @@ type GoHome struct {
 	stalled  int
 	hopFails int
 	goal     protocol.BlockPos
+	// nearest is the closest to home a finished hop has left the unit, and
+	// idleHops how many have finished since that improved.
+	nearest  float64
+	idleHops int
 	// noStandIn keeps to the cell itself, for a trip whose caller only needs to
 	// get near it and would start over from a stand-in that is not.
 	noStandIn bool
@@ -89,9 +96,24 @@ func (g *GoHome) Ready(s belief.Snapshot) error {
 
 // Resume plans afresh after a fight: the unit has moved since the plan.
 func (g *GoHome) Resume() {
+	g.nearest, g.idleHops = 0, 0
 	if g.nav != nil {
 		g.nav.resume()
 	}
+}
+
+// headway records where a finished hop left the unit and says whether the trip
+// is still getting anywhere. A hop can end without bringing the unit closer, as
+// one does whose goal it already all but stands on, and those alone would walk
+// it along a wall for ever.
+func (g *GoHome) headway(p act.Pose) bool {
+	d := math.Hypot(float64(p.Feet.X())-float64(g.home.X())-0.5, float64(p.Feet.Z())-float64(g.home.Z())-0.5)
+	if g.nearest == 0 || d <= g.nearest-homeStep {
+		g.nearest, g.idleHops = d, 0
+		return true
+	}
+	g.idleHops++
+	return g.idleHops < homeMaxHopFails
 }
 
 // AtHome says whether the feet stand within a distance of the cell, on the
@@ -142,6 +164,9 @@ func (g *GoHome) Step(ctx context.Context, a Actuator) (Status, error) {
 		g.nav, g.hopFails, g.stalled = nil, 0, 0
 		if g.final {
 			return Done, nil
+		}
+		if !g.headway(a.Pose()) {
+			return Failed, fmt.Errorf("%w: %d walks in a row brought it no closer", errHomeStuck, g.idleHops)
 		}
 		return g.idle(a)
 	}
