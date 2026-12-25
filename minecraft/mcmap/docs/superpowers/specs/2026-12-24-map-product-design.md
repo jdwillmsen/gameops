@@ -7,7 +7,7 @@ Licensing, editions, reach and market are recorded on JDW-305, 307, 308 and 313.
 
 ```
                  +-------------- game server host ---------------+
- players --UDP-->| Bedrock Dedicated Server (+ mcmap script pack) |
+ players ------->| Bedrock Dedicated Server (+ mcmap script pack) |
                  |    ^ websocket console, loopback only          |
                  |    |                 world volume (read-only)  |
                  |  console bridge <------------------------------|
@@ -23,7 +23,7 @@ Licensing, editions, reach and market are recorded on JDW-305, 307, 308 and 313.
 |---|---|---|
 | Bedrock Dedicated Server | yes | the customer's own download and EULA acceptance; never shipped by us |
 | Script pack | for the live layer | `mcmap install-pack`, needs console content log on |
-| Console bridge | yes | shares the server's network namespace; `BRIDGE_URL` is required |
+| Console bridge | yes | shares a network namespace with the server, held by a third container; `BRIDGE_URL` is required |
 | mcmap | yes | one static binary with the web UI embedded |
 | Agent | no | only `!map` login and waypoints; it also needs a second Microsoft account that joins the server |
 
@@ -33,8 +33,26 @@ app registration per customer. That is the largest install cost, and worth
 solving before any packaging polish.
 
 A draft compose file is beside this document:
-[map-product/compose.draft.yaml](map-product/compose.draft.yaml). It parses,
-and has not been started.
+[map-product/compose.draft.yaml](map-product/compose.draft.yaml), with an
+[install guide](map-product/install-guide.draft.md). It was run from empty
+volumes on a private server on 2026-12-25, with no player joined. The run
+showed what the first draft and this design had missed:
+
+- A new volume is owned by root, so the world volume's owner has to be set
+  before the server starts. In our cluster `fsGroup` does this.
+- When the bridge borrows the server's network, a server restart leaves it
+  cut off. A third container holds the network instead. The server then waits
+  about a minute for its port on each restart.
+- The script pack can only be installed into a world that exists, and is read
+  as the server starts, so a new world takes three commands.
+- The server now defaults to NetherNet: players need TCP 19132, a published
+  UDP range and the host's address. A real client has not been tried.
+- A new install cannot use the default renderer: the download no longer
+  matches its pinned digest. An installed copy keeps working, so the cluster
+  is affected only if its map volume is rebuilt. The draft sets
+  `RENDERER=native`; moving the pin after reviewing the new build, or changing
+  the default, is still open.
+- No day of history is kept until all three dimensions have saved terrain.
 
 Still specific to our cluster: Vault-backed secrets, the HTTPRoute and TLS, the
 world-guard init step, the agent's Postgres and model settings, and `ICONS_REF`
@@ -53,7 +71,7 @@ Everything is files under `DATA_DIR`, with one writer.
 
 | Data | Rebuildable | Back up |
 |---|---|---|
-| `mirror`, `maps`, `layers`, `biomes`, `markers`, `players`, `structures`, `icons`, `tools` | yes, from the server | no |
+| `mirror`, `maps` or `maps-native`, `layers`, `biomes`, `markers`, `players`, `structures`, `icons`, `tools` | yes, from the server | no |
 | `history` (own volume) | no | yes |
 | `auth` (session key, passkeys, known players), `chunks` ledger, `generations`, `counters`, `roster` | no | yes |
 
@@ -76,7 +94,7 @@ per feature, a nil one is off, and its routes are not registered
 
 | Seam | Today | Change |
 |---|---|---|
-| Renderer | `render.Renderer`; uNmINeD behind it | add `render.Native` on `internal/layers` |
+| Renderer | `render.Renderer`; uNmINeD, or the opt-in `native` one | bring `native` up to uNmINeD |
 | Data source | `worker.Syncer`; the bridge mirror | add a static source that reads a world directory |
 | Assets | concrete `icons.Source`; `server.MobIcons`, `PlayerHeads`, `MarkerArt` | a `Source` implementation that reads a local art directory |
 | Storage | paths under `DATA_DIR` | none (above) |
