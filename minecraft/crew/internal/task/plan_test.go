@@ -1,9 +1,13 @@
 package task
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/skill"
 )
 
 const planJSON = `[{"template":"gather_and_deposit","item":"cobblestone","qty":4,"chest":{"x":1,"y":64,"z":2}},
@@ -14,7 +18,7 @@ func TestParsePlan(t *testing.T) {
 		t.Errorf("empty = %v, %v; want no plan", p, err)
 	}
 	p, err := ParsePlan(planJSON)
-	if err != nil || len(p) != 2 || p[1].Template != "haul" {
+	if err != nil || len(p) != 2 || p[1].Task.Template != "haul" || p[1].Hold != nil {
 		t.Fatalf("plan = %+v, err %v", p, err)
 	}
 	step := `{"template":"goto","to":{"x":0,"y":0,"z":0}}`
@@ -124,5 +128,191 @@ func TestPlannerWaitsForItsGate(t *testing.T) {
 	p.Step()
 	if l := h.r.List(); len(l) != 1 {
 		t.Fatalf("after opening: %+v", l)
+	}
+}
+
+const goalJSON = `[{"template":"withdraw","items":{"bread":8},"chest":{"x":1,"y":64,"z":2},"hold":{"item":"bread","count":4}},
+{"template":"craft","item":"torch","count":16,"hold":{"item":"torch","count":8}},
+{"template":"goto","to":{"x":0,"y":64,"z":0}}]`
+
+func TestParsePlanReadsHold(t *testing.T) {
+	p, err := ParsePlan(goalJSON)
+	if err != nil || len(p) != 3 {
+		t.Fatalf("plan = %+v, err %v", p, err)
+	}
+	if h := p[0].Hold; h == nil || h.Item != "bread" || h.Count != 4 || p[0].Task.Template != "withdraw" {
+		t.Errorf("step 1 = %+v", p[0])
+	}
+	if p[2].Hold != nil {
+		t.Errorf("step 3 has a hold: %+v", p[2].Hold)
+	}
+	step := func(hold string) string {
+		return `[{"template":"goto","to":{"x":0,"y":0,"z":0},"hold":` + hold + `}]`
+	}
+	for _, bad := range []string{`null`, `4`, `{}`, `{"item":"bread"}`, `{"count":4}`, `{"item":"Bread","count":4}`,
+		`{"item":"bread","count":0}`, `{"item":"bread","count":257}`, `{"item":"bread","count":4,"max":8}`} {
+		if _, err := ParsePlan(step(bad)); err == nil {
+			t.Errorf("hold %s accepted", bad)
+		}
+	}
+}
+
+type goalRig struct {
+	*harness
+	p *Planner
+}
+
+func newGoalRig(t *testing.T, raw string) *goalRig {
+	t.Helper()
+	h := newHarness(t, time.Minute, 0)
+	plan, err := ParsePlan(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := NewPlanner(h.r, plan)
+	p.now = func() time.Time { return h.clock }
+	return &goalRig{harness: h, p: p}
+}
+
+func (g *goalRig) carry(items map[string]int) {
+	g.snap.Inventory = nil
+	for name, n := range items {
+		g.snap.Inventory = append(g.snap.Inventory, belief.Item{Name: name, Count: n})
+	}
+}
+
+// submits steps the planner once and names the template it submitted, or "".
+func (g *goalRig) submits() string {
+	n := len(g.r.List())
+	g.p.Step()
+	l := g.r.List()
+	if len(l) == n {
+		return ""
+	}
+	return l[len(l)-1].Template
+}
+
+// finishes runs the submitted task to its end, the unit gaining these items.
+func (g *goalRig) finishes(items map[string]int) {
+	g.tick(10)
+	g.carry(items)
+}
+
+func TestPlannerRunsTheFirstUnmetGoal(t *testing.T) {
+	g := newGoalRig(t, goalJSON)
+	if got := g.submits(); got != "withdraw" {
+		t.Fatalf("with nothing carried: %q", got)
+	}
+	g.finishes(map[string]int{"bread": 8})
+	if got := g.submits(); got != "craft" {
+		t.Fatalf("with bread held: %q", got)
+	}
+	g.finishes(map[string]int{"bread": 8, "torch": 16})
+	for i := range 2 {
+		if got := g.submits(); got != "goto" {
+			t.Fatalf("all goals met, round %d: %q", i, got)
+		}
+		g.finishes(map[string]int{"bread": 8, "torch": 16})
+	}
+	g.carry(map[string]int{"bread": 3, "torch": 16})
+	if got := g.submits(); got != "withdraw" {
+		t.Fatalf("bread ran low: %q", got)
+	}
+}
+
+func TestPlannerRepeatsAGoalThatIsGettingCloser(t *testing.T) {
+	g := newGoalRig(t, goalJSON)
+	for _, have := range []int{1, 2, 3} {
+		if got := g.submits(); got != "withdraw" {
+			t.Fatalf("at %d bread: %q", have-1, got)
+		}
+		g.finishes(map[string]int{"bread": have})
+	}
+}
+
+func TestPlannerBacksOffAGoalThatGetsNowhere(t *testing.T) {
+	g := newGoalRig(t, goalJSON)
+	g.submits()
+	g.finishes(nil)
+	if got := g.submits(); got != "craft" {
+		t.Fatalf("after a run that brought no bread: %q", got)
+	}
+	g.finishes(nil)
+	if got := g.submits(); got != "goto" {
+		t.Fatalf("both goals stuck: %q", got)
+	}
+	g.finishes(nil)
+	g.clock = g.clock.Add(goalBackoff)
+	if got := g.submits(); got != "withdraw" {
+		t.Fatalf("after the back-off: %q", got)
+	}
+}
+
+func TestPlannerBacksOffAFailedGoal(t *testing.T) {
+	g := newGoalRig(t, goalJSON)
+	ok := g.r.newSkills
+	g.r.newSkills = func(Template) ([]skill.Skill, error) {
+		return []skill.Skill{&fakeSkill{name: "withdraw", failWith: errors.New("chest is empty")}}, nil
+	}
+	g.submits()
+	g.r.newSkills = ok
+	g.tick(2)
+	if got := stateOf(t, g.r, g.p.ours); got.State != Failed {
+		t.Fatalf("task = %+v", got)
+	}
+	g.p.Step()
+	g.clock = g.clock.Add(planRetry)
+	if got := g.submits(); got != "craft" {
+		t.Fatalf("after the failed withdraw: %q", got)
+	}
+}
+
+func TestPlannerWithOnlyMetGoalsIsIdle(t *testing.T) {
+	g := newGoalRig(t, `[{"template":"craft","item":"torch","count":16,"hold":{"item":"torch","count":8}}]`)
+	g.carry(map[string]int{"torch": 8})
+	if got := g.submits(); got != "" {
+		t.Fatalf("submitted %q with the goal met", got)
+	}
+}
+
+func TestPlannerWaitsForTheInventory(t *testing.T) {
+	g := newGoalRig(t, goalJSON)
+	g.snap.InventoryPending = true
+	if got := g.submits(); got != "" {
+		t.Fatalf("judged an unknown inventory: %q", got)
+	}
+	g.snap.InventoryPending = false
+	if got := g.submits(); got != "withdraw" {
+		t.Fatalf("once known: %q", got)
+	}
+}
+
+// Out of the world the unit's inventory is empty and not marked as pending.
+func TestPlannerJudgesNoGoalBeforeTheUnitHasJoined(t *testing.T) {
+	g := newGoalRig(t, goalJSON)
+	g.snap = belief.Snapshot{}
+	if got := g.submits(); got != "" {
+		t.Fatalf("submitted %q before the first spawn", got)
+	}
+	g.snap = belief.Snapshot{Spawned: true}
+	g.carry(map[string]int{"bread": 4, "torch": 8})
+	if got := g.submits(); got != "goto" {
+		t.Fatalf("once joined with both goals met: %q", got)
+	}
+}
+
+func TestPlannerJudgesNoGoalBetweenSessions(t *testing.T) {
+	g := newGoalRig(t, `[{"template":"craft","item":"torch","count":16,"hold":{"item":"torch","count":8}}]`)
+	g.carry(map[string]int{"torch": 8})
+	if got := g.submits(); got != "" {
+		t.Fatalf("submitted %q with the goal met", got)
+	}
+	g.snap = belief.Snapshot{}
+	if got := g.submits(); got != "" {
+		t.Fatalf("submitted %q while disconnected", got)
+	}
+	g.snap = belief.Snapshot{Spawned: true, InventoryPending: true}
+	if got := g.submits(); got != "" {
+		t.Fatalf("submitted %q before the inventory arrived", got)
 	}
 }
