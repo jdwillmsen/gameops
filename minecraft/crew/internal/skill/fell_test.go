@@ -104,6 +104,18 @@ func TestFellPlacesEveryPillarBlockOnItsFirstJump(t *testing.T) {
 	}
 }
 
+func TestFellPlacesTheSecondPillarBlockFromTheStackAsItIsNow(t *testing.T) {
+	w := oak(8)
+	r := fellRig(t, w, 2)
+	s := newFell(w, r, 8)
+	if st, err := r.run(s, 6000); st != Done || err != nil {
+		t.Fatalf("got %v, %v with %d logs left; want done", st, err, logsLeft(w))
+	}
+	if r.placeClicks != r.placed {
+		t.Errorf("%d placement clicks for %d blocks placed; want none refused", r.placeClicks, r.placed)
+	}
+}
+
 func TestFellUsesOneBlockForAOneBlockPillar(t *testing.T) {
 	w := oak(7)
 	r := fellRig(t, w, 1)
