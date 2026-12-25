@@ -167,3 +167,68 @@ func TestAStallOnTheWayBackWithEverythingDownIsDone(t *testing.T) {
 		t.Errorf("done after %d ticks, so the walk back never stuck", ticks)
 	}
 }
+
+// lofted is a unit that can be reported off the ground, and counts the pushes
+// sent while it is.
+type lofted struct {
+	*rig
+	up     bool
+	pushes int
+}
+
+func (l *lofted) Pose() act.Pose {
+	p := l.rig.Pose()
+	if l.up {
+		p.OnGround = false
+	}
+	return p
+}
+
+func (l *lofted) Tick(in act.Input) error {
+	if l.up && (in.Forward != 0 || in.Jump) {
+		l.pushes++
+	}
+	return l.rig.Tick(in)
+}
+
+func TestAUnitLandsAfterABreakItWalkedToAndPushesOnTheWayBack(t *testing.T) {
+	w := flatWorld(20)
+	pillar := protocol.BlockPos{9, 1, 6}
+	w[pillar] = "netherrack"
+	r := newRig(t, w, feetAt(2, 1, 6))
+	j := record(t)
+	if err := j.AddAway(0, [3]int32(pillar), "netherrack"); err != nil {
+		t.Fatal(err)
+	}
+	td := NewTeardown(w, r.self, j)
+	a := &lofted{rig: r}
+	step := func() {
+		t.Helper()
+		if st, err := td.Step(context.Background(), a); st != Running {
+			t.Fatalf("status %v, err %v", st, err)
+		}
+	}
+
+	for i := 0; len(j.All(0)) > 0 && i < 400; i++ {
+		step()
+	}
+	a.up = true
+	for i := 0; i < 20; i++ {
+		step()
+	}
+	if a.pushes != 0 {
+		t.Errorf("%d pushes before landing from the break", a.pushes)
+	}
+
+	a.up = false
+	for i := 0; i < 5; i++ {
+		step()
+	}
+	a.up, a.pushes = true, 0
+	for i := 0; i < 5; i++ {
+		step()
+	}
+	if a.pushes == 0 {
+		t.Error("no push while off the ground on the way back")
+	}
+}
