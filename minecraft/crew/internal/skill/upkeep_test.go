@@ -67,6 +67,8 @@ type shop struct {
 	stuck   bool
 	emptied int
 	onEmpty func()
+	// shut keeps a crafting table's window from opening.
+	shut bool
 	// mute keeps a slot change from being told yet.
 	mute bool
 }
@@ -117,7 +119,9 @@ func (s *shop) wear() {
 
 func (s *shop) OpenChest(pos protocol.BlockPos, face int32, hotbar int, held belief.Item, hash uint32) error {
 	if s.world[pos] == "crafting_table" {
-		s.atTable, s.table = true, pos
+		if !s.shut {
+			s.atTable, s.table = true, pos
+		}
 		return nil
 	}
 	return s.rig.OpenChest(pos, face, hotbar, held, hash)
@@ -771,5 +775,66 @@ func TestUpkeepSpacesOutTriesAtAStuckGrid(t *testing.T) {
 	s.run(t, up, 4*upkeepRetryTicks, func() bool { return s.ticks >= until })
 	if s.emptied < 2 || s.emptied > 3 {
 		t.Errorf("tried %d times over two and a half retry waits, want one each wait", s.emptied)
+	}
+}
+
+func TestUpkeepGoesToItsChestWhenTheTableCannotBeOpened(t *testing.T) {
+	w := toolWorld()
+	cell, ok := freeCellBeside(w, chestPos, 0)
+	if !ok {
+		t.Fatal("no cell for a table")
+	}
+	w[cell] = "crafting_table"
+	s := newShop(newRig(t, w, feetAt(2, 1, 2)))
+	s.shut = true
+	s.nextID++
+	s.tableGrid = []slotStack{{idCobblestone, 3, s.nextID}}
+	up := s.miner(2).(*ToolUpkeep)
+	s.run(t, up, 6000, func() bool { return up.fails >= upkeepTries && up.chain == nil })
+
+	// Someone leaves a pickaxe once the failures have piled up.
+	s.stockChest(3, idStonePick, 1)
+	st, err := s.run(t, up, 4*upkeepRecheckTicks, func() bool { return s.have("stone_pickaxe") > 0 })
+	if s.have("stone_pickaxe") == 0 {
+		t.Fatalf("never fetched the pickaxe in its chest (status %v, err %v): %s", st, err, s.events())
+	}
+}
+
+func TestUpkeepEmptiesTheGridOfATableKnownFarFromTheChest(t *testing.T) {
+	w := toolWorld()
+	at := protocol.BlockPos{chestPos.X() + tableSearch + 3, chestPos.Y(), chestPos.Z()}
+	w[at] = "crafting_table"
+	s := onlyCobbleInGrid(t, w, true)
+	up := s.miner(2).(*ToolUpkeep)
+	up.table = &at
+
+	st, err := s.run(t, up, 4000, func() bool { return len(s.crafted) > 0 })
+	if len(s.crafted) == 0 || s.crafted[0] != "stone_pickaxe" {
+		t.Fatalf("crafted %v (status %v, err %v): %s", s.crafted, st, err, s.events())
+	}
+}
+
+func TestUpkeepDoesNotTakeWhatTheGridGaveBackAsBrought(t *testing.T) {
+	s := newShop(newRig(t, toolWorld(), feetAt(2, 1, 2)))
+	s.tool(0, idStonePick, 100)
+	up := s.miner(20).(*ToolUpkeep)
+	mine := up.inner.(*Mine)
+	s.run(t, up, 400, func() bool { return mine.started })
+
+	s.inv[0] = slotStack{}
+	s.tell(0)
+	s.put(10, idStick, 2)
+	s.put(11, idTable, 1)
+	s.nextID++
+	s.grid = []slotStack{{idCobblestone, 5, s.nextID}}
+	before := mine.baseline
+
+	s.run(t, up, 2000, func() bool { return len(s.crafted) > 0 && up.chain == nil })
+	if len(s.crafted) == 0 {
+		t.Fatalf("made nothing: %s", s.events())
+	}
+	// Two cobblestone came back beyond the three the head spent.
+	if mine.baseline != before {
+		t.Errorf("baseline rose from %d to %d over what was already the unit's", before, mine.baseline)
 	}
 }
