@@ -265,6 +265,13 @@ func (a *Actuator) Tick(in Input) error {
 			p = p.endGlide()
 		}
 		next, step = p.advance(in.Forward, in.Jump, in.Sprint, a.solid)
+		// The planner routes round the End's ways out, but a unit steered
+		// straight at a foe or a player does not ask the planner.
+		if a.exits(next.Feet) && !a.exits(p.Feet) {
+			in.Forward, in.Jump, in.Sprint = 0, false, false
+			p.Carry = mgl32.Vec2{}
+			next, step = p.advance(0, false, false, a.solid)
+		}
 	}
 	wasGliding := a.pose.gliding
 
@@ -384,6 +391,26 @@ func (a *Actuator) Tick(in Input) error {
 	}
 	a.insideBlock = depth > clipDepth
 	return nil
+}
+
+// exits reports whether a body with its feet here reaches into a block that
+// takes the unit out of the End. It needs the block names to know.
+func (a *Actuator) exits(feet mgl32.Vec3) bool {
+	if a.blockNames == nil {
+		return false
+	}
+	lo := func(v float32) int32 { return int32(math.Floor(float64(v))) }
+	for x := lo(feet.X() - halfWidth); x <= lo(feet.X()+halfWidth); x++ {
+		for y := lo(feet.Y()); y <= lo(feet.Y()+bodyHeight); y++ {
+			for z := lo(feet.Z() - halfWidth); z <= lo(feet.Z()+halfWidth); z++ {
+				switch name, _ := a.blockNames.Block(protocol.BlockPos{x, y, z}); name {
+				case "end_portal", "end_gateway":
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // skipsBreak says a creative unit must not send the follow-ups of a break:

@@ -28,7 +28,12 @@ const (
 	crystalAimTicks = 5
 )
 
-var errNoCrystalPlaced = errors.New("the server did not take the crystal")
+var (
+	errNoCrystalPlaced = errors.New("the server did not take the crystal")
+	// A crystal leaves fire on the bedrock under it, which stays when the
+	// crystal is destroyed, and the server refuses the next one there.
+	errCrystalBlocked = errors.New("the block to set the crystal on is not clear above")
+)
 
 // PlaceCrystal walks to a block of the End's exit portal and sets an end
 // crystal on it, as a player does: four of them bring the dragon back, which
@@ -93,6 +98,9 @@ func (p *PlaceCrystal) aim(feet mgl32.Vec3) (yaw, pitch float32) {
 func (p *PlaceCrystal) walk(a Actuator) (arrived bool, err error) {
 	if p.nav == nil {
 		above := protocol.BlockPos{p.block.X(), p.block.Y() + 1, p.block.Z()}
+		if name, known := p.world.Block(above); known && name != "air" {
+			return false, errCrystalBlocked
+		}
 		stand, ok := standNear(p.world, above, a.Pose(), crystalClear)
 		if !ok {
 			return false, fmt.Errorf("%w: no standing spot clear of the crystal", errReach)

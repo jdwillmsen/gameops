@@ -683,6 +683,24 @@ left to plant; it fails only if every placement it tried failed. `progress`
 counts saplings planted. Bone meal is not used: trees grow on their own, and
 speeding them up is a follow-up.
 
+`place_crystal` sets an end crystal on a block of the End's exit portal; a
+dragon that is dead comes back once one stands on each of the portal's four
+sides:
+
+```json
+{"template": "place_crystal", "block": {"x": 3, "y": 64, "z": 0}}
+```
+
+It runs only in the End and needs `end_crystal` in the inventory. The unit
+stands two blocks off, since a crystal overlapping any entity is refused, and
+is done once the server takes the crystal from its stack. It fails when the
+block is not clear above (a destroyed crystal leaves fire there).
+
+A unit keeps out of the End's exit portal and gateways, planned or steered. If
+one carries it off anyway and the server shows the credits, the unit answers
+the screen and logs `credits_closed`; without that the server ignores its
+movement until it reconnects.
+
 `use_bed` makes a bed the unit's respawn point, so a death returns it to its
 base rather than to the world spawn:
 
