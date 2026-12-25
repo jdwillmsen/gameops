@@ -102,6 +102,11 @@ func (p *Place) Step(ctx context.Context, a Actuator) (Status, error) {
 	}
 	for {
 		var o outcome
+		// The server can show the first click's block late, while the retry is
+		// still getting into place. A second click would find the cell taken.
+		if p.retried && p.phase != plConfirm && p.stands() {
+			return p.done().st, nil
+		}
 		switch p.phase {
 		case plWalk:
 			o = p.walk(a)
@@ -248,13 +253,8 @@ func (p *Place) place(a Actuator) outcome {
 // confirm waits for the world to show the block, and on silence retries the
 // placement once before failing.
 func (p *Place) confirm(a Actuator) outcome {
-	if name, known := p.world.Block(p.target); known && (name == p.makes || placedAs(p.item, name)) {
-		p.placed = true
-		if p.log != nil {
-			// The item only: the target is a lab coordinate.
-			p.log.Info("block_placed", map[string]any{"item": p.item})
-		}
-		return outcome{st: Done}
+	if p.stands() {
+		return p.done()
 	}
 	if p.waited++; p.waited >= confirmTicks {
 		if p.retried {
@@ -265,6 +265,21 @@ func (p *Place) confirm(a Actuator) outcome {
 		return next
 	}
 	return p.idle(a)
+}
+
+// stands says the world shows the wanted block at the target.
+func (p *Place) stands() bool {
+	name, known := p.world.Block(p.target)
+	return known && (name == p.makes || placedAs(p.item, name))
+}
+
+func (p *Place) done() outcome {
+	p.placed = true
+	if p.log != nil {
+		// The item only: the target is a lab coordinate.
+		p.log.Info("block_placed", map[string]any{"item": p.item})
+	}
+	return outcome{st: Done}
 }
 
 // placedAs says whether a block name is what placing an item makes. They are
