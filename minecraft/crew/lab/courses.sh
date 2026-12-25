@@ -85,6 +85,18 @@ cmd() { "${exec_prefix[@]}" send-command "$@" >/dev/null; }
 # whenever the server keeps logging after the line.
 logged() { server_logs "$started" | grep -F "$1" >/dev/null; }
 
+# A log that cannot be read looks just like a server that never answers, so
+# find out before waiting on it. The retries ride out a short API error.
+require_log() {
+  local err try
+  for try in 1 2 3; do
+    if err=$(server_logs "$started" 2>&1 >/dev/null); then return; fi
+    if ((try < 3)); then sleep 2; fi
+  done
+  echo "courses.sh: cannot read the server log since $started: $err" >&2
+  exit 1
+}
+
 plan=$(mktemp)
 trap 'rm -f "$plan"' EXIT
 if [[ -n $prebuilt ]]; then
@@ -95,6 +107,7 @@ fi
 
 mapfile -t areas < <(sed -n 's/^# area //p' "$plan")
 started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+require_log
 
 for i in "${!areas[@]}"; do
   read -r x0 z0 x1 z1 <<<"${areas[$i]}"
@@ -130,8 +143,10 @@ done
 sleep 15
 
 # The probes' own unloaded replies are behind us: from here on "outside of the
-# world" means part of the plan was not built.
-started=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)
+# world" means part of the plan was not built. Whole seconds: the pause has
+# put those replies well behind, and BusyBox date has no fractions.
+started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+require_log
 
 read -r mx mz _ _ <<<"${areas[0]}"
 marker="testforblock $mx 318 $mz air"

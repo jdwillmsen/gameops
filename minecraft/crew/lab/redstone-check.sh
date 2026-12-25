@@ -37,7 +37,7 @@ if [[ $lab == k8s:*/* ]]; then
   ns=${target%%/*}
   pod=${target#*/}
   exec_prefix=(kubectl -n "$ns" exec "$pod" --)
-  server_logs() { kubectl -n "$ns" logs "$pod" --since-time="$1" 2>/dev/null; }
+  server_logs() { kubectl -n "$ns" logs "$pod" --since-time="$1"; }
 else
   compose=(docker compose -f "$here/compose.yaml")
   exec_prefix=("${compose[@]}" exec -T "$lab")
@@ -46,18 +46,26 @@ fi
 
 cmd() { "${exec_prefix[@]}" send-command "$@" >/dev/null 2>&1; }
 
+# Sets started to now. The fraction matters: the same block is asked about
+# again within a second, and an answer from before a circuit was set must not
+# count. It comes from bash because BusyBox date has no fractions.
+mark_now() {
+  local now=$EPOCHREALTIME TZ=UTC0
+  printf -v started '%(%Y-%m-%dT%H:%M:%S)T.%sZ' "${now%[.,]*}" "${now#*[.,]}"
+}
+
 # holds <testforblock command>: whether the server found the block. The
 # command's own coordinates pick its reply out of a busy console.
 holds() {
   local at started reply
   read -r _ x y z _ <<<"$1"
   at="$x,$y,$z"
-  started=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)
+  mark_now
   # shellcheck disable=SC2086 # the command is split into its arguments
   cmd $1
   for _ in 1 2 3 4 5 6; do
     sleep 0.5
-    reply=$(server_logs "$started" | grep -a -e "found the block at $at\." -e "The block at $at is " | head -1 || true)
+    reply=$(server_logs "$started" 2>/dev/null | grep -a -e "found the block at $at\." -e "The block at $at is " | head -1 || true)
     if [[ -n $reply ]]; then
       [[ $reply == *"found the block at $at."* ]]
       return
@@ -86,6 +94,17 @@ if ((${#areas[@]} == 0 || ${#requires[@]} == 0)); then
   echo "redstone-check.sh: the plan names no area or required blocks; regenerate it" >&2
   exit 2
 fi
+
+# A log that cannot be read looks just like a gallery that is not there.
+mark_now
+for try in 1 2 3; do
+  if err=$(server_logs "$started" 2>&1 >/dev/null); then break; fi
+  if ((try == 3)); then
+    echo "redstone-check.sh: cannot read the server log since $started: $err" >&2
+    exit 1
+  fi
+  sleep 2
+done
 
 cleanup() {
   for i in "${!areas[@]}"; do cmd tickingarea remove "crew-redstone-$i" || true; done
