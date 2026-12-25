@@ -1,6 +1,7 @@
 package life
 
 import (
+	"context"
 	"testing"
 
 	"github.com/go-gl/mathgl/mgl32"
@@ -8,6 +9,7 @@ import (
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/tactics"
 )
 
 func (r *rig) breathe(id uint64, at mgl32.Vec3, radius float32) {
@@ -69,6 +71,76 @@ func TestWarriorsReachThePerchRoundTheBreath(t *testing.T) {
 	}
 	if len(r.out.attacks()) == 0 {
 		t.Errorf("never struck the perched dragon; stopped at %v", r.feet())
+	}
+}
+
+func TestWalksGoRoundTheBreath(t *testing.T) {
+	pool := start.Add(mgl32.Vec3{2, 0, 0})
+	mob := belief.Entity{ID: 50, Type: "minecraft:enderman", Pos: start.Add(mgl32.Vec3{10, 0, 0})}
+	leader := start.Add(mgl32.Vec3{12, 0, 0})
+	cover := start.Add(mgl32.Vec3{4, 0, 0})
+	for name, tc := range map[string]struct {
+		setup  func(*rig)
+		walk   func(*rig) error
+		goal   mgl32.Vec3
+		within float64
+	}{
+		"chase": {
+			walk: func(r *rig) error { return r.l.approach(context.Background(), r.a, r.a.Pose(), mob) },
+			goal: mob.Pos, within: 4,
+		},
+		"regroup": {
+			setup: func(r *rig) { r.setSquad(t, &fakeSquad{leaderID: "crew-18", leader: leader, leaderOK: true}) },
+			walk: func(r *rig) error {
+				return r.l.regroup(context.Background(), r.a, r.a.Pose(), r.tracker.Snapshot())
+			},
+			goal: leader, within: regroupWithin + 1,
+		},
+		"enderman cover": {
+			setup: func(r *rig) {
+				r.nook(24, 20, 24, 20)
+				r.l.mode = modeFight
+			},
+			walk: func(r *rig) error {
+				_, err := enderLowground{}.Engage(context.Background(), &Fight{
+					Life: r.l, Actuator: r.a, Pose: r.a.Pose(),
+					Target:   belief.Entity{ID: 50, Type: "minecraft:enderman", Pos: start.Add(mgl32.Vec3{8, 0, 0})},
+					Snapshot: r.tracker.Snapshot(), Params: tactics.Defaults(), Family: tactics.FamilyEnderman,
+				})
+				return err
+			},
+			goal: cover, within: 1,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newWarrior(t, "striker", start)
+			r.spawn(90, dragonType, start.Add(mgl32.Vec3{0, 80, 30}))
+			r.breathe(91, pool, 1)
+			if tc.setup != nil {
+				tc.setup(r)
+			}
+			for i := range 200 {
+				if err := tc.walk(r); err != nil {
+					t.Fatal(err)
+				}
+				if d := horizontal(r.feet(), pool); d < 1 {
+					t.Fatalf("tick %d: walked into the pool, %.2f from its middle", i, d)
+				}
+			}
+			if d := horizontal(r.feet(), tc.goal); d > tc.within {
+				t.Errorf("stopped %.1f short of where it was going, at %v", d, r.feet())
+			}
+		})
+	}
+}
+
+func TestAUnitInsideAPoolCanStillRetreat(t *testing.T) {
+	r := newRig(t, defaults, start)
+	r.spawn(90, dragonType, start.Add(mgl32.Vec3{0, 80, 30}))
+	r.breathe(91, start, 4)
+	threat := belief.Entity{Pos: start.Add(mgl32.Vec3{2, 0, 0})}
+	if _, ok := r.l.fleeGoal(r.a.Pose(), threat, 8); !ok {
+		t.Error("counts as cornered for standing in the breath")
 	}
 }
 
