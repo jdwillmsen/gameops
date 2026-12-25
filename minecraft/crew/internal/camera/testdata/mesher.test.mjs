@@ -838,3 +838,21 @@ test('a bed takes the colour its block entity names', async () => {
   const now = await layers();
   assert.ok(now.has(2) && !now.has(1));
 });
+
+test('an unlit candle or campfire gives no light', async () => {
+  const brightest = async name => {
+    const base = name.split('@')[0];
+    const w = worker(['stone', name], { stone: { model: 'cube' }, [base]: { model: 'cube' } });
+    w.set('0,0,0', (_, put) => {
+      for (let x = 0; x < 16; x++) for (let z = 0; z < 16; z++) { put(x, 0, z, 1); put(x, 8, z, 1); }
+      put(8, 1, 8, 2);
+    });
+    let max = 0;
+    for (const p of (await w.meshes()).get('0,0,0')) for (let i = 1; i < p.l.length; i += 2) max = Math.max(max, p.l[i]);
+    return max;
+  };
+  for (const name of ['campfire@south', 'red_candle@0']) {
+    assert.ok(await brightest(name + ',1') > 0, name);
+    assert.equal(await brightest(name + ',0'), 0, name);
+  }
+});

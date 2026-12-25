@@ -798,10 +798,10 @@ function onMessage(ev) {
       }
       break;
     case 24: {
-      if (!quality.entities) break;
       const { key, entries } = decodeBlockEntities(u8);
-      blockEnts.set(key, entries);
+      // A bed's colour is part of the world, so it shows on every quality.
       post({ t: 'beds', key, cells: bedCells(entries) });
+      if (quality.entities) blockEnts.set(key, entries);
       break;
     }
     case 25:
