@@ -8,6 +8,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
@@ -31,7 +32,12 @@ const (
 	// tripBeyond is how near, over the ground, a hop-wise walk brings the unit
 	// before an ordinary path takes over.
 	tripBeyond = 8
+	// stallTicks is a minute, well past the longest a cleanup stands still for
+	// a slow break, a chest visit or a late chunk.
+	stallTicks = 1200
 )
+
+var errCleanupStalled = errors.New("cleanup stalled")
 
 // Teardown takes down the blocks the journal records, highest first. A block
 // is broken only while the world still shows what was recorded there; anything
@@ -70,11 +76,21 @@ type Teardown struct {
 	leaves map[protocol.BlockPos]bool
 	// left holds the blocks this run could not get to.
 	left map[scaffold.Block]bool
+	// still counts the ticks since the unit last moved or the record last
+	// changed, anchor and mark being where those then stood.
+	still  int
+	anchor mgl32.Vec3
+	mark   [3]int
+	log    Logger
 }
 
 // NewTeardown removes what the journal records in the unit's dimension.
-func NewTeardown(world path.Blocks, self func() belief.Snapshot, journal *scaffold.Journal) *Teardown {
-	return &Teardown{world: world, self: self, journal: journal, left: map[scaffold.Block]bool{}}
+func NewTeardown(world path.Blocks, self func() belief.Snapshot, journal *scaffold.Journal, opts ...Option) *Teardown {
+	var o options
+	for _, f := range opts {
+		f(&o)
+	}
+	return &Teardown{world: world, self: self, journal: journal, left: map[scaffold.Block]bool{}, log: o.log}
 }
 
 // reclimb is a helper pillar beside a block, built by a unit that is no longer
@@ -89,8 +105,8 @@ type reclimb struct {
 
 // NewRemoveScaffold is a cleanup asked for by name. It lets a record that was
 // given up be tried again, or with forget drops it and leaves the world alone.
-func NewRemoveScaffold(world path.Blocks, self func() belief.Snapshot, journal *scaffold.Journal, forget bool) *Teardown {
-	t := NewTeardown(world, self, journal)
+func NewRemoveScaffold(world path.Blocks, self func() belief.Snapshot, journal *scaffold.Journal, forget bool, opts ...Option) *Teardown {
+	t := NewTeardown(world, self, journal, opts...)
 	t.every = true
 	t.begin = journal.Retry
 	if forget {
@@ -123,6 +139,7 @@ func (t *Teardown) Stop(a Actuator) {
 
 // Resume looks at the world again rather than carrying on a break or a walk.
 func (t *Teardown) Resume() {
+	t.still = 0
 	t.busy, t.cb, t.nav, t.trip, t.again, t.homeward = false, cellBreak{}, nil, nil, nil, nil
 }
 
@@ -139,6 +156,10 @@ func (t *Teardown) Step(ctx context.Context, a Actuator) (Status, error) {
 	}
 	pose := a.Pose()
 	idle := act.Input{Yaw: pose.Yaw, Pitch: pose.Pitch}
+	if err := t.stalled(pose); err != nil {
+		t.Stop(a)
+		return Failed, err
+	}
 	if t.from == nil {
 		from := cellOf(pose.Feet)
 		t.from = &from
@@ -267,6 +288,24 @@ func (t *Teardown) Step(ctx context.Context, a Actuator) (Status, error) {
 		return Running, a.Tick(idle)
 	}
 	return t.blocked(a, idle)
+}
+
+// stalled fails a cleanup that is getting nowhere, whatever holds it: a walk
+// that never ends, or a unit that never comes to rest, would otherwise idle
+// until the task's time ran out with nothing to show why.
+func (t *Teardown) stalled(p act.Pose) error {
+	mark := [3]int{t.removed, len(t.left), len(t.journal.All(t.self().Dimension))}
+	if mark != t.mark || p.Feet.Sub(t.anchor).Len() > 1 {
+		t.still, t.mark, t.anchor = 0, mark, p.Feet
+		return nil
+	}
+	if t.still++; t.still < stallTicks {
+		return nil
+	}
+	if t.log != nil {
+		t.log.Info("scaffold_stalled", map[string]any{"on_ground": p.OnGround, "standing": mark[2], "removed": mark[0], "ticks": t.still})
+	}
+	return fmt.Errorf("%w: nothing came down and the unit did not move for %d ticks, on_ground=%t", errCleanupStalled, t.still, p.OnGround)
 }
 
 // holdPickaxe readies a pickaxe for a climb's stone, which by hand takes as
