@@ -30,10 +30,12 @@ type registrar struct {
 type stubKit struct {
 	settled func() bool
 	failure func() string
+	busy    bool
 }
 
 func (k stubKit) KitSettled() bool   { return k.settled() }
 func (k stubKit) KitFailure() string { return k.failure() }
+func (k stubKit) KitBusy() bool      { return k.busy }
 
 // register runs a client's reporting against a controller that answers each
 // leaf with codes in turn, then 200.
@@ -262,5 +264,17 @@ func TestAProcessRemembersItWasReady(t *testing.T) {
 	l.check(kit)
 	if phase, degraded, _ := l.snapshot(); phase != phaseReady || degraded != "kit_chest_timeout" {
 		t.Fatalf("%s %q", phase, degraded)
+	}
+}
+
+func TestAVisitUnderWayIsWaitedFor(t *testing.T) {
+	kit := stubKit{settled: func() bool { return false }, failure: func() string { return "" }, busy: true}
+	l := NewLifecycle(Identity{NeedsKit: true})
+	clock := onClock(l)
+	l.Spawned(Facts{})
+	clock.Store(int64(kitWait / time.Second))
+	l.check(kit)
+	if l.PlanAllowed() {
+		t.Fatal("ready in the middle of a visit")
 	}
 }

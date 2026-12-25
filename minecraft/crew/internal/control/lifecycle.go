@@ -53,6 +53,8 @@ type Kit interface {
 	// KitFailure is the reason code of the last visit to the kit if it ended in
 	// an error, else empty.
 	KitFailure() string
+	// KitBusy says a visit is under way.
+	KitBusy() bool
 }
 
 // labelShape is the controller's rule for a version string; one field it
@@ -120,7 +122,8 @@ func (l *Lifecycle) check(kit Kit) {
 	if l.facts == nil {
 		return
 	}
-	settled, failure := kit.KitSettled(), kit.KitFailure()
+	// Busy is read first: a visit that has just ended has its result in place.
+	busy, settled, failure := kit.KitBusy(), kit.KitSettled(), kit.KitFailure()
 	switch {
 	case l.ready:
 		if failure == "" || settled {
@@ -128,7 +131,7 @@ func (l *Lifecycle) check(kit Kit) {
 		}
 	case settled:
 		l.ready = true
-	case l.now().Sub(l.since) < kitWait:
+	case l.now().Sub(l.since) < kitWait || busy:
 	case failure == "":
 		l.ready = true
 	case l.readied && !l.id.NeedsKit:
