@@ -43,12 +43,14 @@ type Runner struct {
 	stalls Stalls
 	// Stopped, when set, says which units are declared as not running.
 	Stopped func() map[string]bool
-	// gone is, per unit, the minutes it was away; wasGone whether it was at
-	// the last tick, and stoppedAt when a stop not yet worked off last held.
-	gone      map[string]map[int64]bool
-	wasGone   map[string]bool
-	stoppedAt map[string]time.Time
-	// lastStop is stoppedAt kept after the stop is worked off, for R8.
+	// gone is, per unit, the minutes that are no sample of its work; wasGone
+	// whether it was away at the last tick, lastBack when it last came back,
+	// and warming since when it has been back and not yet up to speed.
+	gone     map[string]map[int64]bool
+	wasGone  map[string]bool
+	lastBack map[string]time.Time
+	warming  map[string]time.Time
+	// lastStop is when each unit was last seen declared stopped, for R8.
 	lastStop map[string]time.Time
 }
 
@@ -123,36 +125,46 @@ func (r *Runner) load(ctx context.Context, now time.Time) ([]unitlog.Event, erro
 }
 
 // away notes who is not there to work now, and returns each unit's minutes
-// away that R2 can still look at. A unit that was stopped stays away until it
-// completes something, since coming up takes a while and is no drop.
+// that R2 is not to sample and can still look at. A unit that comes back is
+// given until it is up to speed, since joining and taking up work take a while
+// and are no drop. One that was already being warned about, or that came back
+// a short while ago, is given none: a slow unit must not hide in its blips.
 func (r *Runner) away(now time.Time, online map[string]bool, evs []unitlog.Event) map[string]map[int64]bool {
 	if r.gone == nil {
-		r.gone, r.wasGone, r.stoppedAt = map[string]map[int64]bool{}, map[string]bool{}, map[string]time.Time{}
-		r.lastStop = map[string]time.Time{}
+		r.gone, r.wasGone = map[string]map[int64]bool{}, map[string]bool{}
+		r.lastBack, r.warming, r.lastStop = map[string]time.Time{}, map[string]time.Time{}, map[string]time.Time{}
 	}
 	var stopped map[string]bool
 	if r.Stopped != nil {
 		stopped = r.Stopped()
 	}
-	for _, e := range evs {
-		if at, ok := r.stoppedAt[e.Unit]; ok && e.Useful() && e.At.After(at) {
-			delete(r.stoppedAt, e.Unit)
-		}
-	}
 	minute := now.Unix() / 60
 	oldest := minute - int64(r.Cfg.BaselineMinutes+r.Cfg.RecentMinutes+1)
 	for u, up := range online {
 		if stopped[u] {
-			r.stoppedAt[u], r.lastStop[u] = now, now
+			r.lastStop[u] = now
+			delete(r.lastBack, u)
 		}
-		_, waking := r.stoppedAt[u]
-		gone := !up || waking
-		// The minute it is first back in is only part of a minute there.
-		if gone || r.wasGone[u] {
+		gone := !up || stopped[u]
+		if gone {
+			delete(r.warming, u)
+		} else if r.wasGone[u] {
+			if now.Sub(r.lastBack[u]) >= r.Cfg.RejoinEvery && !r.Tracker.firing(RuleThroughput, u) {
+				r.warming[u] = now
+			}
+			r.lastBack[u] = now
+		}
+		since, warming := r.warming[u]
+		// The minute it is first back in, or up to speed in, is only part of
+		// one.
+		if gone || r.wasGone[u] || warming {
 			if r.gone[u] == nil {
 				r.gone[u] = map[int64]bool{}
 			}
 			r.gone[u][minute] = true
+		}
+		if warming && !now.Before(upToSpeed(r.Cfg, u, since, evs)) {
+			delete(r.warming, u)
 		}
 		r.wasGone[u] = gone
 	}
@@ -163,6 +175,22 @@ func (r *Runner) away(now time.Time, online map[string]bool, evs []unitlog.Event
 		}
 	}
 	return r.gone
+}
+
+// upToSpeed is when a unit back since since counts again: cfg.RejoinSettle
+// after its first completion, and after cfg.RejoinLimit whatever it has done,
+// so that one that never works is still warned about. es must be oldest first.
+func upToSpeed(cfg Config, unit string, since time.Time, es []unitlog.Event) time.Time {
+	limit := since.Add(cfg.RejoinLimit)
+	for _, e := range es {
+		if e.Unit == unit && e.Useful() && e.At.After(since) {
+			if at := e.At.Add(cfg.RejoinSettle); at.Before(limit) {
+				return at
+			}
+			break
+		}
+	}
+	return limit
 }
 
 // carried returns the tasks of prev whose start has left the window and which

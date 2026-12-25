@@ -92,6 +92,12 @@ type Config struct {
 	ReconnectQuiet  time.Duration
 	SharedWithin    time.Duration
 	SameOutage      time.Duration
+
+	// R2 after a unit comes back: see upToSpeed. A second return within
+	// RejoinEvery is given nothing.
+	RejoinSettle time.Duration
+	RejoinLimit  time.Duration
+	RejoinEvery  time.Duration
 }
 
 func DefaultConfig() Config {
@@ -121,6 +127,10 @@ func DefaultConfig() Config {
 		// longest even gap that reaches four.
 		ReconnectDrops: 4, ReconnectWindow: 15 * time.Minute, ReconnectQuiet: 10 * time.Minute,
 		SharedWithin: 30 * time.Second, SameOutage: time.Minute,
+		// On the lab a unit that rejoined completed nothing, or one thing, in
+		// its first one to three minutes. Two minutes past its first
+		// completion, four at most, keeps those out.
+		RejoinSettle: 2 * time.Minute, RejoinLimit: 4 * time.Minute, RejoinEvery: 15 * time.Minute,
 	}
 }
 
@@ -162,8 +172,8 @@ type Input struct {
 	// Online is each rostered unit's connection state now. A unit missing
 	// from it is taken as connected.
 	Online map[string]bool
-	// Away holds, per unit, the minutes (Unix time over 60) it was not there to
-	// work, which R2 does not sample.
+	// Away holds, per unit, the minutes (Unix time over 60) it was away or not
+	// yet up to speed again, which R2 does not sample.
 	Away map[string]map[int64]bool
 	// Stopped is when each unit was last seen declared stopped, Now if it
 	// still is. A unit never stopped is missing.
