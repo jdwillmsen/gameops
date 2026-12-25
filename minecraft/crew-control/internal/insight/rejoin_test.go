@@ -84,6 +84,53 @@ func TestThroughputAfterAUnitComesBack(t *testing.T) {
 	}
 }
 
+// The first tick can run before the first poll, when nothing is seen yet.
+// That must not count as a return, or a server restart soon after gets no
+// grace.
+func TestThroughputGraceSurvivesAFirstTickWithNothingPolled(t *testing.T) {
+	const m = time.Minute
+	for name, c := range map[string]struct {
+		resume, by time.Duration
+	}{
+		"works again": {resume: 9*m + 30*time.Second},
+		"never works": {by: 15 * m},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var evs []events.Event
+			for at := -30 * m; at < 25*m; at += 15 * time.Second {
+				if at < 5*m || (c.resume > 0 && at >= c.resume) {
+					evs = append(evs, stored("u", t0.Add(at), "task_done", ""))
+				}
+			}
+			mem := events.NewMemory()
+			if err := mem.Append(context.Background(), evs); err != nil {
+				t.Fatal(err)
+			}
+			tr := NewTracker()
+			r := NewRunner(mem, tr)
+			now := t0
+			r.Now = func() time.Time { return now }
+			r.Online = func() map[string]bool { return map[string]bool{"u": now.After(t0)} }
+			r.InWorld = func() map[string]string {
+				if d := now.Sub(t0); d == 0 || (d >= 5*m && d < 7*m) {
+					return map[string]string{}
+				}
+				return map[string]string{"u": "first"}
+			}
+			var raised time.Duration
+			for ; !now.After(t0.Add(25 * m)); now = now.Add(Tick) {
+				r.Once(context.Background())
+				if raised == 0 && countRules(tr.List(), StateFiring)[RuleThroughput] == 1 {
+					raised = now.Sub(t0)
+				}
+			}
+			if (raised > 0) != (c.by > 0) || raised > c.by {
+				t.Fatalf("raised at %v, want by %v (0 for never)", raised, c.by)
+			}
+		})
+	}
+}
+
 // The lab's events around the rollout of 2026-12-25, when every unit and
 // crew-control restarted together and R2 named units that were only starting.
 func TestThroughputQuietAfterTheRollout(t *testing.T) {

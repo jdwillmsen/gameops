@@ -26,6 +26,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/events"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/gather"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/heat"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/insight"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/jobs"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/ledger"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/metrics"
@@ -804,5 +805,42 @@ func TestExportOfAJobFindsItsEvents(t *testing.T) {
 	page, err := store.Query(ctx, events.Query{JobID: &job})
 	if err != nil || len(page.Events) != 1 {
 		t.Fatalf("events for the job: %d, %v", len(page.Events), err)
+	}
+}
+
+// A unit that answers but has not spawned is online to the rules and not in
+// the world.
+func TestTheRulesAreToldWhichUnitsAreInTheWorld(t *testing.T) {
+	state := func(body string) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprint(w, body)
+		}))
+	}
+	in := state(`{"session_id":"abc","state":{"spawned":true}}`)
+	defer in.Close()
+	out := state(`{"session_id":"def","state":{"spawned":false}}`)
+	defer out.Close()
+	units, err := roster.Parse(fmt.Sprintf(
+		`[{"id":"crew-01","name":"Agate","url":%q},{"id":"crew-02","name":"Basalt","url":%q}]`, in.URL, out.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	poller := telemetry.NewPoller(units, &http.Client{}, 100*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go poller.Run(ctx)
+	r := insight.NewRunner(events.NewMemory(), insight.NewTracker())
+	watchUnits(r, units, poller)
+
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if online := r.Online(); online["crew-01"] && online["crew-02"] {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("units never polled: %v", r.Online())
+		}
+	}
+	if got := r.InWorld(); len(got) != 1 || got["crew-01"] != "abc" {
+		t.Fatalf("in the world = %v, want crew-01 on its connection alone", got)
 	}
 }
