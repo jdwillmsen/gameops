@@ -88,3 +88,45 @@ func TestClimbPicksNoColumnWithABlockInItsFirstCell(t *testing.T) {
 	w.fill("stone_slab", 10, 1, 4, 10, 1, 6)
 	climbOut(t, w, protocol.BlockPos{5, 6, 5})
 }
+
+// A trapped unit's goal can be a ledge out in the middle of a walled room,
+// where the columns along the walls outnumber the ones it may try.
+func TestTrappedClimbFindsALedgeOutInTheOpenOfAWalledRoom(t *testing.T) {
+	w := flatWorld(20)
+	w.fill("air", 0, 1, 0, 19, 14, 19)
+	w.fill("stone", 0, 1, 0, 15, 12, 0)
+	w.fill("stone", 0, 1, 15, 15, 12, 15)
+	w.fill("stone", 0, 1, 0, 0, 12, 15)
+	w.fill("stone", 15, 1, 0, 15, 12, 15)
+	w.fill("stone", 7, 3, 7, 8, 3, 8)
+	goal := protocol.BlockPos{7, 4, 7}
+	r := newRig(t, w, feetAt(11, 1, 7))
+	r.give(1, idCobblestone, 16)
+	c := &climber{world: w, self: r.self, goal: goal}
+	for i := 0; i < 3000; i++ {
+		done, err := c.step(r)
+		if err != nil {
+			t.Fatalf("tick %d at %v: %v", i, r.Pose().Feet, err)
+		}
+		if done {
+			return
+		}
+	}
+	t.Fatalf("never got out, at %v", r.Pose().Feet)
+}
+
+func TestOnlyASolidSafeBlockPutsAColumnBesideASide(t *testing.T) {
+	for _, hazard := range []string{"lava", "water", "cactus", "magma", "fire", "web"} {
+		w := flatWorld(24)
+		w.fill("air", 0, 1, 0, 23, 12, 23)
+		w[protocol.BlockPos{11, 1, 8}] = hazard
+		w[protocol.BlockPos{4, 1, 8}] = "stone"
+		c := &climber{world: w, besideFirst: true}
+
+		first := c.spotsNear(protocol.BlockPos{9, 1, 8})[0]
+
+		if dx, dz := first.X()-4, first.Z()-8; dx*dx+dz*dz != 1 {
+			t.Errorf("%s: first spot %v, want one beside the stone", hazard, first)
+		}
+	}
+}

@@ -252,7 +252,7 @@ func (g *GoHome) startClimb(reason error) {
 		// No hop has failed to say where the walk was cut off.
 		goal = g.home
 	}
-	g.cl = &climber{world: g.world, self: g.self, goal: goal, log: g.log,
+	g.cl = &climber{world: g.world, self: g.self, goal: goal, log: g.log, besideFirst: true,
 		record: func(c protocol.BlockPos, name string) error { return g.journal.AddAway(dim, c, name) }}
 }
 

@@ -69,6 +69,10 @@ type climber struct {
 	tried   int
 	seeking bool
 	nav     *navigator
+	// besideFirst tries columns beside a side before those out in the open,
+	// for a walk home from a pit; a goal in the middle of a room needs the
+	// open ones.
+	besideFirst bool
 	// centring counts the ticks spent walking to the middle of the cell.
 	centring int
 	log      Logger
@@ -208,14 +212,14 @@ func (c *climber) wayUp(cell protocol.BlockPos) error {
 }
 
 // spotsNear lists the cells around at that a pillar might do better from, the
-// most open above first, as a roof is what usually rules a column out, then
-// those beside a side, as a pillar out in the open leads nowhere, and then the
-// nearest.
+// most open above first, as a roof is what usually rules a column out, then,
+// with besideFirst, those beside a side, as a pillar out in the open of a pit
+// leads nowhere, and then the nearest.
 func (c *climber) spotsNear(at protocol.BlockPos) []protocol.BlockPos {
 	type spot struct {
 		cell       protocol.BlockPos
 		open, away int32
-		// inOpen says nothing stands beside the cell.
+		// inOpen is set for a cell with no side by it, when sides count.
 		inOpen int
 	}
 	var found []spot
@@ -230,7 +234,7 @@ func (c *climber) spotsNear(at protocol.BlockPos) []protocol.BlockPos {
 				}
 				s := spot{cell: cell, away: dx*dx + dy*dy + dz*dz, inOpen: 1}
 				for _, d := range [4][2]int32{{1, 0}, {-1, 0}, {0, 1}, {0, -1}} {
-					if name, known := c.world.Block(protocol.BlockPos{cell.X() + d[0], cell.Y(), cell.Z() + d[1]}); known && !path.Passable(name) {
+					if c.besideFirst && c.isSide(protocol.BlockPos{cell.X() + d[0], cell.Y(), cell.Z() + d[1]}) {
 						s.inOpen = 0
 					}
 				}
@@ -252,6 +256,12 @@ func (c *climber) spotsNear(at protocol.BlockPos) []protocol.BlockPos {
 		out = append(out, s.cell)
 	}
 	return out
+}
+
+// isSide says whether the block at p is one a unit can safely pillar against.
+func (c *climber) isSide(p protocol.BlockPos) bool {
+	name, known := c.world.Block(p)
+	return known && !path.Passable(name) && !path.Harmful(name) && !path.Water(name) && name != "web"
 }
 
 // seek tries one spot a tick, as each costs several path searches, and sets off
