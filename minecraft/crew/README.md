@@ -374,11 +374,14 @@ hotbar for five seconds, and is not running a task or fighting, walks to that
 chest and takes the best sword it holds and up to `KIT_FOOD` food. This is how
 a unit that died gets its sword and bread back. A chest that cannot make the
 unit whole is logged as `kit_empty` (with what was `missing`, never a
-position) and left alone for three minutes; a failed visit (`kit_failed`) backs
-off the same way, except one that found the chest's chunk not yet loaded, or
-one whose open click was answered with no window, as on a cold join, which are
-retried after five seconds, up to six times in a row before backing off. Each
-further failure in a row doubles the back-off, up to 15 minutes, and a visit
+position) and left alone for three minutes. A failed visit (`kit_failed`)
+backs off for two, inside crew-control's three-minute kit limit, except one
+that is tried again within seconds, up to six times in a row first: the chest's
+chunk not yet loaded or its open click answered with no window, as on a cold
+join (after five seconds), and a stack the server rejected because another unit
+sharing the chest took from it first (after five to fifteen seconds, at random,
+so they do not all come back together). Each further failure in a row doubles
+the back-off, up to 15 minutes, and a visit
 that completes starts it over. A unit more than 96 blocks from the chest does
 not set out at all: the walk leaves the loaded chunks and outlasts the visit
 limit. A timed-out open logs `chest_open_clicks` with `dist` (blocks from the

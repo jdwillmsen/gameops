@@ -16,6 +16,10 @@ import (
 
 const inventorySlots = 36
 
+// ErrSourceRejected is the failure of a transfer whose source stack the server
+// no longer knows, as when another unit took from it first.
+var ErrSourceRejected = errors.New("server rejected the source stack")
+
 // ErrChestChunkNotLoaded is the failure of a withdraw whose target block is
 // still unknown after waiting out its chance to arrive, as on a cold join
 // where the server has not sent the chunk the chest sits in.
@@ -334,7 +338,7 @@ func (w *Withdraw) take(a Actuator, snap belief.Snapshot) outcome {
 		case act.StatusOccupied:
 			ph.rejected[ph.toSlot] = true
 		case act.StatusBadSource:
-			return w.failed(a, errors.New("server rejected the source stack"))
+			return w.failed(a, ErrSourceRejected)
 		default:
 			return w.failed(a, fmt.Errorf("server rejected the withdrawal with status %d", status))
 		}
