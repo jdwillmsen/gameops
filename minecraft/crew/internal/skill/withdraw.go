@@ -128,6 +128,9 @@ func (w *Withdraw) Taken() map[string]int {
 	return out
 }
 
+// Wears reports whether the visit puts armour on.
+func (w *Withdraw) Wears() bool { return w.wear }
+
 // Full reports that the visit ended because wanted items stayed behind with
 // nowhere to put them.
 func (w *Withdraw) Full() bool { return w.phase.full }

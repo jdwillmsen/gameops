@@ -449,8 +449,13 @@ func (l *Life) newKit(m kitMissing, food int) skill.Skill {
 	if food > 0 {
 		opts = append(opts, skill.OneOf(food, foodsBestFirst...))
 	}
+	// Every visit of a gear kit, one after food alone too: an earlier visit that
+	// failed may have left pieces carried.
+	if l.cfg.Kit.Gear {
+		opts = append(opts, skill.Wear())
+	}
 	if m.gear() {
-		opts = append(opts, skill.Anywhere(gearNames...), skill.Wear())
+		opts = append(opts, skill.Anywhere(gearNames...))
 		for i, lacking := range m.armour {
 			if lacking {
 				opts = append(opts, skill.OneOf(1, bestFirst(armourMaterials, armourPieces[i])...))

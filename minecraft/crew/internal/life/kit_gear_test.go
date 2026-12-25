@@ -162,3 +162,17 @@ func TestAnArmourPieceCarriedButNotWornIsNotFetchedAgain(t *testing.T) {
 		t.Errorf("visits = %d for a helmet already in the inventory", len(*visits))
 	}
 }
+
+// A visit that failed after taking the gear leaves only food or a weapon to
+// ask for, and it is that visit which has to put the carried pieces on.
+func TestAGearKitVisitWearsEvenWhenNoGearIsMissing(t *testing.T) {
+	r, _ := kitRig(t)
+	r.l.makeKit = nil
+	r.l.cfg.Kit.Gear = true
+	for _, m := range []kitMissing{{food: true}, {weapon: true}} {
+		s, ok := r.l.newKit(m, 6).(interface{ Wears() bool })
+		if !ok || !s.Wears() {
+			t.Errorf("missing %+v: the visit puts nothing on", m)
+		}
+	}
+}
