@@ -33,6 +33,8 @@ type BossRecord struct {
 	Seconds float64        `json:"seconds"`
 	Deaths  map[string]int `json:"deaths"`
 	Run     int            `json:"run"`
+	// Perches counts each warrior's dragon perches in the fight.
+	Perches map[string]PerchCount `json:"perches,omitempty"`
 	// Dragon says how a dragon run's dragon came to be alive.
 	Dragon string `json:"dragon,omitempty"`
 }

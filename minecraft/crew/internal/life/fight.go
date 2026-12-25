@@ -39,6 +39,7 @@ func (l *Life) Engaged(p act.Pose, s belief.Snapshot) bool {
 	}
 	l.telemetryTick(d)
 	if l.warrior != nil {
+		l.perchTick(p)
 		return l.warriorEngaged(p, s, hurt)
 	}
 	l.baselineNote(s)
