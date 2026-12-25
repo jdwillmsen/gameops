@@ -79,6 +79,8 @@ type Mine struct {
 	skip      map[protocol.BlockPos]bool
 	walkFails int
 	nav       *navigator
+	// Set while leaves stand between the unit and the drop it is going for.
+	leaves *leafWay
 	// Ticks spent waiting for chunks since the last block broke.
 	chunkWait int
 
@@ -208,7 +210,7 @@ func (m *Mine) Resume() {
 		m.nav, m.breakStarted, m.sessionOpen, m.selected = nil, false, false, false
 		return
 	}
-	m.phase, m.nav, m.target = mFind, nil, protocol.BlockPos{}
+	m.phase, m.nav, m.leaves, m.target = mFind, nil, nil, protocol.BlockPos{}
 	m.breakStarted, m.sessionOpen, m.selected = false, false, false
 	m.waited, m.pickInit = 0, false
 }
@@ -303,6 +305,7 @@ func (m *Mine) noSource(p act.Pose) error {
 // fail ends the skill, aborting a break that is still in progress first. The
 // abort rides one last input.
 func (m *Mine) fail(a Actuator, err error) (Status, error) {
+	m.leaves.abort(a)
 	if m.sessionOpen {
 		m.sessionOpen = false
 		p := a.Pose()
@@ -540,6 +543,8 @@ func stillHeld(s belief.Snapshot, held belief.Item) bool {
 // full inventory, a drop out of reach or the wrong tool.
 func (m *Mine) pickupStep(a Actuator, have int, p act.Pose) outcome {
 	if have > m.have {
+		m.leaves.abort(a)
+		m.leaves = nil
 		m.have, m.misses = have, 0
 		if m.have-m.baseline >= m.qty {
 			return outcome{st: Done}
@@ -562,6 +567,25 @@ func (m *Mine) pickupStep(a Actuator, have int, p act.Pose) outcome {
 		// cell beside the drop instead.
 		if cell, ok := m.pickupCell(p); ok {
 			m.nav = newNavigator(m.world, cell, pickupStand)
+		} else {
+			m.leaves = m.openLeafWay(p)
+		}
+	}
+	// Clearing the way is not part of the wait for the drop.
+	if w := m.leaves; w != nil {
+		done, err := w.step(m, a, p)
+		var te tickError
+		switch {
+		case errors.As(err, &te):
+			return m.failed(a, te.err)
+		case err != nil:
+			// The drop stays where it is and counts as a miss.
+			w.abort(a)
+			m.leaves = nil
+		case done:
+			m.leaves, m.nav = nil, newNavigator(m.world, w.to, pickupStand)
+		default:
+			return outcome{st: Running}
 		}
 	}
 	m.waited++
