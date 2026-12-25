@@ -122,6 +122,7 @@ type slotStack struct {
 }
 
 type drop struct {
+	id   uint64
 	at   mgl32.Vec3
 	item int32
 	age  int
@@ -136,6 +137,9 @@ type rig struct {
 	// slideDrops leaves each drop against the far side of its cell, and picks
 	// it up only within the reach the server has.
 	slideDrops bool
+	// throwAt, when set, is where every drop comes to rest: it appears in its
+	// own cell, as a real one does, and is there two inputs later.
+	throwAt *mgl32.Vec3
 
 	*act.Actuator
 	t       *testing.T
@@ -558,7 +562,11 @@ func (r *rig) onInput(p *packet.PlayerAuthInput) {
 		if r.slowPickup > 0 {
 			ready = r.slowPickup
 		}
-		if d.age++; d.age >= ready {
+		d.age++
+		if r.throwAt != nil && d.age == 2 {
+			d.at = *r.throwAt
+		}
+		if d.age >= ready {
 			dx, dz := float64(d.at.X()-pose.Feet.X()), float64(d.at.Z()-pose.Feet.Z())
 			within := math.Hypot(dx, dz) <= 1.5
 			if r.slideDrops {
@@ -614,7 +622,7 @@ func (r *rig) onBroken(pos protocol.BlockPos) {
 				}
 			}
 		}
-		r.drops = append(r.drops, drop{at: at, item: item})
+		r.drops = append(r.drops, drop{id: uint64(r.breaks), at: at, item: item})
 	}
 }
 
@@ -1042,4 +1050,14 @@ type capture struct{ lines []logLine }
 
 func (c *capture) Info(event string, fields map[string]any) {
 	c.lines = append(c.lines, logLine{event, fields})
+}
+
+// DroppedNear lists the drops lying in the rig's world, as the tracker lists
+// those a server announced.
+func (r *rig) DroppedNear(mgl32.Vec3, float64) []belief.Dropped {
+	var out []belief.Dropped
+	for _, d := range r.drops {
+		out = append(out, belief.Dropped{ID: d.id, Item: d.item, Count: 1, Pos: d.at})
+	}
+	return out
 }

@@ -3,6 +3,7 @@ package skill
 import (
 	"context"
 	"errors"
+	"math"
 	"strings"
 	"testing"
 
@@ -441,5 +442,181 @@ func TestMineBlockLeansOnlyWhereTheWholeWayIsSafe(t *testing.T) {
 				t.Errorf("forward = %v, want %v", in.Forward, c.step)
 			}
 		})
+	}
+}
+
+// strayWorld has one stone with dirt over it, so its drop is collected from a
+// cell beside it.
+func strayWorld() simWorld {
+	w := flatWorld(20)
+	w.fill("stone", 4, 1, 2, 4, 1, 2)
+	w.fill("dirt", 4, 2, 2, 4, 2, 2)
+	return w
+}
+
+func TestMineBlockCollectsADropThatSlidOutOfItsCell(t *testing.T) {
+	w := strayWorld()
+	r := withPickaxe(newRig(t, w, feetAt(1, 1, 2)))
+	r.slideDrops = true
+	r.throwAt = &mgl32.Vec3{4.5, 1.125, 4.4}
+	m := NewMineBlockWith(w, r.self, "stone", "cobblestone", "pickaxe", 1, 0, Reporting(WithDrops(r)))
+	if st, err := r.run(m, 600); st != Done || err != nil {
+		t.Fatalf("status %v, err %v, feet %v", st, err, r.Pose().Feet)
+	}
+	if r.breaks != 1 {
+		t.Errorf("broke %d blocks, want the one", r.breaks)
+	}
+}
+
+func TestMineBlockDoesNotCrossAGapForASeenDrop(t *testing.T) {
+	for _, floor := range []string{"air", "lava"} {
+		t.Run(floor, func(t *testing.T) {
+			w := strayWorld()
+			w.fill(floor, 0, 0, 3, 19, 0, 3)
+			r := withPickaxe(newRig(t, w, feetAt(1, 1, 2)))
+			r.slideDrops = true
+			r.throwAt = &mgl32.Vec3{4.5, 1.125, 4.4}
+			m := NewMineBlockWith(w, r.self, "stone", "cobblestone", "pickaxe", 1, 0, Reporting(WithDrops(r)))
+			for range 600 {
+				st, _ := m.Step(context.Background(), r)
+				if f := r.Pose().Feet; f.Y() < 1 || f.Z() >= 3 {
+					t.Fatalf("the unit walked out over the gap: feet %v", f)
+				}
+				if st != Running {
+					return
+				}
+			}
+		})
+	}
+}
+
+func TestAHeldMineStaysPutWithADropOutOfReach(t *testing.T) {
+	w := strayWorld()
+	start := feetAt(3, 1, 2)
+	r := withPickaxe(newRig(t, w, start))
+	r.slideDrops = true
+	r.throwAt = &mgl32.Vec3{4.5, 1.125, 4.4}
+	m := NewMineBlockWith(w, r.self, "stone", "cobblestone", "pickaxe", 1, 0, Reporting(WithDrops(r))).(*Mine)
+	m.hold = true
+	r.run(m, 600)
+	if r.breaks != 1 || r.Pose().Feet != start {
+		t.Errorf("broke %d, feet %v, want 1 with the unit still at %v", r.breaks, r.Pose().Feet, start)
+	}
+}
+
+// listedDrops reports whatever the test last put in it.
+type listedDrops []belief.Dropped
+
+func (d *listedDrops) DroppedNear(mgl32.Vec3, float64) []belief.Dropped { return *d }
+
+func TestMineBlockLeansTowardsOnlyADropItMaySafelyWalkTo(t *testing.T) {
+	// The stone was at (4,1,2). The unit is close enough to the middle of that
+	// cell to stand still, so any step is towards the drop.
+	start := mgl32.Vec3{3.7, 1, 2.5}
+	spawn, rest := mgl32.Vec3{4.5, 1.125, 2.6}, mgl32.Vec3{4.5, 1.125, 4.4}
+	lying := func(kind int32, pos mgl32.Vec3) belief.Dropped {
+		return belief.Dropped{ID: 1, Item: kind, Count: 1, Pos: pos}
+	}
+	area := func(x0, x1, z1 int32) *Area {
+		return &Area{Min: protocol.BlockPos{x0, 1, 0}, Max: protocol.BlockPos{x1, 1, z1}}
+	}
+	cases := map[string]struct {
+		world func(simWorld)
+		tool  string
+		area  *Area
+		// The item is first seen at from and then at rest at at, each the
+		// usual spot when left zero.
+		from, at mgl32.Vec3
+		kind     int32
+		old      bool
+		gone     bool
+		looks    int
+		step     float32
+	}{
+		"slid out of its cell":      {step: 1},
+		"past a block on one side":  {world: func(w simWorld) { w.fill("stone", 4, 1, 3, 4, 2, 3) }, step: 1},
+		"already in reach":          {at: mgl32.Vec3{4.5, 1.125, 3.6}},
+		"too far":                   {at: mgl32.Vec3{4.5, 1.125, 4.6}},
+		"beyond a gap":              {world: func(w simWorld) { w.fill("air", 0, 0, 3, 19, 0, 3) }},
+		"beyond lava":               {world: func(w simWorld) { w.fill("lava", 0, 0, 3, 19, 0, 3) }},
+		"behind a wall":             {world: func(w simWorld) { w.fill("stone", 0, 1, 3, 19, 2, 3) }},
+		"down a ledge":              {at: mgl32.Vec3{4.5, 0.125, 4.4}},
+		"up on a ledge":             {at: mgl32.Vec3{4.5, 2.125, 4.4}},
+		"there before the break":    {old: true},
+		"appeared somewhere else":   {from: mgl32.Vec3{2.5, 1.125, 4.4}},
+		"another kind":              {kind: idDirt},
+		"not yet at rest":           {looks: restLooks},
+		"gone again":                {gone: true},
+		"felled with an axe":        {tool: "axe"},
+		"further out of the area":   {area: area(2, 6, 2)},
+		"still inside the area":     {area: area(2, 6, 4), step: 1},
+		"already outside, no worse": {area: area(6, 8, 4), step: 1},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			w := flatWorld(20)
+			if c.world != nil {
+				c.world(w)
+			}
+			r := withPickaxe(newRig(t, w, start))
+			// Held, so that the wanted kind is known.
+			r.give(1, idCobblestone, 1)
+			if c.tool == "" {
+				c.tool = "pickaxe"
+			}
+			if c.kind == 0 {
+				c.kind = idCobblestone
+			}
+			if c.from == (mgl32.Vec3{}) {
+				c.from = spawn
+			}
+			if c.at == (mgl32.Vec3{}) {
+				c.at = rest
+			}
+			if c.looks == 0 {
+				c.looks = 10
+			}
+			drops := listedDrops{}
+			if c.old {
+				drops = listedDrops{lying(c.kind, c.from)}
+			}
+			m := &Mine{world: w, self: r.self, item: "cobblestone", tool: c.tool, area: c.area,
+				target: protocol.BlockPos{4, 1, 2}, drops: &drops}
+			m.startWatch()
+			drops = listedDrops{lying(c.kind, c.from)}
+			m.watchDrops()
+			drops = listedDrops{lying(c.kind, c.at)}
+			for range c.looks - 1 {
+				m.watchDrops()
+			}
+			if c.gone {
+				drops = nil
+				m.watchDrops()
+			}
+			in := m.lean(act.Pose{Feet: start, OnGround: true})
+			if in.Forward != c.step {
+				t.Fatalf("forward = %v, want %v", in.Forward, c.step)
+			}
+			// Due south: the unit is already in reach from west to east.
+			if c.step != 0 && math.Abs(float64(in.Yaw)) > 1 {
+				t.Errorf("yaw = %v, want 0", in.Yaw)
+			}
+			if in := m.lean(act.Pose{Feet: start}); in.Forward != 0 {
+				t.Error("stepped while off the ground")
+			}
+		})
+	}
+}
+
+func TestMineBlockDoesNotFollowADropForABlockItNeverBroke(t *testing.T) {
+	w := flatWorld(20)
+	drops := listedDrops{{ID: 1, Count: 1, Pos: mgl32.Vec3{4.5, 1.125, 4.4}}}
+	r := withPickaxe(newRig(t, w, feetAt(3, 1, 2)))
+	m := &Mine{world: w, self: r.self, item: "cobblestone", tool: "pickaxe", target: protocol.BlockPos{4, 1, 2}, drops: &drops}
+	for range 10 {
+		m.watchDrops()
+	}
+	if in := m.lean(act.Pose{Feet: mgl32.Vec3{3.7, 1, 2.5}, OnGround: true}); in.Forward != 0 {
+		t.Error("with nothing noted before a break, no item can be called new")
 	}
 }

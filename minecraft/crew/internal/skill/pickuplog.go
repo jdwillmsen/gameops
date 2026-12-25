@@ -1,6 +1,10 @@
 package skill
 
 import (
+	"math"
+
+	"github.com/go-gl/mathgl/mgl32"
+
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 )
@@ -13,7 +17,8 @@ const dropReportRadius = 6
 func WithDrops(d DropSource) Option { return func(o *options) { o.drops = d } }
 
 // Reporting has a Mine log each missed drop to the logger of the options, with
-// the items their drop source knew of.
+// the items their drop source knew of. One digging with a pickaxe also steps
+// towards the drop that source shows for its break.
 func Reporting(opts ...Option) MineOption {
 	var o options
 	for _, f := range opts {
@@ -29,6 +34,15 @@ type dropWatch struct {
 	// appeared holds each later item as last seen, so one that is gone again
 	// by the time of the miss is still reported.
 	appeared []belief.Dropped
+	// lying holds those of them the last look still found.
+	lying map[uint64]dropSight
+}
+
+type dropSight struct {
+	first mgl32.Vec3
+	at    mgl32.Vec3
+	// Looks in a row that found the item where it was.
+	still int
 }
 
 func (m *Mine) nearDrops() []belief.Dropped {
@@ -50,11 +64,22 @@ func (m *Mine) watchDrops() {
 	if m.drops == nil {
 		return
 	}
+	lying := map[uint64]dropSight{}
 next:
 	for _, d := range m.nearDrops() {
 		if m.watch.before[d.ID] {
 			continue
 		}
+		s, seen := m.watch.lying[d.ID]
+		switch {
+		case !seen:
+			s = dropSight{first: d.Pos, at: d.Pos}
+		case s.at == d.Pos:
+			s.still++
+		default:
+			s.at, s.still = d.Pos, 0
+		}
+		lying[d.ID] = s
 		for i := range m.watch.appeared {
 			if m.watch.appeared[i].ID == d.ID {
 				m.watch.appeared[i] = d
@@ -63,6 +88,40 @@ next:
 		}
 		m.watch.appeared = append(m.watch.appeared, d)
 	}
+	m.watch.lying = lying
+}
+
+// seenDrop is where this break's drop lies, if the unit may go by that: an
+// item that was not there before the break, first seen by the broken block, of
+// the wanted kind if that is known, and at rest on the unit's floor. Only
+// digging with a pickaxe goes by it; felling walks to its drops itself, and
+// leaves shed more kinds of item than the one wanted.
+func (m *Mine) seenDrop(feet mgl32.Vec3) (mgl32.Vec3, bool) {
+	// With nothing noted before a break, any old item would pass as new.
+	if m.tool != "pickaxe" || m.watch.before == nil {
+		return mgl32.Vec3{}, false
+	}
+	from := centre(m.target)
+	kind, known := m.wantedKind()
+	for _, d := range m.watch.appeared {
+		s, lying := m.watch.lying[d.ID]
+		if lying && s.still >= restLooks && (!known || d.Item == kind) &&
+			axisGap(from, s.first) <= dropSpawn && math.Abs(float64(s.at.Y()-feet.Y())) <= dropLevel {
+			return s.at, true
+		}
+	}
+	return mgl32.Vec3{}, false
+}
+
+// wantedKind is the network id of the wanted item, which only a stack of it
+// already held tells.
+func (m *Mine) wantedKind() (int32, bool) {
+	for _, it := range m.self().Inventory {
+		if it.Name == m.item && it.Wire != nil {
+			return it.Wire.NetworkID, true
+		}
+	}
+	return 0, false
 }
 
 // logMiss reports a break that brought nothing. A chancy block brings nothing

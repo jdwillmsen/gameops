@@ -47,6 +47,19 @@ const (
 	// Further than this the unit did not get beside the drop, and walking
 	// straight at it could leave the floor.
 	maxLeanGap = 1.6
+	// Where the drop itself is known, the unit waits this far from it along
+	// each axis, which leaves the server's reach some room, and goes to one no
+	// further off than maxDropGap: most drops missed lay within that.
+	followGap  = 1.2
+	maxDropGap = 2.0
+	// An item first seen further than this from the middle of the broken
+	// block, along an axis, was not thrown by this break.
+	dropSpawn = 1.0
+	// Looks in a row an item has to be where it was to count as at rest.
+	restLooks = 4
+	// An item at rest on the unit's own floor is this close to its feet in
+	// height; one on the next floor up or down is a block further.
+	dropLevel = 0.5
 	// How often the way of that step is checked, and how far past its end, which
 	// momentum carries the unit.
 	leanSample  = 0.1
@@ -626,19 +639,62 @@ func (m *Mine) pickupStep(a Actuator, have int, p act.Pose) outcome {
 	return outcome{st: Running}
 }
 
-// lean is the input a unit waits for a drop with: a step towards the drop's
-// cell while part of that cell is out of reach, taken only over floor at the
-// unit's own level.
+// lean is the input a unit waits for a drop with: a step towards the drop, or
+// where that is not known towards the cell it should rest in while part of the
+// cell is out of reach, taken only over floor at the unit's own level.
 func (m *Mine) lean(p act.Pose) act.Input {
 	in := act.Input{Yaw: p.Yaw, Pitch: p.Pitch}
-	rest := m.dropRest()
-	c := centre(rest)
-	dx, dz := float64(c.X()-p.Feet.X()), float64(c.Z()-p.Feet.Z())
-	gap := max(math.Abs(dx), math.Abs(dz))
-	if p.OnGround && gap > dropGap && gap <= maxLeanGap && m.floorTowards(p.Feet, c, 1-dropGap/gap) {
-		in.Forward, in.Yaw = 1, float32(math.Atan2(-dx, dz)*180/math.Pi)
+	if !p.OnGround {
+		return in
+	}
+	if drop, ok := m.seenDrop(p.Feet); ok {
+		// Only an axis out of reach has to close, which is the shortest walk
+		// and passes beside blocks a straight line to the item would hit.
+		to := mgl32.Vec3{
+			max(drop.X()-followGap, min(p.Feet.X(), drop.X()+followGap)),
+			p.Feet.Y(),
+			max(drop.Z()-followGap, min(p.Feet.Z(), drop.Z()+followGap)),
+		}
+		// Already in reach: a step to the middle of the cell could lose it.
+		if to == p.Feet {
+			return in
+		}
+		if axisGap(p.Feet, drop) <= maxDropGap && m.keepsToArea(p.Feet, to) && m.floorTowards(p.Feet, to, 1) {
+			return stepTo(in, p.Feet, to)
+		}
+	}
+	c := centre(m.dropRest())
+	if gap := axisGap(p.Feet, c); gap > dropGap && gap <= maxLeanGap && m.floorTowards(p.Feet, c, 1-dropGap/gap) {
+		return stepTo(in, p.Feet, c)
 	}
 	return in
+}
+
+// axisGap is the further of the two horizontal distances between two points,
+// which is how the server measures whether an item is in reach.
+func axisGap(a, b mgl32.Vec3) float64 {
+	return max(math.Abs(float64(b.X()-a.X())), math.Abs(float64(b.Z()-a.Z())))
+}
+
+func stepTo(in act.Input, feet, to mgl32.Vec3) act.Input {
+	in.Forward, in.Yaw = 1, float32(math.Atan2(float64(feet.X()-to.X()), float64(to.Z()-feet.Z()))*180/math.Pi)
+	return in
+}
+
+// keepsToArea says walking to a point, and sliding on a little, takes the unit no further out of its area than it already is.
+func (m *Mine) keepsToArea(feet, to mgl32.Vec3) bool {
+	if m.area == nil {
+		return true
+	}
+	way := mgl32.Vec3{to.X() - feet.X(), 0, to.Z() - feet.Z()}
+	end := feet.Add(way.Mul(1 + leanSlide/way.Len()))
+	out := func(v mgl32.Vec3) float64 {
+		past := func(at float32, lo, hi int32) float64 {
+			return max(float64(lo)-float64(at), float64(at)-float64(hi+1), 0)
+		}
+		return math.Hypot(past(v.X(), m.area.Min.X(), m.area.Max.X()), past(v.Z(), m.area.Min.Z(), m.area.Max.Z()))
+	}
+	return out(end) <= out(feet)
 }
 
 // floorTowards says the unit can walk the fraction t of the way to a point,
