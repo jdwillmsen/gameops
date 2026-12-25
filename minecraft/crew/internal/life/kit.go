@@ -422,6 +422,7 @@ func (l *Life) stopKit(a skill.Actuator) {
 		st.Stop(a)
 	}
 	k.visit = nil
+	l.kitBusy.Store(false)
 	k.blockedUntil = l.tick + kitAbortBackoff
 }
 
