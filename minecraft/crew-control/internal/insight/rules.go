@@ -140,9 +140,9 @@ type Input struct {
 	// Online is each rostered unit's connection state now. A unit missing
 	// from it is taken as connected.
 	Online map[string]bool
-	// Away marks units that were not connected at some time R2 is judging, so
-	// that their empty minutes are not read as slow work.
-	Away map[string]bool
+	// Away holds, per unit, the minutes (Unix time over 60) it was not there to
+	// work, which R2 does not sample.
+	Away map[string]map[int64]bool
 }
 
 func byUnit(es []unitlog.Event) map[string][]unitlog.Event {
@@ -276,12 +276,29 @@ func onJob(es []unitlog.Event, end time.Time, n int, job string) []bool {
 	return out
 }
 
+// present unmarks the minutes in away among the len(on) ending at end.
+func present(on []bool, end time.Time, away map[int64]bool) {
+	start := end.Unix()/60 - int64(len(on))
+	for i := range on {
+		if away[start+int64(i)] {
+			on[i] = false
+		}
+	}
+}
+
 // Throughput is R2: an EWMA control chart on the unit's own completions per
 // minute, against its own recent past on the same job: a haul and a mine shaft
 // differ in rate by design. It reports only a drop, and gives no verdict until
 // the unit has MinSamples minutes of history on its current job. es must be one
 // unit's events, oldest first.
 func Throughput(cfg Config, now time.Time, unit string, es []unitlog.Event) *Finding {
+	return throughput(cfg, now, unit, es, nil)
+}
+
+// throughput is Throughput without the minutes in away, in both windows. Too
+// few baseline minutes left gives no verdict, as too little history does, and
+// so does a recent window with none left.
+func throughput(cfg Config, now time.Time, unit string, es []unitlog.Event, away map[int64]bool) *Finding {
 	end := now.Add(-storeLag).Truncate(time.Minute)
 	recentStart := end.Add(-time.Duration(cfg.RecentMinutes) * time.Minute)
 	var first time.Time
@@ -304,6 +321,7 @@ func Throughput(cfg Config, now time.Time, unit string, es []unitlog.Event) *Fin
 	}
 	job := currentJob(es, now)
 	baseOn := onJob(es, recentStart, cfg.BaselineMinutes, job)
+	present(baseOn, recentStart, away)
 	var samples []float64
 	for i := skip; i < len(base); i++ {
 		if baseOn[i] {
@@ -320,6 +338,7 @@ func Throughput(cfg Config, now time.Time, unit string, es []unitlog.Event) *Fin
 	sigma := math.Max(madScale*mad(base, med), math.Max(cfg.SigmaFloor, sigmaFloorRate*med))
 	z := med
 	recOn := onJob(es, end, cfg.RecentMinutes, job)
+	present(recOn, end, away)
 	t := 0.0
 	for i, x := range perMinute(es, end, cfg.RecentMinutes) {
 		if recOn[i] {
@@ -399,7 +418,7 @@ func Evaluate(cfg Config, in Input, history map[string][]time.Duration) []Findin
 		if !working[u] {
 			continue
 		}
-		if f := Throughput(cfg, in.Now, u, es); f != nil {
+		if f := throughput(cfg, in.Now, u, es, in.Away[u]); f != nil {
 			raised[u] = f
 		}
 	}
@@ -428,7 +447,7 @@ func Evaluate(cfg Config, in Input, history map[string][]time.Duration) []Findin
 			Detail: "most working units slowed together alongside session errors"})
 	}
 	for _, u := range names {
-		if f, ok := raised[u]; ok && !(common && inWindow[u]) && !in.Away[u] {
+		if f, ok := raised[u]; ok && !(common && inWindow[u]) {
 			out = append(out, *f)
 		}
 	}
