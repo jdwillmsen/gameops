@@ -1,6 +1,7 @@
 package arena
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -466,20 +467,81 @@ func (t *DragonTest) unitDeaths(before, after map[string]UnitDamage) (map[string
 	return deaths, true
 }
 
-// unitPerches is each warrior's own count of the fight's perches between two
-// readings. A warrior not on one connection throughout, or too old to count
-// them, is left out.
-func (t *DragonTest) unitPerches(before, after map[string]UnitDamage) map[string]PerchCount {
+// unitPerches counts each warrior's perches of the fight between two readings,
+// and matches them across the squad. A warrior not on one connection
+// throughout, too old to report them, or with more than it keeps, is left out,
+// and then so is the squad's count.
+func (t *DragonTest) unitPerches(before, after map[string]UnitDamage) (map[string]PerchCount, *SquadPerches) {
 	out := map[string]PerchCount{}
+	var all []Perch
 	for _, name := range t.Warriors {
 		was, now := before[name], after[name]
-		if was.Perches == nil || now.Perches == nil || was.SessionID == "" || now.SessionID != was.SessionID || now.Perches.Seen < was.Perches.Seen {
+		if was.Perches == nil || now.Perches == nil || was.SessionID == "" || now.SessionID != was.SessionID || now.Perches.Count < was.Perches.Count {
 			continue
 		}
-		out[name] = PerchCount{
-			Seen:    now.Perches.Seen - was.Perches.Seen,
-			Reached: now.Perches.Reached - was.Perches.Reached,
-			Hit:     now.Perches.Hit - was.Perches.Hit,
+		var c PerchCount
+		var fresh uint64
+		for _, p := range now.Perches.Latest {
+			if p.N <= was.Perches.Count {
+				continue
+			}
+			fresh++
+			all = append(all, p)
+			if !p.Portal {
+				c.Elsewhere++
+				continue
+			}
+			c.Seen++
+			if p.Reached {
+				c.Reached++
+			}
+			if p.Hit {
+				c.Hit++
+			}
+		}
+		if fresh == now.Perches.Count-was.Perches.Count {
+			out[name] = c
+		}
+	}
+	if len(out) != len(t.Warriors) {
+		return out, nil
+	}
+	return out, squadPerches(all)
+}
+
+// perchSlack is how far apart two warriors' sightings of one perch may lie, in
+// milliseconds: their clocks and packets differ.
+const perchSlack = 3000
+
+// squadPerches joins sightings that overlap in time into one perch each.
+func squadPerches(all []Perch) *SquadPerches {
+	out := &SquadPerches{}
+	for _, portal := range []bool{true, false} {
+		var seen []Perch
+		for _, p := range all {
+			if p.Portal == portal {
+				seen = append(seen, p)
+			}
+		}
+		slices.SortFunc(seen, func(a, b Perch) int { return cmp.Compare(a.From, b.From) })
+		var groups []Perch
+		for _, p := range seen {
+			if n := len(groups); n > 0 && p.From <= groups[n-1].To+perchSlack {
+				groups[n-1].To = max(groups[n-1].To, p.To)
+				groups[n-1].Reached = groups[n-1].Reached || p.Reached
+				continue
+			}
+			groups = append(groups, p)
+		}
+		if !portal {
+			out.Elsewhere = len(groups)
+			continue
+		}
+		out.Seen = len(groups)
+		for _, g := range groups {
+			if !g.Reached {
+				out.NobodyReached++
+			}
 		}
 	}
 	return out
@@ -626,11 +688,14 @@ poll:
 	if own, ok := t.unitDeaths(before, after); ok {
 		rec.Deaths = own
 	}
-	rec.Perches = t.unitPerches(before, after)
+	rec.Perches, rec.SquadPerches = t.unitPerches(before, after)
 	for _, name := range t.Warriors {
 		if c, ok := rec.Perches[name]; ok {
-			t.logf("arena: run %d: %s perches seen %d, reached %d, hit %d", run, name, c.Seen, c.Reached, c.Hit)
+			t.logf("arena: run %d: %s perches seen %d, reached %d, hit %d, stops elsewhere %d", run, name, c.Seen, c.Reached, c.Hit, c.Elsewhere)
 		}
+	}
+	if s := rec.SquadPerches; s != nil {
+		t.logf("arena: run %d: squad perches %d, nobody reached %d", run, s.Seen, s.NobodyReached)
 	}
 	t.logf("arena: run %d: %s after %.1fs, %d deaths", run, outcome, rec.Seconds, rec.Deaths["total"])
 	return rec, errors.Join(failed, busyErr(busy))

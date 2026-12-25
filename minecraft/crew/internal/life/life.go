@@ -300,7 +300,7 @@ func (l *Life) Spawn(runtimeID uint64) {
 func (l *Life) Reset() {
 	_, d := l.takeHurt(true)
 	l.telemetryTick(d)
-	l.perchEnd()
+	l.perchFinish()
 	l.perch = perchLog{}
 	l.tel.newLife()
 	if l.watch != nil {

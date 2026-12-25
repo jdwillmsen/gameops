@@ -37,16 +37,43 @@ type UnitDamage struct {
 	// SessionID names the unit's connection these counts were read on. The
 	// counts restart with the process, which always starts a new one.
 	SessionID string
-	// Perches is nil for a unit too old to count them.
-	Perches *PerchCount
+	// Perches is nil for a unit too old to report them.
+	Perches *UnitPerches
 }
 
-// PerchCount is the dragon perches a warrior watched, came within strike
-// range of and landed a hit in.
+// UnitPerches is a unit's latest dragon perches and how many it has ever
+// counted.
+type UnitPerches struct {
+	Count  uint64
+	Latest []Perch
+}
+
+// Perch is one dragon perch as a unit served it, From and To in unix
+// milliseconds.
+type Perch struct {
+	N       uint64 `json:"n"`
+	From    int64  `json:"from"`
+	To      int64  `json:"to"`
+	Portal  bool   `json:"portal"`
+	Reached bool   `json:"reached"`
+	Hit     bool   `json:"hit"`
+}
+
+// PerchCount is the portal perches a warrior watched, came within strike range
+// of and landed a hit in, and the times it saw the dragon hang still elsewhere.
 type PerchCount struct {
-	Seen    uint64 `json:"seen"`
-	Reached uint64 `json:"reached"`
-	Hit     uint64 `json:"hit"`
+	Seen      uint64 `json:"seen"`
+	Reached   uint64 `json:"reached"`
+	Hit       uint64 `json:"hit"`
+	Elsewhere uint64 `json:"elsewhere"`
+}
+
+// SquadPerches matches the warriors' perches to each other: the portal perches
+// any of them saw, those none of them reached, and the stops elsewhere.
+type SquadPerches struct {
+	Seen          int `json:"seen"`
+	NobodyReached int `json:"nobody_reached"`
+	Elsewhere     int `json:"elsewhere"`
 }
 
 // TotalsSource is a DamageSource that reads dealt as well as taken in one
@@ -165,10 +192,10 @@ func (h *HTTPDamage) read(ctx context.Context, client *http.Client, name string)
 					DamageDealt float64 `json:"damage_dealt"`
 					Deaths      uint64  `json:"deaths"`
 
-					PerchesSeen    *uint64 `json:"perches_seen"`
-					PerchesReached uint64  `json:"perches_reached"`
-					PerchesHit     uint64  `json:"perches_hit"`
+					PerchesSeen      *uint64 `json:"perches_seen"`
+					PerchesElsewhere uint64  `json:"perches_elsewhere"`
 				} `json:"total"`
+				Perches []Perch `json:"perches"`
 			} `json:"fight"`
 		} `json:"tasks"`
 	}
@@ -181,7 +208,7 @@ func (h *HTTPDamage) read(ctx context.Context, client *http.Client, name string)
 	t := body.Tasks.Fight.Total
 	out := UnitDamage{Taken: t.DamageTaken, Dealt: t.DamageDealt, Deaths: t.Deaths, SessionID: body.SessionID}
 	if t.PerchesSeen != nil {
-		out.Perches = &PerchCount{Seen: *t.PerchesSeen, Reached: t.PerchesReached, Hit: t.PerchesHit}
+		out.Perches = &UnitPerches{Count: *t.PerchesSeen + t.PerchesElsewhere, Latest: body.Tasks.Fight.Perches}
 	}
 	return out, nil
 }

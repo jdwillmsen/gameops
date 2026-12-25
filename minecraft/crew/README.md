@@ -259,7 +259,7 @@ situation, so every row is a table test.
   line instead. Wither skeletons are melee mobs.
 
 Logs carry only events and types (`defend_started`, `hurt_by`,
-`defend_ended`), never positions. `defend_ended` carries `ticks` and a
+`defend_ended`), never positions, save for the dragon's on a `perch` line. `defend_ended` carries `ticks` and a
 `reason`: `gone` (the mob left range or died), `no_stand_cell` (no standable
 cell near it), `no_path` (the chase failed, or had no way back) or `fight_limit`.
 
@@ -278,12 +278,20 @@ counts as the unit's own hit, so with several warriors on one target the hit
 count and rate are an upper bound.
 
 A warrior that watches the dragon also logs one `perch` line as each perch
-ends: `seconds` it sat, `reach_seconds` until the unit was within strike range
-(absent when it never was), `breath_seconds` spent in dragon breath, `swings`
-and `hits`. A perch is the dragon standing still for a second or more, so a
-dragon hovering or dying counts too, and a warrior that is away or dead may see
-none. `tasks.fight` counts them as `perches_seen`, `perches_reached` and
-`perches_hit`.
+ends. A perch is the dragon standing still for a second or more; a move of
+under half a block, or leaving and settling back within two seconds, does not
+end it. The line holds `start` (unix seconds), `seconds` it sat,
+`reach_seconds` until the unit was within strike range (absent when it never
+was), `breath_seconds` spent in dragon breath, all counted from when the dragon
+stopped, `swings` and `hits` at the dragon (a teammate's blow can be credited
+as a hit), the dragon's `dx` and `dz` from the End's origin, its `height` above
+the exit portal's bedrock when that is known, `portal` (whether it was on the
+portal) and `ended`: `moved`, `gone` (no longer tracked, a kill included) or
+`closed` (the unit's session or life ended). `tasks.fight` counts portal
+perches as `perches_seen`, `perches_reached` and `perches_hit`, the dragon
+hanging still elsewhere as `perches_elsewhere`, and lists the latest under
+`perches`, one still open included. A dying dragon over the portal counts as a
+perch, and a warrior that is away or dead may see none.
 
 ## Squads and warriors
 
@@ -1674,7 +1682,10 @@ fights the End's own dragon and appends one record per run to
 deaths compare with the other bosses (`boss <lab> --summary`). `--tasks-url`
 names each unit's task API, its token taken from `TASKS_TOKEN`.
 With `--status-url`, a record's `perches` holds each warrior's `seen`,
-`reached` and `hit` for that fight; `reached` below `seen` is a missed perch.
+`reached`, `hit` and `elsewhere` for that fight, and `squad_perches` matches
+them across the squad: `seen`, `nobody_reached` (perches no warrior came within
+range of) and `elsewhere`. `squad_perches` is absent unless every warrior's
+perches were read.
 
 - The warriors must be online. Each one's dimension and position are read
   first, and it is put back there on every way out, an interrupt included.

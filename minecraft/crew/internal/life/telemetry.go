@@ -2,6 +2,7 @@ package life
 
 import (
 	"math"
+	"slices"
 	"sync"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -75,12 +76,14 @@ type FightStats struct {
 	// tell a sprint model the server agrees with from one it keeps overruling.
 	SprintTicks         uint64 `json:"sprint_ticks"`
 	MovementCorrections uint64 `json:"movement_corrections"`
-	// PerchesSeen are the dragon perches the unit watched, PerchesReached
-	// those it came within strike range of and PerchesHit those it landed a
-	// hit in.
-	PerchesSeen    uint64 `json:"perches_seen"`
-	PerchesReached uint64 `json:"perches_reached"`
-	PerchesHit     uint64 `json:"perches_hit"`
+	// PerchesSeen are the dragon perches on the exit portal the unit watched,
+	// PerchesReached those it came within strike range of and PerchesHit those
+	// it landed a hit in. PerchesElsewhere counts the times the dragon hung
+	// still away from the portal.
+	PerchesSeen      uint64 `json:"perches_seen"`
+	PerchesReached   uint64 `json:"perches_reached"`
+	PerchesHit       uint64 `json:"perches_hit"`
+	PerchesElsewhere uint64 `json:"perches_elsewhere"`
 }
 
 // FightSummary is the unit's totals since it started and the fight now under
@@ -88,6 +91,8 @@ type FightStats struct {
 type FightSummary struct {
 	Total   FightStats `json:"total"`
 	Current FightStats `json:"current"`
+	// Perches are the latest dragon perches, oldest first.
+	Perches []Perch `json:"perches,omitempty"`
 }
 
 // swing is one swing or shot waiting to be matched with a hurt animation.
@@ -130,6 +135,8 @@ type telemetry struct {
 	moveBase moveBase
 
 	total, fight FightStats
+	perches      []Perch
+	perchSeq     uint64
 
 	// The rest belongs to the stepping goroutine.
 	open []swing
@@ -313,7 +320,7 @@ func (l *Life) Stats() (FightSummary, bool) {
 	sprint, corrections := l.moves.SprintTicks(), l.moves.Corrections()
 	l.tel.mu.Lock()
 	defer l.tel.mu.Unlock()
-	sum := FightSummary{Total: l.tel.total, Current: l.tel.fight}
+	sum := FightSummary{Total: l.tel.total, Current: l.tel.fight, Perches: slices.Clone(l.tel.perches)}
 	sum.Total.DamageDealt, sum.Current.DamageDealt = d.Total.Dealt, d.Fight.Dealt
 	sum.Total.SprintTicks, sum.Total.MovementCorrections = sprint, corrections
 	base := l.tel.moveBase
@@ -333,6 +340,7 @@ func (l *Life) noteSwing(e belief.Entity, ranged bool) {
 	}
 	t.open = append(t.open, swing{tick: l.tick, target: e.ID, typ: name(e.Type), ranged: ranged})
 	l.watch.Swing(l.tick, e.ID, ranged)
+	l.perchSwing(e.ID)
 	t.mu.Lock()
 	t.total.Swings++
 	t.fight.Swings++
@@ -438,15 +446,13 @@ func (l *Life) matchHit(id uint64) {
 		}
 		t.open = append(t.open[:i], t.open[i+1:]...)
 		t.lastHit, t.lastHitAt = id, l.tick
-		if l.perch.open && id == l.perch.dragon {
-			l.perch.hits++
-		}
 		t.mu.Lock()
 		t.total.HitsLanded++
 		t.fight.HitsLanded++
 		n := t.fight.HitsLanded
 		t.mu.Unlock()
 		metricHits.Inc()
+		l.perchHit(s.typ)
 		l.logEvent("hit_landed", map[string]any{"target": s.typ, "count": n})
 		return
 	}

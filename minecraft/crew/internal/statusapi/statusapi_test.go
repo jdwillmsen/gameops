@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -188,7 +189,7 @@ func TestStateCarriesAWarriorsFightCounts(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &body); err != nil {
 		t.Fatal(err)
 	}
-	if body.Tasks.Fight == nil || *body.Tasks.Fight != fight.s {
+	if body.Tasks.Fight == nil || !reflect.DeepEqual(*body.Tasks.Fight, fight.s) {
 		t.Fatalf("fight = %+v, want %+v", body.Tasks.Fight, fight.s)
 	}
 	for _, key := range []string{`"swings":12`, `"hits_landed":7`, `"damage_taken":9.5`, `"deaths":1`} {
