@@ -180,9 +180,15 @@ func (t *Teardown) Step(ctx context.Context, a Actuator) (Status, error) {
 			t.holdPickaxe(a, name)
 			t.cb = cellBreak{pos: pos, name: name}
 		}
-		if _, err := driveBreak(t.world, &t.cb, a, pose); err != nil {
+		done, err := driveBreak(t.world, &t.cb, a, pose)
+		if err != nil {
 			t.Stop(a)
 			t.giveUp()
+			return Running, a.Tick(idle)
+		}
+		if done {
+			// The recorded block is there again, so it is broken afresh.
+			t.cb = cellBreak{}
 			return Running, a.Tick(idle)
 		}
 		return Running, nil

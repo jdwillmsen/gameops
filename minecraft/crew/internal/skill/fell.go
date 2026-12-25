@@ -66,7 +66,9 @@ type cellBreak struct {
 	name    string
 	started bool
 	open    bool
-	waited  int
+	// landed is a break already seen through, whatever the cell holds since.
+	landed bool
+	waited int
 }
 
 // Fell cuts down a whole tree. It runs the mine skill from the ground, and
@@ -441,10 +443,14 @@ var errBlockUnbroken = errors.New("block did not break")
 // driveBreak is the per-tick body of breaking one cell outside the mine
 // skill, shared by the skills that dig on their own.
 func driveBreak(world path.Blocks, cb *cellBreak, a Actuator, p act.Pose) (bool, error) {
+	if cb.landed {
+		return true, nil
+	}
 	if n, known := world.Block(cb.pos); known && n != cb.name {
 		if cb.open {
-			// The abort takes this tick; the next call reports the cell done.
-			cb.open = false
+			// The abort takes this tick; the next call reports the cell done,
+			// even if something has fallen into it by then.
+			cb.open, cb.landed = false, true
 			return false, abortBreak(a, p, cb.pos)
 		}
 		return true, nil
@@ -462,7 +468,9 @@ func driveBreak(world path.Blocks, cb *cellBreak, a Actuator, p act.Pose) (bool,
 }
 
 // abortBreak ends a break at pos. The server keeps a finished one open and
-// destroys whatever is put back there, so this follows every break that landed.
+// destroys whatever is put back there. driveBreak and teardown send it for the
+// breaks they see land; a caller that moves on from a changed cell without them
+// sends none.
 func abortBreak(a Actuator, p act.Pose, pos protocol.BlockPos) error {
 	return a.Tick(act.Input{Yaw: p.Yaw, Pitch: p.Pitch, Break: &act.BreakAction{Pos: pos, Phase: act.BreakAbort}})
 }

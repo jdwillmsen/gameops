@@ -34,3 +34,29 @@ func TestTeardownEndsItsLastBreak(t *testing.T) {
 		t.Errorf("the break at %v is still open", *r.open)
 	}
 }
+
+// Gravel and sand can fill a cell again on the tick after its break.
+func TestABreakStaysDoneWhenItsCellRefills(t *testing.T) {
+	w := flatWorld(14)
+	at := protocol.BlockPos{5, 1, 5}
+	w[at] = "gravel"
+	r := newRig(t, w, feetAt(3, 1, 5))
+	cb := cellBreak{pos: at, name: "gravel"}
+	step := func() bool {
+		t.Helper()
+		done, err := driveBreak(w, &cb, r, r.Pose())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return done
+	}
+	step()
+	w[at] = "air"
+	if step() {
+		t.Fatal("done before the abort had its tick")
+	}
+	w[at] = "gravel"
+	if !step() {
+		t.Error("a refilled cell is not reported broken")
+	}
+}
