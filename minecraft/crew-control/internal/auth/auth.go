@@ -12,6 +12,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -52,10 +53,12 @@ type Auth struct {
 	invites *Invites
 	wa      *webauthn.WebAuthn
 	now     func() time.Time
-	log     *logging.Logger
-	reports *reportLimit
-	xbox    *xboxLogin
-	revoked *revocations
+	// bodyTimeout replaces the constant of the same name in tests.
+	bodyTimeout time.Duration
+	log         *logging.Logger
+	reports     *reportLimit
+	xbox        *xboxLogin
+	revoked     *revocations
 
 	issueLimit map[string]*bucket // by operator, filled at start and only read after
 	issueTotal *bucket
@@ -226,6 +229,7 @@ func (f failedRead) Read([]byte) (int, error) { return 0, f.err }
 // Require lets a request through only as a signed-in operator's POST.
 func (a *Auth) Require(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		a.boundBody(w, r)
 		if !a.Enabled() {
 			fail(w, http.StatusUnauthorized, "signed_out")
 			return
@@ -244,6 +248,12 @@ func (a *Auth) Require(h http.Handler) http.Handler {
 		head, err := io.ReadAll(io.LimitReader(r.Body, maxBody))
 		if _, ok := a.Operator(r); !ok {
 			fail(w, http.StatusUnauthorized, "signed_out")
+			return
+		}
+		// A body cut for being slow runs nothing, since a handler may take
+		// what had not arrived for absent.
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			fail(w, http.StatusRequestTimeout, "body_timeout")
 			return
 		}
 		rest := io.Reader(r.Body)
@@ -274,17 +284,17 @@ func (a *Auth) Mount(mux *http.ServeMux) {
 	if !a.Enabled() {
 		return
 	}
-	mux.HandleFunc("POST /auth/register/options", a.registerOptions)
-	mux.HandleFunc("POST /auth/register/finish", a.registerFinish)
-	mux.HandleFunc("POST /auth/login/options", a.loginOptions)
-	mux.HandleFunc("POST /auth/login/finish", a.loginFinish)
-	mux.HandleFunc("POST /auth/logout", a.logout)
+	mux.HandleFunc("POST /auth/register/options", a.bounded(a.registerOptions))
+	mux.HandleFunc("POST /auth/register/finish", a.bounded(a.registerFinish))
+	mux.HandleFunc("POST /auth/login/options", a.bounded(a.loginOptions))
+	mux.HandleFunc("POST /auth/login/finish", a.bounded(a.loginFinish))
+	mux.HandleFunc("POST /auth/logout", a.bounded(a.logout))
 	mux.HandleFunc("GET /auth/invites", a.inviteTargets)
-	mux.HandleFunc("POST /auth/invites", a.createInvite)
+	mux.HandleFunc("POST /auth/invites", a.bounded(a.createInvite))
 	mux.HandleFunc("GET /auth/passkeys", a.listPasskeys)
-	mux.HandleFunc("POST /auth/passkeys/remove/options", a.removeOptions)
-	mux.HandleFunc("POST /auth/passkeys/remove", a.removeFinish)
-	mux.HandleFunc("POST /auth/report", a.report)
+	mux.HandleFunc("POST /auth/passkeys/remove/options", a.bounded(a.removeOptions))
+	mux.HandleFunc("POST /auth/passkeys/remove", a.bounded(a.removeFinish))
+	mux.HandleFunc("POST /auth/report", a.bounded(a.report))
 	mux.HandleFunc("GET /auth/me", a.me)
 	mux.HandleFunc("GET /auth/methods", a.methods)
 	if a.xbox != nil {
