@@ -99,8 +99,9 @@ func expandBootstrap(t Template, world skill.ChestWorld, snapshot belief.Snapsho
 	demand := DemandFor(targets, inv)
 	short := demand.Short(inv)
 	// A worn pickaxe is replaced on the way to stone, out of the sticks and
-	// planks the stone tools are planned on unless there are some spare.
-	if skill.UpkeepOf(opts...) && short[itemCobblestone] > 0 && skill.WornTool(snapshot, "pickaxe") {
+	// planks the stone tools are planned on unless there are some spare. A unit
+	// with no wooden pickaxe crafts one first, and then nothing needs replacing.
+	if skill.UpkeepOf(opts...) && short[itemCobblestone] > 0 && inv["wooden_pickaxe"] > 0 && skill.WornTool(snapshot, "pickaxe") {
 		targets[itemStick], targets[planksPool] = 2, 3
 		demand = DemandFor(targets, inv)
 		short = demand.Short(inv)
