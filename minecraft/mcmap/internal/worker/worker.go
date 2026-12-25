@@ -394,11 +394,12 @@ func (w *Worker) Cycle(ctx context.Context, now time.Time) Outcome {
 		return Quiet
 	}
 
-	if err := w.Renderer.Prepare(ctx); err != nil {
-		metricSnapshots.WithLabelValues("failed").Inc()
-		w.Logger.Error("renderer unavailable; not taking a snapshot it could not use", "error", err)
-		w.Status.MarkProblem("renderer")
-		return Failed
+	// A renderer that cannot run costs the pictures only. The snapshot is
+	// still taken: the retained copies are what a lost world is recovered
+	// from.
+	unready := w.Renderer.Prepare(ctx)
+	if unready != nil {
+		w.Logger.Error("renderer unavailable; the world is still copied and kept, and nothing is drawn", "error", unready)
 	}
 
 	stats, err := w.Syncer.Sync(ctx)
@@ -426,6 +427,25 @@ func (w *Worker) Cycle(ctx context.Context, now time.Time) Outcome {
 	w.openLayers(stats, now)
 	w.openContainers(now)
 
+	if unready != nil {
+		for _, dimension := range render.Dimensions {
+			metricRenderFailures.WithLabelValues(dimension).Inc()
+		}
+		w.Status.MarkProblem("renderer")
+	} else {
+		w.draw(ctx, now)
+	}
+	w.biomes(ctx, now, report, counted)
+	w.floors(ctx, now, report, counted)
+	w.survey(ctx, now)
+	if unready == nil {
+		w.levels(ctx, now)
+	}
+	return Applied
+}
+
+// draw renders every dimension and, where all of them drew, keeps the day.
+func (w *Worker) draw(ctx context.Context, now time.Time) {
 	problem := ""
 	for _, dimension := range render.Dimensions {
 		started := time.Now()
@@ -446,11 +466,6 @@ func (w *Worker) Cycle(ctx context.Context, now time.Time) Outcome {
 	if problem == "" {
 		w.remember(ctx, now)
 	}
-	w.biomes(ctx, now, report, counted)
-	w.floors(ctx, now, report, counted)
-	w.survey(ctx, now)
-	w.levels(ctx, now)
-	return Applied
 }
 
 // census runs before the renders, which take minutes: a world losing

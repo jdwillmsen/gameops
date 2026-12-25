@@ -276,20 +276,27 @@ func TestCycle_DoesNotStartASnapshotThatCouldRunIntoAQuietWindow(t *testing.T) {
 	}
 }
 
-// If the renderer cannot run there is nothing a snapshot would be for, so
-// the live world's saving is not paused to take one.
-func TestCycle_RendererThatCannotRunMeansNoSnapshot(t *testing.T) {
+// A renderer that cannot run costs the pictures and nothing else: the
+// retained copies are what a lost world is recovered from.
+func TestCycle_RendererThatCannotRunStillCountsAndRetains(t *testing.T) {
 	s, r := &fakeSyncer{}, &fakeRenderer{prepareErr: errors.New("digest mismatch")}
+	k := &fakeKeeper{outcome: generations.Promoted}
 	w := newWorker(s, r, "")
+	w.Census, w.Keeper = &fakeCensus{}, k
+	w.NetherLevels = []render.NetherLevel{{TopY: 66, Label: "Mid"}}
 
-	if got := w.Cycle(context.Background(), noon); got != Failed {
-		t.Fatalf("outcome = %v, want failed", got)
+	if got := w.Cycle(context.Background(), noon); got != Applied {
+		t.Fatalf("outcome = %v, want applied: a shorter retry would pause the world every minute", got)
 	}
-	if s.calls != 0 || len(r.rendered) != 0 {
-		t.Errorf("%d syncs and %v rendered with a renderer that cannot run", s.calls, r.rendered)
+	if s.calls != 1 || !reflect.DeepEqual(k.healths, []generations.Health{generations.Whole}) {
+		t.Errorf("%d syncs, retained %v", s.calls, k.healths)
 	}
-	if snap := w.Status.Snapshot(); snap.Problem != "renderer" {
-		t.Errorf("problem = %q, want renderer", snap.Problem)
+	if len(r.rendered) != 0 {
+		t.Errorf("%v rendered with a renderer that cannot run", r.rendered)
+	}
+	snap := w.Status.Snapshot()
+	if !snap.SnapshotAt.Equal(noon) || snap.Problem != "renderer" || len(snap.RenderedAt) != 0 {
+		t.Errorf("status = %+v", snap)
 	}
 }
 
