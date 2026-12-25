@@ -181,6 +181,7 @@ func fuzzWorld(rng *rand.Rand) statedWorld {
 // The planner and the actuator must agree: a goal the planner calls reachable
 // is one the unit, walking its plan against the same shapes, arrives at.
 func TestNavigateReachesWhatThePlannerCallsReachable(t *testing.T) {
+	t.Parallel()
 	worlds := 100
 	if n, err := strconv.Atoi(os.Getenv("FUZZ_WORLDS")); err == nil {
 		worlds = n

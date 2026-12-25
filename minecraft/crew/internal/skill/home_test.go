@@ -169,6 +169,7 @@ func TestGoHomeEndsBesideAHomeCellWithNoFloor(t *testing.T) {
 }
 
 func TestGoHomeSaysTheHomeCellHasNoFloor(t *testing.T) {
+	t.Parallel()
 	w := flatWorld(40)
 	home := protocol.BlockPos{20, 1, 20}
 	dig(w, home, homeNear+1)
@@ -242,6 +243,7 @@ func TestGoHomeGivesUpAtASealedPen(t *testing.T) {
 // A detour takes the unit further from home for a long stretch. That happens
 // inside a hop, so it must not count against the trip.
 func TestGoHomeFinishesALongDetour(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		build func(simWorld)

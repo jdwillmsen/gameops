@@ -60,6 +60,7 @@ func TestShaftStaysPutWhenNoHeightGivesAWayToTheEntrance(t *testing.T) {
 }
 
 func TestShaftClimbsNoHigherThanTheRimAndTakesItsPillarDownLater(t *testing.T) {
+	t.Parallel()
 	j := emptyJournal(t)
 	w, r, s := pitShaft(t, j)
 
@@ -87,6 +88,7 @@ func TestShaftClimbsNoHigherThanTheRimAndTakesItsPillarDownLater(t *testing.T) {
 
 // A death, a reconnect or a new task all drop the skill and leave the record.
 func TestUnitLeftOnTopOfItsTrapPillarComesDown(t *testing.T) {
+	t.Parallel()
 	j := emptyJournal(t)
 	w, r, s := pitShaft(t, j)
 	ms := s.(*MineShaft)
@@ -117,6 +119,7 @@ func TestUnitLeftOnTopOfItsTrapPillarComesDown(t *testing.T) {
 // The tower an unlucky unit is left on top of, taller than can be taken down
 // from the ground.
 func TestUnitOnATallPillarInTheOpenBreaksItDownUnderItself(t *testing.T) {
+	t.Parallel()
 	w := flatWorld(14)
 	j := emptyJournal(t)
 	for y := int32(1); y <= climbMax; y++ {
@@ -138,6 +141,7 @@ func TestUnitOnATallPillarInTheOpenBreaksItDownUnderItself(t *testing.T) {
 
 // A unit that has just joined may be on its pillar before the chunk is.
 func TestTeardownKeepsTheRecordOfAClimbItCannotSeeYet(t *testing.T) {
+	t.Parallel()
 	j := emptyJournal(t)
 	for y := int32(1); y <= 3; y++ {
 		if err := j.Add(0, [3]int32{6, y, 6}, "cobblestone"); err != nil {
@@ -157,6 +161,7 @@ func TestTeardownKeepsTheRecordOfAClimbItCannotSeeYet(t *testing.T) {
 // A unit that has walked away from the pit it climbed out of must not drop back
 // in to take the pillar down.
 func TestCleanupBreaksAPitPillarFromTheRimAndStaysOut(t *testing.T) {
+	t.Parallel()
 	for _, depth := range []int32{2, 4} {
 		w := flatWorld(24)
 		w.fill("stone", 0, -depth, 0, 23, 0, 23)
@@ -188,6 +193,7 @@ func TestCleanupBreaksAPitPillarFromTheRimAndStaysOut(t *testing.T) {
 // Ground nobody recorded, as a ledge the unit walked up to, must not stop it
 // going down to scaffolding it can walk away from.
 func TestCleanupDropsFromHighGroundWhenTheWayOnIsOpen(t *testing.T) {
+	t.Parallel()
 	for _, height := range []int32{2, 3} {
 		w := flatWorld(40)
 		w.fill("stone", 0, 1, 0, 6, height, 39)

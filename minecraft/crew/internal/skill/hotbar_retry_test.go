@@ -10,6 +10,7 @@ import (
 // An answer arriving between the look that left the screen shut and the move
 // that followed gets that move refused, so it is asked once more.
 func TestBuildAsksARefusedHotbarMoveAgain(t *testing.T) {
+	t.Parallel()
 	r, _, b := towerBuild(t, 16, 9)
 	refused := false
 	r.onWrite = func(pk packet.Packet) bool {

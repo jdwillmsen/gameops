@@ -40,6 +40,7 @@ func squadPost(t *testing.T, srvURL, leaf, body string) {
 // server's poll answer carries them, and with two down it walks back to the
 // start without trading a blow, where with one down it fights on.
 func TestSurvivorRegroupsAtTheStartWhenCrewControlReportsTwoDown(t *testing.T) {
+	t.Parallel()
 	home := mgl32.Vec3{10.5, 1, 40.5}
 	for _, tc := range []struct {
 		name    string

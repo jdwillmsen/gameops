@@ -27,6 +27,7 @@ func (h hung) Pose() act.Pose {
 }
 
 func TestARemovalThatStallsFailsAndSaysSo(t *testing.T) {
+	t.Parallel()
 	for name, onGround := range map[string]bool{"off the ground": false, "on the ground": true} {
 		t.Run(name, func(t *testing.T) {
 			w := flatWorld(90)
@@ -73,6 +74,7 @@ func TestARemovalThatStallsFailsAndSaysSo(t *testing.T) {
 
 // A fight moves the unit and pauses the work, so the wait starts over.
 func TestAResumedRemovalHasItsFullWaitAgain(t *testing.T) {
+	t.Parallel()
 	w := flatWorld(90)
 	far := protocol.BlockPos{80, 1, 80}
 	w[far] = "netherrack"
@@ -105,6 +107,7 @@ func (h hopping) Pose() act.Pose {
 }
 
 func TestAUnitHoppingInPlaceStillStalls(t *testing.T) {
+	t.Parallel()
 	w := flatWorld(90)
 	far := protocol.BlockPos{80, 1, 80}
 	w[far] = "netherrack"

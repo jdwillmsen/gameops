@@ -57,6 +57,7 @@ func TestAChestVisitPillarsOutOfAPit(t *testing.T) {
 }
 
 func TestAChestVisitSaysItIsInAPitItCannotLeave(t *testing.T) {
+	t.Parallel()
 	for name, visit := range chestVisits {
 		t.Run(name, func(t *testing.T) {
 			w, r, j := chestPit(t, 3, 4)
@@ -94,6 +95,7 @@ func TestAChestVisitBuildsNothingWhereThereIsNoPit(t *testing.T) {
 
 // A fight can move the unit part way up, and the visit starts over.
 func TestAChestVisitInterruptedInItsClimbStillArrives(t *testing.T) {
+	t.Parallel()
 	for name, visit := range chestVisits {
 		t.Run(name, func(t *testing.T) {
 			w, r, j := chestPit(t, 4, 4)
@@ -126,6 +128,7 @@ func TestAChestVisitWithNoRecordPlacesNothing(t *testing.T) {
 // The one way up can be a ledge out in the middle of the floor, with the
 // columns along the walls outnumbering the ones a unit may try.
 func TestAWallSideFirstClimbStillFindsALedgeOutInTheOpen(t *testing.T) {
+	t.Parallel()
 	w := flatWorld(20)
 	w.fill("air", 0, 1, 0, 19, 14, 19)
 	w.fill("stone", 0, 1, 0, 15, 12, 0)

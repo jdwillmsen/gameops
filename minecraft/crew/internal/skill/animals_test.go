@@ -317,6 +317,7 @@ func TestTendCullsWithoutFeed(t *testing.T) {
 
 // A wall the unit cannot pass or hit across ends the run, not the task budget.
 func TestTendEndsWhenTheAnimalsCannotBeReached(t *testing.T) {
+	t.Parallel()
 	r, h := tendRig(t, cow(1, 8.5, 8.5), cow(2, 9.5, 9.5), cow(3, 10.5, 10.5))
 	for x := int32(3); x <= 15; x++ {
 		for z := int32(3); z <= 15; z++ {

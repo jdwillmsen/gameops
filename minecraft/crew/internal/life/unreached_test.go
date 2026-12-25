@@ -57,6 +57,7 @@ func (r *rig) engagesWithin(n int) bool {
 }
 
 func TestAMeleeMobThatCannotBeReachedIsNotFoughtForEver(t *testing.T) {
+	t.Parallel()
 	r := leftBehindWall(t)
 	if r.engagesWithin(20 * ignoreTicks) {
 		t.Error("started on the walled-in zombie again")
@@ -145,6 +146,7 @@ func TestAMobWithAWayButAFailedWalkStaysLeftAlone(t *testing.T) {
 }
 
 func TestAMobDownAHoleTheUnitCouldNotLeaveIsLeftAloneUntilThereIsAWayBack(t *testing.T) {
+	t.Parallel()
 	r := stillRig(t)
 	r.trench(24, 27)
 	r.spawn(50, "minecraft:zombie", mgl32.Vec3{25.5, -2, 20.5})
@@ -251,6 +253,7 @@ func (r *rig) crowd(n int) {
 }
 
 func TestMoreMobsThanFightsAreRememberedDoNotBringTheLoopBack(t *testing.T) {
+	t.Parallel()
 	r := stillRig(t)
 	r.crowd(maxIgnored + 1)
 	r.run(3 * (maxIgnored + 1) * (ignoreTicks + graceTicks) / 4)
@@ -266,6 +269,7 @@ func TestMoreMobsThanFightsAreRememberedDoNotBringTheLoopBack(t *testing.T) {
 }
 
 func TestACrowdBehindAWallIsSearchedForOneMobAtATime(t *testing.T) {
+	t.Parallel()
 	const n = 32
 	r := stillRig(t)
 	r.crowd(n)
@@ -346,6 +350,7 @@ func TestAWayThatOpensEndsTheIgnoreTimerToo(t *testing.T) {
 }
 
 func TestABurningUnitDoesNotLogTheSameMobOverAndOver(t *testing.T) {
+	t.Parallel()
 	r := leftBehindWall(t)
 	// Far enough apart for the unit to leave the mob again in between.
 	const ticks = 12000

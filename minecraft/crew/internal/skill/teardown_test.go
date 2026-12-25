@@ -26,6 +26,7 @@ func record(t *testing.T, cells ...protocol.BlockPos) *scaffold.Journal {
 }
 
 func TestTeardownRemovesOnlyWhatStillStandsAsRecorded(t *testing.T) {
+	t.Parallel()
 	w := flatWorld(14)
 	var pillar []protocol.BlockPos
 	for y := int32(1); y <= 5; y++ {
@@ -60,6 +61,7 @@ func TestTeardownRemovesOnlyWhatStillStandsAsRecorded(t *testing.T) {
 }
 
 func TestTeardownReportsBlocksItCannotReachAndGivesUpInTime(t *testing.T) {
+	t.Parallel()
 	w := flatWorld(14)
 	high := protocol.BlockPos{6, 30, 6}
 	w[high] = "netherrack"
@@ -101,6 +103,7 @@ func TestTeardownWaitsForABlockNotYetShown(t *testing.T) {
 }
 
 func TestTeardownWalksALongWayBackToItsBlocks(t *testing.T) {
+	t.Parallel()
 	w := flatWorld(90)
 	far := protocol.BlockPos{80, 1, 80}
 	w[far] = "netherrack"
@@ -118,6 +121,7 @@ func TestTeardownWalksALongWayBackToItsBlocks(t *testing.T) {
 // The trip to a block over a hole must not count as done short of it, or the
 // same trip starts again for ever.
 func TestTeardownGivesUpABlockOverAWideHole(t *testing.T) {
+	t.Parallel()
 	w := flatWorld(90)
 	over := protocol.BlockPos{60, 8, 60}
 	dig(w, protocol.BlockPos{60, 1, 60}, 7)

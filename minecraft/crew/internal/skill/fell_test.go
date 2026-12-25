@@ -60,6 +60,7 @@ func onGround(t *testing.T, r *rig) {
 }
 
 func TestFellTakesAFullTreeIncludingLogsAboveReach(t *testing.T) {
+	t.Parallel()
 	w := oak(7)
 	r := fellRig(t, w, 3)
 	f := newFell(w, r, 7)
@@ -88,6 +89,7 @@ func TestFellTakesAFullTreeIncludingLogsAboveReach(t *testing.T) {
 }
 
 func TestFellPlacesEveryPillarBlockOnItsFirstJump(t *testing.T) {
+	t.Parallel()
 	w := oak(8)
 	r := fellRig(t, w, 3)
 	f := newFell(w, r, 8).(*Fell)
@@ -105,6 +107,7 @@ func TestFellPlacesEveryPillarBlockOnItsFirstJump(t *testing.T) {
 }
 
 func TestFellPlacesTheSecondPillarBlockFromTheStackAsItIsNow(t *testing.T) {
+	t.Parallel()
 	w := oak(8)
 	r := fellRig(t, w, 2)
 	s := newFell(w, r, 8)
@@ -117,6 +120,7 @@ func TestFellPlacesTheSecondPillarBlockFromTheStackAsItIsNow(t *testing.T) {
 }
 
 func TestFellUsesOneBlockForAOneBlockPillar(t *testing.T) {
+	t.Parallel()
 	w := oak(7)
 	r := fellRig(t, w, 1)
 	if st, err := r.run(newFell(w, r, 7), 4000); st != Done || err != nil {
@@ -145,6 +149,7 @@ func TestFellTakesOnlyWhatItNeeds(t *testing.T) {
 }
 
 func TestFellClearsLeavesInTheWayOfThePillarOnly(t *testing.T) {
+	t.Parallel()
 	w := oak(7)
 	// Leaves hang over every column beside the trunk, where the unit's
 	// head and jump need room.
@@ -163,6 +168,7 @@ func TestFellClearsLeavesInTheWayOfThePillarOnly(t *testing.T) {
 }
 
 func TestFellSkipsLeafThatDisappearsAfterPlanning(t *testing.T) {
+	t.Parallel()
 	w := oak(7)
 	w.fill("oak_leaves", treeX-1, 3, treeZ-1, treeX+1, 3, treeZ+1)
 	w[protocol.BlockPos{treeX, 3, treeZ}] = "oak_log"
@@ -186,6 +192,7 @@ func TestFellSkipsLeafThatDisappearsAfterPlanning(t *testing.T) {
 }
 
 func TestFellWithNothingToBuildWithTakesWhatItReaches(t *testing.T) {
+	t.Parallel()
 	w := oak(8)
 	r := fellRig(t, w, 0)
 	st, err := r.run(newFell(w, r, 8), 3000)
@@ -202,6 +209,7 @@ func TestFellWithNothingToBuildWithTakesWhatItReaches(t *testing.T) {
 }
 
 func TestFellLeavesLogsBeyondAPillarAndStaysSafe(t *testing.T) {
+	t.Parallel()
 	w := oak(10)
 	r := fellRig(t, w, 4)
 	st, err := r.run(newFell(w, r, 10), 5000)
@@ -221,6 +229,7 @@ func TestFellLeavesLogsBeyondAPillarAndStaysSafe(t *testing.T) {
 }
 
 func TestFellStaysInsideTheArea(t *testing.T) {
+	t.Parallel()
 	w := oak(7)
 	// A second tree outside the area, nearer the unit.
 	w.fill("oak_log", 4, 1, 4, 4, 5, 4)
@@ -290,6 +299,7 @@ func TestFellRefusesTheNetherAndNeedsAnAxe(t *testing.T) {
 }
 
 func TestFellBuildsWithCobblestoneWhenItHasAPickaxe(t *testing.T) {
+	t.Parallel()
 	w := oak(7)
 	r := newRig(t, w, feetAt(3, 1, 3))
 	r.give(0, idAxe, 1)
@@ -315,6 +325,7 @@ func TestFellDoesNotBuildWithCobblestoneItCannotBreak(t *testing.T) {
 }
 
 func TestFellWalksOntoAPillarSpotFromInsideTheBrakeDistance(t *testing.T) {
+	t.Parallel()
 	w := oak(7)
 	r := fellRig(t, w, 3)
 	f := NewFell(w, r.self, "oak_log", "oak_log", "axe", 7, 0, nil).(*Fell)
@@ -358,6 +369,7 @@ func stepUntil(t *testing.T, r *rig, f *Fell, cond func() bool) {
 }
 
 func TestFellCollectsALogWhoseGroundDropArrivedAfterPlanning(t *testing.T) {
+	t.Parallel()
 	w := oak(7)
 	r := fellRig(t, w, 3)
 	f := newFell(w, r, 7).(*Fell)
@@ -392,6 +404,7 @@ func TestFellCollectsALogWhoseGroundDropArrivedAfterPlanning(t *testing.T) {
 }
 
 func TestFellResumesAfterAFightThatTookTheUnitOffItsPillar(t *testing.T) {
+	t.Parallel()
 	w := oak(7)
 	r := fellRig(t, w, 3)
 	f := newFell(w, r, 7).(*Fell)

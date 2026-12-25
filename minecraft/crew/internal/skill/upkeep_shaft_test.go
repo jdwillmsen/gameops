@@ -25,6 +25,7 @@ func (s *shop) shaft(t *testing.T) Skill {
 }
 
 func TestUpkeepKeepsAShaftInPickaxes(t *testing.T) {
+	t.Parallel()
 	// 1 breaks in the middle of a step, 6 is worn out at the start and 20
 	// wears out on the way down.
 	for _, uses := range []int{1, 6, 20} {
@@ -156,6 +157,7 @@ func TestUpkeepTakesUpASparePickaxeDownAShaft(t *testing.T) {
 }
 
 func TestUpkeepCopesWithAPickaxeThatVanishesBeforeTheOreLook(t *testing.T) {
+	t.Parallel()
 	s := shaftShop(t)
 	s.tool(0, idStonePick, stonePickUses)
 	s.stockChest(3, idStonePick, 1)
@@ -206,6 +208,7 @@ func TestLazySaysWhatItsStepWaitsFor(t *testing.T) {
 // Each step of a long stair ends in a rest of its own, where a pickaxe that has
 // worn since the last one is swapped.
 func TestUpkeepRestsBetweenEveryStepOfADeepShaft(t *testing.T) {
+	t.Parallel()
 	s := shaftShop(t)
 	s.tool(0, idStonePick, 18)
 	s.stockChest(26, idOakLog, 8)

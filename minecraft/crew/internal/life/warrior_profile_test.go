@@ -295,6 +295,7 @@ func TestTheDefaultProfileFightsExactlyAsTheShippedConstants(t *testing.T) {
 // The equivalence above means something only if each tunable reaches the
 // packets: nudge one at a time and some scenario must fight differently.
 func TestFightScenariosReachEveryTunable(t *testing.T) {
+	t.Parallel()
 	for _, n := range tactics.Names() {
 		pr := tactics.NewProfile("nudged " + n)
 		v, _ := pr.Default.Get(n)

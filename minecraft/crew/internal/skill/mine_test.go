@@ -26,6 +26,7 @@ func withPickaxe(r *rig) *rig {
 }
 
 func TestMineBlockCollectsSixteenCobblestone(t *testing.T) {
+	t.Parallel()
 	w := quarry()
 	r := withPickaxe(newRig(t, w, feetAt(2, 1, 2)))
 	m := NewMineBlock(w, r.self, "stone", "cobblestone", "pickaxe", 16, 0)
@@ -246,6 +247,7 @@ func TestMineBlockCollectsDropsThatFallDownAHole(t *testing.T) {
 // A sapling falls from about one leaf in twenty: the skill must break through
 // the empty ones without the pickup wait a rarer drop would cost it.
 func TestChancyMineKeepsBreakingPastMissesWithoutLongWaits(t *testing.T) {
+	t.Parallel()
 	w := flatWorld(20)
 	w.fill("oak_leaves", 8, 1, 8, 12, 2, 12)
 	r := newRig(t, w, feetAt(2, 1, 2))

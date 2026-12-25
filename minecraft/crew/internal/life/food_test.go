@@ -85,6 +85,7 @@ func TestAUnitWithNoFoodChestNeverFetches(t *testing.T) {
 }
 
 func TestAnEmptyFoodChestIsLoggedOnceAndLeftAlone(t *testing.T) {
+	t.Parallel()
 	r, visits := foodRig(t, 6)
 	r.l.makeFood = func() skill.Skill {
 		v := &visit{r: r, ticks: 3}
@@ -122,6 +123,7 @@ func TestAFailingFoodChestIsRetriedEverLessOften(t *testing.T) {
 }
 
 func TestBreadCarriedOffTheHotbarIsBroughtUpInsteadOfFetched(t *testing.T) {
+	t.Parallel()
 	r, visits := foodRig(t, 6)
 	for slot := 0; slot < hotbarSlots; slot++ {
 		r.carry(slot, idStoneSwrd, 1)
@@ -184,6 +186,7 @@ func TestAnEmptyChestIsLoggedAfterAFailedFetch(t *testing.T) {
 }
 
 func TestAHotbarMoveTheServerNeverAnswersIsGivenUp(t *testing.T) {
+	t.Parallel()
 	r, _ := foodRig(t, 6)
 	for slot := 0; slot < hotbarSlots; slot++ {
 		r.carry(slot, idStoneSwrd, 1)

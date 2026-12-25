@@ -148,6 +148,7 @@ func TestGoHomeBacksOutOfADeadEndThatLoadsLate(t *testing.T) {
 
 // Water along the far edge of the view is not ground to search for.
 func TestGoHomeSearchesForDryGroundAtTheEdgeOfView(t *testing.T) {
+	t.Parallel()
 	w := wallWorld(190, 180)
 	w.fill("water", 0, 0, 80, 70, 0, 120)
 	home := protocol.BlockPos{30, 1, 100}
@@ -165,6 +166,7 @@ func TestGoHomeSearchesForDryGroundAtTheEdgeOfView(t *testing.T) {
 
 // Ground in view that is only a lip over a drop is not ground to search for.
 func TestGoHomeDoesNotSearchForTheEdgeOfADrop(t *testing.T) {
+	t.Parallel()
 	w := wallWorld(190, 180)
 	// One block of floor in every three along the line, with nothing under the
 	// rest.
@@ -217,6 +219,7 @@ func TestGoHomeGivesUpWalledInWithHomeOutOfView(t *testing.T) {
 // Another search is owed only to a unit that has got closer since the last, so
 // one cannot walk back and forth between two places at the edge of its view.
 func TestGoHomeSearchesAgainOnlyAfterGettingCloser(t *testing.T) {
+	t.Parallel()
 	f := newFarTrip(t, wallWorld(190, 180), protocol.BlockPos{190, 1, 100}, protocol.BlockPos{20, 1, 100})
 	from := f.searchFrom
 	if !from(190) {
@@ -323,6 +326,7 @@ func (f *farTrip) searchFrom(x int32) bool {
 
 // A fight can put the unit anywhere, so the trip counts its searches afresh.
 func TestGoHomeSearchesAfreshAfterAFight(t *testing.T) {
+	t.Parallel()
 	f := newFarTrip(t, wallWorld(190, 180), protocol.BlockPos{190, 1, 100}, protocol.BlockPos{20, 1, 100})
 	f.g.stretches, f.g.stretchFrom = homeMaxStretches, 0
 	if f.searchFrom(190) {
@@ -337,6 +341,7 @@ func TestGoHomeSearchesAfreshAfterAFight(t *testing.T) {
 // A unit that dies on the way comes back behind where it last searched from,
 // and may meet the same wall again.
 func TestGoHomeSearchesAgainAfterARespawnFarBack(t *testing.T) {
+	t.Parallel()
 	f := newFarTrip(t, wallWorld(190, 180), protocol.BlockPos{190, 1, 100}, protocol.BlockPos{20, 1, 100})
 	hop := func(x int32) { f.g.headway(act.Pose{Feet: feetAt(float32(x), 1, 100)}) }
 	if !f.searchFrom(190) {

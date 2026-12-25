@@ -153,6 +153,7 @@ func TestKitReachCanBeSetAndDefaultsToNinetySix(t *testing.T) {
 }
 
 func TestAnArmourPieceCarriedButNotWornIsNotFetchedAgain(t *testing.T) {
+	t.Parallel()
 	r, visits := gearRig(t)
 	r.equipped()
 	r.wear(0, idChest, idLegs, idBoots)

@@ -198,6 +198,7 @@ func TestShaftLeavesTheOreItStandsOn(t *testing.T) {
 }
 
 func TestShaftNeedsTheRightPickaxeForIron(t *testing.T) {
+	t.Parallel()
 	iron := protocol.BlockPos{12, -1, 11}
 	for _, c := range []struct {
 		name     string
@@ -323,6 +324,7 @@ func torchedShaft(t *testing.T, torches int, depth int) (*rig, simWorld, *captur
 }
 
 func TestShaftLightsTheDarkStair(t *testing.T) {
+	t.Parallel()
 	r, w, _ := torchedShaft(t, 16, 12)
 	torches := w.count("torch")
 	if torches == 0 {
@@ -378,6 +380,7 @@ func TestShaftDoesNotPlaceTorchesUnlessAsked(t *testing.T) {
 // An ore whose drop would fall onto a pool, or come to rest beside liquid, is
 // left alone, and said to be: going for the drop would take the unit to it.
 func TestShaftLeavesOreWhoseDropWouldNeedAWalkNearLiquid(t *testing.T) {
+	t.Parallel()
 	ore := protocol.BlockPos{12, -1, 11}
 	for _, c := range []struct {
 		name  string
@@ -425,6 +428,7 @@ func TestShaftLeavesOreWhoseDropWouldNeedAWalkNearLiquid(t *testing.T) {
 }
 
 func TestShaftStillTakesOreWithASafeDrop(t *testing.T) {
+	t.Parallel()
 	w := mineWorld()
 	ore := protocol.BlockPos{12, -1, 11}
 	w[ore] = "coal_ore"
@@ -445,6 +449,7 @@ func TestShaftStillTakesOreWithASafeDrop(t *testing.T) {
 // Done means the goal was met: a controller walking the ladder resubmits a
 // task that ends Done with the goal unmet for ever.
 func TestShaftFailsWhenTheDiveEndsShortOfItsGoal(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name  string
 		setup func(w simWorld)

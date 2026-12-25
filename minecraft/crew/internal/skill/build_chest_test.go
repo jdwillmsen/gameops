@@ -72,6 +72,7 @@ func TestBuildFailsNamingABlockTheChestLacks(t *testing.T) {
 }
 
 func TestBuildPlacesMoreKindsThanTheHotbarHasRoomFor(t *testing.T) {
+	t.Parallel()
 	r, w, b := survivalBuild(t, 10, 10)
 	for slot := 0; slot < 8; slot++ {
 		r.give(slot, idDirt, 1)

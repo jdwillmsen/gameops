@@ -281,6 +281,7 @@ func TestNavigateWalksInTheEndButNotTheNether(t *testing.T) {
 // A search that spends its whole budget is spread over ticks, the unit
 // standing meanwhile, and still says there is no way.
 func TestNavigateSpreadsAFailingSearchOverTicks(t *testing.T) {
+	t.Parallel()
 	w := flatWorld(80)
 	w.fill("stone", 40, 1, 40, 42, 2, 42)
 	w.fill("air", 41, 1, 41, 41, 2, 41)

@@ -78,6 +78,7 @@ func TestGoHomePillarsOutOfAPitAndTheCleanupDoesNotGoBackIn(t *testing.T) {
 }
 
 func TestAPillarLeftFarBehindDoesNotFetchTheUnitBackFromHome(t *testing.T) {
+	t.Parallel()
 	w, r, j := pit(t, 3, 4)
 	if st, err := goHomeFrom(w, r, j); st != Done || err != nil {
 		t.Fatalf("status %v, err %v", st, err)
@@ -100,6 +101,7 @@ func TestAPillarLeftFarBehindDoesNotFetchTheUnitBackFromHome(t *testing.T) {
 }
 
 func TestAUnitCarryingOnlyNetherrackClimbsOutAndTheRecordEmpties(t *testing.T) {
+	t.Parallel()
 	w, r, j := pit(t, 4, 4)
 	r.inv = [36]slotStack{}
 	r.give(1, idNetherrack, 16)
@@ -176,6 +178,7 @@ func TestGoHomeBuildsNothingToGetPastWhatSomebodyBuilt(t *testing.T) {
 }
 
 func TestInterruptedClimbsDoNotSpendTheTrip(t *testing.T) {
+	t.Parallel()
 	w, r, j := pit(t, 4, 4)
 	g := NewGoHome(w, r.self, pitHome, 2, WithScaffold(j)).(*GoHome)
 	for fights := 0; fights < pitClimbs+1; fights++ {
@@ -214,6 +217,7 @@ func TestGoHomePlacesNothingWithNoRecordToPutItIn(t *testing.T) {
 }
 
 func TestAPitBesideASlopeIsStillAPit(t *testing.T) {
+	t.Parallel()
 	w, r, j := pit(t, 3, 4)
 	// West of the pit the land falls a block for each block, from its rim on.
 	for i := int32(1); i <= 3; i++ {
@@ -226,6 +230,7 @@ func TestAPitBesideASlopeIsStillAPit(t *testing.T) {
 }
 
 func TestPillarsLeftBehindHaveTheirOwnCap(t *testing.T) {
+	t.Parallel()
 	w, r, j := pit(t, 3, 4)
 	for i := int32(0); i < scaffold.MaxAway; i++ {
 		if err := j.AddAway(0, [3]int32{200 + i, 1, 200}, "cobblestone"); err != nil {
@@ -298,6 +303,7 @@ func TestGoHomeClimbsOutOfAWidePitFromAnywhereOnItsFloor(t *testing.T) {
 // The walk can also give up on hops that finish and get no closer, which a pit
 // has to be climbed out of all the same, and a sealed wall left standing.
 func TestGivingUpOnHopsThatGainNothingClimbsOnlyOutOfAPit(t *testing.T) {
+	t.Parallel()
 	stuck := func(w simWorld, r *rig) (Status, error) {
 		g := NewGoHome(w, r.self, pitHome, 2, WithScaffold(emptyJournal(t))).(*GoHome)
 		// No hop from here can count as closer than this.

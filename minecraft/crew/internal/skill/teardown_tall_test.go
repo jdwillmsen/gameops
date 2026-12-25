@@ -78,6 +78,7 @@ func TestCleanupTakesDownAPillarOfAnyHeight(t *testing.T) {
 // A unit that reconnected partway up still stands on the lower blocks, and
 // takes the pillar down from there.
 func TestCleanupTakesDownAPillarTheUnitIsPartwayUp(t *testing.T) {
+	t.Parallel()
 	r, w, _ := towerBuild(t, 0, 1)
 	j := record(t)
 	for y := int32(1); y <= 12; y++ {

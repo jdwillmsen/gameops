@@ -307,6 +307,7 @@ func TestUseBedResumedAfterTheSpawnWasSetIsNotAFailure(t *testing.T) {
 }
 
 func TestUseBedWakesAUnitTheServerNeverWakes(t *testing.T) {
+	t.Parallel()
 	br := newBedRig(t, nightTicks)
 	br.wakeAt = 1 << 30
 	onWrite := br.onWrite
@@ -333,6 +334,7 @@ func TestUseBedWakesAUnitTheServerNeverWakes(t *testing.T) {
 }
 
 func TestUseBedFailsWhenTheServerKeepsTheUnitInBed(t *testing.T) {
+	t.Parallel()
 	br := newBedRig(t, nightTicks)
 	br.wakeAt = 1 << 30
 	sk := br.skill(nil)

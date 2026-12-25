@@ -23,6 +23,7 @@ func TestBuildEndsABreakBeforeFillingTheCellItCleared(t *testing.T) {
 
 // A later build may fill the cell a removed scaffold block stood in.
 func TestTeardownEndsItsLastBreak(t *testing.T) {
+	t.Parallel()
 	w := flatWorld(14)
 	at := protocol.BlockPos{6, 1, 6}
 	w[at] = "netherrack"
