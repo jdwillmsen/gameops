@@ -115,6 +115,10 @@ func safeWorld(w string) string {
 	return ""
 }
 
+// KnownTemplate reports a name from the units' closed template list, which is
+// safe to show anyone.
+func KnownTemplate(t string) bool { return templates[t] }
+
 func safeTemplate(t string) string {
 	if t == "" || templates[t] {
 		return t
