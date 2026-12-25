@@ -163,9 +163,13 @@ func buildItems(packDir string, tile int, tbl Table, blockSheet image.Image) ([]
 		}
 		holed := strings.HasSuffix(n, "glass") || strings.Contains(n, "leaves")
 		faces := [4]Face{b.Up, b.Side, b.Down, b.South}
-		// A barrel's table faces are those of one lying on its side.
-		if n == "minecraft:barrel" {
+		switch n {
+		case "minecraft:barrel":
+			// Its table faces are those of one lying on its side.
 			faces = [4]Face{b.North, b.East, b.South, b.East}
+		case "minecraft:pumpkin":
+			// The pack lists the carved face on it too.
+			faces[3] = b.Side
 		}
 		var slots [4]int
 		whole := true
@@ -219,10 +223,11 @@ func buildItems(packDir string, tile int, tbl Table, blockSheet image.Image) ([]
 func notWhole(name string) bool {
 	name = strings.TrimPrefix(name, "minecraft:")
 	switch name {
-	case "frame", "glow_frame", "skull", "daylight_detector", "daylight_detector_inverted":
+	case "frame", "glow_frame", "skull", "daylight_detector", "daylight_detector_inverted",
+		"lectern", "stonecutter", "stonecutter_block", "dragon_egg", "chorus_plant":
 		return true
 	}
-	for _, suffix := range []string{"_button", "_head", "_skull", "_shelf"} {
+	for _, suffix := range []string{"_button", "_head", "_skull", "_shelf", "copper_golem_statue"} {
 		if strings.HasSuffix(name, suffix) {
 			return true
 		}
