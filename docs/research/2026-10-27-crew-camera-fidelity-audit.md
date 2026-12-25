@@ -112,3 +112,26 @@ keyframed animation bones (only plain `[x, y, z]` expressions are read), and
 position X is not mirrored as the game does (no pack animation uses it). The
 walk speed scale (a full stride at about 5 blocks a second) is chosen, not read
 from the game.
+
+## Second pass (2026-12-25)
+
+Server 1.26.60 (a throwaway flat world), pack `bedrock-samples` v1.26.50.4,
+headless Chrome. **No row was compared with a retail client.** The reference is
+the pack's models and textures plus public documentation, so every row still
+needs the owner's eye, and none is marked as a match. Screenshots are not
+committed.
+
+| Category | Result | Seen in the camera | Missing, wrong or not seen | Owner's eye |
+|---|---|---|---|---|
+| Blocks | partly | stairs, slabs, doors, trapdoors, fences, walls, panes, chests, anvil, bell, brewing stand, hopper, cauldron, lanterns, torches, rails, ladder, end rod, work blocks, cactus, beacon, shulker box, banner, sign, skull, scaffolding, fire, web, glass, water have their own shape or texture | missing: candle, campfire, soul campfire, amethyst cluster, flowering azalea, bed (a plank slab). Wrong: pointed dripstone (flat quad), conduit and big dripleaf (holes). Plain: chest and ender chest latch, enchanting table book, decorated pot | needed |
+| Items | partly | dropped items appear with the pack's icon | a dropped block is a flat picture, not a small cube. Held items on players and enchant glint were not checked | needed |
+| Mobs | partly | default models; after this pass, villager and zombie villager profession, biome and tier, horse colour and markings, cat, parrot, llama, rabbit and axolotl variants | angry and tamed wolf not confirmed (no collar); babies keep one texture; charged creeper, pig saddle, horse armour, llama decor and climate variants of cow, pig and chicken are not drawn | needed |
+| Armour | partly | leather, iron, gold, diamond and netherite on stands, a zombie, a skeleton and a player, at humanoid size after this pass | chainmail, copper, turtle, trims, enchant glint and elytra were not looked at | needed |
+| Players | partly | a second unit drawn with its generated skin, name tag and armour | an account's own skin and cape were not seen; a sword given to that unit by command did not show in its hand, cause not investigated | needed |
+
+Block entities that arrive inside a whole-chunk payload are now read; this is
+covered by a unit test only, because this server sent sub-chunks.
+
+Frame cost, same mob scene before and after the variants: 235 draw calls and
+16216 triangles both times, textures 2 to 18. Per-frame time under software
+rendering on a loaded host was too noisy (2.6 to 7.8 ms) to separate them.
