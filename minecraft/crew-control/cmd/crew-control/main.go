@@ -329,6 +329,7 @@ func main() {
 		r.Worlds = func() map[string]string { return worldsOf(units) }
 		r.Online = func() map[string]bool { return onlineUnits(poller) }
 		r.Stopped = func() map[string]bool { return stoppedUnits(units) }
+		r.InWorld = func() map[string]string { return unitsInWorld(poller) }
 		r.Activity = func(ctx context.Context) map[string]insight.UnitNow {
 			snap, progress := poller.SnapshotWithProgress()
 			return unitActivity(ctx, snap, progress, life.Get, store.Open)
@@ -485,6 +486,17 @@ func onlineUnits(p *telemetry.Poller) map[string]bool {
 	out := map[string]bool{}
 	for _, s := range p.Snapshot() {
 		out[s.ID] = s.Online
+	}
+	return out
+}
+
+// unitsInWorld maps each unit that says it has spawned to its connection.
+func unitsInWorld(p *telemetry.Poller) map[string]string {
+	out := map[string]string{}
+	for _, s := range p.Snapshot() {
+		if l, ok := p.Live(s.ID); ok && l.Spawned {
+			out[s.ID] = l.SessionID
+		}
 	}
 	return out
 }
