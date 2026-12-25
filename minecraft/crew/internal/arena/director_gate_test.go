@@ -214,3 +214,70 @@ func TestGateDoesNotTrustALoneEmptyRead(t *testing.T) {
 		t.Error("one empty read closed the gate")
 	}
 }
+
+const saveReady = "Data saved. Files are now ready to be copied."
+
+func TestRunSavesTheClosedGatesBeforeReleasingTheAreas(t *testing.T) {
+	f, err := gateRun(t, func(cmd string) (string, error, bool) {
+		return saveReady, nil, cmd == "save query"
+	}, nil)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	for _, want := range []string{"save hold", "save query", "save resume"} {
+		if f.Count(want) != 1 {
+			t.Fatalf("%q sent %d times, want 1", want, f.Count(want))
+		}
+	}
+	for _, pair := range [][2]string{
+		{gateClose, "save hold"},
+		{"save hold", "save query"},
+		{"save query", "save resume"},
+		{"save resume", "tickingarea remove crew-arena-run-0"},
+	} {
+		if !before(f.Cmds, pair[0], pair[1]) {
+			t.Errorf("%q did not come before %q: %v", pair[0], pair[1], f.Cmds)
+		}
+	}
+	held := false
+	for _, cmd := range f.Cmds {
+		held = held || cmd == "save hold"
+		if held && strings.HasPrefix(cmd, "fill ") {
+			t.Errorf("a gate was filled after the save: %q", cmd)
+		}
+	}
+}
+
+func TestSaveIsResumedAndAreasReleasedWhenTheSaveFails(t *testing.T) {
+	broken := errors.New("console gone")
+	for name, c := range map[string]struct {
+		fail, ready bool
+		on, says    string
+		queries     int
+	}{
+		"hold errors":   {fail: true, on: "save hold", says: "not saved"},
+		"query errors":  {fail: true, on: "save query", says: "not saved", queries: 1},
+		"never ready":   {on: "save query", says: "not saved", queries: saveTries},
+		"resume errors": {fail: true, ready: true, on: "save resume", says: "may still be held", queries: 1},
+	} {
+		out := &strings.Builder{}
+		f, err := gateRun(t, func(cmd string) (string, error, bool) {
+			if c.fail && cmd == c.on {
+				return "", broken, true
+			}
+			return saveReady, nil, c.ready && cmd == "save query"
+		}, func(d *Director) { d.Out = out })
+		if err != nil {
+			t.Fatalf("%s: Run: %v", name, err)
+		}
+		if got := f.Count("save query"); got != c.queries {
+			t.Errorf("%s: asked %d times, want %d", name, got, c.queries)
+		}
+		if !before(f.Cmds, "save resume", "tickingarea remove crew-arena-run-0") {
+			t.Errorf("%s: no resume before the areas were released: %v", name, f.Cmds)
+		}
+		if !strings.Contains(out.String(), c.says) {
+			t.Errorf("%s: output lacks %q: %s", name, c.says, out.String())
+		}
+	}
+}
