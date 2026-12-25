@@ -114,3 +114,10 @@ test('worn armour follows a wider wearer and a baby', () => {
   const babyLeg = { n: 'rightLeg', pv: [-1.5, 4, 0], c: [{ o: [-3, 0, -1.5], sz: [3, 4, 3] }] };
   assert.deepEqual(eq.wornBox(babyLeg, true), { o: [-3, 0, -1.5], sz: [3, 4, 3] });
 });
+
+test('a dropped cube takes its top, sides and bottom from their own rects', () => {
+  const uv = eq.cubeUVs([[0, 0, .1, .1], [.2, .2, .3, .3], [.4, .4, .5, .5]]);
+  assert.equal(uv.length, 48);
+  const face = i => uv.slice(i * 8, i * 8 + 2);
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map(face), [[.2, .2], [.2, .2], [0, 0], [.4, .4], [.2, .2], [.2, .2]]);
+});

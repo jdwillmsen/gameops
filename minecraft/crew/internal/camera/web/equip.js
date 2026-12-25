@@ -134,3 +134,9 @@ export function wornBox(bone, babyModel) {
   if (own && (babyModel || box.sz.every((v, i) => own.sz[i] >= v))) return { o: own.o, sz: own.sz };
   return { o: box.o.map((v, i) => v + bone.pv[i]), sz: box.sz };
 }
+
+// The uvs of a box's 24 corners, in three.js's face order (+x -x +y -y +z -z),
+// from the top, side and bottom rects of a sheet drawn top-down.
+export function cubeUVs([up, side, down]) {
+  return [side, side, up, down, side, side].flatMap(([u0, v0, u1, v1]) => [u0, v0, u1, v0, u0, v1, u1, v1]);
+}

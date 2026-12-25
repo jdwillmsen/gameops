@@ -26,6 +26,9 @@ type ItemTable struct {
 	Items map[string]Rect `json:"items"`
 	// Placeholder is drawn for a name Items does not hold.
 	Placeholder Rect `json:"placeholder"`
+	// Cubes holds the top, side and bottom of each block that drops as a small
+	// cube rather than a flat picture.
+	Cubes map[string][3]Rect `json:"cubes,omitempty"`
 }
 
 // ItemPNG returns the encoded item sprite sheet.
@@ -121,16 +124,11 @@ func buildItems(packDir string, tile int, tbl Table, blockSheet image.Image) ([]
 		if _, taken := srcs[n]; taken || b.Model == ModelNone {
 			continue
 		}
-		r := image.Rect(
-			int(math.Round(float64(b.Side.UV[0])*float64(tbl.Width))), int(math.Round(float64(b.Side.UV[1])*float64(tbl.Height))),
-			int(math.Round(float64(b.Side.UV[2])*float64(tbl.Width))), int(math.Round(float64(b.Side.UV[3])*float64(tbl.Height))),
-		)
-		if r.Dx() != tile || r.Dy() != tile || !r.In(sb.Bounds()) {
+		img, key := faceTile(sb, tbl, b.Side, tile)
+		if img == nil {
 			continue
 		}
-		img := image.NewNRGBA(image.Rect(0, 0, tile, tile))
-		draw.Draw(img, img.Bounds(), sb, r.Min, draw.Src)
-		srcs[n] = source{"block:" + r.String(), img}
+		srcs[n] = source{key, img}
 	}
 
 	names := make([]string, 0, len(srcs))
@@ -154,6 +152,34 @@ func buildItems(packDir string, tile int, tbl Table, blockSheet image.Image) ([]
 		assigned[n] = slotOf(srcs[n].key, srcs[n].img)
 	}
 
+	// A block the pack gives no item picture, whose faces have no holes, is
+	// one the game drops as a cube. Glass and leaves are cubes with holes.
+	a := &Atlas{table: tbl}
+	cubes := map[string][3]int{}
+	for _, n := range blocks {
+		b := tbl.Blocks[n]
+		if b.Model != ModelCube || !strings.HasPrefix(srcs[n].key, "block:") {
+			continue
+		}
+		holed := strings.HasSuffix(n, "glass") || strings.Contains(n, "leaves")
+		var slots [3]int
+		whole := true
+		for i, f := range [3]Face{b.Up, b.Side, b.Down} {
+			img, key := faceTile(sb, tbl, f, tile)
+			if img == nil || (!holed && !img.Opaque()) {
+				whole = false
+				break
+			}
+			if f.Tinted && (b.Tint == TintGrass || b.Tint == TintFoliage) {
+				img, key = multiply(img, a.TintColor(b.Tint, DefaultTemperature, DefaultDownfall)), key+":"+b.Tint
+			}
+			slots[i] = slotOf(key, img)
+		}
+		if whole {
+			cubes[n] = slots
+		}
+	}
+
 	cols := int(math.Ceil(math.Sqrt(float64(len(tiles)))))
 	rows := (len(tiles) + cols - 1) / cols
 	width, height := cols*tile, rows*tile
@@ -171,11 +197,41 @@ func buildItems(packDir string, tile int, tbl Table, blockSheet image.Image) ([]
 	for _, n := range names {
 		table.Items[n] = rect(assigned[n])
 	}
+	table.Cubes = make(map[string][3]Rect, len(cubes))
+	for n, s := range cubes {
+		table.Cubes[n] = [3]Rect{rect(s[0]), rect(s[1]), rect(s[2])}
+	}
 	var enc bytes.Buffer
 	if err := png.Encode(&enc, sheet); err != nil {
 		return nil, ItemTable{}, err
 	}
 	return enc.Bytes(), table, nil
+}
+
+// faceTile cuts one block face out of the block sheet, or nil when the table's
+// rect is not one whole tile of it.
+func faceTile(sheet *image.NRGBA, tbl Table, f Face, tile int) (*image.NRGBA, string) {
+	r := image.Rect(
+		int(math.Round(float64(f.UV[0])*float64(tbl.Width))), int(math.Round(float64(f.UV[1])*float64(tbl.Height))),
+		int(math.Round(float64(f.UV[2])*float64(tbl.Width))), int(math.Round(float64(f.UV[3])*float64(tbl.Height))),
+	)
+	if r.Dx() != tile || r.Dy() != tile || !r.In(sheet.Bounds()) {
+		return nil, ""
+	}
+	img := image.NewNRGBA(image.Rect(0, 0, tile, tile))
+	draw.Draw(img, img.Bounds(), sheet, r.Min, draw.Src)
+	return img, "block:" + r.String()
+}
+
+func multiply(src *image.NRGBA, by color.NRGBA) *image.NRGBA {
+	out := image.NewNRGBA(src.Bounds())
+	for i := 0; i < len(src.Pix); i += 4 {
+		for k, t := range [3]uint8{by.R, by.G, by.B} {
+			out.Pix[i+k] = uint8((int(src.Pix[i+k])*int(t) + 127) / 255)
+		}
+		out.Pix[i+3] = src.Pix[i+3]
+	}
+	return out
 }
 
 // placeholderTile is a framed grey square, drawn so an item without a

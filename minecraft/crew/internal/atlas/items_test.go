@@ -3,7 +3,9 @@ package atlas
 import (
 	"bytes"
 	"context"
+	"image"
 	"image/color"
+	"image/draw"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -172,5 +174,28 @@ func TestABrokenItemIndexKeepsTheBlockAtlas(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, itemsTableFile)); !os.IsNotExist(err) {
 		t.Errorf("an atlas without items saved an item table: %v", err)
+	}
+}
+
+func TestOnlyWholeBlocksDropAsCubes(t *testing.T) {
+	const tile = 4
+	sheet := image.NewNRGBA(image.Rect(0, 0, 2*tile, tile))
+	draw.Draw(sheet, image.Rect(0, 0, tile, tile), image.NewUniform(color.NRGBA{200, 200, 200, 255}), image.Point{}, draw.Src)
+	solid, holed := Face{UV: Rect{0, 0, .5, 1}}, Face{UV: Rect{.5, 0, 1, 1}}
+	block := func(model string, f Face) Block { return Block{Up: f, Side: f, Down: f, Model: model} }
+	tbl := Table{Width: 2 * tile, Height: tile, Blocks: map[string]Block{
+		"minecraft:stone": block(ModelCube, solid),
+		"minecraft:poppy": block(ModelCross, solid),
+		"minecraft:web":   block(ModelCube, holed),
+		"minecraft:glass": block(ModelCube, holed),
+	}}
+	_, items, err := buildItems(t.TempDir(), tile, tbl, sheet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]bool{"stone": true, "glass": true, "poppy": false, "web": false} {
+		if _, got := items.Cubes["minecraft:"+name]; got != want {
+			t.Errorf("%s drops as a cube: %v, want %v", name, got, want)
+		}
 	}
 }
