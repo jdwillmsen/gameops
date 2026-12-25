@@ -69,6 +69,10 @@ type swimState struct {
 // it also notices the unit has got out.
 func (l *Life) Swimming(p act.Pose) bool {
 	st := &l.swim
+	// The shore it was steering for belongs to where it was.
+	if l.takeMoved() {
+		st.route, st.bad, st.planAt = nil, nil, 0
+	}
 	if act.WaterDepth(l.body, p.Feet) > 0 {
 		st.wetAt = l.tick
 		return true
@@ -84,6 +88,14 @@ func (l *Life) Swimming(p act.Pose) bool {
 	return false
 }
 
+func (l *Life) takeMoved() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	moved := l.moved
+	l.moved = false
+	return moved
+}
+
 // Swim sends this tick's one input: toward the nearest shore the unit can step
 // onto, rising from the depths and then riding just under the surface.
 func (l *Life) Swim(ctx context.Context, a skill.Actuator) error {
@@ -92,16 +104,20 @@ func (l *Life) Swim(ctx context.Context, a skill.Actuator) error {
 	l.cancelDraw(a)
 	p := a.Pose()
 	st := &l.swim
+	wet := !st.active || st.wetAt == l.tick
 	if !st.active {
 		*st = swimState{active: true, started: l.tick, wetAt: l.tick}
 		l.logEvent("swim_started", nil)
 		l.planSwim(p)
-	} else if st.wetAt == l.tick && l.tick-st.planAt >= replanInterval(st.stuck) {
-		// Only from the water: there is no surface to search from in the air.
+	} else if wet && l.tick-st.planAt >= replanInterval(st.stuck) {
 		l.planSwim(p)
 	}
 
-	l.checkProgress(p)
+	// Only from the water: in the air there is no surface to search from, and
+	// no shore to give up on.
+	if wet {
+		l.checkProgress(p)
+	}
 
 	in := act.Input{Yaw: p.Yaw, Pitch: 0, Jump: coastDepth(l.body, p) > holdDepth}
 	if len(st.route) > 0 {
