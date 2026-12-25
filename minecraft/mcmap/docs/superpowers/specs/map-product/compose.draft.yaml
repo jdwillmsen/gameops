@@ -1,6 +1,8 @@
 # DRAFT. A standalone map beside a private Bedrock server. Read
 # install-guide.draft.md first: a new world needs three commands, not one `up`.
 # The image tags are the set that was run together.
+# Fixed, so the same world is used from whichever folder holds this file. A
+# second copy on the same host must set its own COMPOSE_PROJECT_NAME.
 name: bedrock-map
 
 services:
