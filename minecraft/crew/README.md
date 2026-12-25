@@ -1247,7 +1247,8 @@ whose item has another name, are left. A block that is right
 except for a state the placement table can set is broken and put back only if it
 is a stair, slab, log or pillar, lantern, end rod, ladder, lever, repeater,
 trapdoor or piston. Everything else is left and counted, as are blocks with no
-item, so doors, beds, containers and crops are never broken for a state. If the
+item, so doors, beds, containers and crops are never broken for a state. A
+missing door is put back facing as planned, with the hinge the server picks. If the
 second placement fails, the cell stays empty until a later run. A stair or slab with
 nothing under it is built against a neighbour, and one judged before its
 neighbour was back is mended by running the task again. A task fails, naming

@@ -460,9 +460,13 @@ func exactly(want string) (string, map[string]any, bool) {
 	if _, can := itemFor(name); !can {
 		return name, nil, false
 	}
-	// The server settles some of what a two-block thing asks for, such as a
-	// door's hinge, so the placement cannot be held to it.
-	if len(states) == 0 || twoBlocks(name) {
+	// A door's hinge is the server's to choose, so the placement is not held to
+	// it. Other two-block things take the plain click.
+	door := strings.HasSuffix(name, "_door")
+	if door {
+		delete(states, "door_hinge_bit")
+	}
+	if len(states) == 0 || twoBlocks(name) && !door {
 		return name, nil, false
 	}
 	if blueprint.ClickDerivable(states) {

@@ -225,3 +225,23 @@ func TestRepairLeavesAStairThatDiffersOnlyInItsCorner(t *testing.T) {
 		t.Errorf("broke %d: %s", r.breaks, text)
 	}
 }
+
+func TestRepairReplacesADoorFacingAsPlanned(t *testing.T) {
+	at := protocol.BlockPos{6, 1, 5}
+	w := flatWorld(14)
+	r, cw := clickRig(t, w)
+	// The server takes the facing from the look and picks the hinge itself.
+	r.onPlaced = func(_ *protocol.UseItemTransactionData, p protocol.BlockPos, yaw float32) {
+		facing := map[float32]string{180: "east", 90: "north", 270: "south", 0: "west"}[yaw]
+		cw.states[p] = map[string]any{"door_hinge_bit": uint8(0), "upper_block_bit": uint8(0), "minecraft:cardinal_direction": facing}
+	}
+	plan := planOf(t, `fill 6 1 5 6 1 5 iron_door ["door_hinge_bit"=true,"open_bit"=false,"upper_block_bit"=false,"minecraft:cardinal_direction"="east"]`)
+	sk := NewRepair(cw, r.self, RepairSpec{Plan: plan, Area: areaOf(6, 1, 5, 6, 1, 5)})
+	if st, err := r.run(sk, 4000); st != Done || err != nil {
+		t.Fatalf("%v, %v", st, err)
+	}
+	text, _ := sk.(Reporter).Report()
+	if got := cw.states[at]["minecraft:cardinal_direction"]; got != "east" || r.breaks != 0 || !strings.HasPrefix(text, "repaired 1 cells;") {
+		t.Errorf("facing %v, broke %d: %s", got, r.breaks, text)
+	}
+}
