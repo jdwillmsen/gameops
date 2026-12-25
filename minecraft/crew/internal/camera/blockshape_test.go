@@ -143,3 +143,24 @@ func TestButtonSitsOnTheFaceItSticksOutFrom(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderNameCarriesModelState(t *testing.T) {
+	for name, tc := range map[string]struct {
+		block string
+		props map[string]any
+		want  string
+	}{
+		"bed":       {"minecraft:bed", map[string]any{"direction": int32(2), "head_piece_bit": uint8(1)}, "minecraft:bed@2,1"},
+		"chest":     {"minecraft:chest", map[string]any{"minecraft:cardinal_direction": "west"}, "minecraft:chest@west"},
+		"campfire":  {"minecraft:campfire", map[string]any{"minecraft:cardinal_direction": "east", "extinguished": uint8(1)}, "minecraft:campfire@east,0"},
+		"candle":    {"minecraft:red_candle", map[string]any{"candles": int32(3), "lit": uint8(1)}, "minecraft:red_candle@3,1"},
+		"cake":      {"minecraft:candle_cake", map[string]any{"lit": uint8(1)}, "minecraft:candle_cake"},
+		"amethyst":  {"minecraft:amethyst_cluster", map[string]any{"minecraft:block_face": "down"}, "minecraft:amethyst_cluster@down"},
+		"dripstone": {"minecraft:pointed_dripstone", map[string]any{"dripstone_thickness": "frustum", "hanging": uint8(1)}, "minecraft:pointed_dripstone@frustum,1"},
+		"dripleaf":  {"minecraft:big_dripleaf", map[string]any{"big_dripleaf_head": uint8(1)}, "minecraft:big_dripleaf@1"},
+	} {
+		if got := renderName(tc.block, tc.props); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+}

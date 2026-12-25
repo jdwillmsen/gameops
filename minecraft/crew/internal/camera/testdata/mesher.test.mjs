@@ -34,6 +34,7 @@ function worker(names, kinds, extra = {}) {
   if (!extra.noAtlas) send({ t: 'atlas', atlas: { table: { blocks }, tiles: extra.tiles || {}, tints: extra.tints || {}, waterAlpha: extra.waterAlpha } });
   return {
     art(key, cells) { send({ t: 'art', key, cells }); },
+    beds(key, cells) { send({ t: 'beds', key, cells }); },
     biomeTable(table) { send({ t: 'biomes', table }); },
     biome(cx, cz, id) { send({ t: 'biome', cx, cz, ids: new Uint16Array(256).fill(id) }); },
     define(id, name) { send({ t: 'mats', replace: false, mats: [[id, entry(name)]] }); },
@@ -98,7 +99,7 @@ test('a chest is drawn inset from the block edge', async () => {
   const [x0, y0, z0, x1, y1, z1] = [0, 1, 2, 3, 4, 5].map(k => Math.min(...parts.map(p => p.box[k])));
   const maxes = [3, 4, 5].map(k => Math.max(...parts.map(p => p.box[k])));
   assert.deepEqual([x0 - 5, y0 - 5, z0 - 5].map(v => Math.round(v * 16)), [1, 0, 1]);
-  assert.deepEqual([maxes[0] - 5, maxes[1] - 5, maxes[2] - 5].map(v => Math.round(v * 16)), [15, 14, 15]);
+  assert.deepEqual([maxes[0] - 5, maxes[1] - 5, maxes[2] - 5].map(v => Math.round(v * 16)), [15, 14, 16]);
 });
 
 test('a top slab is drawn in the top half', async () => {
@@ -332,10 +333,14 @@ test('fire is drawn as crossed full-bright flame planes, not a cube or nothing',
   }
 });
 
-test('a campfire stays hidden rather than drawn as a cube', async () => {
-  const w = worker(['campfire'], kinds);
-  w.set('0,0,0', (c, put) => put(5, 5, 5, 1));
-  assert.equal(quads((await w.meshes()).get('0,0,0') || []), 0);
+test('a campfire is logs and flames, and an unlit one has no flames', async () => {
+  const counts = [];
+  for (const state of ['campfire@south,1', 'campfire@south,0']) {
+    const w = worker([state], kinds);
+    w.set('0,0,0', (c, put) => put(5, 5, 5, 1));
+    counts.push(quads((await w.meshes()).get('0,0,0')));
+  }
+  assert.ok(counts[1] > 6 && counts[0] > counts[1], `${counts}`);
 });
 
 for (const name of ['hopper', 'cauldron', 'composter', 'anvil', 'scaffolding']) {
@@ -802,4 +807,34 @@ test('a head the page draws from the pack leaves out its plain shape', async () 
   assert.equal(quads((await w.meshes()).get('0,0,0')), before / 2);
   w.art('0,0,0', []);
   assert.equal(quads((await w.meshes()).get('0,0,0')), before);
+});
+
+test('state-shaped blocks are models, not cubes', async () => {
+  const names = ['bed@0,1', 'chest@south', 'campfire@south,1', 'red_candle@3,0', 'amethyst_cluster@down',
+    'pointed_dripstone@tip,1', 'conduit', 'big_dripleaf@1', 'azalea'];
+  const models = Object.fromEntries(names.map(n => [n.split('@')[0], { model: 'cube' }]));
+  const wool = Object.fromEntries(['white', 'red', 'blue'].map((c, i) => ['minecraft:' + c + '_wool', { ...model('cube'), side: { uv: [i + 1, 0, 1, 1] } }]));
+  for (const [i, name] of names.entries()) {
+    const w = worker(names, models, { blocks: wool });
+    w.set('0,0,0', (_, put) => put(4, 4, 4, i + 1));
+    const [part] = (await w.meshes()).get('0,0,0');
+    const size = [0, 1, 2].map(a => Math.round((part.box[a + 3] - part.box[a]) * 16));
+    // Crossed planes fill the cell too, so a cube is told by both.
+    assert.ok(quads([part]) !== 6 || size.some(v => v !== 16), name);
+    assert.ok(part.p.every(Number.isFinite), name);
+  }
+});
+
+test('a bed takes the colour its block entity names', async () => {
+  const wool = c => ({ ...model('cube'), side: { uv: [c, 0, 1, 1] } });
+  const w = worker(['bed@0,0'], { bed: { model: 'cube' } }, {
+    blocks: { 'minecraft:red_wool': wool(1), 'minecraft:blue_wool': wool(2), 'minecraft:white_wool': wool(3) },
+    tiles: { '1,0,1,1': 1, '2,0,1,1': 2, '3,0,1,1': 3 },
+  });
+  const layers = async () => new Set((await w.meshes()).get('0,0,0')[0].u.filter((_, i) => i % 3 === 2));
+  w.set('0,0,0', (_, put) => put(4, 4, 4, 1));
+  assert.ok((await layers()).has(1));
+  w.beds('0,0,0', [[(4 << 4 | 4) << 4 | 4, 11]]);
+  const now = await layers();
+  assert.ok(now.has(2) && !now.has(1));
 });

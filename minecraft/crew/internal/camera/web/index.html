@@ -236,7 +236,7 @@
 // the same technique prismarine-viewer's mesher uses; no code is copied.
 import * as THREE from 'three';
 import { createEntities, boneGeometry, packEuler } from './v1/camera/entities.js';
-import { createBlockEntities, decodeBlockEntities } from './v1/camera/blockent.js';
+import { bedCells, createBlockEntities, decodeBlockEntities } from './v1/camera/blockent.js';
 import { decodeEquipment, decodeArmourExtra } from './v1/camera/equip.js';
 import { skyState, createClock, createRain, UNDERWATER_FAR, underwaterFog } from './v1/camera/sky.js';
 import { qualitySettings } from './v1/camera/quality.js';
@@ -801,6 +801,7 @@ function onMessage(ev) {
       if (!quality.entities) break;
       const { key, entries } = decodeBlockEntities(u8);
       blockEnts.set(key, entries);
+      post({ t: 'beds', key, cells: bedCells(entries) });
       break;
     }
     case 25:
