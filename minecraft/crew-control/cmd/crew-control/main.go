@@ -328,6 +328,9 @@ func main() {
 		r := insight.NewRunner(eventLog, insights)
 		r.Worlds = func() map[string]string { return worldsOf(units) }
 		r.Online = func() map[string]bool { return onlineUnits(poller) }
+		r.Activity = func(ctx context.Context) map[string]insight.UnitNow {
+			return unitActivity(ctx, poller.Snapshot(), poller.ProgressAt(), life.Get, store.Open)
+		}
 		r.Run(ctx)
 		close(insightDone)
 	}()
