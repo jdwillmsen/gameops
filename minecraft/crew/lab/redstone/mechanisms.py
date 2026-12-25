@@ -5,6 +5,8 @@ Coordinates are relative to a mechanism's origin; y 0 is its floor. A cell is
 Triggers only ever write blocks, so the director can run them with no player.
 """
 
+import re
+
 WALL, TRIM, LEAF, AIR = "stone_bricks", "chiseled_stone_bricks", "polished_blackstone", "air"
 POWER = "redstone_block"
 
@@ -25,6 +27,10 @@ class Mechanism:
         self.power = []        # steps that bring the built mechanism to its resting state
         self.on, self.off = [], []          # steps
         self.on_state, self.off_state = {}, {}
+        self.midway = {}       # "on"/"off": (index of the step to stop after, state there)
+        self.extras = []       # (label, [(steps, state)]) checked once, from rest to rest
+        self.also = {}         # cell: names a moving part can leave there
+        self.moving = set()    # pistons that are themselves pushed
 
     def fill(self, x, y, z, block, into=None):
         into = self.blocks if into is None else into
@@ -36,6 +42,52 @@ class Mechanism:
 
     def cells(self):
         return {**self.blocks, **self.late}
+
+    def marks(self):
+        """Parts that never move, so their presence says the mechanism is here."""
+        kinds = ("piston", "sticky_piston", "observer", "sculk_sensor")
+        return {c: name(b) for c, b in self.late.items() if name(b) in kinds and c not in self.moving}
+
+    def allowed(self):
+        """Every block name the mechanism can have in each cell of its box."""
+        names = {}
+
+        def add(cell, block):
+            found = names.setdefault(cell, set())
+            found.add(name(block))
+            found.update(TWINS.get(name(block), ()))
+
+        for cell, block in [*self.blocks.items(), *self.late.items()]:
+            add(cell, block)
+        sequences = [self.power, self.on, self.off] + [s for _, pairs in self.extras for s, _ in pairs]
+        for steps in sequences:
+            for commands, _ in steps:
+                for verb, cell, block in commands:
+                    if verb == "setblock":
+                        add(cell, block)
+        states = [self.on_state, self.off_state] + [state for _, state in self.midway.values()]
+        for state in states:
+            for cell, block in state.items():
+                add(cell, block)
+        for cell, more in self.also.items():
+            for block in more:
+                add(cell, block)
+        for (x, y, z), block in self.late.items():
+            found = re.search(r'piston \["facing_direction"=(\d)\]', block)
+            if found:
+                dx, dy, dz = FACING[int(found[1])]
+                arm = "sticky_piston_arm_collision" if block.startswith("sticky") else "piston_arm_collision"
+                add((x + dx, y + dy, z + dz), arm)
+        return names
+
+
+def name(block):
+    return block.split(" ")[0]
+
+
+# the step along each facing_direction of a piston
+FACING = {0: (0, -1, 0), 1: (0, 1, 0), 2: (0, 0, 1), 3: (0, 0, -1), 4: (1, 0, 0), 5: (-1, 0, 0)}
+TWINS = {"unpowered_repeater": ("powered_repeater",), "redstone_torch": ("unlit_redstone_torch",)}
 
 
 def put(cells, block):
@@ -97,7 +149,15 @@ def timed_door():
     m.on = [(put([(5, 1, -2)], POWER), 1.5)]
     m.off = [(put([(5, 1, -2)], WALL), 6)]
     m.on_state = {(0, 1, 0): AIR, (0, 2, 0): AIR, (1, 1, 0): TRIM, (1, 2, 0): TRIM}
-    m.off_state = {(0, 1, 0): TRIM, (0, 2, 0): TRIM}
+    button = {(4, 1, -2): 'wooden_button ["facing_direction"=4]'}
+    m.on_state.update(button)
+    m.off_state = {(0, 1, 0): TRIM, (0, 2, 0): TRIM, **button}
+    # An arrow in a wooden button holds it down until the arrow is gone, so this
+    # is the one way to press the real button without a player.
+    m.extras = [("button", [
+        ([([("summon", (4.93, 2.5, -1.5), "arrow")], 2)], m.on_state),
+        ([([("kill", (4.5, 1.5, -1.5), "arrow")], 7)], m.off_state),
+    ])]
     return m
 
 
@@ -118,6 +178,13 @@ def dais():
              # the lower piston only brought the upper one down; it reaches up
              # once into the gap to take hold of the dais again
              (put(beside[2], POWER), 1), (put(beside[2], WALL), 1)]
+    flush = {**{(x, 4, z): "gilded_blackstone" for x, z in columns},
+             **{(x, 5, z): AIR for x, z in columns}}
+    m.midway = {"on": (0, flush), "off": (0, flush)}
+    m.moving = {(x, 2, z) for x, z in columns}
+    for x, z in columns:
+        m.also[x, 3, z] = ["sticky_piston", "sticky_piston_arm_collision"]
+        m.also[x, 4, z] = ["sticky_piston_arm_collision"]
     m.on_state = {(x, 5, z): "gilded_blackstone" for x, z in columns}
     m.off_state = {**{(x, 3, z): "gilded_blackstone" for x, z in columns},
                    **{(x, y, z): AIR for x, z in columns for y in (4, 5)}}
@@ -166,6 +233,15 @@ def lights():
     m.off = [(put([(-1, 1, 0)], WALL), 2)]
     m.on_state = {c: BULB + ' ["lit"=true]' for c in bulbs}
     m.off_state = {c: BULB + ' ["lit"=false]' for c in bulbs}
+    # The wipe is too quick to watch from the console. Its order is shown by
+    # taking out one repeater at a time: only the bulbs before the gap answer.
+    for k in range(1, 5):
+        cut = (2 * k, 1, 0)
+        part = {c: m.on_state[c] if i < k else m.off_state[c] for i, c in enumerate(bulbs)}
+        m.extras.append((f"order-{k}", [
+            ([([("setblock", cut, AIR)], 1)] + m.on, part),
+            (m.off + [([("setblock", cut, m.late[cut])], 1)], m.off_state),
+        ]))
     return m
 
 
@@ -207,6 +283,8 @@ def command(step, origin):
     x, y, z = (a + b for a, b in zip(origin, cell))
     if verb == "summon":
         return f"summon {block} {x} {y} {z}"
+    if verb == "kill":
+        return f"kill @e[type={block},x={x},y={y},z={z},r=3]"
     return f"{verb} {x} {y} {z} {block}"
 
 
