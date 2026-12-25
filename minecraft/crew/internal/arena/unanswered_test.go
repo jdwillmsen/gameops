@@ -96,3 +96,25 @@ func TestConsolePolicyWaitsForALateReply(t *testing.T) {
 		t.Errorf("sent %d removals, want all 8 tried", n)
 	}
 }
+
+// The tag goes out mid-round, between heartbeats, and nothing reads it.
+func TestConsolePolicyWaitsOnceForAnEliminationTag(t *testing.T) {
+	waited := 0
+	f := &FakeConsole{Respond: func(cmd string) (string, error) {
+		return "", &Unanswered{Cmd: cmd, Again: func() (string, error) {
+			waited++
+			return "", nil
+		}}
+	}}
+	if err := (&ConsolePolicy{Console: f}).Eliminated("Rusty"); err != nil {
+		t.Errorf("Eliminated = %v", err)
+	}
+	if waited != 0 || f.Count("add duel_out") != 1 {
+		t.Errorf("waited %d more times after %q", waited, f.Cmds)
+	}
+
+	broken := &FakeConsole{Respond: func(string) (string, error) { return "", errors.New("pod is gone") }}
+	if err := (&ConsolePolicy{Console: broken}).Eliminated("Rusty"); err == nil {
+		t.Error("a command that was never sent passed")
+	}
+}
