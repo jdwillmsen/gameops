@@ -260,7 +260,8 @@ func (p *Place) confirm(a Actuator) outcome {
 		if p.retried {
 			return p.cellFailed(errors.New("the server did not confirm the placed block"))
 		}
-		p.retried, p.phase, p.waited = true, plPlace, 0
+		// Back to the walk, so a unit pushed into the target since is seen.
+		p.retried, p.phase, p.waited = true, plWalk, 0
 		return next
 	}
 	return p.idle(a)
