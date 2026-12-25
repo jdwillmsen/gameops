@@ -48,6 +48,8 @@ type Runner struct {
 	gone      map[string]map[int64]bool
 	wasGone   map[string]bool
 	stoppedAt map[string]time.Time
+	// lastStop is stoppedAt kept after the stop is worked off, for R8.
+	lastStop map[string]time.Time
 }
 
 func NewRunner(s events.Store, t *Tracker) *Runner {
@@ -93,6 +95,7 @@ func (r *Runner) Once(ctx context.Context) {
 	if r.Online != nil {
 		in.Online = r.Online()
 		in.Away = r.away(now, in.Online, evs)
+		in.Stopped = r.lastStop
 	}
 	fs := Evaluate(r.Cfg, in, history)
 	if r.Activity != nil {
@@ -125,6 +128,7 @@ func (r *Runner) load(ctx context.Context, now time.Time) ([]unitlog.Event, erro
 func (r *Runner) away(now time.Time, online map[string]bool, evs []unitlog.Event) map[string]map[int64]bool {
 	if r.gone == nil {
 		r.gone, r.wasGone, r.stoppedAt = map[string]map[int64]bool{}, map[string]bool{}, map[string]time.Time{}
+		r.lastStop = map[string]time.Time{}
 	}
 	var stopped map[string]bool
 	if r.Stopped != nil {
@@ -139,7 +143,7 @@ func (r *Runner) away(now time.Time, online map[string]bool, evs []unitlog.Event
 	oldest := minute - int64(r.Cfg.BaselineMinutes+r.Cfg.RecentMinutes+1)
 	for u, up := range online {
 		if stopped[u] {
-			r.stoppedAt[u] = now
+			r.stoppedAt[u], r.lastStop[u] = now, now
 		}
 		_, waking := r.stoppedAt[u]
 		gone := !up || waking

@@ -1263,7 +1263,13 @@ are in `insight.DefaultConfig`.
 | R3 long task | A running task has outlasted its template's `median + 3.5 x sigma`, sigma being MAD / 0.6745 floored at 5% of the median and at 1 s; needs 10 finished runs. A task older than the 75 minutes stays watched until it ends. A task also closes when its unit starts another or disconnects, and is not judged while the unit's own state says it is not running it | The floor matters: a 0.2 s haul with zero MAD would otherwise flag a third of hauls |
 | R4 common mode | At least half the working units, and at least 2, raised R2 within 2 minutes and at least 5 `session_error` events from working units fell in that window | A server restart slows everyone at once. It raises one fleet insight and suppresses the per-unit R2s it explains |
 | R7 no progress | A unit has a running task whose counter and position have not changed, or has a queued or delivered task it has not started while it has none running, for 5 minutes of watching (16 at a furnace). See [No progress](#no-progress-r7) | A unit that simply stops fails nothing, has no throughput baseline on a new job, and a rare task never gets the 10 finished runs R3 needs |
+| R8 keeps reconnecting | A unit went offline 4 times within 15 minutes; holds until 10 minutes pass with no drop. A drop shared, within 30 s, by at least half its world (and 2 units) does not count, nor does one from before a stop | A unit that drops for a minute at a time never trips the 2-minute offline alert, and R2 leaves its minutes away out. 30 days of lab history had no unit at 4 drops in 15 minutes and 5 cases of 3 |
 | R6 world diverges | Over the last hour, per task type: a world's completions per connected unit-hour sit outside the median of the other worlds by more than half of it and by at least 1 per unit-hour. Needs 1 unit-hour in the world and in each other world, at least 5 completions of that task type in each other world, and at least two other worlds, else it stays silent | Worlds differ in task mix, so a rate over every task type would flag the mix; one task type at a time compares like with like, and a median of at least two others cannot be moved by one odd world. Connected time comes from `online` and `offline` events, a unit with none counting as it is now for the whole window. The sentence names the task types and the direction and carries no number; the rates, the median and the unit-hours are in the signed-in `attrs` |
+
+A unit that comes back from a planned stop, stays connected and idle, and has
+nothing queued raises nothing. This is accepted: crew-control cannot tell it
+from a unit that has no work, and R8 is about the connection while R7 needs work
+running or waiting.
 
 #### No progress (R7)
 
@@ -1277,7 +1283,7 @@ lifecycle, not only events. It stays quiet for a unit that:
   console already shows as stuck;
 - runs `follow`, `shelter` or `use_bed`, which stand still by design, or a
   template this build does not know;
-- already has an R1, R2 or R3 insight, or any unit while R4 fires.
+- already has an R1, R2, R3 or R8 insight, or any unit while R4 fires.
 
 A furnace counts nothing until the unit collects, and a full stack takes
 nearly 11 minutes, so a unit on a `smelt` task gets 16 minutes, one more than
