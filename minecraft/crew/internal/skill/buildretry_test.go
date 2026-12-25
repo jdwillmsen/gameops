@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 )
 
 // shelfBuild is a shelf too high to step onto, with a hole in it too far in to
@@ -139,5 +141,20 @@ func TestARefusedEarlyRetryKeepsDoorsAheadOfWater(t *testing.T) {
 	}
 	if !slices.Equal(b.deferred, []int{2, 1, 0}) {
 		t.Errorf("deferred %v", b.deferred)
+	}
+}
+
+// A cell put off for want of a way to it has not yet waited for a support, so
+// one that is missing when it is next tried does not fail the stamp.
+func TestACellPutOffForReachStillWaitsOnceForItsSupport(t *testing.T) {
+	w := flatWorld(14)
+	r := creativeRig(t, w, 1, 1, 1)
+	b := NewBuild(w, r.self, BuildSpec{Cells: []BuildCell{{Block: "stone"}}})
+	b.giveUp(r, errReach)
+	if o := b.giveUp(r, act.ErrNoSupport); o.st == Failed || !slices.Equal(b.deferred, []int{0, 0}) {
+		t.Fatalf("status %v, deferred %v", o.st, b.deferred)
+	}
+	if o := b.giveUp(r, act.ErrNoSupport); o.st != Failed {
+		t.Errorf("a second wait for a support ended %v", o.st)
 	}
 }

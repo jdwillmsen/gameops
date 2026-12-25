@@ -748,6 +748,13 @@ func (b *Build) giveUp(a Actuator, err error) outcome {
 		b.stage = bsPick
 		return next
 	}
+	// A turn lost for want of a way there was no wait for a support.
+	if b.unreached[b.cur] && errors.Is(err, act.ErrNoSupport) {
+		b.unreached[b.cur] = false
+		b.deferred = append(b.deferred, b.cur)
+		b.stage = bsPick
+		return next
+	}
 	if b.tried[b.cur] {
 		if errors.Is(err, errReach) {
 			// A pillar is chosen by what can be walked to, and from part way up
