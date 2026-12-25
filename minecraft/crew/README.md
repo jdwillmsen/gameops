@@ -394,7 +394,8 @@ With `KIT_GEAR=true` a visit also takes, for each empty armour slot, the best
 piece the chest holds (netherite down to leather) and puts it on before it
 closes the chest, and a pickaxe and an axe when the unit carries none. Armour
 and tools may land off the hotbar. A unit that lacks only gear sets out as
-well, even with a full hotbar. `KIT_REACH` replaces the 96 block limit above.
+well, even with a full hotbar. A piece left carried by a visit that failed part
+way is put on by the next one. `KIT_REACH` replaces the 96 block limit above.
 
 ### Inventory manager
 

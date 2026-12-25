@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 )
 
 var (
@@ -449,5 +451,32 @@ func TestWithdrawRetriesPiecesSkippedForRoomOnceWearingFreesSlots(t *testing.T) 
 	}
 	if !got["helmet"] || !got["boots"] {
 		t.Errorf("worn = %v, want both pieces", got)
+	}
+}
+
+// A rejected stack ends a visit before it wears anything, and the visit after
+// it no longer asks for what is already carried.
+func TestWithdrawWearsAPieceAnEarlierRejectedVisitLeftCarried(t *testing.T) {
+	w := haulWorld()
+	r := haulRig(t, w)
+	gearChest(r)
+	r.takeStatus = []uint8{0, act.StatusBadSource}
+	first := NewWithdrawChest(w, r.self, srcA, nil, IntoHotbar(), Anywhere(gearNames...), Wear(), OneOf(1, helmets...), OneOf(1, bootsBest...))
+	if _, err := r.run(first, 1500); !errors.Is(err, ErrSourceRejected) {
+		t.Fatalf("err = %v, want a rejected stack", err)
+	}
+	if r.have("iron_helmet") != 1 || len(r.self().Armour) != 0 {
+		t.Fatalf("armour %+v, helmets held %d, want the helmet carried", r.self().Armour, r.have("iron_helmet"))
+	}
+	next := NewWithdrawChest(w, r.self, srcA, nil, IntoHotbar(), Anywhere(gearNames...), Wear(), OneOf(1, bootsBest...))
+	if st, err := r.run(next, 1500); st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	got := map[string]bool{}
+	for _, p := range r.self().Armour {
+		got[p.Slot] = true
+	}
+	if !got["helmet"] || !got["boots"] {
+		t.Errorf("worn = %v, want the helmet and the boots", got)
 	}
 }
