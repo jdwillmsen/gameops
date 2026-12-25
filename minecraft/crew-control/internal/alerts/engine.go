@@ -251,8 +251,9 @@ func harmfulOf(s telemetry.Status) []string {
 }
 
 // setLocked drives one (rule, unit) through firing and resolved and reports
-// whether anything visible changed. A firing alert is never rewritten, which
-// is what stops a flapping reading from re-announcing itself every poll.
+// whether anything visible changed. A firing alert is rewritten only when its
+// severity changes, so a flapping reading does not re-announce itself every
+// poll.
 func (e *Engine) setLocked(rule string, s telemetry.Status, bad bool, sev, text string, now time.Time) bool {
 	id := alertID(rule, s.ID)
 	a := e.alerts[id]
