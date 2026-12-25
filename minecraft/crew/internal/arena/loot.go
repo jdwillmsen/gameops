@@ -14,7 +14,7 @@ import (
 // fight or reset.
 const lootMarker = "arenalootoff"
 
-// lootTries bounds how often a command is repeated while its reply is not seen.
+// lootTries bounds how often a command is sent while its reply is not seen.
 const lootTries = 10
 
 var mobLootRule = regexp.MustCompile(`(?i)\bdomobloot\s*=\s*(true|false)`)
@@ -30,24 +30,26 @@ var (
 
 func mobLootSet(value string) string { return "Game rule domobloot has been updated to " + value }
 
-// ask repeats a command until one of the wanted replies is in what the console
-// returns. That window holds whatever the server logged first, so unrelated
-// lines can stand where the reply should be.
+// ask sends a command until one of the wanted replies comes back, over a console
+// that may be behind. Each of these commands can be sent again: the answers for
+// work already done are wanted too.
 func (d *Director) ask(exec func(string) (string, error), cmd string, recognised func(string) bool) (string, error) {
 	var out string
 	for range lootTries {
 		var err error
-		if out, err = exec(cmd); err != nil {
+		out, err = exec(cmd)
+		if errors.Is(err, ErrNoReply) {
+			continue
+		}
+		if err != nil {
 			return "", err
 		}
 		if recognised(out) {
 			return out, nil
 		}
 	}
-	return "", fmt.Errorf("%w to %q (last %q)", errNoReply, cmd, strings.TrimSpace(out))
+	return "", fmt.Errorf("%w to %q (last %q)", ErrNoReply, cmd, strings.TrimSpace(out))
 }
-
-var errNoReply = errors.New("no recognised reply")
 
 func anyOf(wanted ...string) func(string) bool {
 	return func(out string) bool {
@@ -66,7 +68,7 @@ func (d *Director) stopMobLoot() error {
 	}
 	err := d.turnMobLootOff()
 	// Spare gear is a nuisance, not a reason to refuse the fight.
-	if errors.Is(err, errNoReply) {
+	if errors.Is(err, ErrNoReply) {
 		d.logf("arena: error: cannot stop mob loot, wave mobs may drop gear: %v", err)
 		return nil
 	}
