@@ -36,35 +36,62 @@ func (r *Registry) Record(h History) {
 	r.history[h.Unit] = h
 }
 
-// Restore takes the stored history, once it can be read, and drops from the
-// declaration in force the units it refuses. Until then every declared unit is
-// served, so that a database that is away holds no unit back.
+// Restore takes the stored history, once it can be read, drops from the
+// declaration in force the units it refuses, and holds a declaration that has
+// lost more than MaxDrop units: all it lists are served, but as incomplete, so
+// that nobody is retired and no unit's work is failed. Until then every declared
+// unit is served, so that a database that is away holds no unit back.
 func (r *Registry) Restore(all []History) {
 	for _, h := range all {
 		r.Record(h)
 	}
+	defer r.checkedOnce.Do(func() { close(r.checked) })
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	cur := r.snap.Load()
-	next, refused := r.screen(cur, nil)
-	if len(refused) == 0 {
-		return
+	// A declaration that is not complete retires nobody as it is.
+	var gone []string
+	if cur.Complete {
+		gone = r.leaving(cur, nil)
 	}
+	// From here the history says what has not yet retired.
+	r.served = nil
+	if len(all) == 0 && cur.Complete {
+		r.log.Warn("registry_unchecked", logging.Fields{"units": len(cur.Roster.Units()),
+			"effect": "no unit history is stored, so the declaration is taken as it is"})
+	}
+	next, refused := r.screen(cur, nil)
 	// History that refuses every unit is far likelier to be wrong than a
 	// declaration made wholly of retired ones.
-	if len(next.Roster.Units()) == 0 {
+	switch {
+	case len(refused) == 0:
+	case len(next.Roster.Units()) == 0:
 		for _, f := range refused {
 			r.overruled = append(r.overruled, f.unit)
 		}
 		r.refuseUnits(refused, "every declared unit is refused, so all are kept")
+		next = cur
+	default:
+		r.refuseUnits(refused, "each refused unit is left out, or keeps the name it had; the rest of the declaration is in force")
+	}
+	if len(gone) > MaxDrop {
+		held := *next
+		held.Complete = false
+		next = &held
+		r.refuseDrop(gone, "no unit is retired and no unit's work is failed until the declaration lists them again")
+	}
+	if next == cur {
 		return
 	}
-	r.refuseUnits(refused, "each refused unit is left out, or keeps the name it had; the rest of the declaration is in force")
 	r.adopt(next)
 	for _, fn := range r.onChange {
 		fn(next)
 	}
 }
+
+// HistoryRead is closed once Restore has run. Until then nothing has checked
+// the declaration against what was at work before this start.
+func (r *Registry) HistoryRead() <-chan struct{} { return r.checked }
 
 type refusal struct{ unit, why string }
 

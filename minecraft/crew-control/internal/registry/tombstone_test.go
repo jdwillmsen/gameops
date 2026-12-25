@@ -29,7 +29,7 @@ type tomb struct {
 	path, errs string
 }
 
-// logged is what the registry has written to stderr.
+// logged is what the registry has written to stdout and stderr.
 func (r tomb) logged(t *testing.T) string {
 	t.Helper()
 	b, err := os.ReadFile(r.errs)
@@ -49,10 +49,10 @@ func openTomb(t *testing.T, units ...string) tomb {
 	}
 	t.Cleanup(func() { _ = f.Close() })
 	// The logger takes the stream it finds when it is made.
-	stderr := os.Stderr
-	os.Stderr = f
+	stdout, stderr := os.Stdout, os.Stderr
+	os.Stdout, os.Stderr = f, f
 	log := logging.New("info")
-	os.Stderr = stderr
+	os.Stdout, os.Stderr = stdout, stderr
 	r, err := Open(path, "", log)
 	if err != nil {
 		t.Fatal(err)

@@ -19,7 +19,8 @@ import (
 const historyPages = 1000
 
 var (
-	lifecycleRetry = maxRetryWait
+	lifecycleRetry     = maxRetryWait
+	lifecycleWarnEvery = 5 * time.Minute
 	// lifecycleMu keeps a tick from handing the lifecycle a declaration read
 	// before the history had been applied to it, which would start a refused
 	// unit over and record it as alive.

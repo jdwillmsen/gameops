@@ -49,6 +49,15 @@ type Registry struct {
 	seen  string
 	valid atomic.Bool
 
+	// served is the world of every unit served since start, until the history
+	// is read: nothing retires before then, so each change adds to the last.
+	// Empty where the world was only implied.
+	served map[string]string
+
+	// checked is closed once the stored history has been applied.
+	checked     chan struct{}
+	checkedOnce sync.Once
+
 	// histMu guards history, apart from mu so that Record never waits on a
 	// reload.
 	histMu  sync.Mutex
@@ -61,7 +70,7 @@ type Registry struct {
 // refused at start, the CREW_UNITS value stands in, so that a bad declaration
 // cannot take the console down while the older setting is still rendered.
 func Open(path, units string, log *logging.Logger) (*Registry, error) {
-	r := &Registry{path: path, log: log}
+	r := &Registry{path: path, log: log, checked: make(chan struct{}), served: map[string]string{}}
 	r.valid.Store(true)
 	var fileErr error
 	if path != "" {
@@ -93,7 +102,7 @@ func fromUnits(units string) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	snap := &Snapshot{Roster: rs, Rev: rev([]byte(units))}
+	snap := &Snapshot{Roster: rs, Rev: rev([]byte(units)), impliedWorld: true}
 	for _, u := range rs.Units() {
 		if marksFWB(u.URL.Host) {
 			return nil, fmt.Errorf("unit %s: a url on the fwb world is not allowed", u.ID)
@@ -160,7 +169,14 @@ func (r *Registry) Reload() {
 		r.refuse(err, "the last good declaration stays in force")
 		return
 	}
-	snap, refused := r.screen(snap, r.snap.Load())
+	cur := r.snap.Load()
+	// Counted on what the file declares, before history takes any unit out of it.
+	if gone := r.leaving(snap, cur); len(gone) > MaxDrop {
+		r.seen = ""
+		r.refuseDrop(gone, "the last good declaration stays in force")
+		return
+	}
+	snap, refused := r.screen(snap, cur)
 	switch {
 	case len(refused) == 0:
 		// A unit kept against its history reads as accepted from here on.
@@ -176,7 +192,8 @@ func (r *Registry) Reload() {
 	default:
 		r.refuseUnits(refused, "each refused unit is left out, or keeps the name it had; the rest of the declaration is in force")
 	}
-	if snap.Rev == r.snap.Load().Rev {
+	// A declaration held at start has the file's content but retires nobody.
+	if snap.Rev == cur.Rev && snap.Complete == cur.Complete {
 		r.seen = ""
 		return
 	}
@@ -207,6 +224,13 @@ func (r *Registry) refuseWith(err error, fields logging.Fields) {
 
 func (r *Registry) adopt(snap *Snapshot) {
 	r.snap.Store(snap)
+	if r.served != nil {
+		for _, u := range snap.Roster.Units() {
+			if _, ok := r.served[u.ID]; !ok {
+				r.served[u.ID] = worldOf(snap, u)
+			}
+		}
+	}
 	r.log.Info("registry_loaded", logging.Fields{"rev": snap.Rev, "worlds": len(snap.Worlds), "units": len(snap.Roster.Units())})
 	for _, w := range snap.Worlds {
 		if w.Visibility == VisibilityOperators || len(w.Operators) > 0 {
