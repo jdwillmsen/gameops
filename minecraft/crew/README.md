@@ -730,6 +730,10 @@ tag, a tamed, leashed or saddled one, or one the server has sent no flags for.
 The unit hits with a hotbar sword or axe, else a bare hand, collects what
 falls, and puts only what the cull gained into `chest` when one is given.
 
+A hit animal runs in a panic. Keep anything it can step up onto, a chest
+included, away from the inside of the fence: animals climb from a chest to the
+fence top and out.
+
 The run ends on its own: each animal gets a bounded chase and a bounded number
 of hits or feeds, and the whole run at most three minutes. Run one unit per
 pen; two counting at once could each take what they see as spare. The result
