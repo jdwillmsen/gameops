@@ -262,6 +262,8 @@ def arm():
     # A console cannot walk, so a thrown snowball makes the vibration.
     m.on = [([("summon", (0, 3, 2), "snowball")], 3)]
     m.off = [(reset, 4)]
+    # left like this, a walker sets nothing off
+    m.disarm = [(put([moved], POWER) + put([home], AIR), 1)]
     m.on_state = {moved: POWER, home: AIR}
     m.off_state = {home: POWER, moved: AIR}
     return m
