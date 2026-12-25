@@ -352,6 +352,10 @@ func (l *Life) approach(ctx context.Context, a skill.Actuator, p act.Pose, e bel
 			l.giveUp(e.ID, endNoStandCell)
 			return l.stillFacing(a, p, e)
 		}
+		if l.warrior == nil && !l.wayBack(cellOf(p.Feet), goal) {
+			l.giveUp(e.ID, endNoPath)
+			return l.stillFacing(a, p, e)
+		}
 		l.chase = skill.NewNavigate(l.footing(), l.self, goal, chaseWithin)
 		l.chaseGoal, l.chaseAt = cell, l.tick
 	}

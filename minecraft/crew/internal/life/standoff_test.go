@@ -464,3 +464,73 @@ func TestResetForgetsTheShootersLeftStanding(t *testing.T) {
 		t.Errorf("kept break-offs %v, waits %v, waiting %v", r.l.breakOffs, r.l.waited, r.l.waiting)
 	}
 }
+
+func TestAChaseNeverDropsWhereTheUnitCannotClimbBack(t *testing.T) {
+	r := baselineRig(t, start, nil)
+	r.trench(23, 26)
+	r.spawn(50, "minecraft:skeleton", mgl32.Vec3{24.5, -2, 20.5})
+	r.run(200)
+	if y := r.feet().Y(); y < 1 {
+		t.Fatalf("the unit followed the mob down to height %v", y)
+	}
+	if arrived, err := r.walkTo(protocol.BlockPos{20, 1, 26}, 400); !arrived {
+		t.Errorf("no way on after the defence: %v", err)
+	}
+}
+
+func TestAChaseStillStepsDownWhereTheUnitCanClimbBack(t *testing.T) {
+	r := baselineRig(t, start, nil)
+	r.trench(23, 26)
+	// Steps up out of the pit on the near side.
+	r.w.over[protocol.BlockPos{23, -2, 20}] = "stone"
+	r.w.over[protocol.BlockPos{23, -1, 20}] = "stone"
+	r.w.over[protocol.BlockPos{24, -2, 20}] = "stone"
+	r.spawn(50, "minecraft:zombie", mgl32.Vec3{25.5, -2, 20.5})
+	r.run(200)
+	if len(r.out.attacks()) == 0 {
+		t.Error("the unit never reached a mob it could walk down to and back from")
+	}
+}
+
+// The steps out are too far along the pit for the short search to reach them.
+func TestAChaseDoesNotDropWhereTheWayBackIsTooLongToSearch(t *testing.T) {
+	r := baselineRig(t, start, nil)
+	r.w.size = 200
+	for z := int32(18); z <= 120; z++ {
+		for x := int32(23); x <= 26; x++ {
+			for y := int32(-2); y <= 0; y++ {
+				r.w.over[protocol.BlockPos{x, y, z}] = "air"
+			}
+			r.w.over[protocol.BlockPos{x, -3, z}] = "stone"
+		}
+	}
+	for _, p := range []protocol.BlockPos{{23, -2, 120}, {23, -1, 120}, {24, -2, 120}} {
+		r.w.over[p] = "stone"
+	}
+	from, goal := cellOf(r.feet()), protocol.BlockPos{24, -2, 20}
+	if _, err := path.Find(r.w, goal, from, 0); err != nil {
+		t.Fatalf("the pit has no way out at all: %v", err)
+	}
+	if r.l.wayBack(from, goal) {
+		t.Error("a way back past the search limit counted")
+	}
+}
+
+// Two deep is already more than a jump climbs.
+func TestADropOfTwoNeedsAWayBack(t *testing.T) {
+	r := baselineRig(t, start, nil)
+	r.raise(23, -1, 18, 26, 0, 22, "air")
+	if r.l.wayBack(cellOf(r.feet()), protocol.BlockPos{24, -1, 20}) {
+		t.Error("a pit two deep counted as one with a way back")
+	}
+}
+
+func TestAWarriorIsNotHeldToTheWayBackCheck(t *testing.T) {
+	r := creeperRig(t, "striker", "creeper/backoff", nil)
+	r.trench(23, 26)
+	r.spawn(creeperID, "minecraft:creeper", mgl32.Vec3{23.4, -2, 20.5})
+	r.step()
+	if r.l.chase == nil || r.l.ignore[creeperID] != 0 {
+		t.Error("a warrior's lunge was refused for want of a way back")
+	}
+}
