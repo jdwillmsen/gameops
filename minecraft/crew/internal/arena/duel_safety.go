@@ -86,7 +86,8 @@ var labUnitHost = regexp.MustCompile(`^(localhost|127\.0\.0\.1|::1|crew-\d\d(\.j
 // ValidateLabTaskHost accepts a unit's task API only on this host, where the
 // lab's compose ports and port-forwards are, or at a lab unit's service.
 func ValidateLabTaskHost(host string) error {
-	if !labUnitHost.MatchString(host) {
+	// crew-23 is named like the lab's units but plays on a server of its own.
+	if !labUnitHost.MatchString(host) || strings.HasPrefix(host, "crew-23") {
 		return fmt.Errorf("arena: tasks url host %q is not a lab unit's", host)
 	}
 	return nil

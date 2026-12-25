@@ -501,6 +501,48 @@ func TestDragonBringsBackASquadAnEarlierRunLeft(t *testing.T) {
 	}
 }
 
+func TestDragonKillsTheLeftoverDragonWhenTheNextRunFailsEarly(t *testing.T) {
+	state := filepath.Join(t.TempDir(), "homes.json")
+	d := newDragonTest(&FakeConsole{Respond: newEndSim().Exec})
+	d.StateFile, d.d = state, &Director{Console: d.Console, Now: d.Now, Sleep: d.Sleep}
+	if _, _, err := d.homes(); err != nil {
+		t.Fatal(err)
+	}
+
+	s := newEndSim()
+	s.dragons, s.areaRoom = 1, 0
+	f := &FakeConsole{Respond: s.Exec}
+	next := newDragonTest(f)
+	next.StateFile = state
+	if _, err := next.Run(context.Background()); err == nil {
+		t.Fatal("Run succeeded with no ticking area")
+	}
+	if f.Count("kill @e[type=ender_dragon]") != 1 {
+		t.Errorf("the dragon the earlier run left was kept:\n%s", strings.Join(f.Cmds, "\n"))
+	}
+}
+
+func TestDragonKeepsAKillThatAnInterruptFollows(t *testing.T) {
+	s := newEndSim()
+	ctx, cancel := context.WithCancel(context.Background())
+	dead := 0
+	f := &FakeConsole{Respond: func(cmd string) (string, error) {
+		out, err := s.Exec(cmd)
+		if s.fighting && strings.HasPrefix(cmd, "testfor ") && strings.Contains(out, "No targets") {
+			// The stop lands with the read that settles the count at zero.
+			if dead++; dead == zeroReads {
+				cancel()
+			}
+		}
+		return out, err
+	}}
+	recs, err := newDragonTest(f).Run(ctx)
+	if !errors.Is(err, context.Canceled) || len(recs) != 1 || recs[0].Outcome != BossKilled {
+		t.Fatalf("Run = %+v, %v; want one kill", recs, err)
+	}
+	assertHome(t, s)
+}
+
 func TestDragonKeepsTheHomesOfAUnitItCouldNotReturn(t *testing.T) {
 	s := newEndSim()
 	lost := false
@@ -611,7 +653,7 @@ func TestLabGuardsOfTheDragonRun(t *testing.T) {
 			t.Errorf("%s: %v", host, err)
 		}
 	}
-	for _, host := range []string{"crew-01.fwb-prd", "10.0.0.7", "example.com", "crew-01.jdwillmsen-prd.evil.com"} {
+	for _, host := range []string{"crew-01.fwb-prd", "10.0.0.7", "example.com", "crew-01.jdwillmsen-prd.evil.com", "crew-23", "crew-23.jdwillmsen-prd.svc.cluster.local"} {
 		if ValidateLabTaskHost(host) == nil {
 			t.Errorf("%s accepted", host)
 		}
