@@ -149,6 +149,12 @@ func (m *MineShaft) absorb(before, after belief.Snapshot) {
 
 func (m *MineShaft) gathered() int { return m.dug }
 
+// WornTool says the only tool of the kind the unit holds is close enough to
+// breaking that upkeep would replace it.
+func WornTool(s belief.Snapshot, kind string) bool {
+	return (&ToolUpkeep{kind: kind}).state(s) == toolWorn
+}
+
 // errNoMaterials is a replacement with nothing to be made from.
 var errNoMaterials = errors.New("nothing to make a tool from")
 
