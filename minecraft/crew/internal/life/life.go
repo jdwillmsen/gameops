@@ -191,6 +191,8 @@ type Life struct {
 	breakOffs map[uint64]int
 	// unreached is the melee mobs the unit could not get to.
 	unreached map[uint64]*unreached
+	// look is the search for a way to one of them that is under way.
+	look *wayLook
 	// waited is how long the unit has stood waiting on each shooter.
 	waited map[uint64]uint64
 	// waiting says the fight is over but for a hurt unit staying put, which
@@ -306,6 +308,7 @@ func (l *Life) Reset() {
 	clear(l.breakOffs)
 	clear(l.waited)
 	clear(l.unreached)
+	l.look = nil
 	l.endWait("new_life")
 	l.ranFrom = 0
 	l.engaged, l.holdUntil, l.target = false, 0, belief.Entity{}

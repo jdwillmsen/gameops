@@ -179,14 +179,6 @@ With `DEFEND` the unit watches the entities the server announces:
   within a blow, and a hit from it makes it a threat again and starts the count
   over. Creepers and melee mobs are not treated this way, and nor are drowned:
   most are melee, and the unit cannot see which hold a trident.
-- A mob, other than a creeper, that three fights have failed to get to (behind
-  a wall, or down a drop with no way back) is left alone: logged once as
-  `defend_left`, with `no_way`, or `walk_failed` where a plan to it exists. It
-  is fought again at once within reach, and any blow to the unit takes up every
-  such mob again. Once a second the unit looks for a way to one within 6
-  blocks, and a way that has opened takes it up too (`defend_left_ended`). One
-  that opens and still cannot be walked is not believed again for 30 s,
-  doubling each time to 10 minutes. Warriors are unchanged.
 - A unit low on health waits, eating from its hotbar, when a fight ends with
   such a shooter within 8 blocks, instead of walking back past it. It waits
   only then: with the shooter farther off as the fight ends, or a unit that is
@@ -197,6 +189,16 @@ With `DEFEND` the unit watches the entities the server announces:
   the shooter is back within 6 blocks. After 3 minutes in all on that shooter,
   the unit walks on past it. Logged as `defend_wait_started` and
   `defend_wait_ended`.
+- A mob, other than a creeper, that three fights have failed to get to (behind
+  a wall, or down a drop with no way back) is left alone: logged once as
+  `defend_left`, with `no_way`, or `walk_failed` where a plan to it exists. It
+  is fought again at once within reach, and any blow to the unit takes up every
+  such mob again. The unit also searches for a way to each one within 6 blocks,
+  one mob at a time and a few nodes a tick, and a way that appears takes it up
+  too (`defend_left_ended`): a wall that came down, or a mob that went away or
+  moved 2 blocks and can now be got to. One that opens and still cannot be
+  walked is not believed again for 30 s, doubling each time to 10 minutes. One
+  mob is logged as left at most once a minute. Warriors are unchanged.
 - Known limits: a hit blamed on a nearer player or mob leaves the shooter
   ignored; creepers can still loop, as can a mob that keeps hurting a unit that
   cannot get to it, or whose fight ends some other way; a way longer than a

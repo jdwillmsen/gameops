@@ -42,6 +42,9 @@ func leftBehindWall(t *testing.T) *rig {
 	if n := r.times("defend_left"); n != 1 {
 		t.Fatalf("logged defend_left %d times, want 1", n)
 	}
+	if why := r.events("defend_left")[0]["reason"]; why != "no_way" {
+		t.Fatalf("a walled-in zombie was left with %v", why)
+	}
 	return r
 }
 
@@ -173,5 +176,202 @@ func TestAWayThatOpensButCannotBeWalkedIsNotBelievedAgainAtOnce(t *testing.T) {
 	door()
 	if r.engagesWithin(retryAfter - lookAgainEvery) {
 		t.Error("started again as soon as the way reappeared")
+	}
+}
+
+// takenUpWithin steps until the zombie is gone after again.
+func (r *rig) takenUpWithin(n int) bool {
+	r.t.Helper()
+	for range n {
+		r.step()
+		if m := r.l.unreached[50]; m == nil || m.tries < breakOffLimit {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *rig) door() {
+	for y := int32(1); y <= 2; y++ {
+		delete(r.w.over, protocol.BlockPos{24, y, 20})
+	}
+}
+
+func TestAWayThatStaysOpenIsBelievedOnceTheBackoffEnds(t *testing.T) {
+	r := leftBehindWall(t)
+	e, _ := r.l.ents.Get(50)
+	r.door()
+	if !r.takenUpWithin(2 * lookAgainEvery) {
+		t.Fatal("the opened wall was not noticed")
+	}
+	// The fight it brought back fails too.
+	r.seal()
+	r.l.noteUnreached(r.a.Pose(), e)
+	r.door()
+	if r.takenUpWithin(retryAfter - 2*lookAgainEvery) {
+		t.Error("believed again before the backoff ended")
+	}
+	if !r.takenUpWithin(4 * lookAgainEvery) {
+		t.Error("a door left open was never believed again")
+	}
+}
+
+func TestAMobThatWalkedOffAndCameBackIsTakenUpAgain(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		via  []mgl32.Vec3
+	}{
+		{"out of range and back", []mgl32.Vec3{{32.5, 1, 20.5}, {24.5, 1, 20.5}}},
+		{"nearer without leaving", []mgl32.Vec3{{20.5, 1, 24.5}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := stillRig(t)
+			r.spawn(50, "minecraft:zombie", behindWall)
+			e, _ := r.l.ents.Get(50)
+			for range breakOffLimit {
+				r.l.noteUnreached(r.a.Pose(), e)
+			}
+			for _, at := range tc.via {
+				r.moveTo(50, at)
+				r.run(2 * lookAgainEvery)
+			}
+			if r.times("defend_started") == 0 {
+				t.Error("a zombie in the open is still left alone")
+			}
+		})
+	}
+}
+
+// crowd puts n sealed zombies where the unit can see but never reach them.
+func (r *rig) crowd(n int) {
+	r.seal()
+	for i := range n {
+		r.spawn(uint64(100+i), "minecraft:zombie", behindWall)
+	}
+}
+
+func TestMoreMobsThanFightsAreRememberedDoNotBringTheLoopBack(t *testing.T) {
+	r := stillRig(t)
+	r.crowd(maxIgnored + 1)
+	r.run(3 * (maxIgnored + 1) * (ignoreTicks + graceTicks) / 4)
+	engaged := 0
+	for range 3 * ignoreTicks {
+		if r.step() {
+			engaged++
+		}
+	}
+	if engaged > 0 {
+		t.Errorf("engaged for %d ticks with %d sealed zombies", engaged, maxIgnored+1)
+	}
+}
+
+func TestACrowdBehindAWallIsSearchedForOneMobAtATime(t *testing.T) {
+	const n = 32
+	r := stillRig(t)
+	r.crowd(n)
+	r.run(n * breakOffLimit * (ignoreTicks + graceTicks) / 4)
+	seen := map[uint64]bool{}
+	for range 30 * n {
+		r.step()
+		started := 0
+		for id, m := range r.l.unreached {
+			if m.looked == r.l.tick {
+				started++
+				seen[id] = true
+			}
+		}
+		if started > 1 {
+			t.Fatalf("%d searches started in one tick", started)
+		}
+	}
+	if len(seen) != n {
+		t.Errorf("looked again at %d of %d mobs", len(seen), n)
+	}
+}
+
+// failed counts breakOffLimit failed fights against a mob.
+func (r *rig) failed(id uint64) {
+	e, _ := r.l.ents.Get(id)
+	for range breakOffLimit {
+		r.l.noteUnreached(r.a.Pose(), e)
+	}
+}
+
+func TestAStrikeForgetsTheFailedTries(t *testing.T) {
+	r := leftBehindWall(t)
+	r.moveTo(50, r.feet().Add(mgl32.Vec3{2, 0, 0}))
+	r.step()
+	if len(r.out.attacks()) == 0 || r.l.unreached[50] != nil {
+		t.Errorf("after a blow the unit still remembers %v", r.l.unreached[50])
+	}
+}
+
+func TestADeathForgetsTheMobsLeftAlone(t *testing.T) {
+	r := leftBehindWall(t)
+	r.l.Reset()
+	if len(r.l.unreached) != 0 || !r.step() {
+		t.Error("a new life started with a mob already left alone")
+	}
+}
+
+func TestAWarriorLeavesNoMobAlone(t *testing.T) {
+	cfg := defaults
+	cfg.Role = "vanguard"
+	r := newRig(t, cfg, start)
+	r.spawn(50, "minecraft:zombie", behindWall)
+	r.failed(50)
+	if len(r.l.unreached) != 0 {
+		t.Error("a warrior counted the mob")
+	}
+}
+
+func TestAWayThatOpensEndsTheIgnoreTimerToo(t *testing.T) {
+	r := stillRig(t)
+	r.seal()
+	r.spawn(50, "minecraft:zombie", behindWall)
+	for range breakOffLimit * (ignoreTicks + graceTicks) {
+		r.step()
+		if r.times("defend_left") > 0 {
+			break
+		}
+	}
+	r.door()
+	if !r.takenUpWithin(2 * lookAgainEvery) {
+		t.Fatal("the opened wall was not noticed")
+	}
+	r.step()
+	if r.l.target.ID != 50 {
+		t.Error("the way is open and the unit waits out its ignore timer")
+	}
+}
+
+func TestABurningUnitDoesNotLogTheSameMobOverAndOver(t *testing.T) {
+	r := leftBehindWall(t)
+	// Far enough apart for the unit to leave the mob again in between.
+	const ticks = 12000
+	for i := range ticks {
+		if i%700 == 0 {
+			r.hurt()
+		}
+		r.step()
+	}
+	for _, event := range []string{"defend_left", "defend_left_ended"} {
+		if n := r.times(event); n > 1+ticks/leftLogEvery {
+			t.Errorf("%s logged %d times in %d ticks", event, n, ticks)
+		}
+	}
+}
+
+func TestAFullMemoryForgetsOnlyTheFarthestMob(t *testing.T) {
+	r := stillRig(t)
+	for i := range maxUnreached {
+		r.spawn(uint64(100+i), "minecraft:zombie", behindWall)
+		r.failed(uint64(100 + i))
+	}
+	r.moveTo(100, mgl32.Vec3{35.5, 1, 20.5})
+	r.spawn(50, "minecraft:zombie", behindWall)
+	r.failed(50)
+	if len(r.l.unreached) != maxUnreached || r.l.unreached[100] != nil || r.l.unreached[50] == nil {
+		t.Errorf("remembers %d, the farthest %v, the newest %v", len(r.l.unreached), r.l.unreached[100], r.l.unreached[50])
 	}
 }
