@@ -10,10 +10,10 @@ are in `minecraft/crew/lab/redstone/` (`mechanisms.py` has every block).
 | Point | Effect on a design | Source |
 |---|---|---|
 | No quasi-connectivity: a piston only takes power from something touching it | Java flush-door layouts do not port; every piston here has its power beside it | [Piston uses], [2026-10-27 research](2026-10-27-bedrock-redstone-colosseum.md) |
-| A sticky piston moves one block: the one in front of it | A sliding leaf is one block thick, so one piston per side gives a 2-wide door at most; going wider needs slime or honey, or stacked pistons | [Piston] |
-| Pistons cannot push an extended piston, but can push a retracted one | Two stacked pistons driven in order give a two-block stroke (the dais) | [Piston] |
+| A sticky piston pulls only the block on its head (slime and honey apart), not the others it pushed | A sliding leaf is one block thick, so one piston per side gives a 2-wide door at most | [Sticky piston] |
+| A retracted piston can itself be pushed by another | Two stacked pistons driven in order give a two-block stroke (the dais) | this work (the dais tests) |
 | An observer fires on any block update | A console `setblock` is a trigger, no player needed (tested below) | [Observer] |
-| A copper bulb flips each time it gains power | A bulb remembers on or off with no wiring to hold it | [Redstone circuits] |
+| A copper bulb toggles on a redstone pulse and stays that way | A bulb remembers on or off with no wiring to hold it | [Copper bulb] |
 | A sculk sensor cools down after firing, so its own piston does not retrigger it | A sensor can drive a piston directly | [Sculk sensor] |
 | Placing and removing parts is a vibration | A sensor circuit has to be reset after it is built (found in testing) | this work |
 | Summoning a standing armour stand, pig or item did not set a sensor off; a thrown snowball, arrow, falling sand and lightning did, and so did a pig once it walked | Test a sensor with a projectile or a walking mob | this work |
@@ -29,7 +29,18 @@ with `run.py <container> --cycles 20 test`. Each mechanism is built, checked at
 rest, toggled 20 times with every listed cell read by `testforblock`, then left
 in each of its states while its chunks are unloaded and reloaded and while the
 server restarts, and toggled 3 more times after each. The test also fails if
-the triggered state already reads as true at rest.
+the triggered state already reads as true at rest. A chunk counts as unloaded
+only when the server answers that it is outside the world, and a restart only
+when the log shows a new start.
+
+Three things are checked beyond the two resting states:
+
+- the dais's level position, on the way up and on the way down, every toggle;
+- the timed door's own button, pressed once by a summoned arrow and released by
+  removing the arrow;
+- the lamp order, once: with the repeater after bulb k taken out, only the first
+  k bulbs answer, so each bulb is fed through the one before it. The wipe itself
+  is too quick to watch from the console.
 
 | # | Mechanism | Built | 20 toggles | Chunk reload | Restart |
 |---|---|---|---|---|---|
@@ -112,7 +123,8 @@ agent can send them; `run.py <target> --at X Y Z on|off <name>` sends them.
 - Breaks if: anything else makes a vibration nearby (fights, pistons, doors),
   so arm it only when the arena is quiet. Wool between the sensor and the
   walker hides them.
-- `run.py <target> --at X Y Z intro` waits for the trip, shuts the gate, wipes
+- `run.py <target> --at X Y Z intro` resets the trip, refuses if it will not stay
+  reset, waits for it, shuts the gate, wipes
   the lights, raises the dais in two strokes with sound and particles, and shows
   a title. The whole sequence passed once on the same server: gate shut, bulbs lit, dais raised.
   A pig standing on the dais was carried down, flush, raised and down again
@@ -128,12 +140,16 @@ the grass, outside the Colosseum's box (z -864..-653):
 
 ```
 python3 minecraft/crew/lab/redstone/run.py \
-  k8s:jdwillmsen-prd/jdwillmsen-crew-lab-prd-minecraft-bedrock-0 --at -420 64 -628 build
+  k8s:jdwillmsen-prd/jdwillmsen-crew-lab-prd-minecraft-bedrock-0 --confirm-lab --at -420 64 -628 build
 ```
 
-It clears the six boxes between x -423 and -254, y 64..71, z -632..-623 before
-placing blocks, so look there first. `remove` in place of `build` clears them
-again (to air; the grass at y 63 is not touched).
+It clears the six boxes between x -423 and -254, y 64..71, z -632..-623, and
+stops, listing what is there, if a box holds anything but air or its own parts
+(`--overwrite` clears it anyway). That check reads every cell
+of every box, so allow some minutes for it in the lab. `remove` in place of `build` clears them again
+(to air; the grass at y 63 is not touched). `on`, `off` and `intro` write only
+where the mechanism is found built. Ticking areas are removed on the way out,
+and `clean` removes any a killed run left behind.
 
 Where each would go inside the arena, once the showroom is accepted. None of
 these is drawn into `colosseum.py` yet, and each needs checking against the
@@ -151,7 +167,8 @@ blocks already there:
 ## Walkthrough (closes the ticket)
 
 Run `build` above, `/tp @s -420 66 -640`, then walk east. An agent sends the
-console steps when asked; only the door has a button.
+console steps when asked (the same command, with the words in the table in place
+of `build`); only the door has a button.
 
 | Stop | x | Do | Look for |
 |---|---|---|---|
@@ -172,6 +189,7 @@ the Colosseum.
 [Piston]: https://minecraft.wiki/w/Piston
 [Piston uses]: https://minecraft.wiki/w/Tutorial:Piston_uses
 [Observer]: https://minecraft.wiki/w/Observer
-[Redstone circuits]: https://minecraft.wiki/w/Redstone_circuits
+[Copper bulb]: https://minecraft.wiki/w/Copper_Bulb
+[Sticky piston]: https://minecraft.wiki/w/Sticky_Piston
 [Sculk sensor]: https://minecraft.wiki/w/Sculk_Sensor
 [jeb]: https://www.youtube.com/watch?v=Q6aCAFLHpWM
