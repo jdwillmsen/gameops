@@ -22,6 +22,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
 )
 
 // Renderer is what the rest of the service needs from a map renderer, so the
@@ -119,6 +122,13 @@ type Unmined struct {
 	used atomic.Value
 }
 
+// metricPinned has no series until a build has been asked for, so a service
+// drawing with another renderer exports none.
+var metricPinned = promauto.NewGaugeVec(prometheus.GaugeOpts{
+	Name: "mcmap_renderer_pinned",
+	Help: "Whether the pinned renderer build is the one in use: 0 when an earlier one stands in or none can be installed.",
+}, nil)
+
 // Used is the digest of the build that drew last, or empty before any has.
 func (u *Unmined) Used() string {
 	sha, _ := u.used.Load().(string)
@@ -127,6 +137,11 @@ func (u *Unmined) Used() string {
 
 func (u *Unmined) handOut(sha string) {
 	u.used.Store(sha)
+	pinned := 0.0
+	if sha == u.SHA256 {
+		pinned = 1
+	}
+	metricPinned.WithLabelValues().Set(pinned)
 }
 
 // refusalHold is how long a refused download is remembered. The pin only
@@ -181,6 +196,7 @@ func (u *Unmined) Ensure(ctx context.Context) (string, error) {
 	}
 	earlier := u.earlier()
 	if earlier == "" || ctx.Err() != nil {
+		metricPinned.WithLabelValues().Set(0)
 		return "", err
 	}
 	u.handOut(filepath.Base(filepath.Dir(earlier)))

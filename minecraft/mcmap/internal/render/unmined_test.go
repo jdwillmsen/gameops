@@ -19,6 +19,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 
 type tarFile struct {
@@ -497,6 +499,9 @@ func TestEnsure_ADownloadThatFailsWithNothingInstalledIsHeldToo(t *testing.T) {
 	if n := asked.Load(); n != 1 {
 		t.Errorf("%d downloads, want 1", n)
 	}
+	if got := testutil.ToFloat64(metricPinned.WithLabelValues()); got != 0 {
+		t.Errorf("mcmap_renderer_pinned = %v, want 0", got)
+	}
 }
 
 func TestEnsure_ACallerThatGaveUpSetsNoHold(t *testing.T) {
@@ -512,17 +517,20 @@ func TestEnsure_ACallerThatGaveUpSetsNoHold(t *testing.T) {
 	}
 }
 
-func TestEnsure_SaysWhichBuildDraws(t *testing.T) {
+func TestEnsure_SaysWhichBuildDrawsAndWhetherItIsThePinnedOne(t *testing.T) {
 	archive, sha := release(t)
 	u, _ := newUnmined(t, archive, sha)
 	if _, err := u.Ensure(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	if got := testutil.ToFloat64(metricPinned.WithLabelValues()); got != 1 || u.Used() != sha {
+		t.Errorf("after an install: pinned %v, used %q", got, u.Used())
+	}
 	u.SHA256 = strings.Repeat("0", 64)
 	if _, err := u.Ensure(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if u.Used() != sha {
-		t.Errorf("standing in: used %q, want the earlier build", u.Used())
+	if got := testutil.ToFloat64(metricPinned.WithLabelValues()); got != 0 || u.Used() != sha {
+		t.Errorf("standing in: pinned %v, used %q", got, u.Used())
 	}
 }
