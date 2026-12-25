@@ -38,6 +38,11 @@ const (
 	stallTicks = 40
 	// The least gain, in blocks, that counts as getting somewhere.
 	progressGain = 0.1
+	// How long after leaving the water the unit keeps steering for its shore
+	// while still off the ground. A bank level with the surface has its top a
+	// little above it, so a unit kicked out of the water is dry before it is
+	// over the edge; the kick's arc lasts about this long.
+	climbTicks = 10
 )
 
 type column struct{ x, z int32 }
@@ -45,6 +50,7 @@ type column struct{ x, z int32 }
 type swimState struct {
 	active  bool
 	started uint64
+	wetAt   uint64
 	planAt  uint64
 	route   []column
 	water   map[column]bool
@@ -58,17 +64,24 @@ type swimState struct {
 	stuckLogged bool
 }
 
-// Swimming says whether the unit is in water and must get out of it before
-// anything else. The runner asks every tick, so it also notices the unit has
-// left the water.
+// Swimming says whether the unit is in water, or still on its way out of it,
+// and must get onto land before anything else. The runner asks every tick, so
+// it also notices the unit has got out.
 func (l *Life) Swimming(p act.Pose) bool {
-	in := act.WaterDepth(l.body, p.Feet) > 0
 	st := &l.swim
-	if !in && st.active {
-		l.logEvent("swim_ended", map[string]any{"ticks": l.tick - st.started})
-		*st = swimState{}
+	if act.WaterDepth(l.body, p.Feet) > 0 {
+		st.wetAt = l.tick
+		return true
 	}
-	return in
+	if !st.active {
+		return false
+	}
+	if !p.OnGround && len(st.route) > 0 && l.tick-st.wetAt < climbTicks {
+		return true
+	}
+	l.logEvent("swim_ended", map[string]any{"ticks": l.tick - st.started})
+	*st = swimState{}
+	return false
 }
 
 // Swim sends this tick's one input: toward the nearest shore the unit can step
@@ -80,10 +93,11 @@ func (l *Life) Swim(ctx context.Context, a skill.Actuator) error {
 	p := a.Pose()
 	st := &l.swim
 	if !st.active {
-		*st = swimState{active: true, started: l.tick}
+		*st = swimState{active: true, started: l.tick, wetAt: l.tick}
 		l.logEvent("swim_started", nil)
 		l.planSwim(p)
-	} else if l.tick-st.planAt >= replanInterval(st.stuck) {
+	} else if st.wetAt == l.tick && l.tick-st.planAt >= replanInterval(st.stuck) {
+		// Only from the water: there is no surface to search from in the air.
 		l.planSwim(p)
 	}
 
