@@ -76,6 +76,8 @@ const (
 	ladderClimb = 0.2
 	ladderSlide = 0.2
 	ladderCreep = 0.15
+	// A unit slower than this at the start of a tick counts as standing.
+	ladderRest = 0.01
 )
 
 // Solid answers collision queries. Unknown blocks must report true, so the
@@ -122,11 +124,12 @@ type Pose struct {
 	// pushed says the unit walked into something on its last tick, which on
 	// a ladder is what makes it climb.
 	pushed bool
-	// inWater says the last tick ran by the water's rules.
-	inWater bool
 	// launched says the unit was thrown off the ground and has not stepped
 	// since: the server runs that step with the ground's control and drag.
 	launched bool
+	// thrown says the server has given the unit a rise faster than a climb,
+	// which a ladder lets it finish for one tick.
+	thrown bool
 	// sprinting is what the server has been told: set while the unit sprints,
 	// and dropped by the model when the sprint ends.
 	sprinting bool
@@ -180,6 +183,8 @@ func (p Pose) advance(forward float32, jump, sprint bool, w Solid) (Pose, stepIn
 	if !sprint {
 		p.sprintHalt = false
 	}
+	thrown := p.thrown
+	p.thrown = false
 	if depth := WaterDepth(w, p.Feet); depth > 0 {
 		p.sprinting = false
 		return p.swim(depth, forward, jump, w)
@@ -194,7 +199,7 @@ func (p Pose) advance(forward float32, jump, sprint bool, w Solid) (Pose, stepIn
 	}
 
 	climbing := onLadder(w, p.Feet)
-	if climbing && forward > 0 && p.pushed {
+	if climbing && forward > 0 && p.pushed && !thrown {
 		p.OnGround, p.jumped, p.vy = false, false, ladderClimb
 	}
 
@@ -226,7 +231,7 @@ func (p Pose) advance(forward float32, jump, sprint bool, w Solid) (Pose, stepIn
 		v = p.Carry.Add(dir.Mul(air * forward))
 		dy = p.vy
 		p.vy = (dy - gravity) * verticalDrag
-		if climbing {
+		if climbing && !thrown {
 			dy, p.vy = ladderMotion(dy, p.vy, forward > 0 && p.pushed)
 		}
 	}
@@ -275,12 +280,18 @@ func (p Pose) advance(forward float32, jump, sprint bool, w Solid) (Pose, stepIn
 	if p.sprinting && p.pushed {
 		p.sprinting, p.sprintHalt = false, true
 	}
-	// The server starts a climb on the very tick the unit is first stopped
-	// while on a ladder, not on the one after.
-	if climbing && p.pushed && !info.stepUp && dy != ladderClimb {
-		feet[1], _, _ = moveY(w, feet, p.Feet[1]+ladderClimb-feet[1])
-		info.delta[1], info.landed = feet[1]-p.Feet[1], false
-		p.OnGround, p.jumped, p.vy = false, false, ladderClimb
+	// A unit already moving, or jumping, climbs on the very tick a ladder first
+	// stops it, and the climb replaces the jump. One setting off from a
+	// standstill climbs on the tick after. A knock still moves at its own speed,
+	// with the climb following it.
+	if climbing && p.pushed && !info.stepUp && (jump || p.Carry.Len() > ladderRest) {
+		if thrown {
+			p.vy = ladderClimb
+		} else if dy != ladderClimb {
+			feet[1], _, _ = moveY(w, feet, p.Feet[1]+ladderClimb-feet[1])
+			info.delta[1], info.landed = feet[1]-p.Feet[1], false
+			p.OnGround, p.jumped, p.vy = false, false, ladderClimb
+		}
 	}
 
 	if p.OnGround {
@@ -428,6 +439,7 @@ func (p *Pose) knock(v mgl32.Vec3) {
 		p.launched = p.launched || p.OnGround
 		p.OnGround, p.jumped = false, false
 		p.vy = v.Y()
+		p.thrown = v.Y() > ladderClimb
 	}
 }
 
