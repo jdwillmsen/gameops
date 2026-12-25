@@ -324,19 +324,28 @@ func TestBootstrapGathersForTheReplacementToo(t *testing.T) {
 		t.Fatal(err)
 	}
 	worn := 5
-	fells := func(logs int, opts ...skill.Option) bool {
+	fells := func(pickaxe string, logs int, opts ...skill.Option) bool {
 		snap := belief.Snapshot{Spawned: true, Inventory: []belief.Item{
-			{Slot: 0, Name: "stone_pickaxe", Count: 1, DurabilityPct: &worn},
+			{Slot: 0, Name: pickaxe, Count: 1, DurabilityPct: &worn},
 			{Slot: 1, Name: "oak_log", Count: logs},
 		}}
 		return slices.ContainsFunc(expandBootstrap(tm, nil, snap, func() belief.Snapshot { return snap }, opts),
 			func(s skill.Skill) bool { return s.Name() == "fell_tree" })
 	}
 	logs := 0
-	for fells(logs) {
+	for fells("wooden_pickaxe", logs) {
 		logs++
 	}
-	if !fells(logs, skill.WithToolUpkeep()) {
+	if !fells("wooden_pickaxe", logs, skill.WithToolUpkeep()) {
 		t.Errorf("%d logs are enough with a pickaxe to replace on the way", logs)
+	}
+	// With only a worn stone one, a wooden pickaxe is crafted first and there
+	// is nothing to replace, so no more wood is asked for than without upkeep.
+	stone := 0
+	for fells("stone_pickaxe", stone) {
+		stone++
+	}
+	if fells("stone_pickaxe", stone, skill.WithToolUpkeep()) {
+		t.Errorf("upkeep asks for more than %d logs for a pickaxe it will not replace", stone)
 	}
 }
