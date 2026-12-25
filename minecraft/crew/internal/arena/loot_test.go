@@ -1,6 +1,7 @@
 package arena
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -14,13 +15,13 @@ type lootConsole struct {
 	loot, marker bool
 	cmds         []string
 	lootAtSpawn  []bool
-	// noise is how many times each command is answered by other log lines.
-	noise int
-	seen  map[string]int
+	// silent is how many times each command goes unanswered.
+	silent int
+	seen   map[string]int
 }
 
-// Exec answers in the server's wording. While a command still has noise left,
-// only unrelated lines are in the reply window.
+// Exec answers in the server's wording. An unanswered command still takes
+// effect, as one the server has queued does.
 func (c *lootConsole) Exec(cmd string) (string, error) {
 	c.cmds = append(c.cmds, cmd)
 	reply, mine := c.reply(cmd)
@@ -34,8 +35,8 @@ func (c *lootConsole) Exec(cmd string) (string, error) {
 		c.seen = map[string]int{}
 	}
 	c.seen[cmd]++
-	if c.seen[cmd] <= c.noise {
-		return "[2026-12-25 06:00:00:000 INFO] Player Spawned: Rusty", nil
+	if c.seen[cmd] <= c.silent {
+		return "", ErrNoReply
 	}
 	return reply, nil
 }
@@ -76,18 +77,19 @@ func TestRunStopsMobLootForTheFightOnly(t *testing.T) {
 		name               string
 		loot, marker, keep bool
 		atSpawn, after     bool
-		noise              int
+		silent             int
 	}{
 		{name: "loot on", loot: true, atSpawn: false, after: true},
 		{name: "kept by flag", loot: true, keep: true, atSpawn: true, after: true},
 		{name: "off before the run", loot: false, atSpawn: false, after: false},
 		{name: "left off by a killed run", marker: true, atSpawn: false, after: true},
-		{name: "other lines before every reply", loot: true, noise: 3, atSpawn: false, after: true},
-		{name: "other lines before a killed run's repair", marker: true, noise: 3, atSpawn: false, after: true},
+		{name: "every reply late", loot: true, silent: 3, atSpawn: false, after: true},
+		{name: "a killed run's repair answered late", marker: true, silent: 3, atSpawn: false, after: true},
+		{name: "the rule never answered", loot: true, silent: lootTries, atSpawn: true, after: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			c := &lootConsole{sim: newSim(), loot: tc.loot, marker: tc.marker, noise: tc.noise}
+			c := &lootConsole{sim: newSim(), loot: tc.loot, marker: tc.marker, silent: tc.silent}
 			d := newDirector(&FakeConsole{}, testBook(wave("one", "zombie", 2, 1, 1)), newFakeClock())
 			d.Console, d.KeepMobLoot = c, tc.keep
 			if _, err := d.Run(); err != nil {
@@ -117,10 +119,20 @@ func TestResetTurnsMobLootBackOn(t *testing.T) {
 	}
 }
 
+func TestResetWaitsOutASilentConsole(t *testing.T) {
+	c := &lootConsole{sim: newSim(), marker: true, silent: lootTries - 1}
+	if err := (&Director{Console: c}).Reset(); err != nil {
+		t.Fatalf("Reset: %v", err)
+	}
+	if !c.loot || c.marker {
+		t.Errorf("loot %v marker %v after reset", c.loot, c.marker)
+	}
+}
+
 func TestRestoreReportsAReplyItNeverSaw(t *testing.T) {
-	c := &lootConsole{sim: newSim(), marker: true, noise: lootTries}
+	c := &lootConsole{sim: newSim(), marker: true, silent: lootTries}
 	err := (&Director{Console: c}).Reset()
-	if err == nil || !strings.Contains(err.Error(), "no recognised reply") {
-		t.Fatalf("Reset = %v, want the missing reply reported", err)
+	if !errors.Is(err, ErrNoReply) {
+		t.Fatalf("Reset = %v, want ErrNoReply", err)
 	}
 }

@@ -1602,6 +1602,9 @@ again, the latter for about 90 s at most; `save resume`, duel setup and tag
 commands are waited for without being sent twice, except the mid-round
 elimination tag, which gets one wait. A check that still has no answer refuses.
 
+The mob loot commands are sent again, up to ten times, since each can be
+repeated.
+
 ### Creative for menders and builders
 
 `mender` and `builder` units work in creative, and only the server console can
