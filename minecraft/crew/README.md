@@ -1234,7 +1234,7 @@ such searches, so it can stand for about 13 seconds in all. The search covers
 reaching 60 blocks to each side from 110 blocks away. It sees loaded ground
 only, and does not run at all while home itself is not loaded, so a unit far
 from home that meets a long wall still gives up. A walk that needs more than
-this fails; where a search ran, it says there is no way round.
+this fails; where a search found no way, it says there is no way round.
 
 A visit to a chest (deposit, withdraw, inspect, and the walk for a replacement
 tool) does the same once its retries are spent and the unit is in such a pit,
