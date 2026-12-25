@@ -47,7 +47,7 @@ drew them. One that holds none, because it is new or was wiped, draws nothing.
 Snapshots are still taken, counted and retained, so the restore points do not
 depend on the renderer; map history keeps no days meanwhile. The log names the
 digest it was served, and `/internal/v1/status` reports the problem as
-`renderer`.
+`renderer`. `mcmap_renderer_pinned` is 0 in both cases.
 
 A download that fails is left alone for an hour, and a refused one for six, so
 that one that hangs does not delay every snapshot. A restart asks again at
@@ -5353,6 +5353,7 @@ and what that day is compared with:
 | `mcmap_snapshot_bytes_total`, `mcmap_snapshot_duration_seconds` | Cost of mirroring |
 | `mcmap_render_last_success_timestamp_seconds{dimension}` | When each dimension's tiles were last current |
 | `mcmap_render_duration_seconds{dimension}`, `mcmap_render_failures_total{dimension}` | Cost and failures of rendering. An extra nether level is a `dimension` of its own, `nether-<y>` |
+| `mcmap_renderer_pinned` | 1 while the pinned uNmINeD build is in use, 0 while an earlier one stands in or none can be installed. Absent with the native renderer |
 | `mcmap_world_chunks{dimension}` | Chunks in the world at the last count |
 | `mcmap_world_chunks_missing{dimension}` | Chunks seen before and absent from the last count |
 | `mcmap_world_chunks_lost{dimension}` | Chunks found missing since the last acknowledgement, including any generated again since. Above zero means the world has lost data; only an acknowledgement clears it |
