@@ -6,7 +6,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/lifecycle"
 )
 
-// Units is the lifecycle's record of every unit, retired ones included.
+// Units is the lifecycle's record of units.
 type Units interface {
 	Started() bool
 	List(retired bool) []lifecycle.Record
@@ -28,6 +28,7 @@ func (a *API) unitNames(w http.ResponseWriter, _ *http.Request) {
 		return
 	}
 	out := []unitName{}
+	// A unit dropped from the declaration is not listed until it retires.
 	for _, r := range a.Units.List(true) {
 		out = append(out, unitName{ID: r.ID, Name: r.Name, Retired: r.State == lifecycle.Retired})
 	}
