@@ -129,58 +129,131 @@ func (v *view) settle(x, y, z float32) float32 {
 	return y
 }
 
+// find runs a plan to its end in one go.
 func find(v *view, from protocol.BlockPos, x, y, z float32, to protocol.BlockPos, maxNodes int) ([]protocol.BlockPos, error) {
+	p := newPlanner(v, from, x, y, z, to, maxNodes)
+	for {
+		if plan, over, err := p.Step(math.MaxInt); over {
+			return plan, err
+		}
+	}
+}
+
+// Planner is FindFromPos run a slice at a time, for a caller that cannot spend
+// a whole search between two ticks. It gives the plan FindFromPos would.
+type Planner struct {
+	v        *view
+	start    *node
+	to       protocol.BlockPos
+	maxNodes int
+	// out is the way out of a hazard, which the plan begins with.
+	out []protocol.BlockPos
+	// middle is set once the search has started over from the cell's centre.
+	middle *node
+	s      *searcher
+
+	over bool
+	plan []protocol.BlockPos
+	err  error
+}
+
+// NewPlanner plans the way from where a unit is to a cell. A way out of a
+// hazard is found here and now; Step searches for the rest.
+func NewPlanner(b Blocks, x, y, z float32, to protocol.BlockPos, maxNodes int) *Planner {
+	v := newView(b)
+	y = v.settle(x, y, z)
+	from := protocol.BlockPos{floor32(x), floor32(y + slack), floor32(z)}
+	return newPlanner(v, from, x, y, z, to, maxNodes)
+}
+
+func newPlanner(v *view, from protocol.BlockPos, x, y, z float32, to protocol.BlockPos, maxNodes int) *Planner {
 	if maxNodes <= 0 {
 		maxNodes = defaultMaxNodes
 	}
+	p := &Planner{v: v, maxNodes: maxNodes}
 	// A unit caught in something has to move even when it is asked for the cell
 	// it is already in, or for one nothing can stand in.
 	caught := v.endangered(x, y, z)
 	if from == to && !caught {
-		return nil, nil
+		return p.done(nil, nil)
 	}
 	to = v.target(to)
 	_, standable := v.footing(to)
 	if !standable && !caught {
-		return nil, ErrNoPath
+		return p.done(nil, ErrNoPath)
 	}
 	if from == to && !caught {
-		return nil, nil
+		return p.done(nil, nil)
 	}
 	start := &node{pos: from, y: y, x: x, z: z}
-	var out []protocol.BlockPos
 	if caught {
 		leg, end, ok := escapeLeg(v.b, v, start, maxNodes)
 		switch {
 		case !ok:
-			return nil, ErrNoPath
+			return p.done(nil, ErrNoPath)
 		case !standable:
-			return leg, ErrOnlyOut
+			return p.done(leg, ErrOnlyOut)
 		case end.pos == to:
-			return leg, nil
+			return p.done(leg, nil)
 		}
-		out, start = leg, &node{pos: end.pos, y: end.y, x: centre(end.pos.X()), z: centre(end.pos.Z())}
+		p.out, start = leg, &node{pos: end.pos, y: end.y, x: centre(end.pos.X()), z: centre(end.pos.Z())}
 	}
-	toGoal := func(c protocol.BlockPos) float64 { return octile(c, to) }
-	arrived := func(c protocol.BlockPos) bool { return c == to }
-	end, ok := search(v, start, maxNodes, toGoal, arrived)
-	if !ok && out == nil {
-		// A leap is taken only from near the middle of a cell, so a unit off to
-		// one side walks there first.
-		if c, cy, found := v.under(start); found && (abs32(start.x-centre(c.X())) > 0.25 || abs32(start.z-centre(c.Z())) > 0.25) {
-			middle := &node{pos: c, y: cy, x: centre(c.X()), z: centre(c.Z())}
-			if end, ok := search(v, middle, maxNodes, toGoal, arrived); ok {
-				return append([]protocol.BlockPos{c}, unwind(end)...), nil
-			}
+	p.start, p.to = start, to
+	p.s = p.searchFrom(start)
+	return p
+}
+
+func (p *Planner) searchFrom(start *node) *searcher {
+	// A copy, since the search marks the node it starts from.
+	n := *start
+	to := p.to
+	return newSearcher(p.v, &n,
+		func(c protocol.BlockPos) float64 { return octile(c, to) },
+		func(c protocol.BlockPos) bool { return c == to })
+}
+
+func (p *Planner) done(plan []protocol.BlockPos, err error) *Planner {
+	p.over, p.plan, p.err, p.s = true, plan, err, nil
+	return p
+}
+
+// Step expands up to nodes more. over says the plan and err are final.
+func (p *Planner) Step(nodes int) (plan []protocol.BlockPos, over bool, err error) {
+	for !p.over {
+		before := p.s.expanded
+		end, finished := p.s.run(nodes, p.maxNodes)
+		if !finished {
+			return nil, false, nil
+		}
+		nodes -= p.s.expanded - before
+		switch {
+		case end != nil && p.middle != nil:
+			p.done(append([]protocol.BlockPos{p.middle.pos}, unwind(end)...), nil)
+		case end != nil:
+			p.done(append(p.out, unwind(end)...), nil)
+		case p.out != nil:
+			p.done(p.out, ErrOnlyOut)
+		case !p.retryFromMiddle():
+			p.done(nil, ErrNoPath)
 		}
 	}
-	switch {
-	case ok:
-		return append(out, unwind(end)...), nil
-	case out != nil:
-		return out, ErrOnlyOut
+	return p.plan, true, p.err
+}
+
+// retryFromMiddle starts the search over from the centre of the unit's cell,
+// once, for a unit off to one side: a leap is taken only from near the middle.
+func (p *Planner) retryFromMiddle() bool {
+	start := p.start
+	if p.middle != nil {
+		return false
 	}
-	return nil, ErrNoPath
+	c, cy, found := p.v.under(start)
+	if !found || abs32(start.x-centre(c.X())) <= 0.25 && abs32(start.z-centre(c.Z())) <= 0.25 {
+		return false
+	}
+	p.middle = &node{pos: c, y: cy, x: centre(c.X()), z: centre(c.Z())}
+	p.s = p.searchFrom(p.middle)
+	return true
 }
 
 func unwind(n *node) []protocol.BlockPos {

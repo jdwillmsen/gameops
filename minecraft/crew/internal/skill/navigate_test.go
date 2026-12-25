@@ -224,3 +224,32 @@ func TestNavigateWalksInTheEndButNotTheNether(t *testing.T) {
 		t.Errorf("navigation refused the End: %v", err)
 	}
 }
+
+// A search that spends its whole budget is spread over ticks, the unit
+// standing meanwhile, and still says there is no way.
+func TestNavigateSpreadsAFailingSearchOverTicks(t *testing.T) {
+	w := flatWorld(80)
+	w.fill("stone", 40, 1, 40, 42, 2, 42)
+	w.fill("air", 41, 1, 41, 41, 2, 41)
+	r := newRig(t, w, feetAt(2, 1, 2))
+	s := NewNavigate(r.world, r.self, protocol.BlockPos{41, 1, 41}, 0.5)
+	start := r.Pose().Feet
+	steps := 0
+	for {
+		steps++
+		st, err := s.Step(t.Context(), r)
+		if st == Running {
+			if r.Pose().Feet != start {
+				t.Fatalf("moved to %v with no plan", r.Pose().Feet)
+			}
+			continue
+		}
+		if st != Failed || !errors.Is(err, path.ErrNoPath) {
+			t.Fatalf("status %v, err %v; want no path", st, err)
+		}
+		break
+	}
+	if want := 4096 / planSlice; steps < want || steps > 2*want+1 {
+		t.Errorf("gave up after %d ticks, want %d to %d", steps, want, 2*want+1)
+	}
+}

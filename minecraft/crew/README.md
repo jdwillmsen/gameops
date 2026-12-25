@@ -560,6 +560,10 @@ and a half is a wall and a full block takes a jump, and `NeedsJump` tells the
 navigator which waypoints to jump for. A replan starts from where the unit
 really stands, not its cell's centre, so a unit that brushed a fence post or a
 gate can plan its way out; a diagonal move needs both cells beside it open.
+A walk expands at most 512 cells of its search in one tick, so a long or
+hopeless plan takes a few ticks with the unit standing, up to 16 for a search
+that fails twice over. A unit in a hazard or a cobweb plans at once. The checks
+that only ask whether a spot can be reached are not spread out this way.
 Ladders are collided with and climbed
 when the unit walks into one, but the planner does not route up them.
 

@@ -135,11 +135,11 @@ func TestNavigateResumesToTheSameGoal(t *testing.T) {
 
 func TestNavigateResumeDoesNotCountKnockbackAsLostProgress(t *testing.T) {
 	n := newNavigator(flatWorld(14), protocol.BlockPos{10, 1, 8}, 0.8)
-	if err := n.replan(act.Pose{Feet: feetAt(9, 1, 8)}); err != nil {
+	if ready, err := n.replan(act.Pose{Feet: feetAt(9, 1, 8)}); !ready || err != nil {
 		t.Fatal(err)
 	}
 	n.resume()
-	if err := n.replan(act.Pose{Feet: feetAt(2, 1, 2)}); err != nil {
+	if ready, err := n.replan(act.Pose{Feet: feetAt(2, 1, 2)}); !ready || err != nil {
 		t.Fatal(err)
 	}
 	if n.noGain != 0 {
