@@ -26,9 +26,9 @@ type ItemTable struct {
 	Items map[string]Rect `json:"items"`
 	// Placeholder is drawn for a name Items does not hold.
 	Placeholder Rect `json:"placeholder"`
-	// Cubes holds the top, side and bottom of each block that drops as a small
-	// cube rather than a flat picture.
-	Cubes map[string][3]Rect `json:"cubes,omitempty"`
+	// Cubes holds the top, side, bottom and front of each block that drops as
+	// a small cube rather than a flat picture.
+	Cubes map[string][4]Rect `json:"cubes,omitempty"`
 }
 
 // ItemPNG returns the encoded item sprite sheet.
@@ -155,16 +155,21 @@ func buildItems(packDir string, tile int, tbl Table, blockSheet image.Image) ([]
 	// A block the pack gives no item picture, whose faces have no holes, is
 	// one the game drops as a cube. Glass and leaves are cubes with holes.
 	a := &Atlas{table: tbl}
-	cubes := map[string][3]int{}
+	cubes := map[string][4]int{}
 	for _, n := range blocks {
 		b := tbl.Blocks[n]
-		if b.Model != ModelCube || !strings.HasPrefix(srcs[n].key, "block:") {
+		if b.Model != ModelCube || !strings.HasPrefix(srcs[n].key, "block:") || notWhole(n) {
 			continue
 		}
 		holed := strings.HasSuffix(n, "glass") || strings.Contains(n, "leaves")
-		var slots [3]int
+		faces := [4]Face{b.Up, b.Side, b.Down, b.South}
+		// A barrel's table faces are those of one lying on its side.
+		if n == "minecraft:barrel" {
+			faces = [4]Face{b.North, b.East, b.South, b.East}
+		}
+		var slots [4]int
 		whole := true
-		for i, f := range [3]Face{b.Up, b.Side, b.Down} {
+		for i, f := range faces {
 			img, key := faceTile(sb, tbl, f, tile)
 			if img == nil || (!holed && !img.Opaque()) {
 				whole = false
@@ -197,15 +202,32 @@ func buildItems(packDir string, tile int, tbl Table, blockSheet image.Image) ([]
 	for _, n := range names {
 		table.Items[n] = rect(assigned[n])
 	}
-	table.Cubes = make(map[string][3]Rect, len(cubes))
+	table.Cubes = make(map[string][4]Rect, len(cubes))
 	for n, s := range cubes {
-		table.Cubes[n] = [3]Rect{rect(s[0]), rect(s[1]), rect(s[2])}
+		table.Cubes[n] = [4]Rect{rect(s[0]), rect(s[1]), rect(s[2]), rect(s[3])}
 	}
 	var enc bytes.Buffer
 	if err := png.Encode(&enc, sheet); err != nil {
 		return nil, ItemTable{}, err
 	}
 	return enc.Bytes(), table, nil
+}
+
+// notWhole reports a block that is smaller than its cell although the pack
+// gives it whole, opaque faces: the table calls any unlisted shape a cube, and
+// frames and heads borrow another block's texture.
+func notWhole(name string) bool {
+	name = strings.TrimPrefix(name, "minecraft:")
+	switch name {
+	case "frame", "glow_frame", "skull", "daylight_detector", "daylight_detector_inverted":
+		return true
+	}
+	for _, suffix := range []string{"_button", "_head", "_skull", "_shelf"} {
+		if strings.HasSuffix(name, suffix) {
+			return true
+		}
+	}
+	return false
 }
 
 // faceTile cuts one block face out of the block sheet, or nil when the table's
