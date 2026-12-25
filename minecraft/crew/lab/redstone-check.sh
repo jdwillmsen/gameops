@@ -49,7 +49,7 @@ cmd() { "${exec_prefix[@]}" send-command "$@" >/dev/null 2>&1; }
 # holds <testforblock command>: whether the server found the block. The
 # command's own coordinates pick its reply out of a busy console.
 holds() {
-  local at started reply
+  local at started reply err=
   read -r _ x y z _ <<<"$1"
   at="$x,$y,$z"
   # Whole seconds: BusyBox date has no fractions and kubectl drops them. An
@@ -60,17 +60,20 @@ holds() {
   cmd $1
   for _ in 1 2 3 4 5 6; do
     sleep 0.5
-    reply=$(server_logs "$started" 2>/dev/null | grep -a -e "found the block at $at\." -e "The block at $at is " | head -1 || true)
+    if ! err=$(server_logs "$started" 2>&1 >"$plan.log"); then continue; fi
+    err=
+    reply=$(grep -a -e "found the block at $at\." -e "The block at $at is " "$plan.log" | head -1 || true)
     if [[ -n $reply ]]; then
       [[ $reply == *"found the block at $at."* ]]
       return
     fi
   done
+  [[ -z $err ]] || echo "redstone-check.sh: cannot read the server log since $started: $err" >&2
   return 1
 }
 
 plan=$(mktemp)
-trap 'rm -f "$plan"' EXIT
+trap 'rm -f "$plan" "$plan.log"' EXIT
 if [[ -n $prebuilt ]]; then
   cp "$prebuilt" "$plan"
 else
@@ -103,7 +106,7 @@ done
 
 cleanup() {
   for i in "${!areas[@]}"; do cmd tickingarea remove "crew-redstone-$i" || true; done
-  rm -f "$plan"
+  rm -f "$plan" "$plan.log"
 }
 trap cleanup EXIT
 

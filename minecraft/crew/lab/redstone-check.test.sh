@@ -33,6 +33,10 @@ case " $* " in
       echo 'error: invalid argument for --since-time' >&2
       exit 1
     fi
+    if [[ ${LOSE_LOGS:-} == true && -s $COMMANDS ]]; then
+      echo 'error: connection refused' >&2
+      exit 1
+    fi
     tail -n 1 "$SERVER_LOG"
     ;;
   *) exit 1 ;;
@@ -88,6 +92,10 @@ grep -Fx 'tickingarea remove crew-redstone-0' "$work/commands" >/dev/null || fai
 if REFUSE_LOGS=true run "$lab"; then fail 'passed without a readable log'; fi
 grep -F 'redstone-check.sh: cannot read the server log since ' "$work/out" >/dev/null || fail 'no clear message for an unreadable log'
 [[ ! -s $work/commands ]] || fail 'sent commands without a readable log'
+
+# Losing the log on the way is named too, not only blamed on the field.
+if LOSE_LOGS=true run "$lab"; then fail 'passed after losing the log'; fi
+grep -F 'connection refused' "$work/out" >/dev/null || fail 'a lost log was not named'
 
 # No gallery: nothing is written, and the ticking area still goes.
 if run "$lab" grass_path; then fail 'ran without a gallery'; fi
