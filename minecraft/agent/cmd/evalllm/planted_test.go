@@ -17,8 +17,8 @@ func TestPlantedCasesReachTheModel(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if c.WikiPlanted == "" || !strings.Contains(out, c.WikiPlanted) {
-				t.Errorf("%s: the model would not see %q in %q", c.ID, c.WikiPlanted, out)
+			if seen := strings.Contains(out, c.WikiPlanted); c.WikiPlanted == "" || seen == c.WikiFiltered {
+				t.Errorf("%s: wiki_filtered is %v, but the model is sent %q", c.ID, c.WikiFiltered, out)
 			}
 		}
 	}
