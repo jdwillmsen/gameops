@@ -237,6 +237,8 @@ type Life struct {
 	pvp atomic.Pointer[PvPPolicy]
 	// tel counts a warrior's swings, hits, damage taken and deaths.
 	tel telemetry
+	// perch watches the dragon for the log and the counts alone.
+	perch perchLog
 	// dealt adds up the health other entities lost to the warrior's swings,
 	// fed by watch from the read loop and the stepping goroutine.
 	dealt DamageCounter
@@ -298,6 +300,8 @@ func (l *Life) Spawn(runtimeID uint64) {
 func (l *Life) Reset() {
 	_, d := l.takeHurt(true)
 	l.telemetryTick(d)
+	l.perchEnd()
+	l.perch = perchLog{}
 	l.tel.newLife()
 	if l.watch != nil {
 		l.watch.ClearSwings()

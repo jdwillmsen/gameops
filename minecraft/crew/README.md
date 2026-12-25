@@ -277,6 +277,14 @@ the nearest mob the unit would blame, and a teammate's blow in that window
 counts as the unit's own hit, so with several warriors on one target the hit
 count and rate are an upper bound.
 
+A warrior that watches the dragon also logs one `perch` line as each perch
+ends: `seconds` it sat, `reach_seconds` until the unit was within strike range
+(absent when it never was), `breath_seconds` spent in dragon breath, `swings`
+and `hits`. A perch is the dragon standing still for a second or more, so a
+dragon hovering or dying counts too, and a warrior that is away or dead may see
+none. `tasks.fight` counts them as `perches_seen`, `perches_reached` and
+`perches_hit`.
+
 ## Squads and warriors
 
 With `CREW_ROLE` set the unit fights as a warrior of that role — `vanguard`
@@ -1665,6 +1673,8 @@ fights the End's own dragon and appends one record per run to
 `~/.local/state/arena-runs.jsonl`, the log `boss` writes, so kill times and
 deaths compare with the other bosses (`boss <lab> --summary`). `--tasks-url`
 names each unit's task API, its token taken from `TASKS_TOKEN`.
+With `--status-url`, a record's `perches` holds each warrior's `seen`,
+`reached` and `hit` for that fight; `reached` below `seen` is a missed perch.
 
 - The warriors must be online. Each one's dimension and position are read
   first, and it is put back there on every way out, an interrupt included.

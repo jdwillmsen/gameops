@@ -452,8 +452,7 @@ func (t *DragonTest) totals() map[string]UnitDamage {
 
 // unitDeaths is each warrior's own count of the fight's deaths, or false when
 // any unit was not on one connection throughout.
-func (t *DragonTest) unitDeaths(before map[string]UnitDamage) (map[string]int, bool) {
-	after := t.totals()
+func (t *DragonTest) unitDeaths(before, after map[string]UnitDamage) (map[string]int, bool) {
 	deaths := map[string]int{"total": 0}
 	for _, name := range t.Warriors {
 		was, had := before[name]
@@ -465,6 +464,25 @@ func (t *DragonTest) unitDeaths(before map[string]UnitDamage) (map[string]int, b
 		deaths["total"] += deaths[name]
 	}
 	return deaths, true
+}
+
+// unitPerches is each warrior's own count of the fight's perches between two
+// readings. A warrior not on one connection throughout, or too old to count
+// them, is left out.
+func (t *DragonTest) unitPerches(before, after map[string]UnitDamage) map[string]PerchCount {
+	out := map[string]PerchCount{}
+	for _, name := range t.Warriors {
+		was, now := before[name], after[name]
+		if was.Perches == nil || now.Perches == nil || was.SessionID == "" || now.SessionID != was.SessionID || now.Perches.Seen < was.Perches.Seen {
+			continue
+		}
+		out[name] = PerchCount{
+			Seen:    now.Perches.Seen - was.Perches.Seen,
+			Reached: now.Perches.Reached - was.Perches.Reached,
+			Hit:     now.Perches.Hit - was.Perches.Hit,
+		}
+	}
+	return out
 }
 
 // fight returns a BossAborted record together with the NotAloneError when a
@@ -604,8 +622,15 @@ poll:
 		Run:     run,
 		Dragon:  how,
 	}
-	if own, ok := t.unitDeaths(before); ok {
+	after := t.totals()
+	if own, ok := t.unitDeaths(before, after); ok {
 		rec.Deaths = own
+	}
+	rec.Perches = t.unitPerches(before, after)
+	for _, name := range t.Warriors {
+		if c, ok := rec.Perches[name]; ok {
+			t.logf("arena: run %d: %s perches seen %d, reached %d, hit %d", run, name, c.Seen, c.Reached, c.Hit)
+		}
 	}
 	t.logf("arena: run %d: %s after %.1fs, %d deaths", run, outcome, rec.Seconds, rec.Deaths["total"])
 	return rec, errors.Join(failed, busyErr(busy))

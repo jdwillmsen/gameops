@@ -75,6 +75,12 @@ type FightStats struct {
 	// tell a sprint model the server agrees with from one it keeps overruling.
 	SprintTicks         uint64 `json:"sprint_ticks"`
 	MovementCorrections uint64 `json:"movement_corrections"`
+	// PerchesSeen are the dragon perches the unit watched, PerchesReached
+	// those it came within strike range of and PerchesHit those it landed a
+	// hit in.
+	PerchesSeen    uint64 `json:"perches_seen"`
+	PerchesReached uint64 `json:"perches_reached"`
+	PerchesHit     uint64 `json:"perches_hit"`
 }
 
 // FightSummary is the unit's totals since it started and the fight now under
@@ -432,6 +438,9 @@ func (l *Life) matchHit(id uint64) {
 		}
 		t.open = append(t.open[:i], t.open[i+1:]...)
 		t.lastHit, t.lastHitAt = id, l.tick
+		if l.perch.open && id == l.perch.dragon {
+			l.perch.hits++
+		}
 		t.mu.Lock()
 		t.total.HitsLanded++
 		t.fight.HitsLanded++

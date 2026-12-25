@@ -37,6 +37,16 @@ type UnitDamage struct {
 	// SessionID names the unit's connection these counts were read on. The
 	// counts restart with the process, which always starts a new one.
 	SessionID string
+	// Perches is nil for a unit too old to count them.
+	Perches *PerchCount
+}
+
+// PerchCount is the dragon perches a warrior watched, came within strike
+// range of and landed a hit in.
+type PerchCount struct {
+	Seen    uint64 `json:"seen"`
+	Reached uint64 `json:"reached"`
+	Hit     uint64 `json:"hit"`
 }
 
 // TotalsSource is a DamageSource that reads dealt as well as taken in one
@@ -154,6 +164,10 @@ func (h *HTTPDamage) read(ctx context.Context, client *http.Client, name string)
 					DamageTaken float64 `json:"damage_taken"`
 					DamageDealt float64 `json:"damage_dealt"`
 					Deaths      uint64  `json:"deaths"`
+
+					PerchesSeen    *uint64 `json:"perches_seen"`
+					PerchesReached uint64  `json:"perches_reached"`
+					PerchesHit     uint64  `json:"perches_hit"`
 				} `json:"total"`
 			} `json:"fight"`
 		} `json:"tasks"`
@@ -165,7 +179,11 @@ func (h *HTTPDamage) read(ctx context.Context, client *http.Client, name string)
 		return UnitDamage{}, errors.New("the unit reports no fight stats")
 	}
 	t := body.Tasks.Fight.Total
-	return UnitDamage{Taken: t.DamageTaken, Dealt: t.DamageDealt, Deaths: t.Deaths, SessionID: body.SessionID}, nil
+	out := UnitDamage{Taken: t.DamageTaken, Dealt: t.DamageDealt, Deaths: t.Deaths, SessionID: body.SessionID}
+	if t.PerchesSeen != nil {
+		out.Perches = &PerchCount{Seen: *t.PerchesSeen, Reached: t.PerchesReached, Hit: t.PerchesHit}
+	}
+	return out, nil
 }
 
 // FakeDamage is a TotalsSource with settable totals, for tests.
