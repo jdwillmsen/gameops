@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sandertv/gophertunnel/minecraft/protocol"
+
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/skill"
 )
@@ -507,7 +509,8 @@ func TestIronAgeSmeltLeavesTheToolHandles(t *testing.T) {
 	tpl, _ := ParseTemplate([]byte(ironAgeBody))
 	held := map[string]int{"stone_pickaxe": 1, "raw_iron": 8, "torch": 16, "stick": 5, "coal": 1}
 	s := snap(held)
-	skills, err := Expand(tpl, ironAgeWorld(), func() belief.Snapshot { return s })
+	world := ironAgeWorld()
+	skills, err := Expand(tpl, world, func() belief.Snapshot { return s })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -520,12 +523,15 @@ func TestIronAgeSmeltLeavesTheToolHandles(t *testing.T) {
 	if smelt == nil {
 		t.Fatal("no smelt in the chain")
 	}
+	// A standing furnace may hold fuel already, so Ready only judges fuel for
+	// one still to be placed.
+	delete(world, protocol.BlockPos{14, 64, 10})
 	// The coal is spent before the smelt starts.
-	spent := snap(map[string]int{"stone_pickaxe": 1, "raw_iron": 8, "torch": 16, "stick": 5})
+	spent := snap(map[string]int{"stone_pickaxe": 1, "furnace": 1, "raw_iron": 8, "torch": 16, "stick": 5})
 	if err := smelt.Ready(spent); err == nil || err.Error() != "no fuel in inventory" {
 		t.Errorf("sticks only: Ready = %v, want no fuel", err)
 	}
-	spare := snap(map[string]int{"stone_pickaxe": 1, "raw_iron": 8, "torch": 16, "stick": 5, "oak_planks": 8})
+	spare := snap(map[string]int{"stone_pickaxe": 1, "furnace": 1, "raw_iron": 8, "torch": 16, "stick": 5, "oak_planks": 8})
 	if err := smelt.Ready(spare); err != nil {
 		t.Errorf("planks to burn: Ready = %v", err)
 	}
