@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"io/fs"
@@ -23,7 +25,22 @@ const (
 	galleryRows = 6
 	// galleryClear is cleared above the floor, past the tallest pad.
 	galleryClear = 24
+
+	// The layout marker is a row of blocks in the floor of the first road
+	// across the field.
+	galleryMarkerX   = galleryX
+	galleryMarkerZ   = galleryZ + galleryPad + 1
+	galleryMarkerLen = 8
 )
+
+// markerPalette gives each marker block four bits. Concrete has no states and
+// stays where it is put.
+var markerPalette = [16]string{
+	"white_concrete", "orange_concrete", "magenta_concrete", "light_blue_concrete",
+	"yellow_concrete", "lime_concrete", "pink_concrete", "gray_concrete",
+	"light_gray_concrete", "cyan_concrete", "purple_concrete", "blue_concrete",
+	"brown_concrete", "green_concrete", "red_concrete", "black_concrete",
+}
 
 var galleryBounds = box{
 	galleryX, galleryZ,
@@ -39,6 +56,14 @@ type galleryPlot struct {
 }
 
 func galleryPlots() ([]galleryPlot, error) {
+	bps, err := galleryBlueprints()
+	if err != nil {
+		return nil, err
+	}
+	return layOutGallery(bps)
+}
+
+func galleryBlueprints() ([]*blueprint.Blueprint, error) {
 	entries, err := fs.ReadDir(blueprints.Files, ".")
 	if err != nil {
 		return nil, err
@@ -48,18 +73,25 @@ func galleryPlots() ([]galleryPlot, error) {
 		names = append(names, e.Name())
 	}
 	sort.Strings(names)
-	if len(names) > galleryCols*galleryRows {
-		return nil, fmt.Errorf("%d blueprints, the gallery has %d pads", len(names), galleryCols*galleryRows)
-	}
-	out := make([]galleryPlot, len(names))
+	out := make([]*blueprint.Blueprint, len(names))
 	for i, name := range names {
-		bp, err := blueprint.LoadFS(blueprints.Files, name)
-		if err != nil {
+		if out[i], err = blueprint.LoadFS(blueprints.Files, name); err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
+	}
+	return out, nil
+}
+
+// layOutGallery gives each blueprint its pad, in the order given.
+func layOutGallery(bps []*blueprint.Blueprint) ([]galleryPlot, error) {
+	if len(bps) > galleryCols*galleryRows {
+		return nil, fmt.Errorf("%d blueprints, the gallery has %d pads", len(bps), galleryCols*galleryRows)
+	}
+	out := make([]galleryPlot, len(bps))
+	for i, bp := range bps {
 		// One block of each pad's front edge is left for its label.
 		if bp.Size.X > galleryPad-2 || bp.Size.Z > galleryPad-2 || bp.Size.Y > galleryClear {
-			return nil, fmt.Errorf("%s does not fit a gallery pad", name)
+			return nil, fmt.Errorf("%s does not fit a gallery pad", bp.Name)
 		}
 		x := galleryX + (i%galleryCols)*(galleryPad+galleryRoad)
 		z := galleryZ + (i/galleryCols)*(galleryPad+galleryRoad)
@@ -75,6 +107,34 @@ func buildGallery(b *builder) {
 		// The blueprints are embedded and tested, so this is a broken build.
 		panic(err)
 	}
+	// The marker is cleared before anything changes and written after all of
+	// it, so a gallery only partly built carries none.
+	b.fill(galleryMarkerX, ground, galleryMarkerZ, galleryMarkerX+galleryMarkerLen-1, ground, galleryMarkerZ, "grass_path")
+	stampGallery(b, plots)
+	for i, block := range galleryMarker(plots) {
+		b.set(galleryMarkerX+i, ground, galleryMarkerZ, block)
+	}
+}
+
+// galleryMarker fingerprints every command that stamps the gallery and every
+// line that checks it, so checks from a build that would put anything
+// elsewhere, or drive it differently, do not accept what stands there.
+func galleryMarker(plots []galleryPlot) []string {
+	var b builder
+	stampGallery(&b, plots)
+	var all bytes.Buffer
+	all.WriteString(strings.Join(b.cmds, "\n") + "\n")
+	writeGalleryChecks(&all, plots)
+	sum := sha256.Sum256(all.Bytes())
+	out := make([]string, galleryMarkerLen)
+	for i := range out {
+		out[i] = markerPalette[sum[i/2]>>(4*(i%2))&0x0f]
+	}
+	return out
+}
+
+// stampGallery is the whole gallery but its marker.
+func stampGallery(b *builder, plots []galleryPlot) {
 	r := galleryBounds
 	b.fill(r.x0, ground+1, r.z0, r.x1, ground+galleryClear, r.z1, "air")
 	b.fill(r.x0, ground, r.z0, r.x1, ground, r.z1, "grass_path")
@@ -107,8 +167,19 @@ func printGalleryChecks(out io.Writer) error {
 	for _, a := range galleryAreas() {
 		fmt.Fprintf(out, "area %d %d %d %d\n", a.x0, a.z0, a.x1, a.z1)
 	}
-	// Floor that only a built gallery has, so the checks are never run over
-	// bare ground or somebody else's build.
+	// Only a gallery fully built from this layout has the marker. Over any
+	// other, a check could write into the wrong exhibit and leave it there.
+	for i, block := range galleryMarker(plots) {
+		fmt.Fprintf(out, "require testforblock %d %d %d %s\n", galleryMarkerX+i, ground, galleryMarkerZ, block)
+	}
+	writeGalleryChecks(out, plots)
+	return nil
+}
+
+// writeGalleryChecks is everything in the checks but the areas and the marker.
+func writeGalleryChecks(out io.Writer, plots []galleryPlot) {
+	// The marker outlasts damage done later, so the floor the checks stand on
+	// is looked at too.
 	fmt.Fprintf(out, "require testforblock %d %d %d grass_path\n", galleryX+galleryPad, ground, galleryZ)
 	for _, p := range plots {
 		if len(p.bp.Checks) > 0 {
@@ -132,7 +203,6 @@ func printGalleryChecks(out io.Writer) error {
 			fmt.Fprintf(out, "reset setblock %d %d %d %s%s\n", x, y, z, was.Name, formatStates(was.States))
 		}
 	}
-	return nil
 }
 
 func galleryAreas() []box { return tickingAreas(galleryBounds) }

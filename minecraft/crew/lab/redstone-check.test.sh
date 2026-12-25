@@ -59,6 +59,8 @@ chmod +x "$work/bin/kubectl" "$work/bin/sleep" "$work/bin/date"
 cat >"$work/checks" <<'PLAN'
 area 150 -860 285 -725
 require testforblock 174 63 -860 grass_path
+require testforblock 150 63 -835 red_concrete
+require testforblock 151 63 -835 lime_concrete
 check sample#1
 expect testforblock 160 64 -850 lit_redstone_lamp
 set setblock 158 64 -850 redstone_block
@@ -127,6 +129,15 @@ grep -Fx 'sample#1 FAIL never reached the expected state' "$work/out" >/dev/null
 if run "$lab" grass_path; then fail 'ran without a gallery'; fi
 if grep -E '^(setblock|replaceitem)' "$work/commands" >/dev/null; then fail 'wrote without a gallery'; fi
 grep -Fx 'tickingarea remove crew-redstone-0' "$work/commands" >/dev/null || fail 'ticking area left behind on failure'
+
+# A gallery built by another version stands there with another marker, so the
+# pads may hold other exhibits: nothing may be written to any of them.
+if run "$lab" lime_concrete; then fail 'ran against a gallery with another marker'; fi
+if grep -E '^(setblock|replaceitem|fill|summon|kill)' "$work/commands" >/dev/null; then fail 'wrote to a gallery with another marker'; fi
+grep -F 'the gallery is missing or was built by another version (testforblock 151 63 -835 lime_concrete failed)' "$work/out" >/dev/null ||
+  fail 'no clear refusal for another marker'
+grep -F 'build it again with courses.sh from the same version' "$work/out" >/dev/null || fail 'the refusal does not say what to do'
+grep -Fx 'tickingarea remove crew-redstone-0' "$work/commands" >/dev/null || fail 'ticking area left behind on refusal'
 
 # The gallery target is the crew lab's alone.
 printf '# area 16 -800 31 -785\nfill 16 0 -800 31 0 -785 stone\n' >"$work/gallery.plan"
