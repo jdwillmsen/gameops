@@ -144,6 +144,7 @@ func gauntlet(args []string, series bool) {
 	openStart := fs.Bool("open-start-gate", true, "clear the squad start gate before wave one")
 	placeSquad := fs.Bool("place-squad", true, "teleport the squad to its floor start point and back after a respawn")
 	kits := fs.Bool("kits", false, "spawn the mob types the lab's kit catalog covers from it, in their tier's enchanted gear")
+	keepMobLoot := fs.Bool("keep-mob-loot", false, "leave mob loot on during the run, so wave mobs drop the gear they were handed")
 	warriorKits := fs.String("warrior-kits", "", "comma-separated catalog kits (vanguard/t5), one per --warriors name, handed out before wave one; CLEARS those inventories, t5 or t6, squad warriors only")
 	family := fs.String("family", string(tactics.FamilyDefault), "opponent family recorded on the scorecard")
 	crew := fs.String("crew-names", strings.Join(arena.DefaultCrewNames, ","), "players allowed online during a run")
@@ -215,6 +216,7 @@ func gauntlet(args []string, series bool) {
 		OpenStartGate: *openStart,
 		PlaceSquad:    *placeSquad,
 		Kits:          *kits,
+		KeepMobLoot:   *keepMobLoot,
 		WarriorKits:   splitNames(*warriorKits),
 		Out:           os.Stderr,
 		Interrupt:     ctx,
