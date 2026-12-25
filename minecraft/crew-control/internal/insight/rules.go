@@ -83,11 +83,13 @@ type Config struct {
 
 	// R8: this many drops within ReconnectWindow, held until ReconnectQuiet
 	// passes without one. A drop shared by CommonShare of a world within
-	// SharedWithin is not the unit's own.
+	// SharedWithin is not the unit's own. A status drop and a lost session
+	// within SameOutage are one drop.
 	ReconnectDrops  int
 	ReconnectWindow time.Duration
 	ReconnectQuiet  time.Duration
 	SharedWithin    time.Duration
+	SameOutage      time.Duration
 }
 
 func DefaultConfig() Config {
@@ -107,11 +109,12 @@ func DefaultConfig() Config {
 		// unit fails its own task after 15; past 16 neither explains it. A night
 		// in the shelter pauses both, unseen here.
 		SmeltAfter: 16 * time.Minute,
-		// In 30 days of lab history no unit dropped four times in 15 minutes,
-		// while three happened five times. Ten quiet minutes is over twice the
+		// In 30 days of lab history, status drops and lost sessions together,
+		// no unit reached four in 15 minutes, while three happened seven
+		// times. Lost sessions mostly follow their status drop by 30 to 40 s. Ten quiet minutes is over twice the
 		// longest even gap that reaches four.
 		ReconnectDrops: 4, ReconnectWindow: 15 * time.Minute, ReconnectQuiet: 10 * time.Minute,
-		SharedWithin: 30 * time.Second,
+		SharedWithin: 30 * time.Second, SameOutage: time.Minute,
 	}
 }
 

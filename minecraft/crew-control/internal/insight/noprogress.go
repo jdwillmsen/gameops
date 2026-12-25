@@ -220,14 +220,16 @@ func NoProgress(cfg Config, now time.Time, prev Stalls, units map[string]UnitNow
 }
 
 // uncovered drops the R7 findings another rule already speaks for: the unit
-// has a finding of its own, or the whole fleet slowed together.
+// has a finding of its own other than R8, which outlasts the drops, or the whole fleet slowed together.
 func uncovered(stalled, others []Finding) []Finding {
 	named := map[string]bool{}
 	for _, f := range others {
 		if f.Rule == RuleCommonMode {
 			return nil
 		}
-		named[f.Unit] = true
+		if f.Rule != RuleReconnects {
+			named[f.Unit] = true
+		}
 	}
 	return slices.DeleteFunc(stalled, func(f Finding) bool { return named[f.Unit] })
 }

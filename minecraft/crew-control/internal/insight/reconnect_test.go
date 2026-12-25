@@ -2,6 +2,8 @@ package insight
 
 import (
 	"context"
+	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -28,6 +30,8 @@ func TestKeepsReconnecting(t *testing.T) {
 	}
 	for name, tc := range map[string]struct {
 		drops map[string][]time.Duration
+		// lost and failed are session errors after and before the spawn.
+		lost, failed map[string][]time.Duration
 		// stopped is the span u1 is declared stopped, if any.
 		stopped [2]time.Duration
 		want    int
@@ -39,7 +43,13 @@ func TestKeepsReconnecting(t *testing.T) {
 		"three drops":               {drops: map[string][]time.Duration{"u1": at(5, 8, 11)}},
 		"four spread out":           {drops: map[string][]time.Duration{"u1": at(5, 11, 17, 23)}},
 		"a late drop keeps it":      {drops: map[string][]time.Duration{"u1": at(5, 10, 15, 20, 29)}, want: 1},
-		"server restarts":           {drops: every(3*time.Minute, "u1", "u2", "u3", "u4")},
+		"the whole world at once":   {drops: every(3*time.Minute, "u1", "u2", "u3", "u4")},
+		"sessions lost every 150s":  {lost: every(150*time.Second, "u1"), want: 1},
+		"sessions lost every 210s":  {lost: every(210*time.Second, "u1"), want: 1},
+		"all sessions lost at once": {lost: every(3*time.Minute, "u1", "u2", "u3", "u4")},
+		"failed joins":              {failed: every(3*time.Minute, "u1")},
+		"two outages seen twice":    {drops: map[string][]time.Duration{"u1": at(5, 10)}, lost: map[string][]time.Duration{"u1": {5*time.Minute + 40*time.Second, 10*time.Minute + 40*time.Second}}},
+		"both kinds apart":          {drops: map[string][]time.Duration{"u1": at(5, 11)}, lost: map[string][]time.Duration{"u1": at(8, 14)}, want: 1},
 		"half the world":            {drops: every(3*time.Minute, "u1", "u2")},
 		"one of four":               {drops: every(3*time.Minute, "u2"), want: 1},
 		"planned stops":             {drops: map[string][]time.Duration{"u1": at(5, 8, 11, 14)}, stopped: [2]time.Duration{14 * time.Minute, 20 * time.Minute}},
@@ -64,10 +74,17 @@ func TestKeepsReconnecting(t *testing.T) {
 			}
 			r.Stopped = func() map[string]bool { return map[string]bool{"u1": down()} }
 			for ; now.Sub(t0) <= length; now = now.Add(Tick) {
-				for u, ds := range tc.drops {
-					for _, d := range ds {
-						if d == now.Sub(t0) {
-							mem.Append(context.Background(), []events.Event{stored(u, now, "offline", "")})
+				for _, k := range []struct {
+					kind, text string
+					at         map[string][]time.Duration
+				}{{"offline", "", tc.drops}, {"session_error", "read: connection lost", tc.lost}, {"session_error", "dial: refused", tc.failed}} {
+					for u, ds := range k.at {
+						if slices.Contains(ds, now.Sub(t0)) {
+							e := stored(u, now, k.kind, "")
+							if k.text != "" {
+								e.Payload = json.RawMessage(`{"reason_text":"` + k.text + `"}`)
+							}
+							mem.Append(context.Background(), []events.Event{e})
 						}
 					}
 				}
@@ -87,5 +104,12 @@ func TestKeepsReconnecting(t *testing.T) {
 				t.Errorf("warnings = %d, want %d", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestReconnectingDoesNotHideNoProgress(t *testing.T) {
+	stalled := []Finding{{Rule: RuleNoProgress, Unit: "u1"}}
+	if got := uncovered(stalled, []Finding{{Rule: RuleReconnects, Unit: "u1"}}); len(got) != 1 {
+		t.Errorf("no-progress findings = %d, want 1", len(got))
 	}
 }

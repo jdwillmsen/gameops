@@ -14,9 +14,24 @@ const RuleReconnects = "R8"
 type drop struct {
 	id int64
 	at time.Time
+	// session is a lost world session, as against a status poll that failed.
+	session bool
 }
 
-// Reconnects is R8: a unit that dropped offline cfg.ReconnectDrops times within
+// outages merges a unit's drops, oldest first, so that one outage seen both
+// ways is one drop: its session times out some while after the polls fail.
+func outages(ds []drop, same time.Duration) []drop {
+	var out []drop
+	for _, d := range ds {
+		if !slices.ContainsFunc(out, func(k drop) bool { return k.session != d.session && d.at.Sub(k.at) <= same }) {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// Reconnects is R8: a unit that went offline to crew-control, or lost a session
+// that had reached its world, cfg.ReconnectDrops times within
 // cfg.ReconnectWindow, held until it has stayed on for cfg.ReconnectQuiet. A
 // drop that cfg.CommonShare of its world had together is the server's or a
 // rollout's, and one from before a stop is finished business; neither counts.
@@ -32,8 +47,8 @@ func Reconnects(cfg Config, now time.Time, units map[string][]unitlog.Event, wor
 			if e.World != "" {
 				world[u] = e.World
 			}
-			if e.Kind == unitlog.KindOffline {
-				drops[u] = append(drops[u], drop{e.ID, e.At})
+			if e.Kind == unitlog.KindOffline || e.LostSession {
+				drops[u] = append(drops[u], drop{e.ID, e.At, e.LostSession})
 			}
 		}
 	}
@@ -57,7 +72,7 @@ func Reconnects(cfg Config, now time.Time, units map[string][]unitlog.Event, wor
 	var out []Finding
 	for _, u := range slices.Sorted(maps.Keys(drops)) {
 		var own []drop
-		for _, d := range drops[u] {
+		for _, d := range outages(drops[u], cfg.SameOutage) {
 			if at, ok := stopped[u]; (!ok || d.at.After(at)) && !shared(world[u], d.at) {
 				own = append(own, d)
 			}
@@ -79,7 +94,7 @@ func Reconnects(cfg Config, now time.Time, units map[string][]unitlog.Event, wor
 			ev = append(ev, d.id)
 		}
 		out = append(out, Finding{Rule: RuleReconnects, Unit: u, Severity: SevWarn, Evidence: ev,
-			Detail: "connection keeps dropping"})
+			Detail: "keeps losing its status link or its server session"})
 	}
 	return out
 }
