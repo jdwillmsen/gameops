@@ -392,7 +392,7 @@ func fetchWorld(ctx context.Context, o options, c arena.Console, d deps, stderr 
 		return repair.Snapshot{}, err
 	}
 	fmt.Fprintln(stderr, "arenarepair: copying the world db (save hold ... save resume)")
-	snap, err := d.snapshot(c, o.lab, o.compose, o.worldPath).Fetch(ctx, dest)
+	snap, err := copyWorld(ctx, o, c, d, stderr, dest)
 	if err != nil {
 		if o.keep == "" {
 			os.RemoveAll(dest)
@@ -400,6 +400,14 @@ func fetchWorld(ctx context.Context, o options, c arena.Console, d deps, stderr 
 		return repair.Snapshot{}, err
 	}
 	return snap, nil
+}
+
+func copyWorld(ctx context.Context, o options, c arena.Console, d deps, stderr io.Writer, dest string) (repair.Snapshot, error) {
+	s := d.snapshot(c, o.lab, o.compose, o.worldPath)
+	s.Retrying = func(err error) {
+		fmt.Fprintf(stderr, "arenarepair: retrying the copy: %v\n", err)
+	}
+	return s.Fetch(ctx, dest)
 }
 
 const knownLab = arena.KnownLab
@@ -434,7 +442,7 @@ func snapshotCmd(ctx context.Context, o options, stderr, stdout io.Writer, d dep
 		fmt.Fprintln(stderr, "arenarepair: "+err.Error())
 		return 1
 	}
-	snap, err := d.snapshot(c, o.lab, o.compose, o.worldPath).Fetch(ctx, o.out)
+	snap, err := copyWorld(ctx, o, c, d, stderr, o.out)
 	if err != nil {
 		fmt.Fprintln(stderr, "arenarepair: "+err.Error())
 		return 1

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -387,6 +388,36 @@ func TestSnapshotCommandPrintsTheDBPath(t *testing.T) {
 	}
 	if c.Count("save resume") != 1 {
 		t.Errorf("commands %v", c.Cmds)
+	}
+}
+
+func TestCopyingCommandsSayWhenTheyRetry(t *testing.T) {
+	c := &arena.FakeConsole{Respond: func(cmd string) (string, error) {
+		if cmd == "save query" {
+			return "Files are now ready to be copied\nworlds/crew-lab/db/CURRENT:2", nil
+		}
+		return "", nil
+	}}
+	planDir, _ := fixture(t)
+	for cmd, more := range map[string][]string{
+		"snapshot": {"--out", t.TempDir()},
+		"plan":     {"--layout", layout, "--plan-dir", planDir},
+	} {
+		copies := 0
+		d := fakeDeps(c)
+		d.snapshot = func(c arena.Console, _, _, _ string) repair.Snapshotter {
+			return repair.Snapshotter{Console: c, Sleep: func(time.Duration) {}, Start: func(context.Context, []string, io.Writer) error {
+				if copies++; copies == 1 {
+					return errors.New("exit status 1: tar: db/735579.ldb: file changed as we read it")
+				}
+				return errors.New("stop here")
+			}}
+		}
+		var errb bytes.Buffer
+		run(context.Background(), append([]string{cmd, "--lab", "lab"}, more...), &bytes.Buffer{}, &errb, d)
+		if got := errb.String(); copies != 2 || strings.Count(got, "retrying the copy: ") != 1 || !strings.Contains(got, "735579.ldb: file changed") {
+			t.Errorf("%s: %d copies, said %q", cmd, copies, got)
+		}
 	}
 }
 
