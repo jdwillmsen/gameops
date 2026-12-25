@@ -1572,7 +1572,7 @@ LAB=k8s:<ns>/<pod> FIELDS="grounds courses trees works" PLANS=<dir> \
 #### Field tests
 
 `lab/fieldtest.sh k8s:<namespace> [case-glob] [timeout-s]` drives idle units
-through the fields and prints one line per case as it finishes, then a summary:
+(only those that join the lab's own server) through the fields and prints one line per case as it finishes, then a summary:
 
 ```
 drops-ledge-1 crew-07 pass done,server_pos=-283.5,64.0,-487.5 41
@@ -1596,13 +1596,23 @@ gather and haul cases deplete stocked chests, fell oaks and fell the grove).
 - The gather and fell cases need a pickaxe or an axe, and every gatherer on the
   lab is on a work plan. `--borrow --confirm-overwrite` runs them on the idle
   builder, after the other cases: it rebuilds `fixtures`, holds the builder in
-  survival with the unit kit's `kit_survival` tag, gives it the tools it lacks,
-  and on every exit removes the tag, clears those tools and checks it is back
-  in creative with its own items. It rebuilds `fixtures` again afterwards, so
-  the next run starts clean. **A pass there does not check a gatherer's own kit
-  or work plan.** A run killed with SIGKILL cannot restore the builder; the next
-  run reports `borrow_unit_is_already_in_survival` instead of borrowing it, and
-  `tag <name> remove kit_survival` on the console puts it right.
+  survival with the unit kit's `kit_survival` tag, gives it the tools it lacks
+  and tops its dirt up to 16. On a normal exit, an error or Ctrl-C it removes
+  the tag, takes back what it gave (no more dirt than it gave, if the builder
+  had some), checks the builder is in creative with its other items and sends
+  it back where it stood. **A pass there does not check a gatherer's own kit or
+  work plan.** The rebuild replaces blocks, so it can fill blocks around any
+  other unit standing in the grove or quarry.
+- A borrowed run leaves some things behind. The builder keeps what it
+  collected. An interrupted run does not rebuild `fixtures`, so the grove,
+  quarry and oaks stay as they were cut, with any dirt pillars, and the deposit
+  chests keep their logs; the next `--borrow` run rebuilds them first, or
+  `courses.sh ... fixtures` does. A builder retired because something else
+  gave it work gets the tag and tools taken off under that work, is not
+  teleported, and `fixtures` is not rebuilt. A run killed with SIGKILL restores
+  nothing; the next one reports `borrow_unit_is_already_in_survival` instead of
+  borrowing the builder, and on the console `tag <name> remove kit_survival`,
+  clearing the given tools and `gamemode creative <name>` put it right.
 - A unit is used only when nothing is queued or running on it and nobody but
   this run has touched it for 120 seconds (`FIELDTEST_QUIET_S`), so a load test
   or a crew-control job keeps its units. Each unit runs one case at a time;
@@ -1612,8 +1622,10 @@ gather and haul cases deplete stocked chests, fell oaks and fell the grove).
   has no path. The script first walks the unit along the roads between cells,
   in hops of at most 64 blocks, until the target is in reach.
 - A goto is also checked on the server: `querytarget` must place the unit
-  within 2.5 blocks across and 2 up or down of the cell. The task result is
-  all there is for a chest, since the console cannot read one.
+  within 2.5 blocks across and 2 up or down of the cell. The answer names
+  nobody, so one that is not the only answer since the query is not trusted.
+  The task result is all there is for a chest, since the console cannot read
+  one.
 - A new case is one line in `cases_table`: `name|pre|task|expect`, where `pre`
   is an optional `x y z` to goto first, `task` is `goto x y z` or a template
   JSON object, and `expect` is `done` or `failed`. `lab/fieldtest.test.sh`
