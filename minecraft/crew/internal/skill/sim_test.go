@@ -757,6 +757,12 @@ func (r *rig) onPlace(u *protocol.UseItemTransactionData) {
 	}
 	overlapX := math.Abs(float64(pose.Feet.X())-float64(at.X())-0.5) < 0.8
 	overlapZ := math.Abs(float64(pose.Feet.Z())-float64(at.Z())-0.5) < 0.8
+	// A ladder is a thin plate on the face it was clicked from, so a unit
+	// pressed against its own column has room for the next one.
+	if name == "ladder" {
+		overlapX = overlapX && ladderTouches(pose.Feet.X(), at.X(), off[0])
+		overlapZ = overlapZ && ladderTouches(pose.Feet.Z(), at.Z(), off[2])
+	}
 	if overlapX && overlapZ && pose.Feet.Y() < float32(at.Y())+1 && pose.Feet.Y()+1.8 > float32(at.Y()) {
 		return
 	}
@@ -773,6 +779,20 @@ func (r *rig) onPlace(u *protocol.UseItemTransactionData) {
 		*stack = slotStack{}
 	}
 	r.send(&packet.InventorySlot{WindowID: 0, Slot: uint32(u.HotBarSlot), NewItem: instance(*stack)})
+}
+
+// ladderTouches says a body half 0.3 wide reaches, along one axis, into a
+// ladder's plate. off is the clicked face's step from the wall to the ladder,
+// zero along the axis the plate is as wide as the cell.
+func ladderTouches(feet float32, at, off int32) bool {
+	d := float64(feet) - float64(at)
+	switch off {
+	case -1:
+		return d+0.3 > 1-0.1875+0.001
+	case 1:
+		return d-0.3 < 0.1875-0.001
+	}
+	return true
 }
 
 func (r *rig) openChestNow(pos protocol.BlockPos) {

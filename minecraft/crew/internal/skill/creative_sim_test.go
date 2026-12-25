@@ -20,6 +20,8 @@ var extraBlocks = map[string]int32{
 	"iron_block": 35, "diamond_block": 36, "emerald_block": 37, "lapis_block": 38, "obsidian": 39,
 	"oak_stairs": 140, "purpur_pillar": 141, "piston": 142, "hopper": 143,
 	"iron_door": 144, "repeater": 145, "water_bucket": 146,
+	"stone_bricks": 200, "spruce_planks": 201, "wooden_door": 202, "ladder": 203,
+	"white_concrete": 204, "red_concrete": 205, "sea_lantern": 206,
 }
 
 func init() {
