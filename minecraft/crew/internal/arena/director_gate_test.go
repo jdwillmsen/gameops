@@ -217,10 +217,19 @@ func TestGateDoesNotTrustALoneEmptyRead(t *testing.T) {
 
 const saveReady = "Data saved. Files are now ready to be copied."
 
+// saveReply answers the save commands as Bedrock 1.26.52 does.
+func saveReply(cmd string) (string, error, bool) {
+	switch cmd {
+	case "save query":
+		return saveReady, nil, true
+	case "save resume":
+		return "[2026-10-01 05:48:31:684 INFO] " + saveResumed, nil, true
+	}
+	return "", nil, false
+}
+
 func TestRunSavesTheClosedGatesBeforeReleasingTheAreas(t *testing.T) {
-	f, err := gateRun(t, func(cmd string) (string, error, bool) {
-		return saveReady, nil, cmd == "save query"
-	}, nil)
+	f, err := gateRun(t, saveReply, nil)
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -265,7 +274,10 @@ func TestSaveIsResumedAndAreasReleasedWhenTheSaveFails(t *testing.T) {
 			if c.fail && cmd == c.on {
 				return "", broken, true
 			}
-			return saveReady, nil, c.ready && cmd == "save query"
+			if cmd == "save query" && !c.ready {
+				return "", nil, false
+			}
+			return saveReply(cmd)
 		}, func(d *Director) { d.Out = out })
 		if err != nil {
 			t.Fatalf("%s: Run: %v", name, err)
@@ -278,6 +290,59 @@ func TestSaveIsResumedAndAreasReleasedWhenTheSaveFails(t *testing.T) {
 		}
 		if !strings.Contains(out.String(), c.says) {
 			t.Errorf("%s: output lacks %q: %s", name, c.says, out.String())
+		}
+	}
+}
+
+func TestAnotherJobsPauseIsNotResumed(t *testing.T) {
+	const refused = "[2026-10-01 05:48:31:684 ERROR] " + saveHeld
+	for name, on := range map[string]string{"refused at once": "save hold", "refusal arrives late": "save query"} {
+		out := &strings.Builder{}
+		f, err := gateRun(t, func(cmd string) (string, error, bool) {
+			if cmd == on {
+				return refused + "\n" + saveReady, nil, true
+			}
+			return saveReply(cmd)
+		}, func(d *Director) { d.Out = out })
+		if err != nil {
+			t.Fatalf("%s: Run: %v", name, err)
+		}
+		if f.Count("save resume") != 0 {
+			t.Errorf("%s: resumed a pause that belongs to another job: %v", name, f.Cmds)
+		}
+		if f.Count("tickingarea remove crew-arena-run-0") == 0 {
+			t.Errorf("%s: the areas were not released", name)
+		}
+		if !strings.Contains(out.String(), "another job") {
+			t.Errorf("%s: output does not say why nothing was saved: %s", name, out.String())
+		}
+	}
+}
+
+func TestResumeIsRepeatedUntilTheServerConfirmsIt(t *testing.T) {
+	for name, c := range map[string]struct {
+		confirmAt, sent int
+	}{
+		"third try":       {confirmAt: 3, sent: 3},
+		"never confirmed": {sent: resumeTries},
+	} {
+		out, sent := &strings.Builder{}, 0
+		f, err := gateRun(t, func(cmd string) (string, error, bool) {
+			if cmd == "save resume" {
+				if sent++; sent != c.confirmAt {
+					return "A previous save has not been completed.", nil, true
+				}
+			}
+			return saveReply(cmd)
+		}, func(d *Director) { d.Out = out })
+		if err != nil {
+			t.Fatalf("%s: Run: %v", name, err)
+		}
+		if got := f.Count("save resume"); got != c.sent {
+			t.Errorf("%s: sent %d times, want %d", name, got, c.sent)
+		}
+		if warned := strings.Contains(out.String(), "may still be held"); warned != (c.confirmAt == 0) {
+			t.Errorf("%s: output: %s", name, out.String())
 		}
 	}
 }
