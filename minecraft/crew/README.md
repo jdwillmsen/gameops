@@ -1664,9 +1664,9 @@ The library:
 
 | Kind | Blueprints |
 |---|---|
-| farm | `animal_pen`, `carrot_field`, `farm_plot`, `pumpkin_melon`, `sugar_cane`, `wheat_field` |
-| house | `cottage`, `longhouse`, `small_house`, `starter_hut`, `two_storey_house`, `villa_garden`, `watchtower` |
-| infrastructure | `bridge`, `lighthouse`, `road_lamps`, `wall_gate` |
+| farm | `animal_pen`, `carrot_field`, `farm_plot`, `pumpkin_melon`, `stable`, `sugar_cane`, `wheat_field` |
+| house | `cottage`, `longhouse`, `small_house`, `starter_hut`, `storage_shed`, `two_storey_house`, `villa_garden`, `watchtower` |
+| infrastructure | `bridge`, `lighthouse`, `market_stall`, `mine_entrance`, `road_lamps`, `wall_gate`, `well` |
 | redstone | `auto_crop_farm`, `auto_smelter`, `hidden_staircase`, `item_sorter`, `lamp_clock`, `piston_door`, `redstone_sample` |
 
 For example, the sample redstone check uses this shape:
@@ -1747,16 +1747,16 @@ warns whenever a palette contains a repeater.
 
 | Kind | Blueprints |
 |---|---|
-| house | `small_house`, `starter_hut`, `cottage`, `two_storey_house`, `villa_garden`, `watchtower`, `longhouse` |
+| house | `small_house`, `starter_hut`, `cottage`, `two_storey_house`, `villa_garden`, `watchtower`, `longhouse`, `storage_shed` |
 | redstone | `piston_door`, `hidden_staircase`, `auto_crop_farm`, `item_sorter`, `lamp_clock`, `auto_smelter`, `redstone_sample` |
-| farm | `wheat_field`, `carrot_field`, `sugar_cane`, `pumpkin_melon`, `animal_pen`, `farm_plot` |
-| infrastructure | `bridge`, `wall_gate`, `road_lamps`, `lighthouse` |
+| farm | `wheat_field`, `carrot_field`, `sugar_cane`, `pumpkin_melon`, `animal_pen`, `farm_plot`, `stable` |
+| infrastructure | `bridge`, `wall_gate`, `road_lamps`, `lighthouse`, `well`, `market_stall`, `mine_entrance` |
 
 A unit can place every cell of `starter_hut`, `wall_gate` and `farm_plot`
 (the plot is fenced dirt: tilling and planting are not builds).
 
 `lab/courses.sh <lab> gallery` stamps them all east of both arenas,
-x 304..439, z -860..-725, one numbered pad each in name order; only the crew
+x 304..439, z -860..-697, one numbered pad each in name order; only the crew
 lab takes it. `lab/redstone-check.sh <lab>` (the crew lab or proving grounds)
 then drives each redstone circuit and exits non-zero when one fails. Run it against a freshly built gallery: a check leaves
 items in the chests. `stock` in a blueprint is what a circuit holds from the

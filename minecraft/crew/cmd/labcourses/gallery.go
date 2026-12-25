@@ -20,7 +20,7 @@ const (
 	galleryPad  = 24
 	galleryRoad = 4
 	galleryCols = 5
-	galleryRows = 5
+	galleryRows = 6
 	// galleryClear is cleared above the floor, past the tallest pad.
 	galleryClear = 24
 )

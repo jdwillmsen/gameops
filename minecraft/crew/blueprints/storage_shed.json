@@ -1,0 +1,95 @@
+{
+  "name": "storage_shed",
+  "kind": "house",
+  "size": {
+    "x": 7,
+    "y": 5,
+    "z": 5
+  },
+  "palette": [
+    {
+      "name": "air"
+    },
+    {
+      "name": "cobblestone"
+    },
+    {
+      "name": "oak_log"
+    },
+    {
+      "name": "oak_planks"
+    },
+    {
+      "name": "wooden_door",
+      "states": {
+        "minecraft:cardinal_direction": "west",
+        "open_bit": false,
+        "upper_block_bit": false
+      }
+    },
+    {
+      "name": "torch",
+      "states": {
+        "torch_facing_direction": "top"
+      }
+    },
+    {
+      "name": "chest"
+    },
+    {
+      "name": "glass"
+    },
+    {
+      "name": "wooden_door",
+      "states": {
+        "minecraft:cardinal_direction": "west",
+        "open_bit": false,
+        "upper_block_bit": true
+      }
+    },
+    {
+      "name": "spruce_planks"
+    }
+  ],
+  "layers": [
+    "11111111111111111111111111111111111",
+    "23343323500053300000336606632333332",
+    "23787323000003700000730000032333332",
+    "23333323000003300000330000032333332",
+    "99999999999999999999999999999999999"
+  ],
+  "materials": [
+    {
+      "item": "chest",
+      "count": 4
+    },
+    {
+      "item": "cobblestone",
+      "count": 35
+    },
+    {
+      "item": "glass",
+      "count": 4
+    },
+    {
+      "item": "oak_log",
+      "count": 12
+    },
+    {
+      "item": "oak_planks",
+      "count": 42
+    },
+    {
+      "item": "spruce_planks",
+      "count": 35
+    },
+    {
+      "item": "torch",
+      "count": 2
+    },
+    {
+      "item": "wooden_door",
+      "count": 1
+    }
+  ]
+}

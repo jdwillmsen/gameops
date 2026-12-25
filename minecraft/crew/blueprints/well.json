@@ -1,0 +1,44 @@
+{
+  "name": "well",
+  "kind": "infrastructure",
+  "size": {
+    "x": 4,
+    "y": 5,
+    "z": 4
+  },
+  "palette": [
+    {
+      "name": "air"
+    },
+    {
+      "name": "cobblestone"
+    },
+    {
+      "name": "oak_fence"
+    },
+    {
+      "name": "stone_bricks"
+    }
+  ],
+  "layers": [
+    "1111100110011111",
+    "2002000000002002",
+    "2002000000002002",
+    "1111111111111111",
+    "0000033003300000"
+  ],
+  "materials": [
+    {
+      "item": "cobblestone",
+      "count": 28
+    },
+    {
+      "item": "oak_fence",
+      "count": 8
+    },
+    {
+      "item": "stone_bricks",
+      "count": 4
+    }
+  ]
+}
