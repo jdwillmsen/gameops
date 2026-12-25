@@ -24,8 +24,9 @@ const (
 	// A chest that could not make the unit whole is left alone for three
 	// minutes, so an empty kit does not keep the unit walking back and forth.
 	kitEmptyBackoff = 3600
-	// Two minutes, so that a unit held for its kit tries again before
-	// crew-control's three-minute kit limit reports it failed.
+	// Two minutes, so that a unit held for its kit after one failed visit tries
+	// again before crew-control's three-minute kit limit reports it failed. One
+	// that used up its short retries first can still cross it.
 	kitFailBackoff = 2400
 	// A visit that a fight cut short is tried again soon.
 	kitAbortBackoff = 200
