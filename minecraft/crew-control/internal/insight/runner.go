@@ -188,7 +188,11 @@ func (r *Runner) away(now time.Time, online map[string]bool, evs []unitlog.Event
 				if eligible {
 					r.warming[u] = now
 				}
-				r.lastBack[u] = now
+				// A unit never yet seen in the world, as before the first poll,
+				// was not away: it must not use up the next return's grace.
+				if seen {
+					r.lastBack[u] = now
+				}
 			}
 			r.connection[u] = connection
 		}
