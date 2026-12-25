@@ -42,8 +42,8 @@ The download address always serves the newest build, so the pinned digest
 stops matching the day a new one is published. A volume that holds the pinned
 build keeps working. One that holds only an earlier build, because a release
 has just moved the pin, goes on drawing with that one and warns "drawing with
-an earlier one" each cycle; its history days are still recorded under the new
-pin. One that holds none, because it is new or was wiped, draws nothing.
+an earlier one" each cycle; its history days are recorded under the build that
+drew them. One that holds none, because it is new or was wiped, draws nothing.
 Snapshots are still taken, counted and retained, so the restore points do not
 depend on the renderer; map history keeps no days meanwhile. The log names the
 digest it was served, and `/internal/v1/status` reports the problem as

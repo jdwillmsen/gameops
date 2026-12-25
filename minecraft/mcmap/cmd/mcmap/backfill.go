@@ -86,6 +86,7 @@ func runBackfill(getenv func(string) string, logger *slog.Logger) error {
 	}
 	store.Source = renderer
 	store.Renderer = history.Stamp{SHA256: sha, NetherTopY: netherTopY}
+	store.Drawn = renderer.Used
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()

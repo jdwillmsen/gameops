@@ -531,6 +531,9 @@ func openHistory(cfg config.Config, mapsDir string, renderer history.Source, mar
 	}
 	past.MapsDir, past.Source = mapsDir, renderer
 	past.Renderer = history.Stamp{SHA256: cfg.UnminedSHA256, NetherTopY: cfg.NetherTopY}
+	if drew, ok := renderer.(interface{ Used() string }); ok {
+		past.Drawn = drew.Used
+	}
 	if cfg.Renderer == config.RendererNative {
 		past.Renderer.SHA256 = native.Version
 	}

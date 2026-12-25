@@ -158,6 +158,9 @@ type Store struct {
 	MapsDir  string
 	Source   Source
 	Renderer Stamp
+	// Drawn, if set, is asked at each capture for the digest of the build
+	// that drew the tiles, which may not be the one Renderer names.
+	Drawn func() string
 	// Markers, if set, is asked at each capture for a dimension's markers
 	// as the map serves them, and says false while it has none to keep.
 	Markers func(dimension string) (body []byte, ok bool)
@@ -546,6 +549,11 @@ func (s *Store) Capture(ctx context.Context, at time.Time) (Result, error) {
 func (s *Store) capture(ctx context.Context, day string, at time.Time) (Result, error) {
 	previous, _ := s.before(day)
 	m := manifest{Version: manifestVersion, Day: day, TakenAt: at.UTC(), Renderer: s.Renderer, Dimensions: map[string]dimension{}}
+	if s.Drawn != nil {
+		if sha := s.Drawn(); sha != "" {
+			m.Renderer.SHA256 = sha
+		}
+	}
 	result := Result{Day: day}
 	for _, id := range render.Dimensions {
 		out := filepath.Join(s.MapsDir, id)
