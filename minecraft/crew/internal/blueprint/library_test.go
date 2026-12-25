@@ -31,9 +31,9 @@ var unholdable = set(
 	"suspicious_gravel", "suspicious_sand",
 )
 
-// unbuilt lists, by blueprint, the cells a unit leaves out: water is poured,
-// soil is tilled, and crops and cane are planted, none of which a block click
-// does. A blueprint not listed is one a unit builds whole.
+// unbuilt lists, by blueprint, the cells no materials chest supplies: water is
+// poured, and farmland and crops are laid, only by a creative unit, and cane is
+// placed by none. A blueprint not listed is one a chest supplies whole.
 var unbuilt = map[string]map[string]int{
 	"auto_crop_farm": {"farmland": 5, "water": 1, "wheat": 5},
 	"carrot_field":   {"carrots": 42, "farmland": 42, "water": 7},

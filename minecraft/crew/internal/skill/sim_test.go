@@ -3,6 +3,7 @@ package skill
 import (
 	"context"
 	"errors"
+	"maps"
 	"math"
 	"strings"
 	"testing"
@@ -238,6 +239,9 @@ type rig struct {
 	onTick func()
 	// onPlaced sees each block a click put down, with the click and the look.
 	onPlaced func(u *protocol.UseItemTransactionData, at protocol.BlockPos, yaw float32)
+	// alsoPlaces are items the rig's server places for one test only: others
+	// rely on it ignoring them.
+	alsoPlaces map[int32]string
 	// lags makes the server judge a placement by where the unit was one input
 	// earlier; refused counts the ones into avoid it turned down for that.
 	lags           bool
@@ -741,6 +745,7 @@ func (r *rig) onPlace(u *protocol.UseItemTransactionData) {
 	for name, id := range extraBlocks {
 		blocks[id] = name
 	}
+	maps.Copy(blocks, r.alsoPlaces)
 	pose := r.Actuator.Pose()
 	offsets := map[int32][3]int32{0: {0, -1, 0}, 1: {0, 1, 0}, 2: {0, 0, -1}, 3: {0, 0, 1}, 4: {-1, 0, 0}, 5: {1, 0, 0}}
 	off := offsets[u.BlockFace]
@@ -754,6 +759,13 @@ func (r *rig) onPlace(u *protocol.UseItemTransactionData) {
 	// A bucket is named for what it leaves behind.
 	if name == "water_bucket" {
 		name = "water"
+	}
+	// A seed takes only on top of farmland.
+	if crop, ok := sownAs[name]; ok {
+		if u.BlockFace != 1 || r.world[u.BlockPosition] != "farmland" {
+			return
+		}
+		name = crop
 	}
 	// The server also refuses a click quoting a stack as it used to be.
 	if u.HeldItem.StackNetworkID != stack.id || int(u.HeldItem.Stack.Count) != stack.count {

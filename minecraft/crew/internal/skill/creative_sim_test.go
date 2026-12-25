@@ -11,7 +11,7 @@ const creativeWindow byte = 9
 
 // creativeIDs are the creative-inventory IDs of the items the rig's server
 // can place; they differ from the item IDs, as on the wire.
-var creativeIDs = map[int32]uint32{idDirt: 700, idCobblestone: 701, idOakPlanks: 702, idGlass: 703}
+var creativeIDs = map[int32]uint32{idDirt: 700, idCobblestone: 701, idOakPlanks: 702, idGlass: 703, idOakLog: 704, idWheatSeeds: 705}
 
 // extraBlocks are placeable block items beyond the nine a hotbar holds, for
 // a task that needs more block types than slots.
@@ -22,6 +22,14 @@ var extraBlocks = map[string]int32{
 	"iron_door": 144, "repeater": 145, "water_bucket": 146,
 	"stone_bricks": 200, "spruce_planks": 201, "wooden_door": 202, "ladder": 203,
 	"white_concrete": 204, "red_concrete": 205, "sea_lantern": 206,
+	"farmland": 208, "carrot": 210,
+	"melon_seeds": 211, "pumpkin_seeds": 212, "pumpkin": 213, "melon_block": 214,
+	"smooth_stone": 215, "lever": 216, "dispenser": 217,
+}
+
+// sownAs names the block a seed becomes on the server.
+var sownAs = map[string]string{
+	"wheat_seeds": "wheat", "carrot": "carrots", "melon_seeds": "melon_stem", "pumpkin_seeds": "pumpkin_stem",
 }
 
 func init() {

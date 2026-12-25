@@ -149,6 +149,11 @@ type Build struct {
 	// stays open while there may be scaffolding inside it, or materials still
 	// to fetch.
 	last []int
+	// sown holds the crops, which wait for the water. tended maps each bed and
+	// crop counted so far to its count, and relaid counts how often it was lost.
+	sown   []int
+	tended map[int]*int
+	relaid map[int]int
 	// returned says the carried scaffolding has been taken back already, and
 	// after is the stage that trip leads on to.
 	returned bool
@@ -333,12 +338,18 @@ func (b *Build) planCells(a Actuator) outcome {
 		switch {
 		case b.matches(c):
 			b.rep.AlreadyCorrect++
+			b.tend(i, &b.rep.AlreadyCorrect)
 		case len(c.States) > 0 && !canRead:
 			bump(&b.rep.SkippedState, c.Block)
 		case blueprint.Unplaceable(c.Block) && !b.pours(c) || items[blueprint.Item(c.Block)] == 0:
 			bump(&b.rep.SkippedItem, c.Block)
-		case !blueprint.ClickDerivable(c.States):
+		case b.creativeOnly(c.Block):
+			bump(&b.rep.SkippedState, c.Block)
+		case blueprint.Crop(c.Block) || !blueprint.ClickDerivable(c.States):
 			r, ok := tableRecipe(c)
+			if blueprint.Crop(c.Block) && len(c.States) == 0 {
+				r, ok = sow, true
+			}
 			if _, can := a.(blockClicker); !ok || !can {
 				bump(&b.rep.SkippedState, c.Block)
 				continue
@@ -433,7 +444,7 @@ func (b *Build) stamps(block string) bool {
 
 // holdLast keeps back what only goes in once the rest stands: a door needs its
 // frame, and water runs off until the blocks around it are there. Doors go
-// first, so none is left open to the water.
+// first, so none is left open to the water. Crops wait for both, in sown.
 func (b *Build) holdLast() {
 	var water []int
 	b.queue = slices.DeleteFunc(b.queue, func(i int) bool {
@@ -442,6 +453,8 @@ func (b *Build) holdLast() {
 			b.last = append(b.last, i)
 		case block == "water":
 			water = append(water, i)
+		case blueprint.Crop(block):
+			b.sown = append(b.sown, i)
 		default:
 			return false
 		}
@@ -552,7 +565,7 @@ func (b *Build) matches(c BuildCell) bool {
 	sw, ok := b.world.(StateWorld)
 	if len(c.States) == 0 && !(source && ok) {
 		n, known := b.world.Block(c.Pos)
-		return known && n == c.Block
+		return known && (n == c.Block || b.fruited(c, n))
 	}
 	if !ok {
 		return false
@@ -682,6 +695,11 @@ func (b *Build) pick() outcome {
 		b.queue, b.last = b.last, nil
 	}
 	if len(b.queue) == 0 {
+		// Beds and crops are looked at whenever the queue runs out: before the
+		// crops, when the water is in and a bed laid again stays, and at the end.
+		b.queue, b.sown = append(b.lost(), b.sown...), nil
+	}
+	if len(b.queue) == 0 {
 		return b.finish()
 	}
 	b.retryUnreached()
@@ -794,6 +812,7 @@ func (b *Build) read(a Actuator) outcome {
 	switch {
 	case known && b.matches(c):
 		b.rep.AlreadyCorrect++
+		b.tend(b.cur, &b.rep.AlreadyCorrect)
 		b.stage = bsPick
 	// Judged before anything is broken: a cell that is to stay dry is left as
 	// it is.
@@ -1000,12 +1019,15 @@ func (b *Build) verify(c BuildCell) outcome {
 		return next
 	}
 	b.rep.Placed++
+	b.tend(b.cur, &b.rep.Placed)
 	b.stage = bsPick
 	return next
 }
 
 // BlueprintCells places a blueprint's blocks in the world: rotated, with min
-// the corner of the footprint, in the order they must be placed.
+// the corner of the footprint, in the order they must be placed. A state the
+// game sets by itself is left out, so the block is neither chosen nor judged by
+// it.
 func BlueprintCells(bp *blueprint.Blueprint, min protocol.BlockPos, rotation int) []BuildCell {
 	cells := bp.Cells(rotation)
 	out := make([]BuildCell, len(cells))
@@ -1013,7 +1035,7 @@ func BlueprintCells(bp *blueprint.Blueprint, min protocol.BlockPos, rotation int
 		out[i] = BuildCell{
 			Pos:    protocol.BlockPos{min.X() + int32(c.Pos.X), min.Y() + int32(c.Pos.Y), min.Z() + int32(c.Pos.Z)},
 			Block:  c.Block.Name,
-			States: c.Block.States,
+			States: blueprint.Chosen(c.Block.Name, c.Block.States),
 		}
 	}
 	return out
