@@ -74,7 +74,7 @@ A unit added or removed takes effect without a restart, and the others keep thei
 
 ### Stopped units
 
-A unit that is meant not to be running stays in the file with `stopped: true`. It is not polled, reads as `stopped` on the console and in `GET /v1/units`, raises no alerts, and of the `crew_fleet_unit_state` series has `state="stopped"` only, so a share of units offline leaves it out. Its queued work waits, and a queued job step may move to another unit, as for an offline one. Nothing is recorded in its lifecycle history; started again, it goes through `requested` with a new unit's time to come up.
+A unit that is meant not to be running stays in the file with `stopped: true`. It is not polled, reads as `stopped` on the console and in `GET /v1/units`, raises no alerts, and of the `crew_fleet_unit_state` series has `state="stopped"` only, so a share of units offline leaves it out. Its queued work waits, and a queued job step may move to another unit, as for an offline one. Nothing is recorded in its lifecycle history. What the lifecycle held of it is forgotten when it stops; started again, it begins at `requested` with a new unit's time to come up, and a hello it sends before the registry is reloaded is kept.
 
 A file without the field reads as before. A build that does not know `stopped` refuses the whole file as having an unknown key, so write it only when it is true, and take it out before rolling back to such a build.
 

@@ -33,8 +33,12 @@ func TestAStoppedUnitIsNotFailedAndReadsAsStopped(t *testing.T) {
 	// Started again, it has a new pod's time to come up before it has failed.
 	s.units[0].Stopped = false
 	s.run(provisionBudget-time.Minute, Reading{})
-	if got := s.path()[changes:]; !slices.Equal(got, []State{Requested}) {
-		t.Errorf("after starting again = %v", got)
+	if got := s.path()[changes:]; len(got) != 0 {
+		t.Errorf("failed within its time to come up: %v", got)
+	}
+	s.run(time.Minute+5*time.Second, Reading{})
+	if got := s.path()[changes:]; !slices.Equal(got, []State{Failed}) {
+		t.Errorf("never came up = %v", got)
 	}
 }
 

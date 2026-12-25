@@ -48,7 +48,7 @@ function renderBar() {
     units.replaceChildren(prev, h('span', { className: 'cur-unit', textContent: cur ? `${order.indexOf(cur.id) + 1}. ${cur.name || cur.id}` : '' }), next);
   } else units.replaceChildren(...order.map((id, i) => {
     const s = statuses.get(id);
-    const b = h('button', { type: 'button', title: i < 10 ? `Key ${(i + 1) % 10}` : 'Keys [ and ]' }, s.name || id, h('span', { className: 'badge ' + (!s.online ? 'offline' : s.dead ? 'dead' : ''), textContent: badge(s) }));
+    const b = h('button', { type: 'button', title: i < 10 ? `Key ${(i + 1) % 10}` : 'Keys [ and ]' }, s.name || id, h('span', { className: 'badge ' + (s.stopped ? '' : !s.online ? 'offline' : s.dead ? 'dead' : ''), textContent: badge(s) }));
     b.setAttribute('aria-pressed', String(state.unit === id && state.view === 'focus'));
     b.addEventListener('click', () => pickUnit(id));
     return b;
