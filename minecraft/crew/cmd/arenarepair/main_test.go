@@ -39,11 +39,17 @@ func fixture(t *testing.T) (planDir, scan string) {
 }
 
 func fakeDeps(c *arena.FakeConsole) deps {
+	clock := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	return deps{
 		console: func(string, string) (arena.Console, error) { return c, nil },
 		generate: func(string, string) error {
 			panic("the generator should not run when --plan-dir is given")
 		},
+		serverLog: func(string, string) func(context.Context, time.Duration) (string, error) {
+			return func(context.Context, time.Duration) (string, error) { return "", nil }
+		},
+		now:   func() time.Time { return clock },
+		sleep: func(_ context.Context, d time.Duration) { clock = clock.Add(d) },
 	}
 }
 

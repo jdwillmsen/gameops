@@ -22,7 +22,8 @@ import (
 // hold` flushes pending chunk writes and pauses the world's file writes, `save
 // query` says when the files are stable and how many bytes of each are valid,
 // the copy is a tar of the db directory streamed from the container, each file
-// is cut back to its listed length, and `save resume` always follows.
+// is cut back to its listed length, and `save resume` always follows. Recent
+// block changes can still be missing from the copy, which is what Settler is for.
 type Snapshotter struct {
 	Console arena.Console
 	// Tar starts a process that writes a tar of the world's db directory
