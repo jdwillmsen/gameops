@@ -52,7 +52,8 @@ var (
 // time, for a unit that came back at the world spawn far from its base. It
 // waits for chunks to load when the ground ahead is unknown, tries shorter
 // hops when a long one cannot be planned. When those run out it searches for a
-// long way round, and gives up only if that fails too.
+// long way round, to home or, while home is not loaded, to the loaded ground
+// nearest it, and gives up only if that fails too.
 type GoHome struct {
 	world  path.Blocks
 	self   func() belief.Snapshot
@@ -81,9 +82,14 @@ type GoHome struct {
 	blocked protocol.BlockPos
 	exit    pitExit
 	// route is the long way round, once ordinary hops have failed, and routes
-	// how many the trip has looked for.
+	// how many the trip has looked for with home loaded.
 	route  *homeRoute
 	routes int
+	// stretches is how many long searches the trip has made with home not
+	// loaded, and stretchFrom how far from home the unit was at the last that
+	// was not a retry.
+	stretches   int
+	stretchFrom float64
 }
 
 // NewGoHome is done when the unit stands within a distance of the home cell,
@@ -117,7 +123,7 @@ func (g *GoHome) Resume() {
 	if g.route != nil {
 		g.route, g.nav = nil, nil
 	}
-	g.hopFails, g.routes = 0, 0
+	g.hopFails, g.routes, g.stretches = 0, 0, 0
 	if g.nav != nil {
 		g.nav.resume()
 	}
@@ -199,14 +205,15 @@ func (g *GoHome) Step(ctx context.Context, a Actuator) (Status, error) {
 		return Running, nil
 	case Done:
 		g.nav, g.hopFails, g.stalled = nil, 0, 0
-		if g.route != nil {
-			g.route.at = g.route.next()
+		// A route leads away from home for stretches, which is not being stuck.
+		routed := g.route != nil
+		if routed {
+			g.advance()
 		}
 		if g.final {
 			return Done, nil
 		}
-		// A route leads away from home for stretches, which is not being stuck.
-		if g.route == nil && !g.headway(a.Pose()) {
+		if !routed && !g.headway(a.Pose()) {
 			return g.stuck(a, fmt.Errorf("%w: %d walks in a row brought it no closer", errHomeStuck, g.idleHops))
 		}
 		return g.idle(a)
