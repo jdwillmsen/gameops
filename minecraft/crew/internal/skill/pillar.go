@@ -419,6 +419,11 @@ func (b *Build) scaffoldWalk(a Actuator) outcome {
 	p := b.perch
 	pose := a.Pose()
 	if cellOf(pose.Feet) == p.base && pose.OnGround {
+		// The climber builds in whatever cell it finds the unit in, so one still
+		// sliding would raise the pillar in a column nothing checked.
+		if pose.Carry.Len() > settledSpeed {
+			return b.stand(a)
+		}
 		// The block goes to the hotbar now: mid-jump there is no time to move
 		// it, and no screen to move it through.
 		if h, ok := a.(holder); ok && b.survival() {
@@ -455,7 +460,9 @@ func (b *Build) scaffoldWalk(a Actuator) outcome {
 		if cellOf(a.Pose().Feet) != p.base {
 			return outcome{st: Failed, err: errors.New("could not get to where the pillar starts")}
 		}
-		return outcome{st: Running}
+		// Arriving is judged by distance alone, and a unit still in the air
+		// only lands if it goes on sending input.
+		return b.stand(a)
 	}
 	return outcome{st: Failed, err: fmt.Errorf("getting to where the pillar starts: %w", err)}
 }
