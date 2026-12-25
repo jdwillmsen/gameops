@@ -53,3 +53,25 @@ func TestEveryShippedStateIsOneAPlacementGives(t *testing.T) {
 		}
 	}
 }
+
+func TestChosenLeavesOutWhatTheGameSets(t *testing.T) {
+	for block, states := range map[string]map[string]any{
+		"farmland": {"moisturized_amount": 7}, "wheat": {"growth": 7}, "carrots": {"growth": 7},
+		"potatoes": {"growth": 7}, "beetroot": {"growth": 7}, "pumpkin_stem": {"growth": 7}, "melon_stem": {"growth": 7},
+	} {
+		if got := Chosen(block, states); len(got) != 0 || len(states) != 1 {
+			t.Errorf("%s: %v from %v", block, got, states)
+		}
+		if Crop(block) != (block != "farmland") {
+			t.Errorf("%s: crop %v", block, Crop(block))
+		}
+	}
+	// The same key on another block is the blueprint's to choose.
+	if got := Chosen("sweet_berry_bush", map[string]any{"growth": 3}); len(got) != 1 {
+		t.Errorf("sweet_berry_bush: %v", got)
+	}
+	stem := Chosen("melon_stem", map[string]any{"growth": 7, "facing_direction": 2})
+	if len(stem) != 1 || stem["facing_direction"] != 2 {
+		t.Errorf("melon_stem: %v", stem)
+	}
+}

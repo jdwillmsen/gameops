@@ -1,6 +1,10 @@
 package blueprint
 
-import "github.com/jdwillmsen/gameops/minecraft/crew/internal/place"
+import (
+	"maps"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/place"
+)
 
 // clickStates are the states a placement gets from the click alone: a block
 // set on the top face of the one below it. Anything else (stair facing, log
@@ -9,6 +13,28 @@ var clickStates = map[string]any{"torch_facing_direction": "top"}
 
 // faces are the sides a click can name.
 var faces = map[string]bool{"bottom": true, "top": true, "north": true, "south": true, "west": true, "east": true}
+
+// gameSet names the state the game changes by itself once the block is in the
+// world: farmland wets beside water, and a crop ripens. No click chooses it.
+var gameSet = map[string]string{
+	"farmland": "moisturized_amount",
+	"wheat":    "growth", "carrots": "growth", "potatoes": "growth", "beetroot": "growth",
+	"pumpkin_stem": "growth", "melon_stem": "growth",
+}
+
+// Chosen is the states a placement answers for: all but the one the game sets.
+func Chosen(block string, states map[string]any) map[string]any {
+	key, ok := gameSet[block]
+	if _, has := states[key]; !ok || !has {
+		return states
+	}
+	out := maps.Clone(states)
+	delete(out, key)
+	return out
+}
+
+// Crop says the block is planted from a seed, and stands only on farmland.
+func Crop(block string) bool { return gameSet[block] == "growth" }
 
 // ClickDerivable says every state the block asks for is one the click gives.
 func ClickDerivable(states map[string]any) bool {

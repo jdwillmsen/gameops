@@ -1543,8 +1543,8 @@ the click needs the unit above or below the cell, the neighbour to click is
 never there, the block is the second half of a two-part one, or the world cannot
 read states back.
 A block with no item of its own name is counted under `skipped_item`, as is
-`reeds`. `water` is poured from a bucket after everything else, doors first,
-and only by a creative unit; a unit in survival counts it under
+`reeds`. `water` is poured from a bucket after all the other blocks but the
+crops, doors first, and only by a creative unit; a unit in survival counts it under
 `skipped_item`. A cell is poured only when the block below it and beside it,
 and below and beside every planned water cell it reaches, stands and keeps
 water in (stone, planks, logs, dirt, farmland, glass and the like), so a
@@ -1565,6 +1565,20 @@ before placing anything. Cells in chunks the unit has not loaded are not
 checked until it reaches them. The report is on the task
 record only, not in crew-control's events. A cell with no solid neighbour yet is
 tried again after the others, then fails the task naming only the block.
+
+Farmland and crops are laid only by a creative unit; a unit in survival, which
+has no farmland to carry and no hoe step, counts them under `skipped_state`
+unless the cell already holds them. Farmland's `moisturized_amount` and a
+crop's `growth` are set by the game, so they are neither asked of a click nor
+judged: farmland goes in dry and wets beside water, a seed is clicked onto the
+top of the farmland and grows, and a crop at any stage is left standing. Crops
+are planted after the water. Dry farmland turns back to dirt within a few
+minutes, and a fall tramples bed and crop, so the build looks at both again
+before a seed goes in and whenever it runs out of cells, the last time at its
+end. A creative unit lays what was lost again, at most three times a cell;
+otherwise, and in survival, it is left as it is and counted under
+`skipped_state`. Dirt under a `pumpkin` or `melon_block` where farmland is
+planned counts as right, as a fruit turns the soil it grows on to dirt.
 
 
 `repair_build` is for a `mender` unit in creative mode (any other role gets
@@ -2200,7 +2214,9 @@ warns whenever a palette contains a repeater.
 | infrastructure | `bridge`, `wall_gate`, `road_lamps`, `lighthouse`, `well`, `market_stall`, `mine_entrance` |
 
 A unit can place every cell of `starter_hut`, `wall_gate` and `farm_plot`
-(the plot is fenced dirt: tilling and planting are not builds). `well` is a dry
+(the plot is fenced dirt), and a creative one every cell of `wheat_field`,
+`carrot_field` and `pumpkin_melon`. The water in `auto_crop_farm` ends at the
+edge of its plan, so it stays unpoured. `well` is a dry
 shaft one block deep, since a unit pours no water.
 
 `lab/courses.sh <lab> gallery` stamps them all east of both arenas,

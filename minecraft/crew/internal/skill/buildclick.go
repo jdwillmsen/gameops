@@ -203,6 +203,16 @@ func (b *Build) clickCell(a Actuator, c BuildCell, r place.Recipe) outcome {
 	if !ok {
 		return outcome{st: Failed, err: errors.New("the actuator cannot click a chosen face")}
 	}
+	// Soil can turn back while the unit walks over, looks, or waits for the
+	// server's answer to the seed, so what was lost is laid before the crop. A
+	// crop already up is left to be counted.
+	if blueprint.Crop(c.Block) && !b.matches(c) {
+		if again := b.lost(); len(again) > 0 {
+			b.queue = append(append(again, b.cur), b.queue...)
+			b.stage = bsPick
+			return next
+		}
+	}
 	if !b.click.clicked && levelPlaced(c) {
 		// From a pillar there is no stepping down: the cell waits for the unit
 		// to be on the ground again.
@@ -275,6 +285,12 @@ func (b *Build) clickCell(a Actuator, c BuildCell, r place.Recipe) outcome {
 		}
 	}
 	if ck.waited++; ck.waited > answerTicks {
+		// A seed refused because its soil went for good leaves only its cell.
+		if blueprint.Crop(c.Block) && b.unsoiled(c) {
+			bump(&b.rep.SkippedState, c.Block)
+			b.stage = bsPick
+			return next
+		}
 		return outcome{st: Failed, err: fmt.Errorf("placing %s: the server did not place the block", c.Block)}
 	}
 	if err := a.Tick(look); err != nil {
