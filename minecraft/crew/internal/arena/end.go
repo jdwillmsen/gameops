@@ -560,7 +560,7 @@ poll:
 		failed = stop
 	}
 	if failed != nil {
-		outcome = BossAborted
+		outcome = BossFailed
 	}
 
 	rec := BossRecord{

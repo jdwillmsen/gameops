@@ -18,6 +18,8 @@ const (
 	// BossAborted marks a fight stopped because a player outside the crew
 	// came online; it measured nothing.
 	BossAborted = "aborted_player_online"
+	// BossFailed marks a fight an interrupt or an error cut short.
+	BossFailed = "aborted"
 )
 
 // BossRecord is one line of the run log. Deaths holds one count per warrior
@@ -142,7 +144,7 @@ func SummarizeBoss(recs []BossRecord) []BossSummary {
 	groups := map[string]*group{}
 	var keys []string
 	for _, r := range recs {
-		if r.Outcome == BossAborted {
+		if r.Outcome == BossAborted || r.Outcome == BossFailed {
 			continue
 		}
 		key := r.Boss + "\x00" + r.Event + "\x00" + strings.Join(r.Effects, "\x00")
