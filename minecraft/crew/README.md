@@ -1713,7 +1713,8 @@ It exits 0 only when every selected case passed, 1 when one failed, 3 when some
 could not run, 4 when a borrowed unit could not be restored and 2 for bad
 arguments. A `could-not-run` line says why; it is never counted as a pass. The
 cases cover goto onto each ledge, across each trench and up
-each jump step, into the shapes cell and onto pads 1, 7 and 13, plus a
+each jump step (the planner refuses steps 5 and 6, where a miss would hurt),
+into the shapes cell and onto pads 1, 7 and 13, plus a
 cobblestone gather in the quarry, an oak gather in the grove and a haul between
 two storage chests. In the tree field they fell fixed oaks 1, 2 and 3 (each
 confined to one trunk's box) and the dense wood, depositing into a lumber-yard
@@ -1759,7 +1760,12 @@ gather and haul cases deplete stocked chests, fell oaks and fell the grove).
   one.
 - A new case is one line in `cases_table`: `name|pre|task|expect`, where `pre`
   is an optional `x y z` to goto first, `task` is `goto x y z` or a template
-  JSON object, and `expect` is `done` or `failed`. `lab/fieldtest.test.sh`
+  JSON object, and `expect` is `done` or `failed`. A `failed` case passes only
+  when the planner refuses it with `no path`, shown as `refused_as_expected`
+  and counted in `pass`, with a note of how many; a timeout, a death, a lost
+  session or an arrival fails it. Steps 5 and 6 start on top of step 4, but a
+  missing or blocked step 5 or 6 still looks like a refusal.
+  `lab/fieldtest.test.sh`
   checks the table (unique names, valid JSON, coordinates inside a field, area
   spans) and the argument handling without a cluster.
 

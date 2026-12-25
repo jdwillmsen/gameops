@@ -44,6 +44,11 @@ for n in "${case_names[@]}"; do
          else true end' >/dev/null <<<"$body" || fail "$n: area spans more than 64"
 done
 
+[[ ${case_expect[drops-step-5]} == failed && ${case_expect[drops-step-6]} == failed ]] ||
+  fail "the planner refuses steps 5 and 6"
+[[ ${case_pre[drops-step-5]} == "$(goto_target "${case_task[drops-step-4]}")" &&
+   ${case_pre[drops-step-6]} == "${case_pre[drops-step-5]}" ]] || fail "steps 5 and 6 must start on top of step 4"
+
 [[ $(task_body "goto 1 2 3") == '{"template":"goto","to":{"x":1,"y":2,"z":3}}' ]] || fail "goto shorthand"
 [[ $(goto_target "goto 1 2 3") == "1 2 3" ]] || fail "goto_target"
 [[ -z $(goto_target '{"template":"haul"}') ]] || fail "goto_target on a non-goto"
@@ -186,15 +191,27 @@ cat >"$stub/curl" <<'STUB'
 case "$*" in
   *healthz*) printf 200 ;;
   */cancel*) kill -0 "$(<"$STUB/forward")" 2>/dev/null && echo >"$STUB/cancelled" ;;
-  *" -d "*) [[ $MODE == refused ]] && exit 22; echo >"$STUB/submitted"; echo '{"id":"t1"}' ;;
+  *" -d "*) [[ $MODE == refused ]] && exit 22; echo "$*" >"$STUB/submitted"; echo '{"id":"t1"}' ;;
   *) [[ -e $STUB/submitted ]] || { echo '[]'; exit; }
+    # The walk to the top of step 4 arrives, unless the course is not built.
+    if [[ $MODE != unbuilt && $(<"$STUB/submitted") == *'"y":68,'* ]]; then
+      echo '[{"id":"t1","state":"done","updated":"2000-01-01T00:00:00Z"}]'
+      exit
+    fi
+    ended() { printf '[{"id":"t1","state":"failed","reason":"%s","updated":"2000-01-01T00:00:00Z"}]\n' "$1"; }
     case $MODE in
+      nopath | unbuilt) ended 'walking to the goal: no path' ;;
+      died) ended 'unit died' ;;
+      lost) ended 'session ended' ;;
+      trapped) ended 'climbing out of a trap: still no path after climbing 4 blocks' ;;
+      silent) exit 22 ;;
+      arrived) echo '[{"id":"t1","state":"done","updated":"2000-01-01T00:00:00Z"}]' ;;
       notool) echo '[{"id":"t1","state":"failed","reason":"no axe in inventory","updated":"2000-01-01T00:00:00Z"}]' ;;
       *) echo '[{"id":"t1","state":"running","updated":"2000-01-01T00:00:00Z"}]' ;;
     esac ;;
 esac
 STUB
-run() { rm -f "$stub"/{forward,console,cancelled,submitted}; code=0; out=$(MODE=$1 STUB=$stub PATH="$stub:$PATH" "$script" k8s:x "$2" 5 2>&1) || code=$?; }
+run() { rm -f "$stub"/{forward,console,cancelled,submitted}; code=0; out=$(MODE=$1 STUB=$stub PATH="$stub:$PATH" "$script" k8s:x "$2" "${3:-5}" 2>&1) || code=$?; }
 
 run refused pad-13
 grep -q '^pad-13 crew-97 fail submit_rejected' <<<"$out" || fail "refused submit: $out"
@@ -209,6 +226,29 @@ run notool pad-13
 grep -q '^pad-13 crew-97 could-not-run no_axe_in_inventory' <<<"$out" || fail "a missing tool is not a skip: $out"
 grep -q '^summary pass=0 fail=0 could-not-run=1 ' <<<"$out" || fail "could-not-run not counted apart: $out"
 ((code == 3)) || fail "a run with only could-not-run cases exits $code, want 3"
+
+run nopath drops-step-5
+grep -q '^drops-step-5 crew-97 pass refused_as_expected ' <<<"$out" || fail "the refusal did not pass: $out"
+grep -q '^note: 1 of the passes are refusals' <<<"$out" || fail "a refusal counted without saying: $out"
+grep -q '^summary pass=1 fail=0 could-not-run=0 ' <<<"$out" || fail "refusal miscounted: $out"
+((code == 0)) || fail "an expected refusal exits $code"
+grep -q ' tp ' "$stub/console" || fail "a refused unit was left on top of step 4"
+
+run unbuilt drops-step-5
+grep -q '^drops-step-5 crew-97 fail pre_goto_failed:walking_to_the_goal:_no_path ' <<<"$out" ||
+  fail "a course that cannot be climbed passed for a refusal: $out"
+
+run nopath pad-13
+grep -q '^pad-13 crew-97 fail task_failed:walking_to_the_goal:_no_path ' <<<"$out" || fail "no path passed a case expecting done: $out"
+
+for want in running:task_timeout:5s died:task_failed:unit_died lost:task_failed:session_ended \
+  trapped:task_failed:climbing_out_of_a_trap silent:task_unreachable arrived:task_done; do
+  # Five unanswered polls take longer than the other modes' timeout.
+  limit=5; [[ ${want%%:*} != silent ]] || limit=30
+  run "${want%%:*}" drops-step-5 "$limit"
+  grep -q "^drops-step-5 crew-97 fail ${want#*:}" <<<"$out" || fail "${want%%:*} passed for a refusal: $out"
+  grep -q '^summary pass=0 fail=1 ' <<<"$out" || fail "${want%%:*} miscounted: $out"
+done
 
 for signal in TERM INT; do
   rm -f "$stub"/{forward,console,cancelled,submitted}
