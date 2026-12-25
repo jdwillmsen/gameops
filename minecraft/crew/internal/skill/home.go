@@ -54,8 +54,8 @@ var (
 // GoHome walks the unit back to a cell by hops over loaded ground, a hop at a
 // time, for a unit that came back at the world spawn far from its base. It
 // waits for chunks to load when the ground ahead is unknown, tries shorter
-// hops when a long one cannot be planned, and gives up only after both have
-// run out.
+// hops when a long one cannot be planned. When those run out it searches for a
+// long way round, and gives up only if that fails too.
 type GoHome struct {
 	world  path.Blocks
 	self   func() belief.Snapshot
@@ -90,6 +90,10 @@ type GoHome struct {
 	// without one never places any.
 	journal *scaffold.Journal
 	log     Logger
+	// route is the long way round, once ordinary hops have failed, and routes
+	// how many the trip has looked for.
+	route  *homeRoute
+	routes int
 }
 
 // NewGoHome is done when the unit stands within a distance of the home cell,
@@ -126,7 +130,11 @@ func (g *GoHome) Resume() {
 		}
 		g.cl = nil
 	}
-	g.hopFails = 0
+	// A route starts where the unit was, so it is dropped, not resumed.
+	if g.route != nil {
+		g.route, g.nav = nil, nil
+	}
+	g.hopFails, g.routes = 0, 0
 	if g.nav != nil {
 		g.nav.resume()
 	}
@@ -170,6 +178,17 @@ func (g *GoHome) Step(ctx context.Context, a Actuator) (Status, error) {
 	if g.cl != nil {
 		return g.climb(a)
 	}
+	if g.nav == nil && g.route != nil {
+		goal, final, ok, err := g.routeHop(p)
+		if err != nil {
+			return Failed, fmt.Errorf("%w; no way round within %d nodes: %w", g.route.reason, homeRouteNodes, err)
+		}
+		if !ok {
+			return g.idle(a)
+		}
+		g.goal = goal
+		g.nav, g.final = newNavigator(g.world, goal, arriveSlack), final
+	}
 	if g.nav == nil {
 		goal, final, ok := g.nextHop(p)
 		if !ok {
@@ -200,12 +219,19 @@ func (g *GoHome) Step(ctx context.Context, a Actuator) (Status, error) {
 		if g.final {
 			return Done, nil
 		}
-		if !g.headway(a.Pose()) {
+		// A route leads away from home for stretches, which is not being stuck.
+		if g.route == nil && !g.headway(a.Pose()) {
 			return g.stuck(a, fmt.Errorf("%w: %d walks in a row brought it no closer", errHomeStuck, g.idleHops))
 		}
 		return g.idle(a)
 	}
 	g.nav = nil
+	if g.route != nil {
+		// The world no longer matches the route.
+		reason := g.route.reason
+		g.route = nil
+		return g.stuck(a, fmt.Errorf("%w; the long way: %w", reason, err))
+	}
 	noFloor := g.noFloor()
 	if g.final && noFloor {
 		if g.unreached == nil {
@@ -226,10 +252,14 @@ func (g *GoHome) Step(ctx context.Context, a Actuator) (Status, error) {
 	return g.idle(a)
 }
 
-// stuck is a trip that walking will take no further: a unit shut in a pit
-// pillars out and goes on, and any other fails with why.
+// stuck is a trip that ordinary hops will take no further: a unit shut in a pit
+// pillars out and goes on, any other looks for a long way round, and with
+// neither the trip fails with why.
 func (g *GoHome) stuck(a Actuator, reason error) (Status, error) {
 	if g.journal == nil || g.climbs >= homeMaxClimbs || !inPit(g.world, a.Pose().Feet) {
+		if g.lookFurther(a.Pose(), reason) {
+			return g.idle(a)
+		}
 		return Failed, reason
 	}
 	// Refused whole, as a pillar cut short gets the unit nowhere.

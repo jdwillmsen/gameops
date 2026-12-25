@@ -87,27 +87,45 @@ func escapeLeg(b Blocks, safe *view, start *node, maxNodes int) ([]protocol.Bloc
 	return slices.Clip(leg), end, true
 }
 
-// search expands from start, cheapest first, until a cell is done.
-func search(v *view, start *node, maxNodes int, h func(protocol.BlockPos) float64, done func(protocol.BlockPos) bool) (*node, bool) {
-	start.f = h(start.pos)
-	nodes := map[protocol.BlockPos]*node{start.pos: start}
-	open := &queue{}
-	heap.Push(open, start)
+// searcher is an A* search that can be run a slice at a time.
+type searcher struct {
+	v     *view
+	h     func(protocol.BlockPos) float64
+	done  func(protocol.BlockPos) bool
+	nodes map[protocol.BlockPos]*node
+	open  queue
+	// expanded is how many nodes have been expanded so far.
+	expanded int
+}
 
-	for expanded := 0; open.Len() > 0; {
-		cur := heap.Pop(open).(*node)
-		if done(cur.pos) {
+func newSearcher(v *view, start *node, h func(protocol.BlockPos) float64, done func(protocol.BlockPos) bool) *searcher {
+	start.f = h(start.pos)
+	s := &searcher{v: v, h: h, done: done, nodes: map[protocol.BlockPos]*node{start.pos: start}}
+	heap.Push(&s.open, start)
+	return s
+}
+
+// run expands up to slice more nodes, never more than maxNodes in all. It
+// returns the node that met done, or over when there is nothing left to do.
+func (s *searcher) run(slice, maxNodes int) (end *node, over bool) {
+	for used := 0; s.open.Len() > 0; {
+		if used >= slice {
+			return nil, false
+		}
+		cur := heap.Pop(&s.open).(*node)
+		if s.done(cur.pos) {
 			return cur, true
 		}
 		if cur.closed {
 			continue
 		}
 		cur.closed = true
-		if expanded++; expanded > maxNodes {
+		if s.expanded++; s.expanded > maxNodes {
 			break
 		}
-		for _, m := range neighbours(v, cur) {
-			n, seen := nodes[m.pos]
+		used++
+		for _, m := range neighbours(s.v, cur) {
+			n, seen := s.nodes[m.pos]
 			if seen && n.closed {
 				continue
 			}
@@ -117,15 +135,21 @@ func search(v *view, start *node, maxNodes int, h func(protocol.BlockPos) float6
 			}
 			if !seen {
 				n = &node{pos: m.pos, y: m.y, x: centre(m.pos.X()), z: centre(m.pos.Z())}
-				nodes[m.pos] = n
+				s.nodes[m.pos] = n
 			}
-			n.g, n.f, n.parent = g, g+h(m.pos), cur
+			n.g, n.f, n.parent = g, g+s.h(m.pos), cur
 			if seen {
-				heap.Fix(open, n.index)
+				heap.Fix(&s.open, n.index)
 			} else {
-				heap.Push(open, n)
+				heap.Push(&s.open, n)
 			}
 		}
 	}
-	return nil, false
+	return nil, true
+}
+
+// search expands from start, cheapest first, until a cell is done.
+func search(v *view, start *node, maxNodes int, h func(protocol.BlockPos) float64, done func(protocol.BlockPos) bool) (*node, bool) {
+	end, _ := newSearcher(v, start, h, done).run(maxNodes+1, maxNodes)
+	return end, end != nil
 }

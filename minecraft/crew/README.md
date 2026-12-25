@@ -1182,6 +1182,14 @@ refused too. The blocks are recorded, and left until the unit is near them again
 (see Scaffold cleanup). With fewer than 8 places left for them it does not climb.
 The walk home after a respawn does not climb.
 
+
+A walk about to give up, and not climbing out of a pit, first searches for a long way round, such as past
+the end of a long wall. It stands still while it does, for up to 7 seconds, then
+follows that way in short hops. The search covers 32768 standing spots, enough on
+flat ground to get round a straight wall reaching 60 blocks to each side from
+110 blocks away, and it sees loaded ground only. A walk that needs more than that
+fails saying there is no way round.
+
 `build_blueprint` stamps an embedded blueprint (see Crew blueprints) the way a
 builder would: it walks within reach of each cell in build order, breaks a wrong
 block, and places the right one from the creative inventory. Only a unit whose

@@ -2,6 +2,7 @@ package skill
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
@@ -265,6 +266,126 @@ func TestGoHomeFinishesALongDetour(t *testing.T) {
 			}
 			near(t, r, c.home, 3)
 		})
+	}
+}
+
+// These ways round are too long for one hop's plan to find.
+func TestGoHomeFindsTheWayRoundAVeryLongWall(t *testing.T) {
+	cases := []struct {
+		name       string
+		size       int32
+		build      func(simWorld)
+		unit, home protocol.BlockPos
+	}{
+		{"a wall 60 to each side", 200, func(w simWorld) {
+			w.fill("stone", 80, 1, 40, 80, 3, 160)
+		}, protocol.BlockPos{190, 1, 100}, protocol.BlockPos{20, 1, 100}},
+		{"a gap 60 to one side", 200, func(w simWorld) {
+			w.fill("stone", 80, 1, 0, 80, 3, 199)
+			w.fill("air", 80, 1, 160, 80, 3, 161)
+		}, protocol.BlockPos{190, 1, 100}, protocol.BlockPos{20, 1, 100}},
+		{"a deep base open on the far side", 200, func(w simWorld) {
+			w.fill("stone", 60, 1, 80, 60, 3, 120)
+			w.fill("stone", 20, 1, 80, 60, 3, 80)
+			w.fill("stone", 20, 1, 120, 60, 3, 120)
+		}, protocol.BlockPos{190, 1, 100}, protocol.BlockPos{45, 1, 100}},
+		{"a wall nearly the width of the world", 128, func(w simWorld) {
+			w.fill("stone", 30, 1, 4, 30, 3, 124)
+		}, protocol.BlockPos{50, 1, 64}, protocol.BlockPos{20, 1, 64}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := flatWorld(c.size)
+			c.build(w)
+			r := newRig(t, w, feetAt(float32(c.unit.X()), 1, float32(c.unit.Z())))
+			st, err := r.run(NewGoHome(r.world, r.self, c.home, 2), 4000)
+			if st != Done || err != nil {
+				t.Fatalf("status %v, err %v", st, err)
+			}
+			near(t, r, c.home, 3)
+		})
+	}
+}
+
+// A walk that may climb is not in a pit for meeting a wall, and goes round.
+func TestGoHomeThatMayClimbStillGoesRoundALongWall(t *testing.T) {
+	w := flatWorld(128)
+	w.fill("stone", 30, 1, 4, 30, 3, 124)
+	r := newRig(t, w, feetAt(50, 1, 64))
+	home := protocol.BlockPos{20, 1, 64}
+	st, err := r.run(NewGoHome(r.world, r.self, home, 2, WithScaffold(emptyJournal(t))), 4000)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if r.placeClicks != 0 {
+		t.Errorf("placed blocks %d times on flat ground", r.placeClicks)
+	}
+}
+
+// sealedPocket is a home walled off on three sides, with the edge of the loaded
+// ground for the fourth.
+func sealedPocket() simWorld {
+	w := flatWorld(128)
+	w.fill("stone", 40, 1, 54, 40, 3, 74)
+	w.fill("stone", 0, 1, 54, 40, 3, 54)
+	w.fill("stone", 0, 1, 74, 40, 3, 74)
+	return w
+}
+
+func TestGoHomeSaysThereIsNoWayRound(t *testing.T) {
+	r := newRig(t, sealedPocket(), feetAt(60, 1, 64))
+	st, err := r.run(NewGoHome(r.world, r.self, protocol.BlockPos{34, 1, 64}, 2), 4000)
+	if st != Failed || !errors.Is(err, errHomeStuck) || !strings.Contains(err.Error(), "no way round") {
+		t.Fatalf("status %v, err %v; want it to give up for want of a way round", st, err)
+	}
+}
+
+// longWay steps a walk home until it has a route to follow.
+func longWay(t *testing.T) (*rig, *GoHome) {
+	t.Helper()
+	w := flatWorld(128)
+	w.fill("stone", 30, 1, 4, 30, 3, 124)
+	r := newRig(t, w, feetAt(50, 1, 64))
+	g := NewGoHome(r.world, r.self, protocol.BlockPos{20, 1, 64}, 2).(*GoHome)
+	for range 2000 {
+		if st, err := g.Step(t.Context(), r); st != Running {
+			t.Fatalf("status %v, err %v before a route was found", st, err)
+		}
+		if g.route != nil && g.route.plan != nil {
+			return r, g
+		}
+	}
+	t.Fatal("no long way was looked for")
+	return nil, nil
+}
+
+func TestGoHomeDropsTheLongWayAfterAFight(t *testing.T) {
+	r, g := longWay(t)
+	g.Resume()
+	if g.route != nil || g.nav != nil || g.routes != 0 {
+		t.Fatalf("route %v, routes %d after a fight; want a fresh start", g.route, g.routes)
+	}
+	st, err := r.run(g, 4000)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+}
+
+// The stretch of route being walked is shut off after it was found.
+func TestGoHomeLooksAgainWhenTheLongWayIsShut(t *testing.T) {
+	r, g := longWay(t)
+	// The gap the route goes through closes and another opens.
+	end := g.route.plan[len(g.route.plan)/2].Z()
+	z0, z1 := int32(0), int32(3)
+	other0, other1 := int32(125), int32(127)
+	if end > 64 {
+		z0, z1, other0, other1 = other0, other1, z0, z1
+	}
+	r.world.fill("stone", 30, 1, z0, 30, 3, z1)
+	r.world.fill("air", 30, 1, other0, 30, 3, other1)
+	st, err := r.run(g, 6000)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
 	}
 }
 
