@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 )
 
 func TestAtHome(t *testing.T) {
@@ -264,4 +266,27 @@ func TestGoHomeFinishesALongDetour(t *testing.T) {
 			near(t, r, c.home, 3)
 		})
 	}
+}
+
+// A unit that dies on the way comes back far behind where it had got to, and
+// nothing tells the trip to start its count again.
+func TestGoHomeCountsAfreshAfterARespawnFarAway(t *testing.T) {
+	g := &GoHome{home: protocol.BlockPos{0, 1, 0}}
+	at := func(x float32) bool { return g.headway(act.Pose{Feet: feetAt(x, 1, 0)}) }
+	at(33)
+	for hop := range 2 * homeMaxHopFails {
+		if x := float32(270 - 8*hop); !at(x) {
+			t.Fatalf("gave up at %v on the way back", x)
+		}
+	}
+}
+
+func TestGoHomeCountsIdleWalksOnTheHomeColumn(t *testing.T) {
+	g := &GoHome{home: protocol.BlockPos{0, 1, 0}}
+	for range homeMaxHopFails + 1 {
+		if !g.headway(act.Pose{Feet: feetAt(0, 9, 0)}) {
+			return
+		}
+	}
+	t.Error("never gave up, standing on the home column above home")
 }
