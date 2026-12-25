@@ -1584,11 +1584,16 @@ names each unit's task API, its token taken from `TASKS_TOKEN`.
 ### Console replies
 
 The Go tools that drive a lab console share it with every other session, and a
-reply carries no request id. So each command is written between
-two `tickingarea remove crew-reply-…` lines, all in one write, and only what the
-server logs between their two answers is read as its reply. The markers change
-nothing, and their `No ticking areas named crew-reply-…` errors in the server
-log are expected.
+reply carries no request id. So each command is sent between
+two `tickingarea remove crew-reply-…` lines, and only what the server logs
+between their two answers is read as its reply. The markers change nothing.
+Their `No ticking areas named crew-reply-…` errors in the server log are
+expected, and `arena.sh build` and `courses.sh` do not count them.
+
+The three lines are sent together, but `send-command` writes them one at a
+time, so another session's command can still land between them. The window is
+very small. A second `testfor` answer that disagrees is caught; a stray reply
+to any other command is not.
 
 A command whose closing marker is not logged within 10 s has no reply, which is
 not the same as an empty one or a count of zero. The director asks a count

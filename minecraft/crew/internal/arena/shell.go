@@ -108,10 +108,11 @@ func newShell(sendArgs, logsArgs []string) *shellConsole {
 //
 // The console is shared and its replies carry no request id, so the command is
 // written between two markers and only the lines between their echoes are
-// returned. All three go in one write, which keeps other writers' commands out
-// from between them unless the kernel takes the lines apart; a parser must
-// still treat two answers as none. Lines the server logs on its own can be in
-// the reply too.
+// returned. All three are sent at once, but send-command's echo writes them a
+// line at a time, so another writer's command can still land between them, in
+// a very small window. ParseCount refuses a second answer that disagrees; no
+// other parser would notice one. Lines the server logs on its own can be in the
+// reply too.
 func (c *shellConsole) Exec(cmd string) (string, error) {
 	if wait := time.Duration(c.queued)*time.Second/commandRate - c.now().Sub(c.last); wait > 0 {
 		c.sleep(wait)
