@@ -55,3 +55,34 @@ func TestBuildJudgesTheCellOnlyOnceTheUnitStops(t *testing.T) {
 		t.Errorf("pushed %v, %d clicks", pushed, clicks)
 	}
 }
+
+func TestBuildFinishesAJumpOffTheCellBeforeStopping(t *testing.T) {
+	w := flatWorld(14)
+	at := protocol.BlockPos{5, 1, 5}
+	// The unit stands in a one-block hole, so the only way off is a jump.
+	for x := int32(1); x <= 9; x++ {
+		for z := int32(1); z <= 9; z++ {
+			if x != at.X() || z != at.Z() {
+				w[protocol.BlockPos{x, 1, z}] = "stone"
+			}
+		}
+	}
+	r := newRig(t, w, feetAt(5, 1, 5))
+	r.creative = true
+	b := NewBuild(w, r.self, BuildSpec{Cells: []BuildCell{{Pos: at, Block: "cobblestone"}}})
+	walked, jumped, dropped := false, false, false
+	r.onTick = func() {
+		p := r.Pose()
+		walked = walked || b.nav != nil
+		if walked && !p.OnGround && !bodyIn(p.Feet, at) {
+			jumped = true
+			dropped = dropped || b.nav == nil
+		}
+	}
+	if st, err := r.run(b, 2000); st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if !jumped || dropped {
+		t.Errorf("clear of the cell in the air %v, walk dropped there %v", jumped, dropped)
+	}
+}
