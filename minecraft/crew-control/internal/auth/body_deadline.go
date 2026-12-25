@@ -3,6 +3,8 @@ package auth
 import (
 	"net/http"
 	"time"
+
+	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/logging"
 )
 
 // bodyTimeout is how long an operator or sign-in POST has to deliver its body.
@@ -28,8 +30,15 @@ func (a *Auth) boundBody(w http.ResponseWriter, r *http.Request) {
 	if d == 0 {
 		d = bodyTimeout
 	}
-	// A writer with no connection behind it has nothing to hold open.
-	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(d))
+	if err := http.NewResponseController(w).SetReadDeadline(time.Now().Add(d)); err != nil {
+		// Said once: a writer wrapped so that it hides the connection would
+		// otherwise switch the limit off with nothing to show for it.
+		a.noDeadline.Do(func() {
+			if a.log != nil {
+				a.log.Warn("body_deadline_unavailable", logging.Fields{"error": err.Error()})
+			}
+		})
+	}
 }
 
 // bounded is boundBody for a route that reads its body with readBody.

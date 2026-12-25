@@ -55,6 +55,7 @@ type Auth struct {
 	now     func() time.Time
 	// bodyTimeout replaces the constant of the same name in tests.
 	bodyTimeout time.Duration
+	noDeadline  sync.Once
 	log         *logging.Logger
 	reports     *reportLimit
 	xbox        *xboxLogin

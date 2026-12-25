@@ -7,6 +7,9 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -160,5 +163,51 @@ func TestANormalBodyAndAStreamAreNotCut(t *testing.T) {
 	send(http.MethodPost, "/auth/invites", strings.NewReader(`{"operator":"owner"}`))
 	if got := send(http.MethodGet, "/stream", nil); !strings.Contains(got, "tick 5") {
 		t.Fatalf("the stream was cut: %q", got)
+	}
+}
+
+// Read from the source, so that a POST route added without the limit fails
+// here rather than being missed by a list kept by hand.
+func TestEveryPostRouteCutsASlowBody(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	route := regexp.MustCompile(`mux\.Handle(?:Func)?\("POST (/[^"]+)"`)
+	var paths []string
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range route.FindAllStringSubmatch(string(src), -1) {
+			paths = append(paths, m[1])
+		}
+	}
+	if len(paths) < 9 {
+		t.Fatalf("found only %v", paths)
+	}
+	_, owner, url, _ := served(t)
+	for _, path := range paths {
+		t.Run(path, func(t *testing.T) {
+			if _, closed := trickle(t, url, path, owner); !closed {
+				t.Fatal("the connection was left open")
+			}
+		})
+	}
+}
+
+func TestAWriterThatCannotTakeADeadlineIsLoggedOnce(t *testing.T) {
+	e := newEnv(t)
+	log := e.logs()
+	for range 3 {
+		req := httptest.NewRequest(http.MethodPost, "/auth/report", strings.NewReader("{}"))
+		e.a.boundBody(httptest.NewRecorder(), req)
+	}
+	if n := strings.Count(log(), "body_deadline_unavailable"); n != 1 {
+		t.Fatalf("logged %d times:\n%s", n, log())
 	}
 }
