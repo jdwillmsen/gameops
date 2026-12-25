@@ -135,3 +135,25 @@ covered by a unit test only, because this server sent sub-chunks.
 Frame cost, same mob scene before and after the variants: 235 draw calls and
 16216 triangles both times, textures 2 to 18. Per-frame time under software
 rendering on a loaded host was too noisy (2.6 to 7.8 ms) to separate them.
+
+### Block shapes (2026-12-25, second batch)
+
+The blocks the table above lists as missing, wrong or plain now have shapes
+keyed on their state. Compared only with the pack's textures and public
+documentation, on a throwaway server; every one still needs the owner's eye.
+
+| Block | Now drawn | Not drawn or not seen |
+|---|---|---|
+| Bed | wool mattress, pillow, legs, block entity colour | only red seen (other colours: unit tests); not the pack's entity texture |
+| Candle | one to four sticks in their colour | no flame, only the lit texture, which was not inspected closely |
+| Campfire, soul campfire | crossed logs, ash, flames when lit | flames do not animate; no smoke; an unlit one was not seen |
+| Amethyst bud and cluster | crossed planes turned to their face | only floor-grown seen |
+| Azalea, flowering azalea | leafy top half over a stem | |
+| Pointed dripstone | a picture per thickness and direction | hanging ones not seen |
+| Conduit | small central box | the active cage and eye |
+| Big dripleaf | leaf plate and stem | tilt, and the stem's offset to one side |
+| Chest, trapped and ender chest | latch that stands out, turned to the facing | a double chest is two single ones |
+
+The pack's chest picture already carries the latch, so the first table's "no
+latch" was wrong for a chest seen from that side. Same scene before and after:
+22 to 25 draw calls both times, about 460 more triangles.
