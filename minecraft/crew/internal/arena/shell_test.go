@@ -32,6 +32,7 @@ type fakeServer struct {
 	// got between two of ours would be.
 	inside []string
 	dead   bool // runs nothing that is written
+	writes int
 }
 
 func newFakeServer(replies map[string]string) *fakeServer {
@@ -55,6 +56,7 @@ func (s *fakeServer) run(name string, args []string) ([]byte, error) {
 		}
 		return []byte(strings.Join(s.log, "\n") + "\n"), nil
 	}
+	s.writes++
 	s.log = append(s.log, s.ahead...)
 	if s.dead {
 		return nil, nil
@@ -240,6 +242,25 @@ func TestShellConsoleRespectsTheCommandRate(t *testing.T) {
 	mustExec(t, c, "two")
 	if gap := c.last.Sub(sentAt); gap < time.Second/commandRate {
 		t.Errorf("two sends %v apart, want at least %v", gap, time.Second/commandRate)
+	}
+}
+
+func TestExecPatientlySendsOnceAndKeepsWaiting(t *testing.T) {
+	s := newFakeServer(map[string]string{"testfor x": realFound})
+	s.lag = int(replyWait/settle) * 3 / 2
+	got, err := ExecPatiently(s.console(), "testfor x")
+	if err != nil || got != realFound || s.writes != 1 {
+		t.Errorf("ExecPatiently = %q, %v after %d sends", got, err, s.writes)
+	}
+
+	s = newFakeServer(nil)
+	s.dead = true
+	start := s.clock.Now()
+	if _, err := ExecPatiently(s.console(), "testfor x"); !errors.Is(err, ErrNoReply) || s.writes != 1 {
+		t.Errorf("ExecPatiently = %v after %d sends, want ErrNoReply after one", err, s.writes)
+	}
+	if took := s.clock.Now().Sub(start); took > replyTries*(replyWait+time.Second) {
+		t.Errorf("gave up after %v, want about %v", took, replyTries*replyWait)
 	}
 }
 

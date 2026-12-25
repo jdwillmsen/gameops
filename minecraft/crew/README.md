@@ -1591,10 +1591,10 @@ nothing, and their `No ticking areas named crew-reply-…` errors in the server
 log are expected.
 
 A command whose closing marker is not logged within 10 s has no reply, which is
-not the same as an empty one or a count of zero: a fight check refuses, a count
-is asked again, and the director lets any other command pass. A reply holding
-two `testfor` answers that disagree is refused too, since one of them belongs to
-someone else.
+not the same as an empty one or a count of zero. The director asks a count
+again and lets other commands pass; the player list and `save query` are asked
+again; duel setup and tag commands are waited for without being sent twice. A
+check that still has no answer refuses.
 
 ### Creative for menders and builders
 
