@@ -80,6 +80,14 @@ type Config struct {
 	StallPollAge time.Duration
 	// SmeltAfter is StallAfter for a unit at a furnace.
 	SmeltAfter time.Duration
+
+	// R8: this many drops within ReconnectWindow, held until ReconnectQuiet
+	// passes without one. A drop shared by CommonShare of a world within
+	// SharedWithin is not the unit's own.
+	ReconnectDrops  int
+	ReconnectWindow time.Duration
+	ReconnectQuiet  time.Duration
+	SharedWithin    time.Duration
 }
 
 func DefaultConfig() Config {
@@ -99,6 +107,11 @@ func DefaultConfig() Config {
 		// unit fails its own task after 15; past 16 neither explains it. A night
 		// in the shelter pauses both, unseen here.
 		SmeltAfter: 16 * time.Minute,
+		// In 30 days of lab history no unit dropped four times in 15 minutes,
+		// while three happened five times. Ten quiet minutes is over twice the
+		// longest even gap that reaches four.
+		ReconnectDrops: 4, ReconnectWindow: 15 * time.Minute, ReconnectQuiet: 10 * time.Minute,
+		SharedWithin: 30 * time.Second,
 	}
 }
 
@@ -143,6 +156,9 @@ type Input struct {
 	// Away holds, per unit, the minutes (Unix time over 60) it was not there to
 	// work, which R2 does not sample.
 	Away map[string]map[int64]bool
+	// Stopped is when each unit was last seen declared stopped, Now if it
+	// still is. A unit never stopped is missing.
+	Stopped map[string]time.Time
 }
 
 func byUnit(es []unitlog.Event) map[string][]unitlog.Event {
@@ -402,6 +418,8 @@ func Evaluate(cfg Config, in Input, history map[string][]time.Duration) []Findin
 			out = append(out, *f)
 		}
 	}
+
+	out = append(out, Reconnects(cfg, in.Now, units, in.Worlds, in.Stopped)...)
 
 	// Working units are those that completed something in the baseline.
 	working := map[string]bool{}

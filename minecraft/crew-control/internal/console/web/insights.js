@@ -8,6 +8,7 @@ export const RULE_NAMES = {
   R4: 'Fleet-wide',
   R6: 'World diverges',
   R7: 'No progress',
+  R8: 'Keeps reconnecting',
 };
 
 export function percent(x) {
