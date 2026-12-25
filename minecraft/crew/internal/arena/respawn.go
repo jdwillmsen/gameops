@@ -39,8 +39,20 @@ func (t *DragonTest) rim() (int, error) {
 	if t.rimY != 0 {
 		return t.rimY, nil
 	}
+	silent := 0
 	for y := rimHighest; y >= rimLowest; y-- {
-		out, err := t.d.exec(inEnd(fmt.Sprintf("testforblock %d %d 0 bedrock", rimOut, y)))
+		if err := t.d.interrupted(); err != nil {
+			return 0, err
+		}
+		// An unheard height may be the rim, so it is waited for before the next.
+		out, err := ExecPatiently(t.Console, inEnd(fmt.Sprintf("testforblock %d %d 0 bedrock", rimOut, y)))
+		if errors.Is(err, ErrNoReply) {
+			t.logf("%v", err)
+			if silent++; silent == replyTries {
+				return 0, err
+			}
+			continue
+		}
 		if err != nil {
 			return 0, err
 		}

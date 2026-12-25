@@ -1603,7 +1603,9 @@ commands are waited for without being sent twice, except the mid-round
 elimination tag, which gets one wait. A check that still has no answer refuses.
 
 The mob loot commands are sent again, up to ten times, since each can be
-repeated.
+repeated. In the dragon fight a silent console is never read as a warrior's
+death, and never gets a dragon summoned; the list of ticking areas and the
+search for the portal's rim wait for late answers.
 
 ### Creative for menders and builders
 

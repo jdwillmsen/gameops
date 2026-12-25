@@ -146,14 +146,27 @@ func (t *DragonTest) logf(format string, args ...any) {
 
 func inEnd(cmd string) string { return "execute in the_end run " + cmd }
 
+// locate reads where a unit is. Its error wraps ErrNoReply only when the server
+// never answered: an answer with no position in it is a unit between death and
+// respawn, and silence is not.
 func (t *DragonTest) locate(name string) (UnitPlace, error) {
 	cmd, err := rallyQueryCommand(name)
 	if err != nil {
 		return UnitPlace{}, err
 	}
-	var last error
-	for range countTries {
-		out, err := t.d.exec(cmd)
+	var unreadable, silent error
+	// Silence is given up on sooner: each wait for it is a long one, and the
+	// fight's other checks stand behind it.
+	for tries, quiet := 0, 0; tries < countTries && quiet < replyTries; tries++ {
+		if err := t.d.interrupted(); err != nil {
+			return UnitPlace{}, err
+		}
+		out, err := t.Console.Exec(cmd)
+		if errors.Is(err, ErrNoReply) {
+			t.logf("%v", err)
+			silent, quiet = err, quiet+1
+			continue
+		}
 		if err != nil {
 			return UnitPlace{}, err
 		}
@@ -161,9 +174,12 @@ func (t *DragonTest) locate(name string) (UnitPlace, error) {
 		if err == nil {
 			return p, nil
 		}
-		last = err
+		unreadable = err
 	}
-	return UnitPlace{}, fmt.Errorf("arena: locate %s: %w", name, last)
+	if unreadable == nil {
+		unreadable = silent
+	}
+	return UnitPlace{}, fmt.Errorf("arena: locate %s: %w", name, unreadable)
 }
 
 func moveCommand(name string, p UnitPlace) string {
@@ -224,12 +240,20 @@ func (t *DragonTest) dragon(ctx context.Context) (string, error) {
 			if !t.SummonFallback {
 				return "", fmt.Errorf("arena: the dragon was not respawned: %w", err)
 			}
-			t.logf("arena: SUMMON FALLBACK: the dragon was not respawned: %v", err)
-			how = DragonSummoned
-			if _, err := t.d.exec(inEnd("summon " + endDragon + " 0 90 20")); err != nil {
-				return "", err
+			// The crystals may have worked unseen, so only a count the server
+			// answered adds a dragon.
+			up, cerr := t.dragons()
+			if cerr != nil {
+				return "", errors.Join(err, cerr)
 			}
-			t.d.sleep(2 * time.Second)
+			if up == 0 {
+				t.logf("arena: SUMMON FALLBACK: the dragon was not respawned: %v", err)
+				how = DragonSummoned
+				if _, err := t.d.exec(inEnd("summon " + endDragon + " 0 90 20")); err != nil {
+					return "", err
+				}
+				t.d.sleep(2 * time.Second)
+			}
 		}
 		if n, err = t.dragons(); err != nil {
 			return "", err
@@ -357,9 +381,10 @@ func (t *DragonTest) loadEnd() error {
 			}
 		}
 	}
-	out, err := t.d.exec("tickingarea list all-dimensions")
+	// A list nobody heard says nothing about the areas, so it is waited for.
+	out, err := ExecPatiently(t.Console, "tickingarea list all-dimensions")
 	if err != nil {
-		return err
+		return fmt.Errorf("arena: cannot confirm the End's ticking areas: %w", err)
 	}
 	for i := range endAreas {
 		if !strings.Contains(out, dragonAreaName(i)) {
@@ -513,7 +538,12 @@ poll:
 		var back []int
 		for i, name := range t.Warriors {
 			p, err := t.locate(name)
-			// No reply is a unit between death and respawn.
+			// A silent console says nothing about the unit: it is neither up
+			// nor down until the server answers.
+			if errors.Is(err, ErrNoReply) {
+				continue
+			}
+			// An answer with no position is a unit between death and respawn.
 			if err == nil && p.Dimension == dimEnd && !stranded[name] {
 				away[name] = false
 				continue
@@ -549,8 +579,9 @@ poll:
 				failed = stop
 				break poll
 			}
-			// It stays counted as down, and is sent again on the next poll.
-			stranded[name] = err != nil
+			// It stays counted as down, and is sent again on the next poll,
+			// unless silence is all that says it did not arrive.
+			stranded[name] = err != nil && !errors.Is(err, ErrNoReply)
 			if err != nil {
 				t.logf("arena: %v", err)
 			}
