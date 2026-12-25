@@ -772,7 +772,9 @@ func (b *Build) stepOff(a Actuator) outcome {
 	pose := a.Pose()
 	// Judged only once the unit has stopped: a moving one can glide back into
 	// the cell, and the server's view of it trails the unit's own.
-	if b.nav == nil && stillBeside(pose, c.Pos) && b.settling < waitTicks {
+	// The walk off ends as soon as the unit is clear, so that it stops too.
+	if (b.nav == nil || !bodyIn(pose.Feet, c.Pos)) && stillBeside(pose, c.Pos) && b.settling < waitTicks {
+		b.nav = nil
 		b.settling++
 		return b.stand(a)
 	}
@@ -795,7 +797,7 @@ func (b *Build) stepOff(a Actuator) outcome {
 	case Running:
 		return outcome{st: Running}
 	case Done:
-		b.nav = nil
+		b.nav, b.stage = nil, bsPlace
 		return next
 	}
 	return b.giveUp(a, fmt.Errorf("%w: stepping off the cell: %w", errReach, err))
