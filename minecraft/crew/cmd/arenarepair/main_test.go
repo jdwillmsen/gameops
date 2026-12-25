@@ -81,6 +81,8 @@ func idle(f *arena.FakeConsole) {
 		switch {
 		case cmd == "save query":
 			return "Data saved. Files are now ready to be copied.\nworlds/crew-lab/db/CURRENT:2", nil
+		case cmd == "save resume":
+			return "Changes to the world are resumed.", nil
 		case cmd == "list":
 			return "There are 0/10 players online:\n", nil
 		case strings.HasPrefix(cmd, "testfor"):
@@ -389,6 +391,9 @@ func TestSnapshotCommandPrintsTheDBPath(t *testing.T) {
 		if cmd == "save query" {
 			return "Files are now ready to be copied\nworlds/crew-lab/db/CURRENT:2", nil
 		}
+		if cmd == "save resume" {
+			return "Changes to the world are resumed.", nil
+		}
 		reply, _ := areaReply(cmd)
 		return reply, nil
 	}}
@@ -425,6 +430,9 @@ func TestCopyingCommandsSayWhenTheyRetry(t *testing.T) {
 	c := &arena.FakeConsole{Respond: func(cmd string) (string, error) {
 		if cmd == "save query" {
 			return "Files are now ready to be copied\nworlds/crew-lab/db/CURRENT:2", nil
+		}
+		if cmd == "save resume" {
+			return "Changes to the world are resumed.", nil
 		}
 		reply, _ := areaReply(cmd)
 		return reply, nil

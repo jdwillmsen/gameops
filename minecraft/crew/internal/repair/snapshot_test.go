@@ -39,10 +39,16 @@ func snapshotter(t *testing.T, c *arena.FakeConsole, files map[string]string) Sn
 	}
 }
 
+// serverResumed is what the server logs when `save resume` took.
+const serverResumed = "Changes to the world are resumed."
+
 func readyConsole() *arena.FakeConsole {
 	return &arena.FakeConsole{Respond: func(cmd string) (string, error) {
 		if cmd == "save query" {
 			return "Data saved. Files are now ready to be copied.\nworlds/crew-lab/db/CURRENT:11, worlds/crew-lab/db/000001.ldb:1", nil
+		}
+		if cmd == "save resume" {
+			return serverResumed, nil
 		}
 		return "", nil
 	}}
@@ -109,7 +115,7 @@ func TestFetchAsksAgainWhenTheConsoleDoesNotAnswer(t *testing.T) {
 func TestFetchGivesUpOnAConsoleThatNeverAnswers(t *testing.T) {
 	c := &arena.FakeConsole{Respond: func(cmd string) (string, error) {
 		if cmd == "save resume" {
-			return "Changes to the world are resumed.", nil
+			return serverResumed, nil
 		}
 		return "", fmt.Errorf("%w to %q", arena.ErrNoReply, cmd)
 	}}
@@ -143,7 +149,7 @@ func TestFetchLimitsHowLongSavingIsHeld(t *testing.T) {
 				held = clock
 			case "save resume":
 				resumed = clock
-				return "Changes to the world are resumed.", nil
+				return serverResumed, nil
 			}
 			clock = clock.Add(tc.takes)
 			return tc.reply, tc.err
@@ -177,7 +183,7 @@ func lateResume(waits int, waited *int) *arena.FakeConsole {
 		var again func() (string, error)
 		again = func() (string, error) {
 			if *waited++; *waited == waits {
-				return "Changes to the world are resumed.", nil
+				return serverResumed, nil
 			}
 			return "", &arena.Unanswered{Cmd: cmd, Again: again}
 		}
@@ -244,6 +250,9 @@ func TestFetchTruncatesToListedLengths(t *testing.T) {
 		if cmd == "save query" {
 			return "Data saved. Files are now ready to be copied.\ncrew-lab/db/000007.log:4, crew-lab/db/CURRENT:3", nil
 		}
+		if cmd == "save resume" {
+			return serverResumed, nil
+		}
 		return "", nil
 	}}
 	snap, err := snapshotter(t, c, map[string]string{"db/000007.log": "abcdefgh", "db/CURRENT": "abc", "db/000009.ldb": "unlisted"}).Fetch(context.Background(), t.TempDir())
@@ -274,6 +283,9 @@ func TestFetchRejectsACopyShorterThanListed(t *testing.T) {
 func TestFetchWaitsForTheFileList(t *testing.T) {
 	n := 0
 	c := &arena.FakeConsole{Respond: func(cmd string) (string, error) {
+		if cmd == "save resume" {
+			return serverResumed, nil
+		}
 		if cmd != "save query" {
 			return "", nil
 		}
@@ -310,6 +322,55 @@ func TestFetchKeepsBothErrorsWhenResumeFails(t *testing.T) {
 	_, err := s.Fetch(context.Background(), t.TempDir())
 	if !errors.Is(err, ErrSnapshotNotReady) || !strings.Contains(err.Error(), "resume boom") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// answeringResume is a ready console that answers `save resume` with reply.
+func answeringResume(reply string) *arena.FakeConsole {
+	c := readyConsole()
+	ready := c.Respond
+	c.Respond = func(cmd string) (string, error) {
+		if cmd == "save resume" {
+			return reply, nil
+		}
+		return ready(cmd)
+	}
+	return c
+}
+
+var wholeCopy = map[string]string{"db/CURRENT": "MANIFEST-1\n", "db/000001.ldb": "x"}
+
+func TestFetchFailsWhenTheResumeIsNotConfirmed(t *testing.T) {
+	for name, reply := range map[string]string{
+		"refused":         "[2026-10-01 05:48:25:714 ERROR] A previous save has not been completed.",
+		"unknown command": "Unknown command: save. Please check that the command exists.",
+		"something else":  "1 blocks filled",
+		"nothing":         "",
+		// The words in a player's line are not the server saying it.
+		"quoted": "[2026-10-01 05:48:39:699 INFO] <Steve> Changes to the world are resumed.",
+	} {
+		c := answeringResume(reply)
+		_, err := snapshotter(t, c, wholeCopy).Fetch(context.Background(), t.TempDir())
+		if !errors.Is(err, errResume) || !strings.Contains(err.Error(), fmt.Sprintf("%q", reply)) {
+			t.Errorf("%s: err = %v, want a failed resume quoting the server", name, err)
+		}
+		if c.Count("save resume") != 1 {
+			t.Errorf("%s: sent %q", name, c.Cmds)
+		}
+	}
+}
+
+func TestFetchAcceptsTheServersResumedLine(t *testing.T) {
+	for name, reply := range map[string]string{
+		"bare":          serverResumed,
+		"stamped":       "[2026-10-01 05:48:39:699 INFO] " + serverResumed,
+		"no log file":   "NO LOG FILE! - [2026-10-01 05:48:39:699 INFO] " + serverResumed,
+		"among others":  "1 blocks filled\n[2026-10-01 05:48:39:699 INFO] " + serverResumed + "\r\nSaving...",
+		"other wording": "changes to the level are resumed",
+	} {
+		if _, err := snapshotter(t, answeringResume(reply), wholeCopy).Fetch(context.Background(), t.TempDir()); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 
