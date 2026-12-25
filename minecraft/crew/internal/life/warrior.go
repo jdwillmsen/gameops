@@ -357,7 +357,7 @@ func (l *Life) warriorEngaged(p act.Pose, s belief.Snapshot, hurt bool) bool {
 		}
 	}
 	w.prevTarget = best.ID
-	return l.engage(p, best, m)
+	return l.engage(p, s, best, m)
 }
 
 // warriorTarget is the squad's shared focus, overridden only by what is about
