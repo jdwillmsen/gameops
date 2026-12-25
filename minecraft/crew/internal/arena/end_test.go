@@ -549,7 +549,7 @@ func TestDragonReadsStateFilesWithAndWithoutTheLeftoverFlag(t *testing.T) {
 		file  string
 		kills int
 	}{
-		"older file, a unit still away":  {`{"lab":"",` + away + `}`, 1},
+		"older file, a unit still away": {`{"lab":"",` + away + `}`, 1},
 		"a unit away, the dragon fine":  {`{"lab":"",` + away + `,"leftover_dragon":false}`, 0},
 	} {
 		t.Run(name, func(t *testing.T) {

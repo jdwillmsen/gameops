@@ -12,12 +12,12 @@ import (
 // homesFile is where each unit still away stood before it was moved, kept on
 // disk so a run that dies without cleaning up does not lose the way back.
 type homesFile struct {
-	Lab   string               `json:"lab"`
-	Homes map[string]UnitPlace `json:"homes"`
+	Lab      string               `json:"lab"`
+	Homes    map[string]UnitPlace `json:"homes"`
 	// Leftover says the dragon may be one a run left wounded, whoever is
 	// still away. It is nil in files written without it, where a unit still
 	// away was the only sign.
-	Leftover *bool `json:"leftover_dragon,omitempty"`
+	Leftover *bool                `json:"leftover_dragon,omitempty"`
 }
 
 // homes returns where every warrior belongs, and whether an earlier run may
