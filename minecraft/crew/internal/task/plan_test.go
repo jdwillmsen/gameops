@@ -316,3 +316,59 @@ func TestPlannerJudgesNoGoalBetweenSessions(t *testing.T) {
 		t.Fatalf("submitted %q before the inventory arrived", got)
 	}
 }
+
+func TestPlannerSaysWhenItsWorkIsDue(t *testing.T) {
+	h := newHarness(t, time.Minute, 0)
+	plan, err := ParsePlan(planJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := NewPlanner(h.r, plan)
+	p.now = func() time.Time { return h.clock }
+	open := false
+	p.Gate = func() bool { return open }
+	if p.Step(); p.Due() {
+		t.Error("due while the gate is shut")
+	}
+	open = true
+	if p.Step(); !p.Due() {
+		t.Error("not due with a step to run")
+	}
+	h.tick(1)
+	if _, err := h.r.Cancel(h.r.List()[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if p.Step(); p.Due() {
+		t.Error("due while stood down by a cancel")
+	}
+	h.clock = h.clock.Add(planPause)
+	if p.Step(); !p.Due() {
+		t.Error("not due once the pause is over")
+	}
+}
+
+func TestPlannerWorkIsNotDueWithEveryGoalMet(t *testing.T) {
+	g := newGoalRig(t, `[{"template":"craft","item":"torch","count":16,"hold":{"item":"torch","count":8}}]`)
+	g.carry(map[string]int{"torch": 8})
+	g.submits()
+	if g.p.Due() {
+		t.Error("due with the goal met")
+	}
+	g.carry(map[string]int{"torch": 0})
+	g.p.backOff(0)
+	g.submits()
+	if !g.p.Due() {
+		t.Error("an unmet goal that is backed off is still due")
+	}
+}
+
+// An inventory not yet arrived judges no goal, whatever it seems to hold.
+func TestPlannerWorkStaysDueUntilTheInventoryArrives(t *testing.T) {
+	g := newGoalRig(t, `[{"template":"craft","item":"torch","count":16,"hold":{"item":"torch","count":8}}]`)
+	g.carry(map[string]int{"torch": 8})
+	g.snap.InventoryPending = true
+	g.submits()
+	if !g.p.Due() {
+		t.Error("judged a goal met on an inventory still to come")
+	}
+}

@@ -177,7 +177,10 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 	// otherwise be restarted before it ever answered. /readyz stays 503 until
 	// the unit is in the world.
 	tactView := tacticsView(cfg, lf)
-	srv := &http.Server{Addr: cfg.StatusAddr, Handler: statusHandler(tracker, version, unitInfo(cfg), hub, runner, cfg.TasksToken, scaffoldOptions(statusOptions(lf, tactView, cfg.Harness), journal, tracker)...), ReadHeaderTimeout: 5 * time.Second}
+	// The planner is made after the status server, which must not wait for it.
+	var planner atomic.Pointer[task.Planner]
+	options := planOptions(scaffoldOptions(statusOptions(lf, tactView, cfg.Harness), journal, tracker), cfg, &planner)
+	srv := &http.Server{Addr: cfg.StatusAddr, Handler: statusHandler(tracker, version, unitInfo(cfg), hub, runner, cfg.TasksToken, options...), ReadHeaderTimeout: 5 * time.Second}
 	var statusFailed atomic.Bool
 	go func() {
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -241,21 +244,21 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 		return exit(1)
 	}
 	var lc *control.Lifecycle
-	var planner *task.Planner
+	var standing *task.Planner
 	if plan != nil && !cfg.Idle() {
-		planner = task.NewPlanner(runner, plan)
+		standing = task.NewPlanner(runner, plan)
 	}
 	if cfg.ControlURL != nil && !cfg.Idle() {
 		lc = control.NewLifecycle(identityOf(cfg))
 		client := control.New(cfg.ControlURL, cfg.UnitID, cfg.ControlToken, runner, logAdapter{log})
 		client.Report(lc, lf)
-		if planner != nil {
-			planner.Gate = lc.PlanAllowed
+		if standing != nil {
+			standing.Gate = lc.PlanAllowed
 		}
 		go client.Run(ctx)
 	}
-	if planner != nil {
-		go planner.Run(ctx)
+	if standing != nil {
+		runPlanner(ctx, &planner, standing)
 	}
 	auth, err := resolveAuth(ctx, cfg, open)
 	if err != nil {
@@ -373,6 +376,23 @@ func dialServer(ctx context.Context, cfg config.Config, auth authn, unitSkin ski
 		return nil, nil, fmt.Errorf("dial: %w", err)
 	}
 	return conn, leave, nil
+}
+
+// runPlanner starts the standing plan and lets the status API read it.
+func runPlanner(ctx context.Context, holder *atomic.Pointer[task.Planner], p *task.Planner) {
+	holder.Store(p)
+	go p.Run(ctx)
+}
+
+// planOptions reports the standing plan of a unit that is configured with one.
+func planOptions(opts []statusapi.Option, cfg config.Config, planner *atomic.Pointer[task.Planner]) []statusapi.Option {
+	if cfg.WorkPlan == "" || cfg.Idle() {
+		return opts
+	}
+	return append(opts, statusapi.WithPlan(func() bool {
+		p := planner.Load()
+		return p != nil && p.Due()
+	}))
 }
 
 // scaffoldOptions adds what the unit still has standing to its state.

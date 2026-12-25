@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
@@ -121,6 +122,29 @@ type Planner struct {
 	// the unit carried of its item when it was submitted.
 	goal, had int
 	backoff   []time.Time
+	// stoodDown is until when somebody else's cancel holds the plan off.
+	stoodDown time.Time
+	// due is Due's answer, kept for readers on other goroutines.
+	due atomic.Bool
+}
+
+// Due says whether the plan has work the unit ought to be doing now: it is not
+// gated or stood down, and it has a step without a hold or a goal still unmet.
+// A goal backed off for getting nowhere is still due.
+func (p *Planner) Due() bool { return p.due.Load() }
+
+func (p *Planner) dueNow() bool {
+	if p.now().Before(p.stoodDown) || p.Gate != nil && !p.Gate() {
+		return false
+	}
+	snap := p.r.self()
+	for i, st := range p.plan {
+		// An inventory not yet arrived judges no goal, so the goal stays due.
+		if st.Hold == nil || snap.InventoryPending || p.carried(snap, i) < st.Hold.Count {
+			return true
+		}
+	}
+	return false
 }
 
 func NewPlanner(r *Runner, plan []Step) *Planner {
@@ -179,8 +203,10 @@ func (p *Planner) Step() {
 		p.ours = ""
 	case Cancelled:
 		p.retry = p.now().Add(planPause)
+		p.stoodDown = p.retry
 		p.ours = ""
 	}
+	p.due.Store(p.dueNow())
 	if busy || p.now().Before(p.retry) || p.Gate != nil && !p.Gate() {
 		return
 	}

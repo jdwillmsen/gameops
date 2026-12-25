@@ -40,6 +40,7 @@ type FightSource interface {
 type Option func(*options)
 
 type options struct {
+	planDue   func() bool
 	scaffold  func() Scaffold
 	fight     FightSource
 	tactics   TacticsSource
@@ -67,6 +68,16 @@ type Scaffold struct {
 
 // WithScaffold reports them as "scaffold" in /v1/state while any stand.
 func WithScaffold(f func() Scaffold) Option { return func(o *options) { o.scaffold = f } }
+
+// PlanView is a unit's standing work as "plan" in /v1/state. A unit with no
+// plan sends none.
+type PlanView struct {
+	// Due says the plan has work the unit ought to be doing now.
+	Due bool `json:"due"`
+}
+
+// WithPlan reports the standing plan.
+func WithPlan(due func() bool) Option { return func(o *options) { o.planDue = due } }
 
 // MovementSource is the read side of a unit's movement counts.
 type MovementSource interface {
@@ -158,7 +169,8 @@ type stateBody struct {
 	State     belief.Snapshot `json:"state"`
 	Tasks     tasksView       `json:"tasks"`
 	// Tactics is absent for a unit that has no tuning to report.
-	Tactics *Tactics `json:"tactics,omitempty"`
+	Tactics *Tactics  `json:"tactics,omitempty"`
+	Plan    *PlanView `json:"plan,omitempty"`
 	// Scaffold is absent while nothing temporary stands.
 	Scaffold *Scaffold `json:"scaffold,omitempty"`
 	// Seen is absent for a unit that keeps no sightings.
@@ -236,6 +248,9 @@ func Handler(src Source, version string, unit Unit, tasks TaskSource, opts ...Op
 		if o.nearby != nil && body.State.Spawned && body.State.PositionKnown {
 			n := o.nearby.Nearby(body.State.Position)
 			body.Threat = &n
+		}
+		if o.planDue != nil {
+			body.Plan = &PlanView{Due: o.planDue()}
 		}
 		if o.movement != nil {
 			body.Movement = &movementView{Corrections: o.movement.Corrections()}
