@@ -712,3 +712,23 @@ func TestAWaitingTaskSaysSoIsNotTimedOutAndCanStillBeCancelled(t *testing.T) {
 		t.Fatalf("cancelled = %+v", got)
 	}
 }
+
+// A wait nobody ends must not hold up the work behind it for ever.
+func TestAWaitTimesOutOnceWorkIsQueuedBehindIt(t *testing.T) {
+	sk := &waitingSkill{fakeSkill: fakeSkill{name: "mine_block", steps: 1 << 30}, why: "needs a tool"}
+	h := newHarness(t, time.Second, 0)
+	h.r.newSkills = func(Template) ([]skill.Skill, error) { return []skill.Skill{sk}, nil }
+	a, _ := h.r.Submit(tpl())
+	h.tick(100)
+	if got := stateOf(t, h.r, a.ID); got.State != Running {
+		t.Fatalf("alone = %+v", got)
+	}
+	b, _ := h.r.Submit(tpl())
+	h.tick(100)
+	if got := stateOf(t, h.r, a.ID); got.State != Failed || got.Reason != "timed out" {
+		t.Errorf("with work behind it = %+v", got)
+	}
+	if got := stateOf(t, h.r, b.ID); got.State != Running {
+		t.Errorf("the next task = %+v", got)
+	}
+}

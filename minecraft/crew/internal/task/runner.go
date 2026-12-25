@@ -62,7 +62,8 @@ type Task struct {
 	Qty      int    `json:"qty,omitempty"`
 	Progress int    `json:"progress"`
 	// Waiting says what a running task is held up by, when only the world or
-	// a person can change it. The time it lasts is not the task's.
+	// a person can change it. The time it lasts is not the task's, unless
+	// other work is queued behind it.
 	Waiting string    `json:"waiting,omitempty"`
 	Created time.Time `json:"created"`
 	Updated time.Time `json:"updated"`
@@ -558,7 +559,9 @@ func (r *Runner) work(ctx context.Context) (skill.Actuator, uint64) {
 	if w, ok := sk.(skill.Waiter); ok && st == skill.Running {
 		waiting, _ = w.Waiting()
 	}
-	if waiting != "" {
+	// With work queued behind it the wait does count, so that nobody has to
+	// cancel a task for the next one to start.
+	if waiting != "" && r.nextQueued() == nil {
 		e.fought += dt
 	}
 	if waiting != e.Waiting {

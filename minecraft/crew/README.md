@@ -480,8 +480,8 @@ crafting table within 6 blocks of the chest, and places one beside it if none st
 - A tool that lands outside the hotbar, the only place it can be used from, is moved onto it.
 - With no pickaxe and no way to make or fetch one, the task stays running and reports
   `needs a tool` (`waiting` in the unit's state). That time does not count toward the task timeout,
-  crew-control reads the unit as `stuck`, and the chest is looked in again once a minute. Cancel the
-  task to free the unit.
+  crew-control reads the unit as `stuck`, and the chest is looked in again once a minute. Once
+  another task is queued behind it, the wait does count, so it times out and the next one starts.
 - Without an axe the unit fells by hand, and makes an axe once it holds the logs for one.
 - A miner's sticks need wood, which no miner gathers, so it needs logs, planks or sticks in its
   deposit chest.
