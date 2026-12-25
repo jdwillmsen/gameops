@@ -46,6 +46,10 @@ const (
 	maxNoGain     = 3
 	maxLeapMisses = 3
 	gainEpsilon   = 0.25
+	// planSlice is how many nodes of a route search one tick may expand, about
+	// a fifth of a tick's time. A walk over open ground needs far fewer, and so
+	// plans in one.
+	planSlice = 512
 )
 
 // errMissedJump ends a walk that has had all the falls it may at one jump.
@@ -60,6 +64,8 @@ type navigator struct {
 
 	plan []protocol.BlockPos
 	idx  int
+	// planner is the search for the next plan, while it runs over several ticks.
+	planner *path.Planner
 	// from is the cell the current segment starts in, and jumps says whether
 	// the planner needs a jump to cross it.
 	from      protocol.BlockPos
@@ -127,8 +133,12 @@ func (n *navigator) step(a Actuator) (Status, error) {
 			n.held++
 			return n.tick(a, slide(p, col))
 		}
-		if err := n.replan(p); err != nil {
+		ready, err := n.replan(p)
+		if err != nil {
 			return Failed, err
+		}
+		if !ready {
+			return n.tick(a, act.Input{Yaw: p.Yaw, Pitch: p.Pitch})
 		}
 	}
 
@@ -293,32 +303,47 @@ func (n *navigator) straying(p act.Pose) bool {
 // and the lost-progress count starts over. The next replan also sets a new
 // baseline, so the knockback that ended the fight is not counted as lost
 // progress.
-func (n *navigator) resume() { n.plan, n.noGain, n.planCount = nil, 0, 0 }
+func (n *navigator) resume() { n.plan, n.planner, n.noGain, n.planCount = nil, nil, 0, 0 }
 
-// replan plans from the unit's cell. A replan that leaves the unit no nearer
-// the goal than the last one counts against it, so a unit the server keeps
-// pushing back gives up instead of walking forever.
-func (n *navigator) replan(p act.Pose) error {
-	d := n.distance(p)
-	if n.planCount > 0 {
-		n.replans++
-		if d >= n.lastDist-gainEpsilon {
-			n.noGain++
-		} else {
-			n.noGain = 0
+// replan plans from the unit's cell, a slice of the search each call, and says
+// when the plan is ready. A replan that leaves the unit no nearer the goal than
+// the last one counts against it, so a unit the server keeps pushing back gives
+// up instead of walking forever.
+func (n *navigator) replan(p act.Pose) (ready bool, err error) {
+	if n.planner == nil {
+		d := n.distance(p)
+		if n.planCount > 0 {
+			n.replans++
+			if d >= n.lastDist-gainEpsilon {
+				n.noGain++
+			} else {
+				n.noGain = 0
+			}
+			if n.noGain >= maxNoGain {
+				return false, fmt.Errorf("no progress after %d replans", maxNoGain)
+			}
 		}
-		if n.noGain >= maxNoGain {
-			return fmt.Errorf("no progress after %d replans", maxNoGain)
-		}
+		n.lastDist = d
+		n.planCount++
+		// The plan being walked is what is wrong, so it is not walked meanwhile.
+		n.plan = nil
+		n.planner = path.NewPlanner(n.world, p.Feet.X(), p.Feet.Y(), p.Feet.Z(), n.goal, 0)
 	}
-	n.lastDist = d
-	n.planCount++
 
-	plan, err := path.FindFromPos(n.world, p.Feet.X(), p.Feet.Y(), p.Feet.Z(), n.goal, 0)
+	slice := planSlice
+	// Waiting in a hazard or a cobweb costs more than a late tick.
+	if path.Caught(n.world, p.Feet.X(), p.Feet.Y(), p.Feet.Z()) {
+		slice = math.MaxInt
+	}
+	plan, over, err := n.planner.Step(slice)
+	if !over {
+		return false, nil
+	}
+	n.planner = nil
 	// With no way on, the unit still walks out; the next plan, made from safety,
 	// says there is none.
 	if err != nil && !errors.Is(err, path.ErrOnlyOut) {
-		return fmt.Errorf("walking to the goal: %w", err)
+		return false, fmt.Errorf("walking to the goal: %w", err)
 	}
 	if len(plan) == 0 {
 		plan = []protocol.BlockPos{n.goal}
@@ -332,7 +357,7 @@ func (n *navigator) replan(p act.Pose) error {
 	}
 	n.from, n.fromY, n.fromX, n.fromZ, n.jumpsFor = cellOf(feet), feet.Y(), feet.X(), feet.Z(), 0
 	n.segStart = mgl32.Vec2{p.Feet.X(), p.Feet.Z()}
-	return nil
+	return true, nil
 }
 
 // Navigate walks to within a distance of a goal cell.
