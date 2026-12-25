@@ -69,7 +69,30 @@ The file is read every 5 s, and a change applies once two reads in a row agree, 
 
 The FWB check reads names and hostnames only. It cannot see where an IP address or a unit's own `MC_HOST` points, so it does not prove where a unit plays.
 
-A unit added or removed takes effect without a restart, and the others keep their state. A removed unit's fleet series go, its firing alerts resolve and its unfinished work fails, so a job moves the step elsewhere. Its lifecycle goes to `failed` (`heartbeat_lost`) after 60 s and then `retired`; see [Retired units](#retired-units) for declaring it again. A unit moved to another world has its unfinished work failed too. The release is retried until the store takes it, and at start the work of any unit the file no longer lists is failed; a move made while the service is down is not noticed.
+A unit added or removed takes effect without a restart, and the others keep their state. A removed unit's fleet series go, its firing alerts resolve and its unfinished work fails, so a job moves the step elsewhere. Its lifecycle goes to `failed` (`heartbeat_lost`) after 60 s and then `retired`; see [Retired units](#retired-units) for declaring it again. A unit moved to another world has its unfinished work failed too. At most 3 units may be removed or moved at once; see [Removing many units](#removing-many-units). The release is retried until the store takes it. Nothing is released until the lifecycle history has been read; see [Until the history is read](#until-the-history-is-read). A move made while the service is down is not noticed.
+
+### Removing many units
+
+A file that would remove or move to another world more than **3** units (`MaxDrop` in `internal/registry`) is taken for a mistake, such as a shortened list, a rollback or a renamed world. It is refused whole like any faulty file: the last good declaration stays in force, `registry_invalid` names the units and `crew_registry_valid` reads 0.
+
+A unit counts from the moment the file removes it until it is retired, about a minute later, so changes made close together add up.
+
+- **To remove many on purpose**, take out 3 at a time. Wait until the lifecycle lists them as `retired` (about a minute) before the next 3. A change made sooner is not lost: it is refused until then, and applies by itself on a later read.
+- **A changed unit id is a removal and an addition**, so changing more than 3 ids is refused too. A changed name is not.
+- **A changed world id moves every unit in that world**, and each counts. Move 3 at a time, keeping both worlds declared meanwhile.
+- **Declaring a unit again** stops it counting. Past its undo window it is refused as a retired unit, and does not count either.
+- **At start** the file is checked against the units history has as not retired, and those served since the start. If more than 3 are missing, the service serves the units the file lists, but retires nobody, fails no queued work and resolves no alert as removed. `registry_invalid` names the missing units, until a file lists enough of them again that 3 or fewer are missing. To remove them after that, take out 3 at a time.
+- **With no history** (a first start), the file is taken as it is, and `registry_unchecked` is logged once: nothing says what it dropped. Open work of units it does not list is failed.
+
+The limit is not applied to `CREW_UNITS`, which never retires a unit.
+
+### Until the history is read
+
+The history is in the database. Until it has been read once, nothing says which units were at work, so no unit is retired and no unit's work is failed: every unit counts as declared to jobs and alerts too. The declared units are served, a unit added to the file works as usual, and a hello is answered 503.
+
+Removals still count, from every unit served since the start, so the fourth is refused. Nothing retires meanwhile, so removing in batches does not move on until the history is read.
+
+`crew_registry_history_read` reads 0 and `lifecycle_waiting` is logged every 5 minutes. Alert on either gauge staying 0.
 
 ### Retired units
 

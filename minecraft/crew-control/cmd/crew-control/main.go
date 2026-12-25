@@ -157,6 +157,7 @@ func main() {
 	fleet.WatchEventStore(eventFallback)
 	fleet.WatchPrune()
 	fleet.WatchRegistry(units.Valid)
+	fleet.WatchHistory(func() bool { return closed(units.HistoryRead()) })
 	units.OnChange(func(s *registry.Snapshot) { fleet.SetRoster(s.Roster.Units()) })
 	alertCfg, err := alerts.ParseConfig(os.Getenv("CREW_ALERTS"))
 	if err != nil {
@@ -164,7 +165,7 @@ func main() {
 		os.Exit(1)
 	}
 	alertEngine := alerts.NewEngine(alertCfg, time.Now())
-	alertEngine.Declared = func(id string) bool { return declaredIn(units.Snapshot(), id) }
+	alertEngine.Declared = func(id string) bool { return stillDeclared(units, id) }
 	life := lifecycle.New(func(c lifecycle.Change) {
 		units.Record(historyOf(c))
 		recorder.Add(lifecycle.Event(c), events.Hint{})
@@ -313,8 +314,7 @@ func main() {
 	positionRecorder.OnDrop = func(p telemetry.Position) { fleet.PositionDropped(metrics.StoreReplay, p) }
 	go positionRecorder.Run(ctx, poller, replay.DefaultEvery)
 
-	release := newReleaser(units.Snapshot, log)
-	units.OnChange(release.Changed)
+	release := releaserFor(units, log)
 	go release.Run(ctx, store, sched.Load)
 	go units.Run(ctx, registry.ReloadEvery)
 	go restoreLifecycle(ctx, storeReady, life, eventLog, units, log)
@@ -424,12 +424,24 @@ func tickLifecycle(now time.Time, life *lifecycle.Tracker, units *registry.Regis
 // waits out a database that is away, since starting without the history would
 // record every unit as new.
 func restoreLifecycle(ctx context.Context, ready <-chan struct{}, life *lifecycle.Tracker, history *events.Lazy, units *registry.Registry, log *logging.Logger) {
-	select {
-	case <-ctx.Done():
-		return
-	case <-ready:
+	var warned time.Time
+	waiting := func(why string) {
+		if ctx.Err() == nil && time.Since(warned) >= lifecycleWarnEvery {
+			warned = time.Now()
+			log.Warn("lifecycle_waiting", logging.Fields{"error": why,
+				"effect": "no unit is retired and no removed unit's work is failed until the history is read"})
+		}
 	}
-	warned := false
+	for connected := false; !connected; {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ready:
+			connected = true
+		case <-time.After(lifecycleWarnEvery):
+			waiting("the store is not connected")
+		}
+	}
 	for {
 		var ids []string
 		for _, u := range units.Units() {
@@ -441,10 +453,7 @@ func restoreLifecycle(ctx context.Context, ready <-chan struct{}, life *lifecycl
 			log.Info("lifecycle_started", logging.Fields{"restored": len(latest)})
 			return
 		}
-		if !warned && ctx.Err() == nil {
-			warned = true
-			log.Warn("lifecycle_waiting", logging.Fields{"error": err.Error()})
-		}
+		waiting(err.Error())
 		select {
 		case <-ctx.Done():
 			return

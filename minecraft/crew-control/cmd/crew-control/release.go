@@ -26,12 +26,16 @@ type releaser struct {
 	snapshot func() *registry.Snapshot
 	log      *logging.Logger
 	wake     chan struct{}
+	// after, when set, holds back every release until it is closed: until the
+	// history is read, a removal may yet turn out to be one too many.
+	after <-chan struct{}
 
 	mu   sync.Mutex
 	last *registry.Snapshot
 	// pending holds, for each unit removed or moved, when that happened:
 	// work queued after it belongs to the unit as it is now.
 	pending map[string]time.Time
+	held    bool
 	failing bool
 }
 
@@ -40,27 +44,61 @@ func newReleaser(snapshot func() *registry.Snapshot, log *logging.Logger) *relea
 		last: snapshot(), pending: map[string]time.Time{}}
 }
 
-func (r *releaser) declared(unit string) bool { return declaredIn(r.snapshot(), unit) }
+func (r *releaser) declared(unit string) bool {
+	return !closed(r.after) || declaredIn(r.snapshot(), unit)
+}
+
+func releaserFor(units *registry.Registry, log *logging.Logger) *releaser {
+	r := newReleaser(units.Snapshot, log)
+	r.after = units.HistoryRead()
+	units.OnChange(r.Changed)
+	return r
+}
+
+// stillDeclared is declaredIn once the history has been read. Until then a
+// unit missing from the declaration may yet turn out to be held, so nothing may
+// treat it as gone.
+func stillDeclared(units *registry.Registry, unit string) bool {
+	return !closed(units.HistoryRead()) || declaredIn(units.Snapshot(), unit)
+}
+
+// closed reports whether ch is closed. A nil channel stands for one that needs
+// no waiting.
+func closed(ch <-chan struct{}) bool {
+	select {
+	case <-ch:
+		return true
+	default:
+		return ch == nil
+	}
+}
 
 // Changed notes which units the new declaration removed or moved. It does not
 // touch the store, which a reload must not wait on.
 func (r *releaser) Changed(next *registry.Snapshot) {
 	now := time.Now()
 	r.mu.Lock()
+	switch {
+	// A declaration turned incomplete is one held for losing too many units,
+	// and none of its removals may be acted on.
+	case r.last.Complete && !next.Complete:
+		clear(r.pending)
+		r.held = true
 	// The world CREW_UNITS implies is a guess, so leaving it is not a move.
-	if r.last.Complete {
+	case r.last.Complete || r.held:
 		for _, u := range r.last.Roster.Units() {
 			if n, ok := next.Roster.Get(u.ID); !ok || n.World != u.World {
 				r.pending[u.ID] = now
 			}
 		}
-	} else {
+	default:
 		for _, u := range r.last.Roster.Units() {
 			if !next.Roster.Has(u.ID) {
 				r.pending[u.ID] = now
 			}
 		}
 	}
+	r.held = r.held && !next.Complete
 	r.last = next
 	r.mu.Unlock()
 	select {
@@ -73,6 +111,9 @@ func (r *releaser) Changed(next *registry.Snapshot) {
 // looks for open work of undeclared units, which is how a removal made while
 // this service was down is noticed.
 func (r *releaser) Pass(ctx context.Context, store work.Store) bool {
+	if !closed(r.after) {
+		return true
+	}
 	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
 	r.mu.Lock()
@@ -139,6 +180,7 @@ func (r *releaser) release(ctx context.Context, store work.Store, unit string, s
 // refuses, until ctx ends.
 func (r *releaser) Run(ctx context.Context, store work.Store, sched func() *jobs.Scheduler) {
 	wait := time.Second
+	after := r.after
 	for {
 		var retry <-chan time.Time
 		if r.Pass(ctx, store) {
@@ -155,6 +197,9 @@ func (r *releaser) Run(ctx context.Context, store work.Store, sched func() *jobs
 			return
 		case <-r.wake:
 		case <-retry:
+		case <-after:
+			// Once, since a closed channel is always ready.
+			after = nil
 		}
 	}
 }

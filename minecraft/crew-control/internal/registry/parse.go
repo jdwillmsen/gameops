@@ -65,6 +65,9 @@ type Snapshot struct {
 	// Complete says every unit is listed, stopped ones included, which is
 	// true of a registry file and not of CREW_UNITS.
 	Complete bool
+	// impliedWorld says the worlds came from CREW_UNITS, which is a guess, so
+	// that leaving one is not a move.
+	impliedWorld bool
 }
 
 // World returns the declared world with this id.
