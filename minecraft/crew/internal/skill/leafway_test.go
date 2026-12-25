@@ -1,9 +1,13 @@
 package skill
 
 import (
+	"errors"
+	"slices"
 	"testing"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 )
 
 // lowOak is the small vanilla oak: a trunk of four whose lowest leaves are at
@@ -74,5 +78,67 @@ func TestMineStopWhileClearingLeavesAbortsTheBreak(t *testing.T) {
 	s.Stop(r)
 	if r.aborts != 1 || r.breaking != nil {
 		t.Errorf("aborts = %d, breaking = %v; want the leaf break aborted", r.aborts, r.breaking)
+	}
+}
+
+// stepDown is a unit on a block, one diagonal step above the cell it is bound
+// for, with leaves in the cells given.
+func stepDown(leaves ...protocol.BlockPos) (simWorld, *leafWay, act.Pose) {
+	w := flatWorld(10)
+	w[protocol.BlockPos{3, 1, 3}] = "dirt"
+	for _, l := range leaves {
+		w[l] = "oak_leaves"
+	}
+	return w, &leafWay{to: protocol.BlockPos{4, 1, 4}}, act.Pose{Feet: feetAt(3, 2, 3), OnGround: true}
+}
+
+func wayLeaves(t *testing.T, w simWorld, way *leafWay, area *Area, p act.Pose) []protocol.BlockPos {
+	t.Helper()
+	_, leaves, err := way.next(w, area, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return leaves
+}
+
+func TestLeafWayLeavesTheSidesUnderItsFeetAlone(t *testing.T) {
+	sides := []protocol.BlockPos{{4, 1, 3}, {3, 1, 4}}
+	for name, area := range map[string]*Area{
+		"no area":      nil,
+		"outside area": {Min: protocol.BlockPos{5, 0, 5}, Max: protocol.BlockPos{9, 6, 9}},
+	} {
+		w, way, p := stepDown(sides...)
+		if got := wayLeaves(t, w, way, area, p); len(got) != 0 {
+			t.Errorf("%s: would break %v under its feet", name, got)
+		}
+	}
+}
+
+func TestLeafWaySeesHeadHeightLeavesOnAStepDown(t *testing.T) {
+	head := protocol.BlockPos{4, 3, 4}
+	w, way, p := stepDown(head)
+	if got := wayLeaves(t, w, way, nil, p); !slices.Contains(got, head) {
+		t.Errorf("way through %v, want the leaf at head height %v", got, head)
+	}
+	area := &Area{Min: protocol.BlockPos{0, 0, 0}, Max: protocol.BlockPos{9, 2, 9}}
+	if got := wayLeaves(t, w, way, area, p); len(got) != 0 {
+		t.Errorf("would break %v above the area", got)
+	}
+}
+
+func TestLeafWayGivesUpAfterTooManyLeaves(t *testing.T) {
+	w := lowOak()
+	r := fellRig(t, w, 0)
+	way := &leafWay{to: protocol.BlockPos{treeX - 1, 1, treeZ}, taken: maxLeafBreaks}
+	s := NewMineBlockWith(w, r.self, "oak_log", "oak_log", "axe", 1, 0).(*Mine)
+	var err error
+	for i := 0; i < 600 && err == nil; i++ {
+		var done bool
+		if done, err = way.step(s, r, r.Pose()); done {
+			t.Fatal("the way opened past the limit")
+		}
+	}
+	if !errors.Is(err, errLeafWayShut) {
+		t.Errorf("err = %v, want the way given up", err)
 	}
 }
