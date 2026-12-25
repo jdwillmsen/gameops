@@ -206,11 +206,18 @@ func fillErrorLine(out string) (string, bool) {
 	return "", false
 }
 
+// exec lets an unanswered command pass with an empty reply, which no count
+// reads as zero: ending a fight over a console that is behind is worse.
 func (d *Director) exec(cmd string) (string, error) {
 	if err := d.interrupted(); err != nil {
 		return "", err
 	}
-	return d.Console.Exec(cmd)
+	out, err := d.Console.Exec(cmd)
+	if errors.Is(err, ErrNoReply) {
+		d.logf("%v", err)
+		return "", nil
+	}
+	return out, err
 }
 
 func (d *Director) prepare() error {
@@ -583,9 +590,8 @@ func (d *Director) runWave(wave Wave, pending []spawn, runStart, waveStart time.
 // run of half an hour should not end over one late reply.
 const countTries = 8
 
-// countCmd retries a count whose reply had not reached the log yet. The
-// console is asynchronous, so one read can be empty even though the testfor
-// ran; the next read carries its result and the parse succeeds.
+// countCmd asks again when a count was not answered, or was answered twice over
+// in ways that disagree.
 func (d *Director) countCmd(cmd, what string) (int, error) {
 	var lastErr error
 	for range countTries {
@@ -606,10 +612,8 @@ func (d *Director) countCmd(cmd, what string) (int, error) {
 // as empty.
 const zeroReads = 3
 
-// countMobs is countCmd for a count that ends a fight when it reaches zero. The
-// console cannot tie a log line to the command that caused it, so another
-// session's "No targets matched selector" can stand in the reply window and
-// read as an empty arena. A reading of zero is only believed when it repeats.
+// countMobs is countCmd for a count that ends a fight when it reaches zero. One
+// read is thin evidence for that, so a zero is only believed when it repeats.
 func (d *Director) countMobs(cmd, what string) (int, error) {
 	n, err := d.countCmd(cmd, what)
 	for i := 1; i < zeroReads && err == nil && n == 0; i++ {

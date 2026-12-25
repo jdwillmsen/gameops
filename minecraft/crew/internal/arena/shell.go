@@ -1,6 +1,7 @@
 package arena
 
 import (
+	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -15,26 +16,28 @@ const commandRate = 15
 // settle is how long between log reads while waiting for a command's line.
 const settle = 50 * time.Millisecond
 
-// logWait caps the wait for a command that logs nothing, so a silent command
-// costs one second instead of stalling the run.
-const logWait = time.Second
+// replyWait bounds the wait for the server to get through what it was sent. It
+// drains its console in order, so another writer's backlog is waited out too.
+const replyWait = 10 * time.Second
 
-// noiseWait caps the extra wait for a reply behind a run of fill successes:
-// the server drains console commands in order, so a reply can sit behind the
-// director's own fills.
-const noiseWait = 10 * time.Second
+// ErrNoReply means the server's answer was not logged within replyWait. It says
+// nothing about what the answer is.
+var ErrNoReply = errors.New("arena: no reply from the server console")
+
+// markerCommand removes a ticking area nobody added. That changes nothing, and
+// the server's refusal repeats the name, which makes a line only this process
+// can have caused.
+const markerCommand = "tickingarea remove "
 
 type shellConsole struct {
 	sendArgs []string
 	logsArgs []string
 
-	run       func(name string, args []string) ([]byte, error)
-	now       func() time.Time
-	sleep     func(time.Duration)
-	last      time.Time
-	served    int
-	ready     bool
-	waitLimit time.Duration
+	run    func(name string, args []string) ([]byte, error)
+	now    func() time.Time
+	sleep  func(time.Duration)
+	last   time.Time
+	marked int
 }
 
 // NewKubectlConsole drives the cluster lab's server pod. It uses the same
@@ -68,76 +71,62 @@ func newShell(sendArgs, logsArgs []string) *shellConsole {
 	}
 }
 
-// Exec sends one command, waits for the server to log the reply, and returns
-// only the log lines produced since the previous call. Server logs are read
-// whole because a restarted container truncates them; that resets the cursor.
+// Exec sends one command and returns what the server logged while running it.
+//
+// The console is shared and its replies carry no request id, so the command is
+// written between two markers and only the lines between their echoes are
+// returned. All three go in one write, which keeps other writers' commands out
+// from between them unless the kernel takes the lines apart; a parser must
+// still treat two answers as none. Lines the server logs on its own can be in
+// the reply too.
 func (c *shellConsole) Exec(cmd string) (string, error) {
-	if !c.ready {
-		// Skip whatever the server logged before this run, so a first testfor
-		// cannot read a stale result from an earlier one.
-		out, err := c.run(c.logsArgs[0], c.logsArgs[1:])
-		if err != nil {
-			return "", fmt.Errorf("read server log: %w", err)
-		}
-		c.served = len(splitLog(string(out)))
-		c.ready = true
-	}
 	if !c.last.IsZero() {
 		if wait := time.Second/commandRate - c.now().Sub(c.last); wait > 0 {
 			c.sleep(wait)
 		}
 	}
-	args := append(append([]string{}, c.sendArgs[1:]...), cmd)
+	c.marked++
+	name := fmt.Sprintf("crew-reply-%d-%d", c.now().UnixNano(), c.marked)
+	opened, done := name+"-open", name+"-done"
+	batch := markerCommand + opened + "\n" + cmd + "\n" + markerCommand + done
+	args := append(append([]string{}, c.sendArgs[1:]...), batch)
 	if out, err := c.run(c.sendArgs[0], args); err != nil {
 		return string(out), fmt.Errorf("send %q: %w", cmd, err)
 	}
 	c.last = c.now()
-	limit := c.waitLimit
-	if limit <= 0 {
-		limit = logWait
-	}
-	deadline := c.now().Add(limit)
-	// A fill's own reply is a fill success, so only other commands wait behind
-	// the noise.
-	noiseDeadline := deadline
-	if !strings.HasPrefix(cmd, "fill ") {
-		noiseDeadline = c.now().Add(noiseWait)
-	}
+	deadline := c.last.Add(replyWait)
 	for {
 		c.sleep(settle)
+		// The log is read whole and searched by name, so a restart that
+		// shortens it cannot shift an older line into the reply.
 		out, err := c.run(c.logsArgs[0], c.logsArgs[1:])
 		if err != nil {
 			return "", fmt.Errorf("read server log: %w", err)
 		}
-		lines := splitLog(string(out))
-		if c.served > len(lines) {
-			c.served = 0
-		}
-		if len(lines) > c.served {
-			fresh := lines[c.served:]
-			if !allFillNoise(fresh) || !c.now().Before(noiseDeadline) {
-				c.served = len(lines)
-				return strings.Join(fresh, "\n"), nil
-			}
-			continue
+		if reply, ok := between(splitLog(string(out)), opened, done); ok {
+			return reply, nil
 		}
 		if !c.now().Before(deadline) {
-			return "", nil
+			return "", fmt.Errorf("%w to %q within %s", ErrNoReply, cmd, replyWait)
 		}
 	}
 }
 
-// allFillNoise says every line is the success reply of a fill. The unit kit's
-// restock fills hundreds of cells a minute, and those lines would otherwise
-// end the wait before the reply to the command that was sent is logged, so a
-// testfor would be read as a reply-less batch of fills.
-func allFillNoise(lines []string) bool {
-	for _, l := range lines {
-		if !strings.Contains(l, " blocks filled") {
-			return false
+// between returns the lines after the one naming opened and before the one
+// naming done, and false while either is missing.
+func between(lines []string, opened, done string) (string, bool) {
+	end := -1
+	for i := len(lines) - 1; i >= 0; i-- {
+		switch {
+		case end < 0:
+			if strings.Contains(lines[i], done) {
+				end = i
+			}
+		case strings.Contains(lines[i], opened):
+			return strings.Join(lines[i+1:end], "\n"), true
 		}
 	}
-	return true
+	return "", false
 }
 
 func splitLog(text string) []string {

@@ -40,34 +40,30 @@ func ParseTargetPosition(out string) (TargetPosition, error) {
 // duplicates matter ("Found Zombie, Zombie" is two mobs), and a miss is an
 // ERROR line rather than a zero. Log line prefixes are ignored.
 //
-// The console is shared, so a miss never overrides a reply that names targets:
-// believing another session's miss would end a fight that is still running.
+// The console is shared, so a second answer in a reply may be another
+// writer's and nothing says which. Answers that disagree are an error: a
+// guess could end a fight that is still running.
 func ParseCount(out string) (int, error) {
-	found := false
-	count := 0
+	count := -1
 	for _, line := range strings.Split(out, "\n") {
-		if strings.Contains(line, "No targets matched") {
-			found = true
-			continue
-		}
-		i := strings.Index(line, "Found ")
-		if i < 0 {
-			continue
-		}
-		names := strings.TrimSpace(line[i+len("Found "):])
-		if names == "" {
-			found = true
-			continue
-		}
 		n := 0
-		for _, name := range strings.Split(names, ",") {
-			if strings.TrimSpace(name) != "" {
-				n++
+		if !strings.Contains(line, "No targets matched") {
+			i := strings.Index(line, "Found ")
+			if i < 0 {
+				continue
+			}
+			for _, name := range strings.Split(line[i+len("Found "):], ",") {
+				if strings.TrimSpace(name) != "" {
+					n++
+				}
 			}
 		}
-		found, count = true, n
+		if count >= 0 && n != count {
+			return 0, fmt.Errorf("conflicting testfor results in console output %q", strings.TrimSpace(out))
+		}
+		count = n
 	}
-	if !found {
+	if count < 0 {
 		return 0, fmt.Errorf("no testfor result in console output %q", strings.TrimSpace(out))
 	}
 	return count, nil

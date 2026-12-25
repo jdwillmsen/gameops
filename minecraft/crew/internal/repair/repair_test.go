@@ -2,6 +2,7 @@ package repair
 
 import (
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -500,5 +501,23 @@ func TestApplyFailsWhenAreaAlreadyExists(t *testing.T) {
 	}
 	if f.Count("fill") != 0 {
 		t.Error("fills sent without loaded chunks")
+	}
+}
+
+// A fight check that got no answer has not seen an empty arena.
+func TestApplyRefusesWhenTheConsoleDoesNotAnswer(t *testing.T) {
+	f := &arena.FakeConsole{Respond: func(cmd string) (string, error) {
+		if cmd == "list" {
+			return "There are 0/30 players online:", nil
+		}
+		return "", fmt.Errorf("%w to %q", arena.ErrNoReply, cmd)
+	}}
+	plan := Plan{Repairs: []string{"setblock 0 0 0 stone"}}
+	err := Apply(f, plan, &Report{}, Options{Sleep: func(time.Duration) {}})
+	if !errors.Is(err, arena.ErrNoReply) {
+		t.Fatalf("Apply = %v, want ErrNoReply", err)
+	}
+	if f.Count("setblock") != 0 {
+		t.Errorf("sent %q with no answer about a fight", f.Cmds)
 	}
 }

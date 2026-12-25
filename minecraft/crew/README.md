@@ -1581,6 +1581,21 @@ names each unit's task API, its token taken from `TASKS_TOKEN`.
 - A `k8s:` lab needs kubectl on the lab's context, and `--tasks-url` takes only
   this host or a lab unit's service.
 
+### Console replies
+
+The Go tools that drive a lab console share it with every other session, and a
+reply carries no request id. So each command is written between
+two `tickingarea remove crew-reply-…` lines, all in one write, and only what the
+server logs between their two answers is read as its reply. The markers change
+nothing, and their `No ticking areas named crew-reply-…` errors in the server
+log are expected.
+
+A command whose closing marker is not logged within 10 s has no reply, which is
+not the same as an empty one or a count of zero: a fight check refuses, a count
+is asked again, and the director lets any other command pass. A reply holding
+two `testfor` answers that disagree is refused too, since one of them belongs to
+someone else.
+
 ### Creative for menders and builders
 
 `mender` and `builder` units work in creative, and only the server console can
