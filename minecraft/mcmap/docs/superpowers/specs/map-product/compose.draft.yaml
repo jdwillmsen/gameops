@@ -7,7 +7,11 @@ services:
   # A new volume is owned by root. The server runs as uid 1000 and the map as
   # 65532, and neither can write until this has run.
   prepare-volumes:
-    image: busybox:1.37
+    image: busybox:1.37.0
+    # Backup, restore and import run through this service too, so besides
+    # changing owners it has to read and write files that others own.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
     command: ["sh", "-c", "chown 1000:1000 /world && chown -R 65532:65532 /data /history"]
     volumes:
       - world:/world
@@ -19,6 +23,7 @@ services:
   install-pack:
     image: ghcr.io/jdwillmsen/minecraft-map:1.59.2
     command: ["install-pack"]
+    cap_drop: [ALL]
     depends_on:
       prepare-volumes:
         condition: service_completed_successfully
@@ -32,9 +37,10 @@ services:
   # Holds the network the server and the bridge share. If the bridge borrowed
   # the server's own, every server restart would leave it cut off.
   server-net:
-    image: busybox:1.37
+    image: busybox:1.37.0
     command: ["sleep", "infinity"]
     init: true
+    cap_drop: [ALL]
     restart: unless-stopped
     # The server signals over TCP, then gives each player a UDP port from the
     # range below. Change the two together.
@@ -49,6 +55,10 @@ services:
         condition: service_completed_successfully
     network_mode: "service:server-net"
     restart: unless-stopped
+    # The image starts as root and hands over to uid 1000: it has to switch
+    # user, and still be able to signal the server it started.
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID, KILL]
     environment:
       # Accepting Mojang's EULA is the operator's act, so it has no default.
       EULA: ${EULA:?set EULA=TRUE to accept the Minecraft EULA}
@@ -75,6 +85,7 @@ services:
     network_mode: "service:server-net"
     depends_on: [bds]
     restart: unless-stopped
+    cap_drop: [ALL]
     environment:
       CONSOLE_PASSWORD: ${CONSOLE_PASSWORD:?}
       BRIDGE_TOKEN: ${BRIDGE_TOKEN:?}
@@ -91,6 +102,7 @@ services:
       prepare-volumes:
         condition: service_completed_successfully
     restart: unless-stopped
+    cap_drop: [ALL]
     environment:
       BRIDGE_URL: http://server-net:8766
       BRIDGE_TOKEN: ${BRIDGE_TOKEN:?}
