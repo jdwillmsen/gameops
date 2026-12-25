@@ -48,9 +48,39 @@ const holdTries = 30
 // stable. Nothing was copied and saving was resumed.
 var ErrSnapshotNotReady = errors.New("repair: server did not report the world files ready to copy")
 
+// copyTries bounds how often a copy is redone when a file changed under tar.
+const copyTries = 3
+
+var errResume = errors.New("repair: save resume failed, saving may still be held")
+
+var errFileChanged = errors.New("repair: a world file changed while tar read it")
+
 // Fetch writes the db directory into dest, replacing any earlier db/ there.
 // Cancelling ctx stops the poll or the copy; saving is resumed either way.
-func (s Snapshotter) Fetch(ctx context.Context, dest string) (snap Snapshot, err error) {
+//
+// A copy that failed only because a file changed under tar is redone from a
+// new hold, since the listed lengths belong to the hold they came from.
+func (s Snapshotter) Fetch(ctx context.Context, dest string) (Snapshot, error) {
+	sleep := s.Sleep
+	if sleep == nil {
+		sleep = time.Sleep
+	}
+	for try := 1; ; try++ {
+		snap, err := s.fetchOnce(ctx, dest)
+		// A failed resume leaves saving in an unknown state; holding it again
+		// could hide that.
+		if !errors.Is(err, errFileChanged) || errors.Is(err, errResume) || ctx.Err() != nil {
+			return snap, err
+		}
+		if try == copyTries {
+			return Snapshot{}, fmt.Errorf("repair: gave up copying the world after %d tries: %w", try, err)
+		}
+		sleep(time.Second)
+	}
+}
+
+// fetchOnce is one hold, copy and resume.
+func (s Snapshotter) fetchOnce(ctx context.Context, dest string) (snap Snapshot, err error) {
 	sleep := s.Sleep
 	if sleep == nil {
 		sleep = time.Sleep
@@ -71,7 +101,7 @@ func (s Snapshotter) Fetch(ctx context.Context, dest string) (snap Snapshot, err
 			rerr = fmt.Errorf("server said %q", strings.TrimSpace(out))
 		}
 		if rerr != nil {
-			err = errors.Join(err, fmt.Errorf("repair: save resume failed, saving may still be held: %w", rerr))
+			err = errors.Join(err, fmt.Errorf("%w: %w", errResume, rerr))
 		}
 	}()
 	if holdErr != nil {
@@ -102,25 +132,59 @@ func (s Snapshotter) Fetch(ctx context.Context, dest string) (snap Snapshot, err
 	done := make(chan error, 1)
 	go func() {
 		cerr := start(ctx, s.Tar, pw)
+		if onlyFileChanged(cerr) {
+			cerr = fmt.Errorf("%w: %w", errFileChanged, cerr)
+		}
 		pw.CloseWithError(cerr)
 		done <- cerr
 	}()
 	if err = extractDB(pr, dest); err != nil {
 		_, _ = io.Copy(io.Discard, pr)
 		<-done
-		return Snapshot{}, err
+		return Snapshot{}, discardCopy(dest, err)
 	}
 	// tar.Reader stops at the end-of-archive marker; the writer still has the
 	// trailer blocks to send and blocks on the pipe until they are drained.
 	_, _ = io.Copy(io.Discard, pr)
 	if err = <-done; err != nil {
-		return Snapshot{}, fmt.Errorf("repair: copy world: %w", err)
+		return Snapshot{}, discardCopy(dest, fmt.Errorf("repair: copy world: %w", err))
 	}
 	dir := filepath.Join(dest, "db")
 	if err = truncateToListed(dir, lengths); err != nil {
 		return Snapshot{}, err
 	}
 	return Snapshot{Dir: dir, At: now()}, nil
+}
+
+// discardCopy removes a failed copy so that nothing reads part of a world.
+func discardCopy(dest string, err error) error {
+	return errors.Join(err, os.RemoveAll(filepath.Join(dest, "db")))
+}
+
+// onlyFileChanged says tar failed for no other reason than a file changing
+// while it was read. Any other line of its error output means the copy is bad
+// in a way a second try is not known to fix.
+func onlyFileChanged(err error) bool {
+	if err == nil {
+		return false
+	}
+	out, ok := strings.CutPrefix(err.Error(), "exit status 1: ")
+	if !ok {
+		return false
+	}
+	changed := false
+	for _, line := range strings.Split(out, "\n") {
+		switch line = strings.TrimSpace(line); {
+		case strings.HasPrefix(line, "tar: ") && strings.HasSuffix(line, ": file changed as we read it"):
+			changed = true
+		case line == "", line == "command terminated with exit code 1",
+			// kubectl's notice for a pod with more than one container.
+			strings.HasPrefix(line, "Defaulted container "):
+		default:
+			return false
+		}
+	}
+	return changed
 }
 
 // ParseSaveQuery reads the file list from a `save query` reply: entries of
