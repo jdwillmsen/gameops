@@ -306,6 +306,9 @@ func lifeConfig(cfg config.Config, world skill.ChestWorld) life.Config {
 	if c := cfg.KitChest; c != nil {
 		lc.Kit = &life.Kit{Chest: protocol.BlockPos{c[0], c[1], c[2]}, Food: cfg.KitFood, World: world, Reach: float64(cfg.KitReach), Gear: cfg.KitGear}
 	}
+	if c := cfg.FoodChest; c != nil {
+		lc.FoodChest = &protocol.BlockPos{c[0], c[1], c[2]}
+	}
 	if cfg.InvManage {
 		lc.Inventory = &life.Inventory{
 			Policy: inventory.Policy{FullSlots: cfg.InvFullSlots, KeepFood: cfg.InvKeepFood, KeepBlocks: cfg.InvKeepBlocks, KeepFiller: cfg.InvKeepFiller, SpareTools: cfg.InvSpareTools},

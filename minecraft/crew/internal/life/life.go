@@ -78,6 +78,9 @@ type Config struct {
 	Role string
 	// Kit, when set, is a chest the unit rearms from.
 	Kit *Kit
+	// FoodChest, when set, is a chest a hungry unit with no food fetches bread
+	// from. It needs World.
+	FoodChest *protocol.BlockPos
 	// Vitals tunes the health and food reflex; its zero value keeps the
 	// original thresholds.
 	Vitals Vitals
@@ -203,6 +206,7 @@ type Life struct {
 	kitFailure atomic.Pointer[string]
 	// kitBusy is KitBusy's answer.
 	kitBusy atomic.Bool
+	food    foodState
 	rec     recoverState
 	inv     invState
 	// night is the night's bed or shelter, and home the walk back to base.
@@ -228,6 +232,8 @@ type Life struct {
 	moves *act.MoveCounters
 	// makeKit replaces the withdraw a visit runs, for tests.
 	makeKit func(weapon bool, food int) skill.Skill
+	// makeFood replaces the withdraw a food fetch runs, for tests.
+	makeFood func() skill.Skill
 	// makeRecover replaces the recovery walk, for tests.
 	makeRecover func(lastDeath) skill.Skill
 	// makeDeposit replaces one chest deposit of a trip, for tests.
@@ -292,7 +298,7 @@ func (l *Life) Reset() {
 	// A visit under way is dropped with the rest of the kit state.
 	l.kitBusy.Store(false)
 	l.eat, l.kit, l.rec, l.rest = eatState{}, kitState{}, recoverState{}, restState{}
-	l.inv = invState{}
+	l.inv, l.food = invState{}, foodState{}
 	l.misses.Store(0)
 	l.baselineReset()
 	l.eat, l.kit, l.rec = eatState{}, kitState{}, recoverState{}
