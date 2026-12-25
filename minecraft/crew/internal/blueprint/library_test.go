@@ -49,6 +49,8 @@ var stops = map[string]map[int]string{}
 // stranded lists, by blueprint and rotation, the recipe cells a build leaves
 // out because what they are clicked against is not there.
 var stranded = map[string]map[int]map[string]int{
+	// Turned 0, the dispenser is clicked against what it faces, and that is the
+	// cell its water goes into.
 	"auto_crop_farm": {0: {"dispenser": 1}},
 }
 
