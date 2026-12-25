@@ -480,7 +480,7 @@ func Evaluate(cfg Config, in Input, history map[string][]time.Duration) []Findin
 	inWindow := map[string]bool{}
 	for u := range working {
 		for off := time.Duration(0); off <= cfg.CommonWindow; off += 30 * time.Second {
-			if Throughput(cfg, in.Now.Add(-off), u, units[u]) != nil {
+			if throughput(cfg, in.Now.Add(-off), u, units[u], nil, in.Watching) != nil {
 				inWindow[u] = true
 				break
 			}

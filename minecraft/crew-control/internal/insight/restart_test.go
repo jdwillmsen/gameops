@@ -14,8 +14,8 @@ import (
 )
 
 // The lab's rollout of 2026-12-25 16:06, when the units and crew-control
-// restarted together and R2 named these 17 units, some before they had
-// spawned.
+// restarted together: R2 named these 17 units, some before they had spawned,
+// and the session errors of their stopping raised R4.
 func TestThroughputQuietAfterARolloutThatRestartsTheRunner(t *testing.T) {
 	f, err := os.Open("testdata/restart.csv")
 	if err != nil {
@@ -85,6 +85,9 @@ func TestThroughputQuietAfterARolloutThatRestartsTheRunner(t *testing.T) {
 		stored = n
 		r.Once(context.Background())
 		for _, in := range tr.List() {
+			if in.Rule == RuleCommonMode {
+				t.Fatalf("R4 at %s", now.Format(time.TimeOnly))
+			}
 			if in.Rule == RuleThroughput && !slices.Contains(named, in.Unit) {
 				named = append(named, in.Unit)
 				t.Logf("R2 on %s at %s", in.Unit, now.Format(time.TimeOnly))
@@ -148,6 +151,56 @@ func TestThroughputAfterTheRunnerRestarts(t *testing.T) {
 			}
 			if (raised > 0) != (c.by > 0) || raised > c.by {
 				t.Fatalf("raised at %v, want by %v (0 for never)", raised, c.by)
+			}
+		})
+	}
+}
+
+// Six units complete four a minute, stop together at once and each lose their
+// session five seconds later. crew-control starts at the 0th minute.
+func TestCommonModeAroundARunnerRestart(t *testing.T) {
+	const m = time.Minute
+	for name, c := range map[string]struct {
+		stops time.Duration
+		// by is when R4 must be raised, zero for never.
+		by time.Duration
+	}{
+		"they stopped before it started": {stops: -2 * m},
+		"they stop while it watches":     {stops: 10 * m, by: 12 * m},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var evs []events.Event
+			units := []string{"a", "b", "c", "d", "e", "f"}
+			for _, u := range units {
+				for at := -30 * m; at < c.stops; at += 15 * time.Second {
+					evs = append(evs, stored(u, t0.Add(at), "task_done", ""))
+				}
+				evs = append(evs, stored(u, t0.Add(c.stops+5*time.Second), "session_error", "session_lost"))
+			}
+			slices.SortStableFunc(evs, func(a, b events.Event) int { return a.At.Compare(b.At) })
+			now := t0
+			mem := events.NewMemory()
+			tr := NewTracker()
+			r := NewRunner(mem, tr)
+			r.Now = func() time.Time { return now }
+			n := 0
+			var raised time.Duration
+			for ; !now.After(t0.Add(15 * m)); now = now.Add(Tick) {
+				from := n
+				for n < len(evs) && !evs[n].At.After(now) {
+					n++
+				}
+				if err := mem.Append(context.Background(), evs[from:n]); err != nil {
+					t.Fatal(err)
+				}
+				r.Once(context.Background())
+				if raised == 0 && countRules(tr.List(), StateFiring)[RuleCommonMode] == 1 {
+					// Zero means never, and the first tick is at zero.
+					raised = max(now.Sub(t0), time.Nanosecond)
+				}
+			}
+			if (raised > 0) != (c.by > 0) || raised > c.by {
+				t.Fatalf("R4 raised at %v, want by %v (0 for never)", raised, c.by)
 			}
 		})
 	}
