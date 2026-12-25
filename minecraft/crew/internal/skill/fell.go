@@ -561,12 +561,28 @@ func (f *Fell) rise(a Actuator, p act.Pose) outcome {
 		if !known {
 			return f.abandonPillar(a, errors.New("the block under the pillar is not known"))
 		}
-		if err := a.PlaceOnTop(protocol.BlockPos{cell.X(), cell.Y() - 1, cell.Z()}, f.material.Slot, f.material, hash); err != nil {
+		// The server refuses a click quoting the stack as it was before the
+		// last block came off it.
+		held, ok := stackIn(f.self(), f.material.Slot)
+		if !ok || held.Name != f.material.Name {
+			return f.abandonPillar(a, errors.New("the pillar's blocks are gone"))
+		}
+		if err := a.PlaceOnTop(protocol.BlockPos{cell.X(), cell.Y() - 1, cell.Z()}, held.Slot, held, hash); err != nil {
 			return f.stopBreak(a, err)
 		}
 		f.placed = true
 	}
 	return f.tick(a, idle)
+}
+
+// stackIn is what an inventory slot holds now.
+func stackIn(s belief.Snapshot, slot int) (belief.Item, bool) {
+	for _, it := range s.Inventory {
+		if it.Slot == slot {
+			return it, true
+		}
+	}
+	return belief.Item{}, false
 }
 
 // abandonPillar gives up on the log it aimed for, ruling it out, and climbs

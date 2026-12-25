@@ -714,6 +714,10 @@ func (r *rig) onPlace(u *protocol.UseItemTransactionData) {
 		r.world[u.BlockPosition] == "" || r.world[u.BlockPosition] == "air" || r.world[at] != "air" {
 		return
 	}
+	// The server also refuses a click quoting a stack as it used to be.
+	if u.HeldItem.StackNetworkID != stack.id || int(u.HeldItem.Stack.Count) != stack.count {
+		return
+	}
 	if hash, _ := r.world.BlockHash(u.BlockPosition); u.BlockRuntimeID != hash {
 		return
 	}
