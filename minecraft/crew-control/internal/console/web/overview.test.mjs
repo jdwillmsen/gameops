@@ -83,7 +83,7 @@ test('summarize counts states and the feed window', () => {
   const rows = [row('c1', { state: 'working' }), row('c2', { state: 'working' }), row('c3', { state: 'idle' }), row('c4', { state: 'stuck' }), row('c5', { state: 'dead' }), row('c6', { state: 'offline' })];
   const feed = [ev(1, 'c1', 'task_done'), ev(2, 'c1', 'task_done'), ev(3, 'c2', 'task_failed'), ev(4, 'c2', 'task_cancelled'), ev(5, 'c3', 'online')];
   const s = summarize(rows, feed);
-  assert.deepEqual({ ...s, since: undefined }, { total: 6, online: 5, working: 2, idle: 1, stuck: 1, dead: 1, offline: 1, attention: 3, done: 2, failed: 1, events: 5, since: undefined });
+  assert.deepEqual({ ...s, since: undefined }, { total: 6, online: 5, working: 2, idle: 1, stuck: 1, dead: 1, offline: 1, stopped: 0, attention: 3, done: 2, failed: 1, events: 5, since: undefined });
   assert.equal(s.since, feed[0].at);
   assert.deepEqual(summarize([], []).done, 0);
 });
@@ -381,4 +381,12 @@ test('board: units that left the roster lose their history', () => {
   assert.equal(r.state, 'working');
   assert.equal(r.since.exact, false);
   assert.equal(r.trail.length, 0);
+});
+
+test('a stopped unit is its own state: not online, offline or in need of attention', () => {
+  const s = u('a', { online: false, stopped: true });
+  assert.equal(stateOf(s), 'stopped');
+  const sum = summarize([row('c1', { state: 'stopped' })]);
+  assert.deepEqual([sum.stopped, sum.online, sum.offline, sum.attention], [1, 0, 0, 0]);
+  assert.equal(nextAttention([row('c1', { state: 'stopped' })], ''), '');
 });

@@ -217,3 +217,19 @@ units:`, 1)
 		t.Errorf("signed in sees %d worlds", len(out))
 	}
 }
+
+func TestStoppedIsOptionalPerUnit(t *testing.T) {
+	const older = `worlds: [{id: crew-lab, name: Crew lab, kind: lab}]
+units:
+  - {id: crew-01, name: Agate, world: crew-lab, url: "http://crew-01:8080"}
+`
+	for body, want := range map[string]bool{older: false, older[:len(older)-2] + ", stopped: true}\n": true} {
+		snap, err := Parse([]byte(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if u, _ := snap.Roster.Get("crew-01"); u.Stopped != want {
+			t.Errorf("stopped = %v, want %v", u.Stopped, want)
+		}
+	}
+}

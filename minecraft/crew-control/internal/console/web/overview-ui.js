@@ -40,6 +40,7 @@ const STATE_VIEW = {
   stuck: { tone: 'warning', paths: 'M3 2 H9 L6 6 L9 10 H3 L6 6 Z' },
   dead: { tone: 'critical', paths: 'M3 3 L9 9 M9 3 L3 9' },
   offline: { tone: 'serious', paths: [RING, 'M2.8 9.2 L9.2 2.8'] },
+  stopped: { tone: 'idle', paths: 'M3 3 H9 V9 H3 Z', fill: true },
 };
 
 function stateChip(state) {
@@ -58,7 +59,7 @@ const taskIcon = kind => icon(KIND_ICON[kind] === undefined ? 'M6 4.5 a1.5 1.5 0
 const WARN = 'M6 2 L11 10.5 H1 Z M6 5.5 V7.5';
 const DIM = ['', 'nether', 'end'];
 
-const CHIP_ORDER = ['working', 'idle', 'stuck', 'dead', 'offline'];
+const CHIP_ORDER = ['working', 'idle', 'stuck', 'dead', 'offline', 'stopped'];
 const LEVEL_LABEL = { 0: 'Any', 6: '6 or less (low)', 10: '10 or less', 15: '15 or less' };
 
 // Every unit's trail ends on the same samples, so a label set is built once
@@ -79,6 +80,7 @@ const TILES = [
   { key: 'stuck', label: 'Stuck', status: ['warning', 'Stuck'] },
   { key: 'dead', label: 'Dead', status: ['critical', 'Dead'] },
   { key: 'offline', label: 'Offline', status: ['serious', 'Offline'] },
+  { key: 'stopped', label: 'Stopped' },
   { key: 'done', label: 'Tasks done', window: true },
   { key: 'failed', label: 'Tasks failed', status: ['warning', 'Failed'], window: true },
 ];

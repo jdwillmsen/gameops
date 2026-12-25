@@ -16,7 +16,7 @@ test('alertsOf: offline hides everything else, dead and low stats are flagged', 
 
 test('counts splits the fleet', () => {
   const list = [u('a'), u('b', { task: { template: 'haul', progress: 1, qty: 4 } }), u('c', { dead: true }), u('d', { online: false }), u('e', { health: 2 })];
-  assert.deepEqual(counts(list), { total: 5, online: 4, working: 1, idle: 2, dead: 1, offline: 1, alerts: 3 });
+  assert.deepEqual(counts(list), { total: 5, online: 4, working: 1, idle: 2, dead: 1, offline: 1, stopped: 0, alerts: 3 });
 });
 
 test('taskLine', () => {

@@ -119,7 +119,7 @@ export function initDetail(host) {
   // numbers never disturb a grid someone is standing in.
   const SECTIONS = [
     ['vitals', d => [d.health, d.hunger, d.air, d.xp], vitals],
-    ['chips', d => [d.gameMode, d.dimension, d.online], chips],
+    ['chips', d => [d.gameMode, d.dimension, d.online, d.stopped], chips],
     ['effects', d => d.effects, effects],
     ['armour', d => [d.armor, d.mainhand, d.offhand], armour],
     ['carry', d => [d.inventory, d.save && d.save.state], carry],
@@ -217,7 +217,7 @@ export function initDetail(host) {
     const list = [];
     if (d.gameMode) list.push([d.gameMode, 'mode']);
     if (d.dimension) list.push([d.dimension, 'dim']);
-    list.push([d.online ? 'online' : 'offline', d.online ? 'on' : 'off']);
+    list.push([d.stopped ? 'stopped' : d.online ? 'online' : 'offline', d.online ? 'on' : 'off']);
     return h('div', { className: 'dt-chips' }, ...list.map(([t, cls]) => h('span', { className: `dt-chip ${cls}`, textContent: t })));
   }
 

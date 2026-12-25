@@ -18,8 +18,8 @@ export const GAP_MS = 3 * SAMPLE_MS;
 export const STUCK_HOLD_MS = 10 * 60_000;
 
 // Worst first, which is also the order a sort by state shows.
-export const STATES = ['dead', 'stuck', 'offline', 'working', 'idle'];
-export const STATE_LABEL = { dead: 'Dead', stuck: 'Stuck', offline: 'Offline', working: 'Working', idle: 'Idle' };
+export const STATES = ['dead', 'stuck', 'offline', 'working', 'idle', 'stopped'];
+export const STATE_LABEL = { dead: 'Dead', stuck: 'Stuck', offline: 'Offline', working: 'Working', idle: 'Idle', stopped: 'Stopped' };
 const STATE_RANK = Object.fromEntries(STATES.map((s, i) => [s, i]));
 export const isState = s => STATES.includes(s);
 
@@ -33,6 +33,7 @@ export const LEVELS = [0, 6, 10, 15];
 
 // A stuck unit still has its task, so it is told apart by the stuck event.
 export function stateOf(s, stuck = false) {
+  if (s.stopped) return 'stopped';
   if (!s.online) return 'offline';
   if (s.dead) return 'dead';
   if (!s.task) return 'idle';
@@ -112,10 +113,10 @@ export function filterRows(rows, f) {
 // ---- summary ----
 
 export function summarize(rows, feed = []) {
-  const c = { total: rows.length, online: 0, working: 0, idle: 0, stuck: 0, dead: 0, offline: 0, attention: 0, done: 0, failed: 0, events: feed.length, since: feed.length ? feed[0].at : '' };
+  const c = { total: rows.length, online: 0, working: 0, idle: 0, stuck: 0, dead: 0, offline: 0, stopped: 0, attention: 0, done: 0, failed: 0, events: feed.length, since: feed.length ? feed[0].at : '' };
   for (const r of rows) {
     c[r.state]++;
-    if (r.state !== 'offline') c.online++;
+    if (r.state !== 'offline' && r.state !== 'stopped') c.online++;
     if (r.state === 'stuck' || r.state === 'dead' || r.state === 'offline') c.attention++;
   }
   for (const e of feed) {
@@ -355,8 +356,8 @@ export function createBoard({ window = WINDOW, feedCap = FEED_CAP } = {}) {
         const state = since.get(s.id)?.state ?? stateOf(s);
         let h = trail.get(s.id);
         if (!h) trail.set(s.id, (h = []));
-        push(h, state !== 'offline' && known(s.health) ? s.health : null, window);
-        if (state !== 'offline') c.online++;
+        push(h, state !== 'offline' && state !== 'stopped' && known(s.health) ? s.health : null, window);
+        if (state !== 'offline' && state !== 'stopped') c.online++;
         if (state === 'working') c.working++;
         if (state === 'idle') c.idle++;
         if (state === 'stuck' || state === 'dead' || state === 'offline') c.attention++;

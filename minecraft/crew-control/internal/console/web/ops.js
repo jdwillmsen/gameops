@@ -412,6 +412,7 @@ export function initOps(host) {
     ];
     if (c.dead) bits.push(`${c.dead} dead`);
     if (c.offline) bits.push(`${c.offline} offline`);
+    if (c.stopped) bits.push(`${c.stopped} stopped`);
     const sb = $('sb-fleet');
     sb.replaceChildren(...bits.map(t => h('span', { textContent: t })));
     const a = $('sb-alerts');

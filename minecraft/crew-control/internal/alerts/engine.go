@@ -87,6 +87,9 @@ type Engine struct {
 	// fails counts consecutive failed tasks per unit, cleared by a success.
 	fails      map[string]int
 	stuckSince map[string]time.Time
+	// stoppedAt is when a stopped unit was last seen as such, so silence is
+	// counted from when it was started again.
+	stoppedAt map[string]time.Time
 	// toolItem is the item a unit's tool_breaking alert was raised for.
 	toolItem map[string]string
 	version  uint64
@@ -103,6 +106,7 @@ func NewEngine(cfg Config, now time.Time) *Engine {
 		ruleMutes:  map[string]time.Time{},
 		fails:      map[string]int{},
 		stuckSince: map[string]time.Time{},
+		stoppedAt:  map[string]time.Time{},
 		toolItem:   map[string]string{},
 		subs:       map[chan struct{}]struct{}{},
 	}
@@ -142,6 +146,16 @@ func (e *Engine) Poll(now time.Time, statuses []telemetry.Status, states []telem
 	}
 	for _, s := range statuses {
 		e.names[s.ID] = s.Name
+		if s.Stopped {
+			e.stoppedAt[s.ID] = now
+			delete(e.fails, s.ID)
+			delete(e.stuckSince, s.ID)
+			delete(e.toolItem, s.ID)
+			for rule := range knownRules {
+				set(rule, s, false, SevWarn, "")
+			}
+			continue
+		}
 		if e.Failed != nil {
 			active, sev, msg := false, SevCrit, ""
 			if reason, failed := e.Failed(s.ID); failed {
@@ -186,6 +200,9 @@ func (e *Engine) Poll(now time.Time, statuses []telemetry.Status, states []telem
 		if seen.IsZero() {
 			seen = e.started
 		}
+		if at := e.stoppedAt[s.ID]; at.After(seen) {
+			seen = at
+		}
 		quiet := !s.Online && now.Sub(seen) >= e.cfg.SilentFor
 		set(RuleSilent, s, quiet, SevWarn, "no contact for "+now.Sub(seen).Truncate(time.Second).String())
 	}
@@ -205,6 +222,7 @@ func (e *Engine) Poll(now time.Time, statuses []telemetry.Status, states []telem
 				delete(e.fails, id)
 				delete(e.stuckSince, id)
 				delete(e.toolItem, id)
+				delete(e.stoppedAt, id)
 			}
 		}
 	}

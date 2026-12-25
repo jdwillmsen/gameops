@@ -20,7 +20,7 @@ export const DURATION_BUCKETS = [
   { label: '5 min +', max: Infinity },
 ];
 
-export const stateOf = s => (!s.online ? 'offline' : s.dead ? 'dead' : s.task ? 'working' : 'idle');
+export const stateOf = s => (s.stopped ? 'stopped' : !s.online ? 'offline' : s.dead ? 'dead' : s.task ? 'working' : 'idle');
 const num = v => (typeof v === 'number' && !Number.isNaN(v) ? v : null);
 const at = e => Date.parse(e.at);
 
@@ -36,13 +36,13 @@ export function createDashData() {
 
   function sample(list, now) {
     // online is the connected units per world, for the per-unit-hour rates.
-    const c = { t: now, total: list.length, working: 0, idle: 0, dead: 0, offline: 0, alerts: 0, healthy: 0, online: {} };
+    const c = { t: now, total: list.length, working: 0, idle: 0, dead: 0, offline: 0, stopped: 0, alerts: 0, healthy: 0, online: {} };
     for (const s of list) {
       c[stateOf(s)]++;
       if (s.online) c.online[worldOf(s)] = (c.online[worldOf(s)] || 0) + 1;
       const a = alertsOf(s);
       if (a.length) c.alerts++;
-      else c.healthy++;
+      else if (!s.stopped) c.healthy++;
     }
     return c;
   }
@@ -59,7 +59,7 @@ export function createDashData() {
       if (lastTs != null && now - lastTs <= MAX_GAP_MS) {
         const dt = now - lastTs;
         for (const [id, st] of prev) {
-          if (st === 'offline') continue;
+          if (st === 'offline' || st === 'stopped') continue;
           onlineMs.set(id, (onlineMs.get(id) || 0) + dt);
           if (st === 'idle') idleMs.set(id, (idleMs.get(id) || 0) + dt);
         }
@@ -200,7 +200,8 @@ export const median = a => {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
 
-export function healthShare(list) {
+export function healthShare(all) {
+  const list = all.filter(s => !s.stopped);
   if (!list.length) return null;
   return Math.round((list.filter(s => alertsOf(s).length === 0).length / list.length) * 100);
 }

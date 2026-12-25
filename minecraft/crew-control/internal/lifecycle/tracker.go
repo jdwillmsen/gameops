@@ -29,6 +29,8 @@ const (
 // Unit is one declared unit.
 type Unit struct {
 	ID, Name, World, Role, Squad string
+	// Stopped says the declaration has the unit not running.
+	Stopped bool
 }
 
 // Reading is what the last successful poll of a unit said. A unit that did
@@ -85,6 +87,10 @@ type Record struct {
 	// reached says this process has heard the unit at least once.
 	reached  bool
 	declared bool
+	// stoppedAt is when the declaration stopped the unit, zero while it runs.
+	// It is never stored: the declaration says it afresh after a restart, and
+	// an older build could not read a stored state it does not know.
+	stoppedAt time.Time
 	// beatAt is the last heartbeat of a unit that says hello.
 	beatAt time.Time
 	// phase is the last one the unit reported.
@@ -248,6 +254,18 @@ func (t *Tracker) Tick(now time.Time, units []Unit, complete bool, readings map[
 			*r = Record{Unit: u}
 		}
 		r.Unit, r.declared = u, true
+		if u.Stopped {
+			if r.stoppedAt.IsZero() {
+				r.stoppedAt = now
+			}
+			// Kept fresh so that one removed while stopped goes the usual way.
+			r.seenAt, r.beatAt, r.budgetFrom = now, now, now
+			continue
+		}
+		// Started again it is a new process, with a new one's time to come up.
+		if !r.stoppedAt.IsZero() {
+			*r = Record{Unit: u, declared: true}
+		}
 		if r.State == none && !now.Before(t.adoptUntil) {
 			t.move(r, Requested, ReasonDeclared, now)
 		}

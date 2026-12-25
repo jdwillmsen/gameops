@@ -39,7 +39,7 @@ var Outcomes = []string{OutcomeDone, OutcomeFailed, OutcomeCancelled, OutcomeUnk
 // States lists every value of the state label.
 var States = []string{
 	telemetry.StateWorking, telemetry.StateIdle, telemetry.StateStuck,
-	telemetry.StateDead, telemetry.StateOffline,
+	telemetry.StateDead, telemetry.StateOffline, telemetry.StateStopped,
 }
 
 // PhaseUnknown labels a death at a time the unit could not name.
@@ -190,15 +190,15 @@ func New(unitIDs []string, opts ...Option) *Fleet {
 	}, []string{"world", "unit"})
 	f.fleetUnits = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "crew_fleet_units",
-		Help: "Units in each state at the last poll, per world. The states are exclusive and sum to the world's units: working, idle, stuck, dead, offline.",
+		Help: "Units in each state at the last poll, per world. The states are exclusive and sum to the world's units: working, idle, stuck, dead, offline, stopped.",
 	}, []string{"world", "state"})
 	f.online = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "crew_fleet_units_online",
-		Help: "Units connected at the last poll, per world: everything except offline, so working, idle, stuck and dead together.",
+		Help: "Units connected at the last poll, per world: everything except offline and stopped, so working, idle, stuck and dead together.",
 	}, []string{"world"})
 	f.unitState = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "crew_fleet_unit_state",
-		Help: "1 for the state each unit was in at the last poll, 0 for the rest.",
+		Help: "1 for the state each unit was in at the last poll, 0 for the rest. A stopped unit has the stopped series only.",
 	}, []string{"world", "unit", "state"})
 	f.inState = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "crew_fleet_unit_state_seconds_total",
@@ -456,6 +456,12 @@ func (f *Fleet) ObservePoll(now time.Time, states []telemetry.UnitState) {
 			f.unitDim.WithLabelValues(w, u.ID).Set(dimension.Gauge(u.Dim))
 		}
 		for _, s := range States {
+			// A stopped unit has no other state's series, so a rule that
+			// takes the share of units offline leaves it out of both sides.
+			if u.State == telemetry.StateStopped && s != u.State {
+				f.unitState.DeleteLabelValues(w, u.ID, s)
+				continue
+			}
 			v := 0.0
 			if s == u.State {
 				v = 1

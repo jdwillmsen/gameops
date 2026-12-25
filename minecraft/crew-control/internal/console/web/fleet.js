@@ -13,6 +13,7 @@ export const budgetsFor = n => BUDGETS.filter(b => b === 0 || b >= ALL || b < n)
 
 // Alerts are derived from the status alone, so every viewer sees the same.
 export function alertsOf(s) {
+  if (s.stopped) return [];
   if (!s.online) return [{ kind: 'offline', level: 'crit', text: 'offline' }];
   const out = [];
   if (s.dead) out.push({ kind: 'dead', level: 'crit', text: 'dead' });
@@ -55,9 +56,10 @@ export const stateWords = (alerts, attacked) => [
 ].filter(Boolean).join(', ');
 
 export function counts(list) {
-  const c = { total: list.length, online: 0, working: 0, idle: 0, dead: 0, offline: 0, alerts: 0 };
+  const c = { total: list.length, online: 0, working: 0, idle: 0, dead: 0, offline: 0, stopped: 0, alerts: 0 };
   for (const s of list) {
-    if (!s.online) c.offline++;
+    if (s.stopped) c.stopped++;
+    else if (!s.online) c.offline++;
     else {
       c.online++;
       if (s.dead) c.dead++;

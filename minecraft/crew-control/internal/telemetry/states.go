@@ -1,6 +1,6 @@
 package telemetry
 
-// What a unit is doing, as a fleet-level reading. The five are exclusive and
+// What a unit is doing, as a fleet-level reading. The six are exclusive and
 // together cover every unit, so counting them always adds up to the roster.
 const (
 	StateWorking = "working"
@@ -8,6 +8,8 @@ const (
 	StateStuck   = "stuck"
 	StateDead    = "dead"
 	StateOffline = "offline"
+	// StateStopped is a unit declared as not running, which is not a fault.
+	StateStopped = "stopped"
 )
 
 // UnitState is one unit's reading at the end of a poll.
@@ -39,6 +41,8 @@ type UnitState struct {
 // if its last task is still listed.
 func stateOf(s Status, stuck bool) string {
 	switch {
+	case s.Stopped:
+		return StateStopped
 	case !s.Online:
 		return StateOffline
 	case s.Dead:

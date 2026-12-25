@@ -409,7 +409,7 @@ func tickLifecycle(now time.Time, life *lifecycle.Tracker, units *registry.Regis
 	snap := units.Snapshot()
 	var declared []lifecycle.Unit
 	for _, u := range snap.Roster.Units() {
-		declared = append(declared, lifecycle.Unit{ID: u.ID, Name: u.Name, World: u.World, Role: u.Role, Squad: u.Squad})
+		declared = append(declared, lifecycle.Unit{ID: u.ID, Name: u.Name, World: u.World, Role: u.Role, Squad: u.Squad, Stopped: u.Stopped})
 	}
 	working := map[string]bool{}
 	for _, s := range poller.Snapshot() {
