@@ -180,3 +180,51 @@ func TestAWalkIsNotHeldAgainstAGoalFarAway(t *testing.T) {
 		t.Errorf("holds near %v, far %v; want true, false", n.holds(protocol.BlockPos{40, 1, 42}), n.holds(westOfWall))
 	}
 }
+
+// A caller keeps a walk that ended, so one still held would leave the unit
+// where it stopped while its target went elsewhere.
+func TestAWalkThatEndedIsNotHeld(t *testing.T) {
+	near := protocol.BlockPos{40, 1, 45}
+	finish := func(t *testing.T, n *navigator, r *rig, want Status) {
+		t.Helper()
+		for range 2000 {
+			if st, err := n.step(r); st != Running {
+				if st != want {
+					t.Fatalf("status %v, err %v; want %v", st, err, want)
+				}
+				return
+			}
+		}
+		t.Fatal("never ended")
+	}
+	for name, tc := range map[string]struct {
+		world simWorld
+		from  mgl32.Vec3
+		end   Status
+		early func(*rig)
+	}{
+		"walked there": {world: behindAWall(), from: feetAt(20, 1, 40), end: Done},
+		"put there while planning": {world: behindAWall(), from: feetAt(20, 1, 40), end: Done,
+			early: func(r *rig) { put(r, 40.5, 1, 40.5) }},
+		"no way there": {world: penned(), from: offCentre(), end: Failed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, tc.world, tc.from)
+			goal := eastOfWall
+			if tc.end == Failed {
+				goal = protocol.BlockPos{41, 1, 41}
+			}
+			n := newNavigator(tc.world, goal, 0.8)
+			if st, err := n.step(r); st != Running || !n.holds(goal) {
+				t.Fatalf("status %v, err %v; want a slow plan, held", st, err)
+			}
+			if tc.early != nil {
+				tc.early(r)
+			}
+			finish(t, n, r, tc.end)
+			if n.holds(goal) || n.holds(near) {
+				t.Errorf("an ended walk is still held")
+			}
+		})
+	}
+}

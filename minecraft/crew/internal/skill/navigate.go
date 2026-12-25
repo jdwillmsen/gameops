@@ -116,7 +116,17 @@ func (n *navigator) distance(p act.Pose) float64 {
 	return float64(p.Feet.Sub(mgl32.Vec3{float32(n.goal.X()) + 0.5, float32(n.level(n.goal)), float32(n.goal.Z()) + 0.5}).Len())
 }
 
+// step drives the walk a tick. One that has ended is no longer held, however
+// slow its plan was, or a caller that keeps it would never start another.
 func (n *navigator) step(a Actuator) (Status, error) {
+	st, err := n.advance(a)
+	if st != Running {
+		n.planner, n.planTicks = nil, 0
+	}
+	return st, err
+}
+
+func (n *navigator) advance(a Actuator) (Status, error) {
 	p := a.Pose()
 	if n.distance(p) <= n.within {
 		return Done, nil
@@ -332,7 +342,7 @@ func (n *navigator) resume() {
 // move. A walk planned within one tick is never held, and neither is one whose
 // goal is now far off.
 func (n *navigator) holds(goal protocol.BlockPos) bool {
-	if n == nil || max(abs32(goal.X()-n.asked.X()), abs32(goal.Z()-n.asked.Z())) > planKeep {
+	if n == nil || max(abs32(goal.X()-n.asked.X()), abs32(goal.Y()-n.asked.Y()), abs32(goal.Z()-n.asked.Z())) > planKeep {
 		return false
 	}
 	if n.planner != nil {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
+	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 )
@@ -75,4 +76,49 @@ func TestBruteWalkHearsThatThereIsNoWay(t *testing.T) {
 		_, err := bruteWalk(context.Background(), f, st, protocol.BlockPos{41, 1, 41})
 		return err != nil
 	})
+}
+
+// A walk can end while its plan is still being searched, the unit knocked or
+// carried to the mob, and the mob then knocked off within what a walk is held
+// against.
+func TestAChaseThatArrivedFollowsAKnockedBackMob(t *testing.T) {
+	for name, approach := range map[string]func(r *rig, e belief.Entity) error{
+		"unit": func(r *rig, e belief.Entity) error {
+			return r.l.approach(context.Background(), r.a, r.a.Pose(), e)
+		},
+		"warrior": func(r *rig, e belief.Entity) error {
+			return r.l.warriorApproach(context.Background(), r.a, r.a.Pose(), e)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, defaults, mgl32.Vec3{20.5, 1, 40.5})
+			r.w.size = 80
+			r.l.warrior = &warriorState{}
+			// The wall makes the way long enough to take several ticks to plan.
+			for z := int32(15); z <= 65; z++ {
+				for y := int32(1); y <= 3; y++ {
+					r.w.over[protocol.BlockPos{30, y, z}] = "stone"
+				}
+			}
+			mob := belief.Entity{ID: 5, Type: "minecraft:zombie", Pos: mgl32.Vec3{40.5, 1, 40.5}}
+			step := func() {
+				t.Helper()
+				r.l.tick++
+				if err := approach(r, mob); err != nil {
+					t.Fatal(err)
+				}
+			}
+			step()
+			r.a.Apply(&packet.MovePlayer{EntityRuntimeID: 1, Position: mgl32.Vec3{40.5, 2.62, 40.5}, Mode: packet.MoveModeTeleport})
+			step()
+			mob.Pos = mgl32.Vec3{46.5, 1, 40.5}
+			for range 200 {
+				step()
+				if horizontal(r.a.Pose().Feet, mob.Pos) <= 3 {
+					return
+				}
+			}
+			t.Fatalf("stands at %v, mob at %v", r.a.Pose().Feet, mob.Pos)
+		})
+	}
 }
