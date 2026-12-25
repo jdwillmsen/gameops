@@ -64,7 +64,9 @@ var errResume = errors.New("repair: save resume failed, saving may still be held
 
 var errFileChanged = errors.New("repair: a world file changed while tar read it")
 
-var errHeld = errors.New("repair: world saving is already paused, so nothing was copied and save resume was not sent: " +
+// ErrSavingHeld is returned when another job has world saving paused. Nothing
+// was copied and its pause was left alone.
+var ErrSavingHeld = errors.New("repair: world saving is already paused, so nothing was copied and save resume was not sent: " +
 	"run this again once the other job has finished (if none is running, send `save resume` from the server console)")
 
 var errHoldEnded = errors.New("repair: the save hold ended during the copy (saving was resumed by someone else, or the server restarted), " +
@@ -73,37 +75,18 @@ var errHoldEnded = errors.New("repair: the save hold ended during the copy (savi
 // Server lines that bear on whose hold is in force.
 const (
 	holdStarted   = "Saving..."
-	filesReady    = "Data saved. Files are now ready to be copied."
 	serverStarted = "Server started."
 )
 
-// saveHold is what the server has shown about the hold one copy sent. Replies
-// name no sender and nothing says who holds, so it rests on lines that would not
-// be there if the hold were still this copy's. A release followed by another
-// job's hold, with no such line in a reply to this copy, goes unseen.
-type saveHold struct {
-	taken bool // the server acknowledged it
-}
-
-// ended reports why, going by a reply to `save query`, no resume may be sent.
-// A refusal after our hold was acknowledged is some other job's, which took
-// nothing.
-func (h saveHold) ended(out string) error {
-	switch {
-	case !h.taken && arena.SaveRefused(out):
-		return errHeld
-	case arena.ResumeConfirmed(out), arena.ServerSaid(out, serverStarted),
-		h.taken && arena.ServerSaid(out, holdStarted):
-		return errHoldEnded
-	}
-	return nil
-}
-
-// doubts reports whether a refused resume's reply leaves it unsafe to send
-// another, since that one could end a hold taken in between.
-func (h saveHold) doubts(out string) bool {
-	return !h.taken && arena.SaveRefused(out) || arena.ServerSaid(out, holdStarted) ||
-		arena.ServerSaid(out, filesReady) || arena.ServerSaid(out, serverStarted)
+// holdEnded reports whether out shows that the hold this copy sent is over, so
+// that whatever is paused now is another job's. Only once our own hold was
+// acknowledged is a `Saving...` another's rather than ours arriving late.
+//
+// Replies name no sender and nothing says who holds, so a release followed by
+// another job's hold, with neither shown to this copy, goes unseen. Where a
+// line could mean either, the resume goes out: our own pause left on is worse.
+func holdEnded(out string, taken bool) bool {
+	return arena.ServerSaid(out, serverStarted) || taken && arena.ServerSaid(out, holdStarted)
 }
 
 // Fetch writes the db directory into dest, replacing any earlier db/ there.
@@ -151,9 +134,9 @@ func (s Snapshotter) fetchOnce(ctx context.Context, dest string) (snap Snapshot,
 	held := now()
 	reply, holdErr := s.Console.Exec("save hold")
 	if arena.SaveRefused(reply) {
-		return Snapshot{}, errHeld
+		return Snapshot{}, ErrSavingHeld
 	}
-	hold := saveHold{taken: arena.ServerSaid(reply, holdStarted)}
+	taken := arena.ServerSaid(reply, holdStarted)
 	var late *arena.Unanswered
 	errors.As(holdErr, &late)
 	// ended, once set, means there is no hold of this copy's left to resume.
@@ -170,44 +153,42 @@ func (s Snapshotter) fetchOnce(ctx context.Context, dest string) (snap Snapshot,
 		}
 		late = nil
 		if arena.SaveRefused(reply) {
-			ended = errHeld
+			ended = ErrSavingHeld
 		}
-		hold.taken = hold.taken || arena.ServerSaid(reply, holdStarted)
+		taken = arena.ServerSaid(reply, holdStarted)
 	}
 	// A failed hold may still have reached the server, so resume either way.
 	defer func() {
-		if ended != nil {
-			return
-		}
+		// An ended hold leaves nothing to resume, and is the cause to report.
 		if readLate(); ended != nil {
-			err = errors.Join(err, ended)
+			err = ended
 			return
 		}
 		var out string
 		var rerr error
-		doubted := false
+		over := false
 		arena.RetryResume(sleep, func() bool {
 			// An unanswered resume is waited for and not sent again: a late
 			// one still runs, and only its answer is missing. One answered
 			// without confirmation may have been refused, so it is repeated
-			// while nothing puts the hold in doubt.
+			// unless the reply shows the hold is over.
 			out, rerr = arena.ExecPatiently(s.Console, "save resume")
 			if rerr != nil || arena.ResumeConfirmed(out) {
 				return true
 			}
-			doubted = hold.doubts(out)
-			return doubted
+			over = holdEnded(out, taken)
+			return over
 		})
 		if rerr == nil && !arena.ResumeConfirmed(out) {
 			rerr = fmt.Errorf("server said %q", strings.TrimSpace(out))
-			if doubted {
-				rerr = fmt.Errorf("%w; not sent again, as another job or a restart may have ended this copy's hold: check that saving is on", rerr)
+			if over {
+				rerr = fmt.Errorf("%w; not sent again, as another job or a restart has ended this copy's hold: check that saving is on", rerr)
 			}
 		}
-		if rerr != nil {
+		switch {
+		case rerr != nil:
 			err = errors.Join(err, fmt.Errorf("%w: %w", errResume, rerr))
-		}
-		if err != nil && (late != nil || holdErr != nil && !errors.Is(holdErr, arena.ErrNoReply)) {
+		case err != nil && (late != nil || holdErr != nil && !errors.Is(holdErr, arena.ErrNoReply)):
 			err = fmt.Errorf("%w (nothing showed that save hold took, so the save resume sent for it may have ended another job's)", err)
 		}
 	}()
@@ -227,8 +208,15 @@ func (s Snapshotter) fetchOnce(ctx context.Context, dest string) (snap Snapshot,
 		}
 		if qerr == nil {
 			// The server runs commands in order, so a late hold is answered by now.
-			if readLate(); ended == nil {
-				ended = hold.ended(out)
+			readLate()
+			switch {
+			case ended != nil:
+			case !taken && arena.SaveRefused(out):
+				// Ours refused: an acknowledged hold makes this some other
+				// job's refusal, which took nothing.
+				ended = ErrSavingHeld
+			case arena.ResumeConfirmed(out) || holdEnded(out, taken):
+				ended = errHoldEnded
 			}
 			if ended != nil {
 				return Snapshot{}, ended
