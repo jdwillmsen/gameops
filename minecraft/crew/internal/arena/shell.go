@@ -9,9 +9,13 @@ import (
 )
 
 // commandRate is the rate lab/arena.sh and lab/courses.sh assume the server
-// drains console commands at. The server buffers faster writes, but the
-// director polls between batches and must not run ahead of the logged results.
+// drains console commands at. A reply that has come back shows its send has
+// drained, so only the lines of an unconfirmed one are held against the rate.
 const commandRate = 15
+
+// batchLines is what one send puts in the server's queue: a command between
+// two markers.
+const batchLines = 3
 
 // settle is how long between log reads while waiting for a command's line.
 const settle = 50 * time.Millisecond
@@ -65,6 +69,7 @@ type shellConsole struct {
 	now    func() time.Time
 	sleep  func(time.Duration)
 	last   time.Time
+	queued int // lines of the last send the server has not been seen to run
 	marked int
 }
 
@@ -108,10 +113,8 @@ func newShell(sendArgs, logsArgs []string) *shellConsole {
 // still treat two answers as none. Lines the server logs on its own can be in
 // the reply too.
 func (c *shellConsole) Exec(cmd string) (string, error) {
-	if !c.last.IsZero() {
-		if wait := time.Second/commandRate - c.now().Sub(c.last); wait > 0 {
-			c.sleep(wait)
-		}
+	if wait := time.Duration(c.queued)*time.Second/commandRate - c.now().Sub(c.last); wait > 0 {
+		c.sleep(wait)
 	}
 	c.marked++
 	name := fmt.Sprintf("crew-reply-%d-%d", c.now().UnixNano(), c.marked)
@@ -121,7 +124,7 @@ func (c *shellConsole) Exec(cmd string) (string, error) {
 	if out, err := c.run(c.sendArgs[0], args); err != nil {
 		return string(out), fmt.Errorf("send %q: %w", cmd, err)
 	}
-	c.last = c.now()
+	c.last, c.queued = c.now(), batchLines
 	var await func() (string, error)
 	await = func() (string, error) {
 		deadline := c.now().Add(replyWait)
@@ -134,6 +137,7 @@ func (c *shellConsole) Exec(cmd string) (string, error) {
 				return "", fmt.Errorf("read server log: %w", err)
 			}
 			if reply, ok := between(splitLog(string(out)), opened, done); ok {
+				c.queued = 0
 				return reply, nil
 			}
 			if !c.now().Before(deadline) {

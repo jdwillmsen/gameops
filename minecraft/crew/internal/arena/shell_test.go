@@ -233,15 +233,31 @@ func TestShellConsoleMarkersAreHarmless(t *testing.T) {
 	}
 }
 
-func TestShellConsoleRespectsTheCommandRate(t *testing.T) {
+// A reply that came back shows the server has drained what was sent, so only a
+// send that was never confirmed holds the next one back.
+func TestShellConsoleCountsTheLinesItHasNotSeenDrained(t *testing.T) {
 	s := newFakeServer(nil)
 	c := s.console()
-	c.run = func(name string, args []string) ([]byte, error) { return s.run(name, args) }
-	mustExec(t, c, "one")
+	unreadable := true
+	c.run = func(name string, args []string) ([]byte, error) {
+		if name == "logs" && unreadable {
+			return nil, errors.New("pod is gone")
+		}
+		return s.run(name, args)
+	}
+	if _, err := c.Exec("one"); err == nil {
+		t.Fatal("an unreadable log passed")
+	}
 	sentAt := c.last
+	unreadable = false
 	mustExec(t, c, "two")
-	if gap := c.last.Sub(sentAt); gap < time.Second/commandRate {
-		t.Errorf("two sends %v apart, want at least %v", gap, time.Second/commandRate)
+	if gap := c.last.Sub(sentAt); gap < 3*time.Second/commandRate {
+		t.Errorf("%v after an unconfirmed send, want room for its three lines", gap)
+	}
+	sentAt = c.last
+	mustExec(t, c, "three")
+	if gap := c.last.Sub(sentAt); gap > settle {
+		t.Errorf("%v after a confirmed send, want only the wait for its reply", gap)
 	}
 }
 
