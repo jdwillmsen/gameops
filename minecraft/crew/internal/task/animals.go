@@ -27,8 +27,8 @@ const (
 
 // parseAnimals reads {"template":"tend_animals","animal":"cow","pairs":1,
 // "cull":2,"keep":4,"area":{...},"chest":{...}}. At least one of pairs and
-// cull is wanted. Without area the pen is the ground around the unit's home;
-// without chest the unit keeps what it collects.
+// cull is wanted. A cull needs area; feeding without one uses the ground around
+// the unit's home. Without chest the unit keeps what it collects.
 func parseAnimals(body []byte) (Template, error) {
 	var raw struct {
 		Template string `json:"template"`
@@ -63,6 +63,9 @@ func parseAnimals(body []byte) (Template, error) {
 	}
 	if keep < skill.MinHerd || keep > maxKeep {
 		return Template{}, fmt.Errorf("keep must be %d to %d", skill.MinHerd, maxKeep)
+	}
+	if raw.Cull > 0 && raw.Area == nil {
+		return Template{}, errors.New("cull needs an area: name the pen")
 	}
 	t := Template{Template: raw.Template, Animal: raw.Animal, Pairs: raw.Pairs, Cull: raw.Cull, Keep: keep, Qty: 2*raw.Pairs + raw.Cull}
 	if raw.Area != nil {
@@ -102,6 +105,11 @@ func expandAnimals(t Template, world skill.ChestWorld, self func() belief.Snapsh
 		herd.Area = skill.Area{
 			Min: protocol.BlockPos{home.X() - homePen, home.Y() - homePenRise, home.Z() - homePen},
 			Max: protocol.BlockPos{home.X() + homePen, home.Y() + homePenRise, home.Z() + homePen},
+		}
+		for _, c := range []protocol.BlockPos{herd.Area.Min, herd.Area.Max} {
+			if !(Chest{X: c.X(), Y: c.Y(), Z: c.Z()}).inLab() {
+				return nil, errors.New("area is required: the ground around home reaches outside the allowed area")
+			}
 		}
 	}
 	tend := skill.NewTend(world, self, herd, opts...)
