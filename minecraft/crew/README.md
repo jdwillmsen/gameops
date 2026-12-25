@@ -704,6 +704,39 @@ one carries it off anyway and the server shows the credits, the unit answers
 the screen and logs `credits_closed`; without that the server ignores its
 movement until it reconnects.
 
+`tend_animals` breeds the farm animals in a pen and culls the surplus. It is
+off unless a task asks for it:
+
+```json
+{"template": "tend_animals", "animal": "cow", "pairs": 1, "cull": 2, "keep": 4,
+ "area": {"min": {"x": 0, "y": 0, "z": 0}, "max": {"x": 12, "y": 0, "z": 12}},
+ "chest": {"x": -2, "y": 0, "z": -2}}
+```
+
+`animal` is `cow`, `sheep`, `pig` or `chicken`. Ask for `pairs` (0 to 4) to
+feed, `cull` (0 to 8) adults to kill at most, or both. `area` is the pen, at
+most 32 blocks on x and z; without it the unit takes 12 blocks each way around
+its `HOME_POS`, and refuses the task if it has none. Only animals inside it are
+counted or touched, and a pen more than 64 blocks away is refused.
+
+Feed is taken from the hotbar (wheat for cows and sheep; a carrot, potato or
+beetroot for pigs; seeds for chickens): the unit fetches none. A unit with no
+feed skips breeding, and fails a task that asked for nothing else.
+
+A cull leaves at least `keep` adults (default 4, never under 2), counting again
+before every hit. It never hits a young or just-fed animal, one with a name
+tag, a tamed, leashed or saddled one, or one the server has sent no flags for.
+The unit hits with a hotbar sword or axe, else a bare hand, collects what
+falls, and puts only what the cull gained into `chest` when one is given.
+
+The run ends on its own: each animal gets a bounded chase and a bounded number
+of hits or feeds, and the whole run at most three minutes. Run one unit per
+pen; two counting at once could each take what they see as spare. The result
+reads like `fed 2, culled 1`, with why it stopped short when it did.
+`tend_animals` is not yet in crew-control's template list, so it cannot be
+queued from there and its tasks show as `other` in that service's metrics and
+logs.
+
 `use_bed` makes a bed the unit's respawn point, so a death returns it to its
 base rather than to the world spawn:
 
