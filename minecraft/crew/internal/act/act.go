@@ -373,7 +373,7 @@ func (a *Actuator) Tick(in Input) error {
 	a.pose = next
 	if a.leap.Under && next.OnGround {
 		// a.tick has not moved on yet, so this is the count after this input.
-		a.leap.landed(next.Feet.Y(), a.tick-firstTick+1)
+		a.leap.landed(next.Feet, a.tick-firstTick+1)
 	}
 	a.ackTeleport = false
 	a.riding = vehicle
