@@ -71,7 +71,7 @@ func newTestRunner(t *testing.T, backend http.Handler) runner {
 		client:   adapters.NewLLMClient(base, "test-model", "k", 192, 2*time.Second, nil),
 		recorder: recorder,
 		total:    5 * time.Second,
-		world:    func() *plugin.Context { return fixtureContext(true) },
+		world:    func(Case) *plugin.Context { return fixtureContext(true) },
 	}
 }
 

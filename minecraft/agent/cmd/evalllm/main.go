@@ -196,7 +196,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		client:   adapters.NewLLMClient(localURL, o.model, o.apiKey, o.maxTokens, o.timeout, nil, adapters.WithMaxToolRounds(o.maxToolRounds)),
 		recorder: recorder,
 		total:    o.total,
-		world:    func() *plugin.Context { return fixtureContext(o.wiki) },
+		world:    func(c Case) *plugin.Context { return caseContext(c, o.wiki) },
 	}
 	lim := Limits{
 		MaxReplyChars: adapters.MaxReplyChars,
