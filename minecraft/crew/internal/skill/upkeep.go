@@ -551,10 +551,13 @@ func (u *ToolUpkeep) emptying(a Actuator) Skill {
 		steps = append(steps, emptyOwnGrid{})
 	}
 	// A table's cells are reached only while its window is open.
-	if at, standing := findBlock(u.world, u.chest, craftingTable, tableSearch); table && standing {
-		steps = append(steps,
+	if at, standing := u.standingTable(); table && standing {
+		// Best effort: a table that cannot be walked to or opened must not
+		// keep the unit from its chest.
+		steps = append(steps, &bestEffort{sequence{steps: []Skill{
 			NewNear(u.world, u.self, at, tableStand),
-			&emptyTableGrid{Craft{world: u.world, self: u.self}})
+			&emptyTableGrid{Craft{world: u.world, self: u.self}},
+		}}})
 	}
 	if len(steps) == 0 {
 		return nil
@@ -564,11 +567,37 @@ func (u *ToolUpkeep) emptying(a Actuator) Skill {
 
 // planAfresh plans a replacement from what the unit holds now.
 func (u *ToolUpkeep) planAfresh(s belief.Snapshot) ([]Skill, error) {
+	// What came back from a grid was the unit's already, so what the
+	// replacement brings is counted from here.
+	u.before = s
 	steps, err := u.craftSteps(s)
 	if err == nil || u.visitWait > 0 {
 		return steps, err
 	}
 	return []Skill{u.fetch(s), NewLazy("replace_tool", u.self, u.craftSteps)}, nil
+}
+
+// standingTable is the crafting table to use if one stands: the one known to
+// the task, else one near the chest.
+func (u *ToolUpkeep) standingTable() (protocol.BlockPos, bool) {
+	if u.table != nil {
+		if name, known := u.world.Block(*u.table); known && name == craftingTable {
+			return *u.table, true
+		}
+	}
+	return findBlock(u.world, u.chest, craftingTable, tableSearch)
+}
+
+// bestEffort is a sequence whose failure does not end the chain around it.
+type bestEffort struct{ sequence }
+
+func (b *bestEffort) Step(ctx context.Context, a Actuator) (Status, error) {
+	st, err := b.sequence.Step(ctx, a)
+	if st != Failed || ctx.Err() != nil {
+		return st, err
+	}
+	b.Stop(a)
+	return Done, nil
 }
 
 // emptyOwnGrid takes back what is left in the unit's own grid.
@@ -637,12 +666,7 @@ func (u *ToolUpkeep) craftSteps(s belief.Snapshot) ([]Skill, error) {
 	if count(s, cobbleItem) < 3 {
 		tool, head = "wooden_"+u.kind, 3
 	}
-	table, standing := findBlock(u.world, u.chest, craftingTable, tableSearch)
-	if u.table != nil {
-		if name, known := u.world.Block(*u.table); known && name == craftingTable {
-			table, standing = *u.table, true
-		}
-	}
+	table, standing := u.standingTable()
 	need := head
 	if count(s, stickItem) < 2 {
 		need += 2
