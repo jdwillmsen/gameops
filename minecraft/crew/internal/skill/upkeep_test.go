@@ -3,6 +3,7 @@ package skill
 import (
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
@@ -644,4 +645,38 @@ func TestUpkeepBacksOffAcrossTasks(t *testing.T) {
 	if got := 100 - s.failCrafts; got != upkeepTries {
 		t.Errorf("tried %d crafts, want no more than %d before the rest is over", got, upkeepTries)
 	}
+}
+
+func TestUpkeepRetriesAtOnceAfterAGoodTool(t *testing.T) {
+	s := newShop(newRig(t, toolWorld(), feetAt(2, 1, 2)))
+	s.put(9, idCobblestone, 3)
+	s.put(10, idStick, 2)
+	s.put(11, idTable, 1)
+	s.failCrafts = upkeepTries
+	up := s.miner(4).(*ToolUpkeep)
+	s.run(t, up, 4*upkeepRetryTicks, func() bool { return s.failCrafts == 0 && up.chain == nil })
+
+	s.tool(0, idStonePick, 100)
+	until := s.ticks + 3
+	s.run(t, up, upkeepRetryTicks, func() bool { return s.ticks >= until })
+	s.inv[0] = slotStack{}
+	s.tell(0)
+	s.failCrafts = 1
+	until = s.ticks + upkeepRetryTicks/2
+	s.run(t, up, upkeepRetryTicks, func() bool { return s.failCrafts == 0 || s.ticks >= until })
+	if s.failCrafts != 0 {
+		t.Errorf("no retry after a good tool came and went: %s", s.events())
+	}
+}
+
+func TestUpkeepMemoryTakesTasksBuiltAtOnce(t *testing.T) {
+	memory := NewUpkeepMemory()
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			memory.backoff("pickaxe")
+			memory.backoff("axe")
+		})
+	}
+	wg.Wait()
 }

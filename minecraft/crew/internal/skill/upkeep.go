@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 
@@ -157,8 +158,12 @@ type upkeepBackoff struct {
 
 // UpkeepMemory carries the backoff from one task to the next. Every task builds
 // its skills afresh, which would otherwise start the quick retries again for
-// ever. A unit has one, and runs one task at a time.
-type UpkeepMemory struct{ tools map[string]*upkeepBackoff }
+// ever. A unit has one. Tasks can be built at the same moment, so the lookup is
+// locked; only the running task touches what it finds.
+type UpkeepMemory struct {
+	mu    sync.Mutex
+	tools map[string]*upkeepBackoff
+}
 
 func NewUpkeepMemory() *UpkeepMemory { return &UpkeepMemory{tools: map[string]*upkeepBackoff{}} }
 
@@ -166,6 +171,8 @@ func (m *UpkeepMemory) backoff(kind string) *upkeepBackoff {
 	if m == nil {
 		return &upkeepBackoff{}
 	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.tools[kind] == nil {
 		m.tools[kind] = &upkeepBackoff{}
 	}

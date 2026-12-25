@@ -17,6 +17,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/inventory"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/life"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/scaffold"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/skill"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/squadclient"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/squadmsg"
@@ -419,5 +420,24 @@ func squadStatus(s belief.Snapshot) squadmsg.Status {
 		Food:   int(s.Hunger),
 		Weapon: weapon,
 		Pos:    squadmsg.Pos{X: s.Position[0], Y: s.Position[1] - eyeHeight, Z: s.Position[2]},
+	}
+}
+
+// unitSkillOptions gives the options each of a unit's tasks builds its skills
+// with. What must outlast a task is made here, once.
+func unitSkillOptions(cfg config.Config, log skill.Logger, guard skill.Guard, journal *scaffold.Journal) func() []skill.Option {
+	upkeep := skill.NewUpkeepMemory()
+	return func() []skill.Option {
+		opts := []skill.Option{skill.WithLogger(log), skill.WithGuard(guard)}
+		if journal != nil {
+			opts = append(opts, skill.WithScaffold(journal))
+		}
+		if cfg.ToolUpkeep {
+			opts = append(opts, skill.WithToolUpkeep(), skill.WithUpkeepMemory(upkeep))
+		}
+		if h := cfg.Home; h != nil {
+			opts = append(opts, skill.WithHome(protocol.BlockPos{h[0], h[1], h[2]}))
+		}
+		return opts
 	}
 }
