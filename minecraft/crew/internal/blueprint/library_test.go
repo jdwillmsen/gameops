@@ -50,10 +50,6 @@ var stops = map[string]map[int]string{}
 // out because what they are clicked against is not there.
 var stranded = map[string]map[int]map[string]int{
 	"auto_crop_farm": {0: {"dispenser": 1}},
-	"piston_door": {
-		180: {"sticky_piston": 4},
-		270: {"sticky_piston": 2},
-	},
 }
 
 func set(names ...string) map[string]bool {
