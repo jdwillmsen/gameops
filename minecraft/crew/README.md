@@ -1550,8 +1550,13 @@ and below and beside every planned water cell it reaches, stands and keeps
 water in (stone, planks, logs, dirt, farmland, glass and the like), so a
 stamp whose walls were left out stays dry and counts its water under
 `uncontained`, leaving whatever the cell already holds. Scaffolding does not
-count as a wall. It is done once the cell holds a source, not flowing water. A
-`dry_run` counts water under `to_place` without judging its walls. `build`
+count as a wall. It is done once the cell holds a source, not flowing water.
+The unit pours from dry ground, its body clear of every water cell of the plan,
+so the water does not run over it; where no dry spot reaches a cell or can be
+walked to and back from, as in the middle of a wide pool, it pours from the
+water. A pool with islands in it, or raised above the ground, can still fail with
+`no path`. A `dry_run` counts water under `to_place` without judging its walls.
+`build`
 also holds `total`, `placed`, `already_correct`, `cleared` and, for a `dry_run`,
 `to_place`; it names blocks and counts, never cells. Outside creative mode,
 `unbreakable` counts what stands in the stamp's cells that cannot be broken

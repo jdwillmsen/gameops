@@ -4,9 +4,11 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
 )
 
 var errNotSource = errors.New("the water did not settle as a source")
@@ -48,17 +50,91 @@ func (b *Build) pours(c BuildCell) bool {
 // downAndSides are the ways water leaves a cell.
 var downAndSides = [...][3]int32{{0, -1, 0}, {0, 0, -1}, {0, 0, 1}, {-1, 0, 0}, {1, 0, 0}}
 
-// contained says water poured at at stays inside the plan: every way out of
-// it, and out of the planned water it reaches, ends on a block that is
-// standing. A planned wall that was left out is a way out, and so is
-// scaffolding, which comes down again.
-func (b *Build) contained(at protocol.BlockPos) bool {
+// pool is the plan's water cells.
+func (b *Build) pool() map[protocol.BlockPos]bool {
 	planned := map[protocol.BlockPos]bool{}
 	for _, c := range b.spec.Cells {
 		if c.Block == "water" {
 			planned[c.Pos] = true
 		}
 	}
+	return planned
+}
+
+// inTheWay says the unit cannot fill the cell from where it is. A block is kept
+// out of its own body. A pour is also made with the body clear of every water
+// cell of the plan, which water poured beside it would run into and sweep the
+// unit along a channel it cannot climb out of, and from within reach, as the
+// walk a placement starts for itself may end in one. Where no dry spot serves,
+// as in the middle of a wide pool, a pour is treated as a block is.
+func (b *Build) inTheWay(c BuildCell, feet mgl32.Vec3) bool {
+	if !b.pours(c) || b.wade {
+		return bodyIn(feet, c.Pos)
+	}
+	reach := float32(placeReach - arriveSlack)
+	if b.perched() {
+		reach = placeReach
+	}
+	if centre(c.Pos).Sub(eyeOf(feet)).Len() > reach {
+		return true
+	}
+	for p := range b.pool() {
+		if bodyIn(feet, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// dryStand is the spot to pour c from on dry ground. It must be one the unit
+// can walk to and back from, as a drop off a raised pool would leave it outside
+// for every cell after, and not an island the water is about to cut off.
+func (b *Build) dryStand(c BuildCell, pose act.Pose) (protocol.BlockPos, bool) {
+	filled := dry{b.world, b.pool()}
+	stand, ok := standNear(filled, c.Pos, pose, stepOffApart)
+	if !ok {
+		return stand, false
+	}
+	if _, err := path.FindFromPos(b.world, pose.Feet.X(), pose.Feet.Y(), pose.Feet.Z(), stand, 0); err != nil {
+		return stand, false
+	}
+	if _, err := path.Find(b.world, stand, cellOf(pose.Feet), 0); err != nil {
+		return stand, false
+	}
+	at := centre(stand)
+	_, far := path.Roam(filled, at.X(), float32(stand.Y()), at.Z(), placeSpan)
+	return stand, far
+}
+
+// dry is the world with the plan's water already in it, so that no spot to
+// pour from is picked where water is to go.
+type dry struct {
+	path.Blocks
+	pool map[protocol.BlockPos]bool
+}
+
+func (d dry) Block(p protocol.BlockPos) (string, bool) {
+	if d.pool[p] {
+		return "water", true
+	}
+	return d.Blocks.Block(p)
+}
+
+// State keeps the shapes of the world behind it, which a plain Blocks loses.
+func (d dry) State(p protocol.BlockPos) (string, map[string]any, bool) {
+	if s, ok := d.Blocks.(path.States); ok && !d.pool[p] {
+		return s.State(p)
+	}
+	name, known := d.Block(p)
+	return name, nil, known
+}
+
+// contained says water poured at at stays inside the plan: every way out of
+// it, and out of the planned water it reaches, ends on a block that is
+// standing. A planned wall that was left out is a way out, and so is
+// scaffolding, which comes down again.
+func (b *Build) contained(at protocol.BlockPos) bool {
+	planned := b.pool()
 	temporary := map[protocol.BlockPos]bool{}
 	if b.journal != nil {
 		for _, s := range b.journal.All(b.self().Dimension) {

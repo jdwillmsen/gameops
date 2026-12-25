@@ -1,10 +1,13 @@
 package skill
 
 import (
+	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"testing"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/scaffold"
@@ -210,5 +213,271 @@ func TestAbandoningAPillarKeepsTheDoorAheadOfTheWater(t *testing.T) {
 	b.abandonPerch()
 	if !slices.Equal(b.queue, []int{2}) || !slices.Equal(b.last, []int{1, 0}) {
 		t.Errorf("queue %v, last %v", b.queue, b.last)
+	}
+}
+
+// watchPours reports every pour made with the unit's body in a water cell of
+// the plan: water poured beside it runs over it.
+func watchPours(t *testing.T, r *rig, w simWorld, cells []BuildCell) *int {
+	t.Helper()
+	pours := new(int)
+	next := r.onPlaced
+	r.onPlaced = func(u *protocol.UseItemTransactionData, at protocol.BlockPos, yaw float32) {
+		if w[at] == "water" {
+			*pours++
+			for _, c := range cells {
+				if c.Block == "water" && bodyIn(r.Pose().Feet, c.Pos) {
+					t.Errorf("poured %v with the feet at %v, in the water cell %v", at, r.Pose().Feet, c.Pos)
+					break
+				}
+			}
+		}
+		if next != nil {
+			next(u, at, yaw)
+		}
+	}
+	return pours
+}
+
+// channel is a walled trench along x, its water listed from the far end.
+func channel(w simWorld) []BuildCell {
+	var walls, water []BuildCell
+	wall := func(x, z int32) {
+		p := protocol.BlockPos{x, 1, z}
+		w[p] = "stone"
+		walls = append(walls, BuildCell{Pos: p, Block: "stone"})
+	}
+	for x := int32(13); x >= 6; x-- {
+		water = append(water, BuildCell{Pos: protocol.BlockPos{x, 1, 9}, Block: "water"})
+		wall(x, 8)
+		wall(x, 10)
+	}
+	wall(5, 9)
+	wall(14, 9)
+	return append(walls, water...)
+}
+
+func TestBuildPoursFromOutsideTheWater(t *testing.T) {
+	// From inside the trench, and from too far away to pour where it stands:
+	// the nearest place to walk to is then in the trench.
+	for name, feet := range map[string][3]float32{"standing in it": {11, 1, 9}, "far off": {0, 1, 9}} {
+		t.Run(name, func(t *testing.T) {
+			w := flatWorld(22)
+			w.fill("air", 0, 1, 0, 21, 4, 21)
+			cells := channel(w)
+			r := creativeRig(t, w, feet[0], feet[1], feet[2])
+			r.goCreative()
+			pours := watchPours(t, r, w, cells)
+			b := NewBuild(w, r.self, BuildSpec{Cells: cells})
+			if st, err := r.run(b, 8000); st != Done || err != nil || *pours != 8 {
+				t.Fatalf("%v, %v, %d pours, %+v", st, err, *pours, b.Report())
+			}
+		})
+	}
+}
+
+// From a pillar the unit does not walk, so what it can reach it pours.
+func TestBuildPoursFromAPillarAtFullReach(t *testing.T) {
+	w := flatWorld(14)
+	w.fill("air", 0, 1, 0, 13, 4, 13)
+	r := creativeRig(t, w, 1, 1, 1)
+	r.goCreative()
+	cell := BuildCell{Pos: protocol.BlockPos{5, 1, 5}, Block: "water"}
+	b := NewBuild(w, r.self, BuildSpec{Cells: []BuildCell{cell}})
+	// Past what a walk stops at, and still within reach.
+	feet := feetAt(5, 1, 5).Add(mgl32.Vec3{placeReach - arriveSlack/2, -0.62, 0})
+	if !b.inTheWay(cell, feet) {
+		t.Error("a unit on the ground poured from where its own walk would start")
+	}
+	b.perch = &perch{up: true}
+	if b.inTheWay(cell, feet) {
+		t.Error("a unit on a pillar would not pour within its reach")
+	}
+}
+
+// The spot to pour from is judged on the shapes the world really has.
+func TestBuildKeepsStatesWhereWaterIsToGo(t *testing.T) {
+	water, slab := protocol.BlockPos{5, 1, 5}, protocol.BlockPos{6, 1, 5}
+	top := map[string]any{"minecraft:vertical_half": "top"}
+	w := dry{clickWorld{simWorld{water: "air", slab: "oak_slab"}, map[protocol.BlockPos]map[string]any{slab: top}}, map[protocol.BlockPos]bool{water: true}}
+	if name, props, _ := w.State(slab); name != "oak_slab" || props["minecraft:vertical_half"] != "top" {
+		t.Errorf("slab read as %s %v", name, props)
+	}
+	if name, _, _ := w.State(water); name != "water" {
+		t.Errorf("water cell read as %s", name)
+	}
+}
+
+// square is a pool side cells across and one deep, its walls listed first and
+// standing walls high where they are already in the world.
+func square(w simWorld, side, standing int32) []BuildCell {
+	var walls, water []BuildCell
+	for x := int32(0); x <= side+1; x++ {
+		for z := int32(0); z <= side+1; z++ {
+			p := protocol.BlockPos{5 + x, 1, 5 + z}
+			if x > 0 && x <= side && z > 0 && z <= side {
+				water = append(water, BuildCell{Pos: p, Block: "water"})
+				continue
+			}
+			walls = append(walls, BuildCell{Pos: p, Block: "stone"})
+			for y := int32(0); y < standing; y++ {
+				w[protocol.BlockPos{p.X(), 1 + y, p.Z()}] = "stone"
+			}
+		}
+	}
+	return append(walls, water...)
+}
+
+// The middle of a wide pool is out of reach from any dry ground, and only such
+// a cell is poured from the water.
+func TestBuildPoursAWidePool(t *testing.T) {
+	for _, side := range []int32{7, 13} {
+		t.Run(fmt.Sprint(side), func(t *testing.T) {
+			w := flatWorld(side + 12)
+			w.fill("air", 0, 1, 0, side+11, 4, side+11)
+			cells := square(w, side, 0)
+			r := creativeRig(t, w, 1, 1, 1)
+			r.goCreative()
+			b := NewBuild(w, r.self, BuildSpec{Cells: cells})
+			r.onPlaced = func(_ *protocol.UseItemTransactionData, at protocol.BlockPos, _ float32) {
+				if w[at] != "water" {
+					return
+				}
+				for p := range b.pool() {
+					if !bodyIn(r.Pose().Feet, p) {
+						continue
+					}
+					if spot, ok := standNear(dry{w, b.pool()}, at, r.Pose(), stepOffApart); ok {
+						t.Errorf("poured %v from the water with %v to pour from", at, spot)
+					}
+					return
+				}
+			}
+			if st, err := r.run(b, 40000); st != Done || err != nil || b.Report().Placed != len(cells) {
+				t.Fatalf("%v, %v, %+v", st, err, b.Report())
+			}
+		})
+	}
+}
+
+// Ground beyond thick, high walls is dry and within reach, and there is no way
+// to it. The far end of the trench has a sill and a dry step behind it.
+func TestBuildPoursWhereTheDrySpotCannotBeWalkedTo(t *testing.T) {
+	w := flatWorld(18)
+	w.fill("air", 0, 1, 0, 17, 6, 17)
+	w.fill("stone", 4, 1, 6, 14, 3, 10)
+	w.fill("air", 6, 1, 8, 12, 3, 8)
+	w[protocol.BlockPos{11, 1, 8}] = "stone"
+	var cells []BuildCell
+	for x := int32(6); x <= 10; x++ {
+		cells = append(cells, BuildCell{Pos: protocol.BlockPos{x, 1, 8}, Block: "water"})
+	}
+	r := creativeRig(t, w, 8, 1, 8)
+	r.goCreative()
+	b := NewBuild(w, r.self, BuildSpec{Cells: cells})
+	if st, err := r.run(b, 8000); st != Done || err != nil || b.Report().Placed != len(cells) {
+		t.Fatalf("%v, %v, %+v", st, err, b.Report())
+	}
+}
+
+// The only dry ground beside a raised pool is a drop the unit cannot climb
+// back up.
+func TestBuildPoursARaisedPool(t *testing.T) {
+	const long, wide = 9, 8
+	w := flatWorld(30)
+	w.fill("air", 0, 1, 0, 29, 6, 29)
+	var solid, water []BuildCell
+	for y := int32(1); y <= 2; y++ {
+		for x := int32(8); x <= 9+long; x++ {
+			for z := int32(8); z <= 9+wide; z++ {
+				p := protocol.BlockPos{x, y, z}
+				if y == 2 && x > 8 && x < 9+long && z > 8 && z < 9+wide {
+					water = append(water, BuildCell{Pos: p, Block: "water"})
+					continue
+				}
+				solid = append(solid, BuildCell{Pos: p, Block: "stone"})
+			}
+		}
+	}
+	cells := append(solid, water...)
+	r := creativeRig(t, w, 22, 1, 14)
+	r.goCreative()
+	b := NewBuild(w, r.self, BuildSpec{Cells: cells})
+	if st, err := r.run(b, 40000); st != Done || err != nil || b.Report().Placed != len(cells) {
+		t.Fatalf("%v, %v, %+v", st, err, b.Report())
+	}
+}
+
+// An island is dry ground until the water round it is in, and then there is no
+// way off it.
+func TestBuildPoursRoundIslands(t *testing.T) {
+	w := flatWorld(24)
+	w.fill("air", 0, 1, 0, 23, 6, 23)
+	islands := map[protocol.BlockPos]bool{{9, 1, 9}: true, {11, 1, 11}: true}
+	var solid, water []BuildCell
+	for x := int32(8); x <= 13; x++ {
+		for z := int32(8); z <= 16; z++ {
+			p := protocol.BlockPos{x, 1, z}
+			if x > 8 && x < 13 && z > 8 && z < 16 && !islands[p] {
+				water = append(water, BuildCell{Pos: p, Block: "water"})
+				continue
+			}
+			solid = append(solid, BuildCell{Pos: p, Block: "stone"})
+			w[p] = "stone"
+		}
+	}
+	cells := append(solid, water...)
+	r := creativeRig(t, w, 3, 1, 3)
+	r.goCreative()
+	b := NewBuild(w, r.self, BuildSpec{Cells: cells})
+	if st, err := r.run(b, 20000); st != Done || err != nil {
+		t.Fatalf("%v, %v, %+v", st, err, b.Report())
+	}
+}
+
+// A ledge two up can be dropped from and not climbed to.
+func TestBuildPicksNoDrySpotItCannotClimbTo(t *testing.T) {
+	w := flatWorld(18)
+	w.fill("air", 0, 1, 0, 17, 6, 17)
+	w.fill("stone", 2, 1, 2, 14, 2, 14)
+	w.fill("air", 8, 1, 8, 8, 2, 8)
+	r := creativeRig(t, w, 8, 1, 8)
+	r.goCreative()
+	cell := BuildCell{Pos: protocol.BlockPos{8, 1, 8}, Block: "water"}
+	b := NewBuild(w, r.self, BuildSpec{Cells: []BuildCell{cell}})
+	if spot, ok := b.dryStand(cell, r.Pose()); ok {
+		t.Errorf("picked %v from the bottom of the pit", spot)
+	}
+}
+
+// Once it must wade, a unit pours from wherever its body is clear of the cell,
+// rather than walk to another wet spot first.
+func TestBuildWadingPoursFromWhereItStands(t *testing.T) {
+	w := flatWorld(14)
+	w.fill("air", 0, 1, 0, 13, 4, 13)
+	r := creativeRig(t, w, 1, 1, 1)
+	r.goCreative()
+	cell := BuildCell{Pos: protocol.BlockPos{5, 1, 5}, Block: "water"}
+	beside := BuildCell{Pos: protocol.BlockPos{6, 1, 5}, Block: "water"}
+	b := NewBuild(w, r.self, BuildSpec{Cells: []BuildCell{cell, beside}})
+	b.wade = true
+	if b.inTheWay(cell, feetAt(6, 1, 5)) {
+		t.Error("a wading unit would not pour from the water beside the cell")
+	}
+	if !b.inTheWay(cell, feetAt(5, 1, 5)) {
+		t.Error("a wading unit poured into its own body")
+	}
+}
+
+// With wet ground tried as well and nothing to walk to, the build still ends.
+func TestBuildGivesUpAPourItCannotStandFor(t *testing.T) {
+	w := flatWorld(14)
+	w.fill("air", 0, 1, 0, 13, 6, 13)
+	cells := square(w, 3, 3)
+	r := creativeRig(t, w, 7, 1, 7)
+	r.goCreative()
+	b := NewBuild(w, r.self, BuildSpec{Cells: cells})
+	if st, err := r.run(b, 8000); st != Failed || !errors.Is(err, errReach) {
+		t.Fatalf("%v, %v, %+v", st, err, b.Report())
 	}
 }
