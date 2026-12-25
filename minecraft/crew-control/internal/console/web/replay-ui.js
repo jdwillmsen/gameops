@@ -47,6 +47,9 @@ export function initReplay(host) {
   let time = 0;
   // Set while the position came from playback rather than the scrubber or keys.
   let played = false;
+  // Where the scrubber was last put. Snapping must not paint behind it, or the
+  // thumb jumps out from under the hand. Never later than the clock.
+  let sought = 0;
   // What the last paint showed, which is also what a click on the map refers to.
   let onScreen = 0;
   let colors = new Map();
@@ -56,7 +59,7 @@ export function initReplay(host) {
   // Reduced motion snaps only what is shown: writing the sample back into the
   // clock would discard each frame's progress and playback would never move.
   // The end is shown as it is, or whatever follows the last sample stays hidden.
-  const shownTime = () => (played && time < data.until && matchMedia('(prefers-reduced-motion: reduce)').matches ? snapTime(steps, time) : time);
+  const shownTime = () => (played && time < data.until && matchMedia('(prefers-reduced-motion: reduce)').matches ? Math.max(snapTime(steps, time), sought) : time);
 
   function showState(...kids) {
     stop();
@@ -97,6 +100,7 @@ export function initReplay(host) {
     data = { tracks, events, marks: phaseMarks(events), since, until, truncated: pos.truncated || evs.truncated, eventsError: evs.error || '' };
     time = since;
     played = false;
+    sought = 0;
     colors = new Map([...tracks.keys()].sort().map((id, i) => [id, i]));
     playing = false;
     build();
@@ -140,7 +144,7 @@ export function initReplay(host) {
     });
     const scrub = h('input', { type: 'range', className: 'rp-scrub', min: 0, max: data.until - data.since, step: 100, value: 0 });
     scrub.setAttribute('aria-label', 'Replay position');
-    scrub.addEventListener('input', () => { time = data.since + Number(scrub.value); played = playing; paint(); });
+    scrub.addEventListener('input', () => { time = sought = data.since + Number(scrub.value); played = playing; paint(); });
     ui = {
       windowSel, unitSel, end, play, speeds, scrub,
       title: h('h2', { textContent: 'Replay' }), sum: h('p', { className: 'rp-sum' }),
@@ -278,7 +282,7 @@ export function initReplay(host) {
     if (!data) return;
     if (playing) { stop(); paint(); return; }
     // Play from the end restarts, as a media player does.
-    if (time >= data.until) time = data.since;
+    if (time >= data.until) { time = data.since; sought = 0; }
     playing = true;
     lastFrame = performance.now();
     raf = requestAnimationFrame(tick);
@@ -335,7 +339,8 @@ export function initReplay(host) {
       if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
         time = Math.min(data.until, Math.max(data.since, time + (ev.key === 'ArrowRight' ? 5000 : -5000)));
         played = playing;
-            paint();
+        sought = 0;
+        paint();
         return true;
       }
       return false;

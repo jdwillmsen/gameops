@@ -281,6 +281,31 @@ test('a resize repaints the scrubber and the label with the map', async t => {
   p.ui.unmount();
 });
 
+test('dragging during reduced-motion playback leaves the position where it was put', async t => {
+  t.after(() => { motion.matches = false; });
+  const p = page();
+  await p.mount();
+  playFrames(p, { speed: 1, frameCount: 100 });
+  const scrub = one(p.stage, 'rp-scrub');
+  scrub.value = '437000';
+  scrub.dispatch('input');
+  assert.equal(Number(scrub.value), 437_000);
+  let now = performance.now();
+  frames.shift()(now += 16);
+  assert.equal(Number(scrub.value), 437_000, 'the next frame does not fall back to the sample before');
+  assert.match(one(p.stage, 'rp-clock').textContent, /437s of 600s/);
+  for (let i = 0; i < 300; i++) frames.shift()(now += 16);
+  assert.equal(Number(scrub.value), 440_000, 'playback carries on to the next sample');
+  scrub.value = '599000';
+  scrub.dispatch('input');
+  for (let i = 0; i < 300 && frames.length; i++) frames.shift()(now += 16);
+  assert.equal(Number(scrub.value), 600_000);
+  one(p.stage, 'rp-play').click();
+  frames.shift()(now += 16);
+  assert.equal(Number(scrub.value), 0, 'Replay starts over, not from where the drag was');
+  p.ui.unmount();
+});
+
 test('a resize that changes no time redraws the map and leaves the text alone', async () => {
   const p = page();
   await p.mount();
