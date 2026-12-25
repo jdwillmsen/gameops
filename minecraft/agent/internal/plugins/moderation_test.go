@@ -434,6 +434,9 @@ func TestModerationNeitherWarnsNorNotifiesAboutAFlagItCannotRecord(t *testing.T)
 	// job is wholly finished.
 	r.say(t, modOther, shouting)
 	r.waitRecorded(t, 1)
+	if n := r.store.recordAttempts(); n != 2 {
+		t.Fatalf("%d write attempts, want 2: the unwritable flag must have been tried", n)
+	}
 	r.store.setErr(nil)
 
 	for _, line := range r.voice.told() {
