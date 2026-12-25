@@ -94,7 +94,7 @@ Headless Chrome against a local crew-control with mock units: a Tab walk of the 
 | Contrast | Fixed: job graph chips, dashboard table heads and empty notes, and the fleet table's unit column |
 | Live updates | No gap; the states were unified in #444 |
 | Letter keys | *Read*: `onKey` returns early while typing or with a modifier held |
-| Reduced motion | Fixed: chart transitions stop on `prefers-reduced-motion`; Replay advances between recorded positions without interpolating while the setting is enabled, including when it changes during playback |
+| Reduced motion | Fixed: chart transitions stop on `prefers-reduced-motion`; Replay advances between recorded positions without interpolating while the setting is enabled, including when it changes during playback; a time put on the scrubber is painted as put until playback reaches the next recorded position |
 
 The audit also listed that in dashboard edit mode one Escape would both reset a zoomed line chart and leave edit mode. That could not happen: dashboard line charts are built with `brush: false` and each keeps its own range, so nothing on the dashboard zooms them.
 
