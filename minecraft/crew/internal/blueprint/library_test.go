@@ -50,12 +50,6 @@ var stops = map[string]map[int]string{
 		90:  "quartz_block at {3 2 2} after 37 of 43",
 		180: "quartz_block at {1 2 3} after 38 of 43",
 	},
-	"lighthouse": {
-		0:   "stone_bricks at {0 15 0} after 380 of 393",
-		90:  "stone_bricks at {6 15 0} after 380 of 393",
-		180: "stone_bricks at {6 15 6} after 380 of 393",
-		270: "stone_bricks at {0 15 6} after 380 of 393",
-	},
 	"watchtower": {
 		0:   "oak_planks at {0 11 0} after 268 of 345",
 		90:  "oak_planks at {6 11 0} after 268 of 345",
