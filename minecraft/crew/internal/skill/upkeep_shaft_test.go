@@ -202,3 +202,39 @@ func TestLazySaysWhatItsStepWaitsFor(t *testing.T) {
 		t.Errorf("waiting %v %q", waiting, reason)
 	}
 }
+
+// Each step of a long stair ends in a rest of its own, where a pickaxe that has
+// worn since the last one is swapped.
+func TestUpkeepRestsBetweenEveryStepOfADeepShaft(t *testing.T) {
+	s := shaftShop(t)
+	s.tool(0, idStonePick, 18)
+	s.stockChest(26, idOakLog, 8)
+	sk, err := NewMineShaft(s.world, s.self, shaftSpec(8, 0, 0), WithLogger(&s.log))
+	if err != nil {
+		t.Fatal(err)
+	}
+	up := NewToolUpkeep(s.world, s.self, chestPos, "pickaxe", sk, WithLogger(&s.log))
+	if st, err := s.run(t, up, 20000, nil); st != Done || err != nil {
+		t.Fatalf("status %v, err %v: %s", st, err, s.events())
+	}
+	if events := s.events(); strings.Contains(events, "worn:false") || !strings.Contains(events, "worn:true") {
+		t.Errorf("not replaced while worn: %s", events)
+	}
+}
+
+func TestAShaftWithoutUpkeepDoesNotRestBetweenSteps(t *testing.T) {
+	r := shaftRig(t, mineWorld())
+	sk, err := NewMineShaft(r.world, r.self, shaftSpec(4, 0, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := sk.(*MineShaft)
+	rested := false
+	r.onTick = func() { rested = rested || m.rested }
+	if st, err := r.run(m, 20000); st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if rested {
+		t.Error("idled a tick between steps")
+	}
+}
