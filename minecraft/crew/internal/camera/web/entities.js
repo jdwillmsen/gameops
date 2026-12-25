@@ -298,10 +298,10 @@ export function createEntities(scene) {
   }
 
   // One bone's box with a worn layer's picture laid over it: the body part's
-  // humanoid box stood off by `inflate`, its faces taken from rect r of a texture
+  // worn box stood off by `inflate`, its faces taken from rect r of a texture
   // that lays its parts out like a 64-wide skin.
-  function pieceGeometry(b, r, inflate, dims) {
-    const base = wornBox(b);
+  function pieceGeometry(b, r, inflate, dims, babyModel) {
+    const base = wornBox(b, babyModel);
     const spec = BODY_UV[b.n.toLowerCase()];
     if (!r || !base || !spec) return null;
     const scale = (r[2] - r[0]) / 64;
@@ -311,20 +311,20 @@ export function createEntities(scene) {
   }
 
   // The worn piece's box on one bone, with the armour texture laid over it.
-  function armourGeometry(b, slot, texKey, inflate) {
+  function armourGeometry(b, slot, texKey, inflate, babyModel) {
     const k = `${slot}|${texKey}`;
     let m = armourGeos.get(b);
     if (!m) armourGeos.set(b, m = new Map());
-    if (!m.has(k)) m.set(k, pieceGeometry(b, table.armor?.[texKey], inflate, sheet));
+    if (!m.has(k)) m.set(k, pieceGeometry(b, table.armor?.[texKey], inflate, sheet, babyModel));
     return m.get(k);
   }
 
   // A trim stands a hair off the armour so the two never fight for the pixel.
-  function trimGeometry(b, slot, pattern, inflate) {
+  function trimGeometry(b, slot, pattern, inflate, babyModel) {
     const k = `${slot}|${pattern}`;
     let m = trimGeos.get(b);
     if (!m) trimGeos.set(b, m = new Map());
-    if (!m.has(k)) m.set(k, pieceGeometry(b, [0, 0, 64, 32], inflate + .1, { w: 64, h: 32 }));
+    if (!m.has(k)) m.set(k, pieceGeometry(b, [0, 0, 64, 32], inflate + .1, { w: 64, h: 32 }, babyModel));
     return m.get(k);
   }
 
@@ -471,13 +471,13 @@ export function createEntities(scene) {
             const inflate = ARMOUR_PARTS[slot][b.n.toLowerCase()];
             const look = inflate && item ? armourLook(item) : null;
             if (!look) return;
-            const geo = armourGeometry(b, slot, `${look.stem}_${slot === 2 ? 2 : 1}`, inflate);
+            const geo = armourGeometry(b, slot, `${look.stem}_${slot === 2 ? 2 : 1}`, inflate, baby && !!model.b);
             if (!geo) return;
             bind.add(new THREE.Mesh(geo, material(look.tint, false)));
             const mod = wmods?.[slot];
             if (mod?.pattern && mod.material) {
               const tl = trimLook(mod.pattern, mod.material, slot === 2, item);
-              const tg = tl && trimGeometry(b, slot, mod.pattern, inflate);
+              const tg = tl && trimGeometry(b, slot, mod.pattern, inflate, baby && !!model.b);
               if (tg) bind.add(new THREE.Mesh(tg, tl.mat));
             }
             if (mod?.glint) bind.add(new THREE.Mesh(geo, glintMaterial(modelTex, 'glint', THREE.FrontSide)));
