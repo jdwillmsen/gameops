@@ -953,6 +953,9 @@ The Postgres tests run when `CREW_PG_TEST_DSN` is set and skip otherwise;
 everything else runs without a database. They empty the tables they use, so point
 them at a scratch database, and run the packages with `-p 1`, as they share it.
 
+The tests connect as the superuser, as that is the only login a fresh database
+has, so a migration that forgets to grant `app` something is not caught.
+
 CI builds that database from the migrations on `jdwlabs/platform` main, plus any
 in `migrations/` that are not shipped yet. A version in both places must be the
 same SQL. To do the same locally, with a fresh database and a checkout of the
