@@ -48,7 +48,7 @@ standing rules: `docs/specs/2026-10-14-crew-design.md`.
 | `KIT_FOOD` | `8` | Most food items one visit to the kit chest takes (1 to 64) |
 | `KIT_REACH` | `96` | How far from the kit chest, in blocks, a unit still sets out for it (8 to 1000). Raise it only where the chest's chunks stay loaded the whole way |
 | `TOOL_UPKEEP` | `false` | While gathering, the unit replaces its own worn or broken pickaxe or axe ([Tool upkeep](#tool-upkeep)). For a unit nothing else hands tools to |
-| `KIT_GEAR` | `false` | A kit visit also takes armour, put on at the chest, and a pickaxe and an axe the unit lacks |
+| `KIT_GEAR` | `false` | A kit visit also takes armour, put on from the unit's own inventory screen once the chest is shut, and a pickaxe and an axe the unit lacks |
 | `RECOVER_DROPS` | `false` | A unit that died walks back to the death point and picks up what it dropped (see Recovering drops) |
 | `INV_MANAGE` | `false` | Keep the pack in order: drop junk and surplus filler, and store surplus in a chest before the pack fills (see Inventory manager) |
 | `INV_CHEST` | `KIT_CHEST` | `x,y,z` of the chest surplus goes to; unset falls back to `KIT_CHEST`, and with neither the unit only drops |

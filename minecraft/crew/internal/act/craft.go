@@ -214,8 +214,10 @@ func (a *Actuator) openInventory(deadline time.Time) bool {
 		until = deadline
 	}
 	for time.Now().Before(until) {
+		// Only the inventory screen answers this: a chest's window arriving
+		// late would be taken for it, and the server would refuse the moves.
 		a.mu.Lock()
-		open := a.cont.open
+		open := a.cont.open && a.cont.kind == inventoryWindow
 		a.mu.Unlock()
 		if open {
 			return true
