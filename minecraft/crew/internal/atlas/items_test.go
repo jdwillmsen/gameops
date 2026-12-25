@@ -179,23 +179,53 @@ func TestABrokenItemIndexKeepsTheBlockAtlas(t *testing.T) {
 
 func TestOnlyWholeBlocksDropAsCubes(t *testing.T) {
 	const tile = 4
-	sheet := image.NewNRGBA(image.Rect(0, 0, 2*tile, tile))
-	draw.Draw(sheet, image.Rect(0, 0, tile, tile), image.NewUniform(color.NRGBA{200, 200, 200, 255}), image.Point{}, draw.Src)
-	solid, holed := Face{UV: Rect{0, 0, .5, 1}}, Face{UV: Rect{.5, 0, 1, 1}}
-	block := func(model string, f Face) Block { return Block{Up: f, Side: f, Down: f, Model: model} }
-	tbl := Table{Width: 2 * tile, Height: tile, Blocks: map[string]Block{
-		"minecraft:stone": block(ModelCube, solid),
-		"minecraft:poppy": block(ModelCross, solid),
-		"minecraft:web":   block(ModelCube, holed),
-		"minecraft:glass": block(ModelCube, holed),
+	// Four tiles: grey, holed (left empty), red and blue.
+	sheet := image.NewNRGBA(image.Rect(0, 0, 4*tile, tile))
+	for i, c := range []color.NRGBA{{200, 200, 200, 255}, {}, {200, 0, 0, 255}, {0, 0, 200, 255}} {
+		draw.Draw(sheet, image.Rect(i*tile, 0, (i+1)*tile, tile), image.NewUniform(c), image.Point{}, draw.Src)
+	}
+	face := func(i int) Face { return Face{UV: Rect{float32(i) / 4, 0, float32(i+1) / 4, 1}} }
+	block := func(model string, f Face) Block { return Block{Up: f, Side: f, Down: f, South: f, Model: model} }
+	sides := block(ModelCube, face(0))
+	sides.Up, sides.Down, sides.South, sides.Tint = face(0), face(2), face(3), TintGrass
+	sides.Up.Tinted = true
+	tbl := Table{Width: 4 * tile, Height: tile, Blocks: map[string]Block{
+		"minecraft:stone":        block(ModelCube, face(0)),
+		"minecraft:sided":        sides,
+		"minecraft:poppy":        block(ModelCross, face(0)),
+		"minecraft:web":          block(ModelCube, face(1)),
+		"minecraft:glass":        block(ModelCube, face(1)),
+		"minecraft:stone_button": block(ModelCube, face(0)),
+		"minecraft:zombie_head":  block(ModelCube, face(0)),
+		"minecraft:frame":        block(ModelCube, face(0)),
 	}}
-	_, items, err := buildItems(t.TempDir(), tile, tbl, sheet)
+	encoded, items, err := buildItems(t.TempDir(), tile, tbl, sheet)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, want := range map[string]bool{"stone": true, "glass": true, "poppy": false, "web": false} {
+	for name, want := range map[string]bool{
+		"stone": true, "glass": true, "poppy": false, "web": false,
+		"stone_button": false, "zombie_head": false, "frame": false,
+	} {
 		if _, got := items.Cubes["minecraft:"+name]; got != want {
 			t.Errorf("%s drops as a cube: %v, want %v", name, got, want)
 		}
+	}
+	img, err := png.Decode(bytes.NewReader(encoded))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got [4]color.NRGBA
+	for i, r := range items.Cubes["minecraft:sided"] {
+		x, y := int(r[0]*float32(items.Width)), int(r[1]*float32(items.Height))
+		got[i] = color.NRGBAModel.Convert(img.At(x, y)).(color.NRGBA)
+	}
+	grass := (&Atlas{table: tbl}).TintColor(TintGrass, DefaultTemperature, DefaultDownfall)
+	grey := image.NewNRGBA(image.Rect(0, 0, 1, 1))
+	grey.SetNRGBA(0, 0, color.NRGBA{200, 200, 200, 255})
+	top := multiply(grey, grass).NRGBAAt(0, 0)
+	want := [4]color.NRGBA{top, {200, 200, 200, 255}, {200, 0, 0, 255}, {0, 0, 200, 255}}
+	if got != want {
+		t.Errorf("top, side, bottom, front: %v, want %v", got, want)
 	}
 }

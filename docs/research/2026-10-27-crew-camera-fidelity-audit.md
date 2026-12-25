@@ -160,9 +160,12 @@ latch" was wrong for a chest seen from that side. Same scene before and after:
 
 ### Dropped blocks (2026-12-25, third batch)
 
-A dropped whole block is now a quarter-size cube with its own top, sides and
-bottom; grass and leaves take the camera's one climate colour. Items with their
-own picture, and blocks with holes in a face (flowers, torches, rails), stay
-flat. Glass and leaves are cubes but were not seen dropped. A stack is one cube,
-and held blocks are still flat. Same scene before and after: 31 draw calls both
-times, 60 more triangles for the six cubes. Not compared with a retail client.
+A dropped whole block with opaque faces is now a quarter-size cube with its top,
+sides, bottom and front; grass and leaves take the camera's one climate colour.
+Buttons, frames, heads, shelves, daylight detectors, items with their own
+picture and blocks with see-through pixels (flowers, torches, rails, ice, slime,
+honey) stay flat. Glass is the exception to the last: it is a cube, and stained
+and tinted glass lose almost all their colour, as the faint pixels are dropped.
+Glass and leaves were not seen dropped. A stack is one cube, and held blocks are
+still flat. Same scene before and after: 31 draw calls both times, 60 more
+triangles for the six cubes. Not compared with a retail client.
