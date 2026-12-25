@@ -44,7 +44,7 @@ func (m *Memory) enqueue(unit, kind string, body json.RawMessage, operator strin
 	defer m.mu.Unlock()
 	if step != nil {
 		for _, o := range m.items {
-			if o.StepID != nil && *o.StepID == *step && !terminal(o.State) {
+			if o.StepID != nil && *o.StepID == *step && o.State != Failed && o.State != Cancelled {
 				return o.Item, nil
 			}
 		}

@@ -153,8 +153,10 @@ func (p *Postgres) enqueue(ctx context.Context, unit, kind string, body json.Raw
 	err := p.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
 		if step != nil {
-			// A step is queued once while its item is open: a scheduler pass
-			// that rolled back after this committed asks again. The advisory
+			// A step is queued again only after its item failed or was
+			// cancelled: a scheduler pass that rolled back after this
+			// committed asks again, and an item can finish just before a move
+			// off its unit asks for another. The advisory
 			// lock serializes concurrent askers, since there is no row to lock
 			// yet; a partial unique index on step_id in a later migration
 			// would enforce it in the schema instead.
@@ -164,7 +166,7 @@ func (p *Postgres) enqueue(ctx context.Context, unit, kind string, body json.Raw
 				return err
 			}
 			open, err := scan(tx.QueryRow(ctx,
-				`SELECT `+columns+` FROM `+workTable+` WHERE step_id = $1 AND state NOT IN ('done', 'failed', 'cancelled') ORDER BY created_at LIMIT 1`, *step))
+				`SELECT `+columns+` FROM `+workTable+` WHERE step_id = $1 AND state NOT IN ('failed', 'cancelled') ORDER BY created_at LIMIT 1`, *step))
 			if err == nil {
 				it = open
 				return nil
