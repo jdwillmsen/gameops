@@ -1,6 +1,7 @@
 package arena
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -13,35 +14,61 @@ type lootConsole struct {
 	loot, marker bool
 	cmds         []string
 	lootAtSpawn  []bool
+	// noise is how many times each command is answered by other log lines.
+	noise int
+	seen  map[string]int
 }
 
+// Exec answers in the server's wording. While a command still has noise left,
+// only unrelated lines are in the reply window.
 func (c *lootConsole) Exec(cmd string) (string, error) {
 	c.cmds = append(c.cmds, cmd)
+	reply, mine := c.reply(cmd)
+	if !mine {
+		if strings.Contains(cmd, " run summon ") {
+			c.lootAtSpawn = append(c.lootAtSpawn, c.loot)
+		}
+		return c.sim.Exec(cmd)
+	}
+	if c.seen == nil {
+		c.seen = map[string]int{}
+	}
+	c.seen[cmd]++
+	if c.seen[cmd] <= c.noise {
+		return "[2026-12-25 06:00:00:000 INFO] Player Spawned: Rusty", nil
+	}
+	return reply, nil
+}
+
+func (c *lootConsole) reply(cmd string) (string, bool) {
+	missing := "No objective was found by the name '" + lootMarker + "'"
 	switch cmd {
 	case "gamerule domobloot":
-		if c.loot {
-			return "domobloot = true", nil
-		}
-		return "domobloot = false", nil
+		return fmt.Sprintf("domobloot = %v", c.loot), true
 	case "gamerule domobloot true", "gamerule domobloot false":
 		c.loot = strings.HasSuffix(cmd, "true")
-		return "", nil
+		return fmt.Sprintf("Game rule domobloot has been updated to %v", c.loot), true
 	case "scoreboard objectives add " + lootMarker + " dummy":
+		had := c.marker
 		c.marker = true
-		return "", nil
-	case "scoreboard objectives remove " + lootMarker:
-		c.marker = false
-		return "", nil
-	case "scoreboard objectives list":
-		if c.marker {
-			return "- " + lootMarker + ": displays as '" + lootMarker + "'", nil
+		if had {
+			return "An objective with the name '" + lootMarker + "' already exists", true
 		}
-		return "There are no objectives on the scoreboard", nil
+		return "Added new objective '" + lootMarker + "' successfully", true
+	case "scoreboard players set director " + lootMarker + " 1":
+		if !c.marker {
+			return missing, true
+		}
+		return "Set [" + lootMarker + "] for director to 1", true
+	case "scoreboard objectives remove " + lootMarker:
+		had := c.marker
+		c.marker = false
+		if !had {
+			return missing, true
+		}
+		return "Removed objective '" + lootMarker + "' successfully", true
 	}
-	if strings.Contains(cmd, " run summon ") {
-		c.lootAtSpawn = append(c.lootAtSpawn, c.loot)
-	}
-	return c.sim.Exec(cmd)
+	return "", false
 }
 
 func TestRunStopsMobLootForTheFightOnly(t *testing.T) {
@@ -49,15 +76,18 @@ func TestRunStopsMobLootForTheFightOnly(t *testing.T) {
 		name               string
 		loot, marker, keep bool
 		atSpawn, after     bool
+		noise              int
 	}{
 		{name: "loot on", loot: true, atSpawn: false, after: true},
 		{name: "kept by flag", loot: true, keep: true, atSpawn: true, after: true},
 		{name: "off before the run", loot: false, atSpawn: false, after: false},
 		{name: "left off by a killed run", marker: true, atSpawn: false, after: true},
+		{name: "other lines before every reply", loot: true, noise: 3, atSpawn: false, after: true},
+		{name: "other lines before a killed run's repair", marker: true, noise: 3, atSpawn: false, after: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			c := &lootConsole{sim: newSim(), loot: tc.loot, marker: tc.marker}
+			c := &lootConsole{sim: newSim(), loot: tc.loot, marker: tc.marker, noise: tc.noise}
 			d := newDirector(&FakeConsole{}, testBook(wave("one", "zombie", 2, 1, 1)), newFakeClock())
 			d.Console, d.KeepMobLoot = c, tc.keep
 			if _, err := d.Run(); err != nil {
@@ -84,5 +114,13 @@ func TestResetTurnsMobLootBackOn(t *testing.T) {
 	}
 	if !c.loot || c.marker {
 		t.Errorf("loot %v marker %v after reset", c.loot, c.marker)
+	}
+}
+
+func TestRestoreReportsAReplyItNeverSaw(t *testing.T) {
+	c := &lootConsole{sim: newSim(), marker: true, noise: lootTries}
+	err := (&Director{Console: c}).Reset()
+	if err == nil || !strings.Contains(err.Error(), "no recognised reply") {
+		t.Fatalf("Reset = %v, want the missing reply reported", err)
 	}
 }

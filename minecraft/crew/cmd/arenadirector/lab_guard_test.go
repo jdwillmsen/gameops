@@ -47,6 +47,9 @@ func fakeLab(t *testing.T, players string) *arena.FakeConsole {
 		if cmd == "list" {
 			return players, nil
 		}
+		if strings.HasPrefix(cmd, "scoreboard players set director ") {
+			return "No objective was found by the name 'arenalootoff'", nil
+		}
 		return "", nil
 	}}
 	prev := newConsole
