@@ -260,3 +260,16 @@ func TestEntitiesReadFarmAnimalFlags(t *testing.T) {
 		t.Fatalf("grown animal read as %+v", got)
 	}
 }
+
+func TestEntitiesShowADeathBeforeTheBodyGoes(t *testing.T) {
+	e := NewEntities()
+	e.Apply(&packet.AddActor{EntityUniqueID: 7, EntityRuntimeID: 7, EntityType: "minecraft:cow"})
+	e.Apply(&packet.ActorEvent{EntityRuntimeID: 7, EventType: packet.ActorEventHurt})
+	if got, _ := e.Get(7); got.HealthKnown {
+		t.Fatalf("a hurt said the health: %+v", got)
+	}
+	e.Apply(&packet.ActorEvent{EntityRuntimeID: 7, EventType: packet.ActorEventDeath})
+	if got, _ := e.Get(7); !got.HealthKnown || got.Health != 0 {
+		t.Fatalf("after its death: %+v", got)
+	}
+}

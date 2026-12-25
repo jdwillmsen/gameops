@@ -199,6 +199,13 @@ func (e *Entities) Apply(pk packet.Packet) {
 			}
 			e.ents[p.EntityRuntimeID] = en.withHealth(vals)
 		}
+	case *packet.ActorEvent:
+		// A body stays listed while it falls over, and removal alone does not
+		// tell a death from an unload.
+		if en, ok := e.ents[p.EntityRuntimeID]; ok && p.EventType == packet.ActorEventDeath {
+			en.Health, en.HealthKnown = 0, true
+			e.ents[p.EntityRuntimeID] = en
+		}
 	case *packet.SetActorData:
 		if en, ok := e.ents[p.EntityRuntimeID]; ok {
 			e.ents[p.EntityRuntimeID] = en.withFlags(p.EntityMetadata)
