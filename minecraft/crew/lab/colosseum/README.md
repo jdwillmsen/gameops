@@ -77,6 +77,37 @@ go run ./minecraft/crew/cmd/arenarepair snapshot --lab k8s:<ns>/<pod> --out DIR 
 go run ./minecraft/crew/cmd/arenarepair plan  --world DIR                          # re-plan from a copy
 ```
 
+### A copy lags the running world
+
+A copy of the database can miss blocks the server already has, even though it was
+taken with `save hold`, `save query` and `save resume`. Measured on the lab:
+copies started 1 s and 32 s after an arena run showed 234 gate blocks missing
+that the live server had; copies from 61 s on were right. Forcing a save does not
+help, and neither does comparing copies: two quick ones agreed and were both
+wrong.
+
+So `plan`, `apply` and `snapshot` with `--lab` wait until 90 s have passed since
+the arena was last used, and each rescan of `apply --execute` also waits 90 s
+after its own last block change. Saving is not held while they wait, and Ctrl-C
+stops them. 90 s is a margin over those measurements, not a proven limit.
+`--settle` changes it and `--settle 0` turns it off. `--world` and `--scan` never
+wait, so a copy you bring yourself is only as good as when it was taken.
+
+The last use is read from the server log (`kubectl logs`, or `docker compose
+logs`): a ticking area added or removed, which a director run, a repair and a
+rebuild all do. If the log cannot be read, the tool waits the full time and says
+so. It does not see:
+
+- a run still going whose ticking areas were added more than 90 s ago;
+- a run killed before it removed its ticking areas;
+- blocks changed without one, such as console fills, players or explosions;
+- lines lost to a server container restart or log rotation.
+
+`blocks filled` lines are not used, because the unit kit refills the work yards
+every minute.
+
+### Results and safety
+
 `apply --execute` scans again when it is done and exits 1 if anything is still damaged. Extended secret-door piston heads and furnaces that have gone out are counted as expected to vary and left alone.
 
 `--lab` must be the crew lab pod (or the compose service `lab`); any other target needs `--confirm-lab <same target>`. It runs `save hold`, waits for `save query` to list the file lengths, tars `/data/worlds/crew-lab/db` out of the container, cuts each file to its listed length and runs `save resume` (also on Ctrl-C). `--keep`/`--out` directories get their `db/` replaced. `apply --execute` accepts only `--lab` as the source and prints how old the copy is. The desired state comes from running `colosseum.py` (or `--plan-dir` pointing at a generator output). `--scan FILE` reads a hand-made scan of fill/setblock lines instead. `apply --execute` refuses while tagged mobs live or a non-crew player is online. Not compared: chest contents, signs, entities, water in a second layer. Levers, doors and buttons in a different position are ignored.
