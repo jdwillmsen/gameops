@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"errors"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/insight"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/lifecycle"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/telemetry"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/work"
@@ -75,5 +77,39 @@ func TestUnitActivity(t *testing.T) {
 	}
 	if got["unreadable"].Waiting != "" || !got["unreadable"].QueueUnknown || got["idle"].QueueUnknown {
 		t.Errorf("an unread queue is not waiting work: %+v", got["unreadable"])
+	}
+}
+
+// A pass slower than the rule's stall gap would drop every warning, so hung
+// queue reads must be given up on together and read as unknown.
+func TestUnitActivityBoundsTheWholeQueuePass(t *testing.T) {
+	if queuePass >= time.Minute-2*insight.Tick {
+		t.Fatalf("queuePass = %s leaves no room under the stall gap", queuePass)
+	}
+	defer func(d time.Duration) { queuePass = d }(queuePass)
+	queuePass = 100 * time.Millisecond
+	var snap []telemetry.Status
+	for i := range 8 {
+		snap = append(snap, telemetry.Status{ID: strconv.Itoa(i), Online: true})
+	}
+	outer, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	began := time.Now()
+	got := unitActivity(outer, snap, nil,
+		func(string) (lifecycle.Record, bool) { return lifecycle.Record{}, false },
+		func(ctx context.Context, _ string) ([]work.Item, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		})
+	if took := time.Since(began); took > 5*time.Second {
+		t.Fatalf("the pass took %s", took)
+	}
+	for id, u := range got {
+		if !u.QueueUnknown {
+			t.Errorf("%s = %+v", id, u)
+		}
+	}
+	if len(got) != len(snap) {
+		t.Fatalf("units = %d", len(got))
 	}
 }

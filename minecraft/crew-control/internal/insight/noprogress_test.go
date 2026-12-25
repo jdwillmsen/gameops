@@ -2,11 +2,13 @@ package insight
 
 import (
 	"context"
+	"encoding/json"
 	"strconv"
 	"testing"
 	"time"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/events"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/unitlog"
 )
 
 func health(h float32) *float32 { return &h }
@@ -298,7 +300,7 @@ func TestNoProgressHoldsAMovedUnitWhileItCouldNotProgress(t *testing.T) {
 		},
 		"cancelled": func(at time.Time) UnitNow {
 			u := well(at)
-			u.UnderAttack, u.Cancelled = true, "t1"
+			u.UnderAttack, u.Cancelled = true, []string{"t1"}
 			return u
 		},
 		"other kind of work": moving(func(u *UnitNow) { attack(u); u.Task, u.Template = "t2", "mine_shaft" }),
@@ -552,5 +554,67 @@ func TestNoProgressHeldWarningKeepsItsStart(t *testing.T) {
 	}
 	if _, fs = watch(s, t0.Add(9*time.Minute+2*Tick), 0, late); len(fs) != 0 {
 		t.Fatalf("a completion during the hold did not clear: %+v", fs)
+	}
+}
+
+// A retry may move an item before it is first seen. A build's count then holds
+// the cells that were right already, which says nothing.
+func TestNoProgressCountsARetrysProgressAtFirstSight(t *testing.T) {
+	for template, clear := range map[string]bool{"haul": true, "build_blueprint": false} {
+		run := func(task string, progress int) func(time.Time) UnitNow {
+			return func(at time.Time) UnitNow {
+				u := well(at)
+				u.Task, u.Template, u.ProgressAt, u.Progress = task, template, t0, progress
+				return u
+			}
+		}
+		s, fs := watch(nil, t0, 6*time.Minute, run("a", 0))
+		if len(fs) != 1 {
+			t.Fatalf("%s setup: %+v", template, fs)
+		}
+		if _, fs = watch(s, t0.Add(6*time.Minute+Tick), Tick, run("b", 3)); (len(fs) == 0) != clear {
+			t.Errorf("%s: %+v, want clear %v", template, fs, clear)
+		}
+	}
+}
+
+func TestNoProgressSmeltingKeepsARaisedWarningsStart(t *testing.T) {
+	s, fs := watch(nil, t0, 6*time.Minute, waitingUnit)
+	if len(fs) != 1 {
+		t.Fatalf("setup: %+v", fs)
+	}
+	began := fs[0].Attrs["since"]
+	if _, fs = watch(s, t0.Add(6*time.Minute+Tick), 18*time.Minute, smeltingUnit); len(fs) != 1 || fs[0].Attrs["since"] != began {
+		t.Fatalf("findings = %+v, want since %v", fs, began)
+	}
+}
+
+// A roll-up is dated by its first finish; the unit worked until its last.
+func TestSettleDatesARollUpByItsLastFinish(t *testing.T) {
+	last := t0.Add(50 * time.Second)
+	payload, _ := json.Marshal(map[string]any{"count": 3, "last": last})
+	activity := map[string]UnitNow{"u": {}}
+	settle(activity, unitlog.FromAll([]events.Event{{ID: 1, Unit: "u", At: t0, Kind: events.KindTaskRollup, Payload: payload}}))
+	if got := activity["u"].DoneAt; !got.Equal(last) {
+		t.Fatalf("DoneAt = %s, want %s", got, last)
+	}
+}
+
+func TestNoProgressSeesEveryCancellation(t *testing.T) {
+	s, fs := watch(nil, t0, 6*time.Minute, hungUnit)
+	if len(fs) != 1 {
+		t.Fatalf("setup: %+v", fs)
+	}
+	var evs []events.Event
+	for i, task := range []string{"t1", "another"} {
+		e := stored("u", t0.Add(6*time.Minute), "task_cancelled", "")
+		e.ID, e.Payload = int64(i+1), []byte(`{"task":"`+task+`"}`)
+		evs = append(evs, e)
+	}
+	at := t0.Add(6*time.Minute + Tick)
+	activity := map[string]UnitNow{"u": well(at)}
+	settle(activity, unitlog.FromAll(evs))
+	if _, fs = NoProgress(DefaultConfig(), at, s, activity); len(fs) != 0 {
+		t.Fatalf("the stalled task's cancellation was lost: %+v", fs)
 	}
 }

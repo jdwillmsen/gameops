@@ -11,16 +11,16 @@ func closedTask(t *TaskSummary) *TaskSummary {
 	return t
 }
 
-// ProgressAt is, for each unit on a task, when the task's counter last changed
-// or the unit last moved.
-func (p *Poller) ProgressAt() map[string]time.Time {
+// SnapshotWithProgress is Snapshot with, for each unit on a task, when the
+// task's counter last changed or the unit last moved. Both come from one poll.
+func (p *Poller) SnapshotWithProgress() ([]Status, map[string]time.Time) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	out := map[string]time.Time{}
+	progress := map[string]time.Time{}
 	for i, u := range p.units {
 		if t := p.tracks[i]; t.taskID != "" {
-			out[u.ID] = t.progressAt
+			progress[u.ID] = t.progressAt
 		}
 	}
-	return out
+	return p.snapshotLocked(), progress
 }

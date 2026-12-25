@@ -1,6 +1,7 @@
 package telemetry
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
@@ -10,10 +11,10 @@ import (
 func TestProgressAtOnlyNamesUnitsOnATask(t *testing.T) {
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	p := &Poller{units: []roster.Unit{{ID: "busy"}, {ID: "idle"}},
-		tracks: []track{{taskID: "t", progressAt: at}, {progressAt: at}}}
-	got := p.ProgressAt()
+		statuses: make([]Status, 2), tracks: []track{{taskID: "t", progressAt: at}, {progressAt: at}}}
+	_, got := p.SnapshotWithProgress()
 	if len(got) != 1 || !got["busy"].Equal(at) {
-		t.Fatalf("ProgressAt = %v", got)
+		t.Fatalf("progress = %v", got)
 	}
 }
 
@@ -29,4 +30,47 @@ func TestTaskSkillIsClosed(t *testing.T) {
 	if closedTask(nil) != nil {
 		t.Error("no task stays no task")
 	}
+}
+
+// A retry's progress time paired with the old task would read as progress.
+func TestSnapshotWithProgressIsOnePollOnly(t *testing.T) {
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	p := &Poller{units: []roster.Unit{{ID: "u"}}, statuses: make([]Status, 1), tracks: make([]track, 1)}
+	poll := func(n int) {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		id := strconv.Itoa(n)
+		p.statuses[0] = Status{ID: "u", Task: &TaskSummary{ID: id}}
+		p.tracks[0] = track{taskID: id, progressAt: base.Add(time.Duration(n))}
+		p.shared = nil
+	}
+	poll(0)
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for n := 1; ; n++ {
+			select {
+			case <-stop:
+				return
+			default:
+				poll(n)
+			}
+		}
+	}()
+	defer func() { close(stop); <-done }()
+	for range 200000 {
+		snap, progress := p.SnapshotWithProgress()
+		if want := base.Add(time.Duration(atoi(t, snap[0].Task.ID))); !progress["u"].Equal(want) {
+			t.Fatalf("task %s paired with progress from %s", snap[0].Task.ID, progress["u"].Sub(base))
+		}
+	}
+}
+
+func atoi(t *testing.T, s string) int {
+	t.Helper()
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
 }

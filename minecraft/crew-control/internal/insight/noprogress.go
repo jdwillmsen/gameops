@@ -38,10 +38,10 @@ type UnitNow struct {
 	Blocked bool
 	// QueueUnknown is a queue that could not be read just now.
 	QueueUnknown bool
-	// DoneAt is when the unit last completed a task, and Cancelled the last
-	// task cancelled on it.
+	// DoneAt is when the unit last completed a task, and Cancelled the tasks
+	// cancelled on it.
 	DoneAt    time.Time
-	Cancelled string
+	Cancelled []string
 }
 
 // stillByDesign are the templates that stand or wait for as long as they are
@@ -96,6 +96,11 @@ func attempt(s stall, seen bool, now time.Time, u UnitNow, pass bool) stall {
 	case !seen || (s.template != "" && s.template != u.Template) || (s.task == "" && !s.firing):
 		return fresh
 	case s.task != u.Task:
+		// A new task counts from nothing, so a count already there is work
+		// done. A build's also holds the cells it found right.
+		if u.Progress > 0 && u.Template != "build_blueprint" {
+			return fresh
+		}
 		s.task, s.template, s.retried = u.Task, u.Template, true
 		s.progress, s.movedAt = u.Progress, u.ProgressAt
 		return s
@@ -111,7 +116,7 @@ func attempt(s stall, seen bool, now time.Time, u UnitNow, pass bool) stall {
 // follow is the stall a unit is in now, if any, given the one it was in.
 func follow(cfg Config, now time.Time, s stall, seen bool, u UnitNow) (stall, bool) {
 	seen = seen && now.Sub(s.last) <= stallGap
-	if seen && (u.DoneAt.After(s.since) || (s.task != "" && u.Cancelled == s.task)) {
+	if seen && (u.DoneAt.After(s.since) || (s.task != "" && slices.Contains(u.Cancelled, s.task))) {
 		seen = false
 	}
 	if !seen {
@@ -153,7 +158,7 @@ func follow(cfg Config, now time.Time, s stall, seen bool, u UnitNow) (stall, bo
 		due = cfg.SmeltAfter
 		if now.Sub(s.smelting) < cfg.SmeltAfter {
 			pass = true
-		} else {
+		} else if !s.firing {
 			s.since = s.smelting
 		}
 	}
