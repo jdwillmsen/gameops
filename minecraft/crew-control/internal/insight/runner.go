@@ -41,6 +41,8 @@ type Runner struct {
 	// the lookback and R3 must not lose it when it is most overdue.
 	open   []OpenTask
 	stalls Stalls
+	// awayAt is when each unit was last seen not connected.
+	awayAt map[string]time.Time
 }
 
 func NewRunner(s events.Store, t *Tracker) *Runner {
@@ -85,6 +87,7 @@ func (r *Runner) Once(ctx context.Context) {
 	}
 	if r.Online != nil {
 		in.Online = r.Online()
+		in.Away = r.away(now, in.Online)
 	}
 	fs := Evaluate(r.Cfg, in, history)
 	if r.Activity != nil {
@@ -109,6 +112,30 @@ func (r *Runner) load(ctx context.Context, now time.Time) ([]unitlog.Event, erro
 	out := unitlog.FromAll(evs)
 	slices.Reverse(out)
 	return out, nil
+}
+
+// away notes who is not connected now, and returns those who were not within
+// the minutes R2 calls recent.
+func (r *Runner) away(now time.Time, online map[string]bool) map[string]bool {
+	if r.awayAt == nil {
+		r.awayAt = map[string]time.Time{}
+	}
+	for u, up := range online {
+		if !up {
+			r.awayAt[u] = now
+		}
+	}
+	// One minute over, for the part minute it came back in.
+	window := time.Duration(r.Cfg.RecentMinutes+1) * time.Minute
+	out := map[string]bool{}
+	for u, at := range r.awayAt {
+		if now.Sub(at) > window {
+			delete(r.awayAt, u)
+			continue
+		}
+		out[u] = true
+	}
+	return out
 }
 
 // carried returns the tasks of prev whose start has left the window and which
