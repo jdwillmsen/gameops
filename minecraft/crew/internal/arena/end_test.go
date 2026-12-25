@@ -199,6 +199,9 @@ func TestDragonRunsKillTheNaturalDragonThenRespawnIt(t *testing.T) {
 	if s.summoned != 0 || len(s.placed) != 8 {
 		t.Fatalf("summoned %d, placed %v", s.summoned, s.placed)
 	}
+	if f.Count("kill @e[type=xp_orb,x=0,y=64,z=0,r=12]") != 8 {
+		t.Errorf("the dragon's experience was not cleared before each crystal:\n%s", strings.Join(f.Cmds, "\n"))
+	}
 	if want := `Rusty {"template":"place_crystal","block":{"x":3,"y":64,"z":0}}`; s.placed[0] != want {
 		t.Errorf("first placement = %s, want %s", s.placed[0], want)
 	}
