@@ -339,7 +339,7 @@ export function initReplay(host) {
       if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
         time = Math.min(data.until, Math.max(data.since, time + (ev.key === 'ArrowRight' ? 5000 : -5000)));
         played = playing;
-        sought = 0;
+        sought = time;
         paint();
         return true;
       }

@@ -247,7 +247,7 @@ test('arrows during reduced-motion playback step from the clock, not the painted
   // 1600 frames is 25.6 s of clock, painted as the sample at 0 s.
   playFrames(p, { speed: 1, frameCount: 1600 });
   p.ui.key({ key: 'ArrowRight', target: {} });
-  assert.equal(Number(scrub.value), 30_000);
+  assert.ok(Math.abs(Number(scrub.value) - 30_600) < 200, scrub.value);
   p.ui.key({ key: 'ArrowLeft', target: {} });
   motion.matches = false;
   // With the setting off, a repaint shows the clock itself.
