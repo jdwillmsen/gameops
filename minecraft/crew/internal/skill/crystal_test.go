@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 )
@@ -20,10 +21,15 @@ var rimPos = protocol.BlockPos{7, 1, 7}
 // bedrock, on a server that takes one for each click on top of it.
 func crystalRig(t *testing.T, takes bool) (*rig, Skill) {
 	t.Helper()
+	return crystalRigAt(t, takes, feetAt(1, 1, 2))
+}
+
+func crystalRigAt(t *testing.T, takes bool, feet mgl32.Vec3) (*rig, Skill) {
+	t.Helper()
 	w := flatWorld(12)
 	w[rimPos] = "bedrock"
-	r := newRig(t, w, feetAt(1, 1, 2))
-	r.tracker.Spawn(1, feetAt(1, 1, 2), 0, 0, packet.DimensionEnd)
+	r := newRig(t, w, feet)
+	r.tracker.Spawn(1, feet, 0, 0, packet.DimensionEnd)
 	r.give(0, idCrystal, 4)
 	// Answered on the tick: the unit still holds its lock while it writes.
 	took := -1
@@ -54,6 +60,17 @@ func TestPlaceCrystalSetsOneFromBesideTheBlock(t *testing.T) {
 	r, sk := crystalRig(t, true)
 	st, err := r.run(sk, 400)
 	if st != Done || err != nil {
+		t.Fatalf("run = %v, %v", st, err)
+	}
+	d := r.Actuator.Pose().Feet.Sub(centre(rimPos))
+	if flat := d.X()*d.X() + d.Z()*d.Z(); flat < 1.5*1.5 {
+		t.Errorf("placed from %v blocks squared away; the crystal would overlap the unit", flat)
+	}
+}
+
+func TestPlaceCrystalStepsBackFromABlockItStartsBeside(t *testing.T) {
+	r, sk := crystalRigAt(t, true, feetAt(6, 1, 7))
+	if st, err := r.run(sk, 400); st != Done || err != nil {
 		t.Fatalf("run = %v, %v", st, err)
 	}
 	d := r.Actuator.Pose().Feet.Sub(centre(rimPos))
