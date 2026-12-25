@@ -11,6 +11,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/arena"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/blueprint"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/repair"
 )
@@ -138,6 +139,8 @@ type Repair struct {
 	waited  int
 	retried bool
 	place   Skill
+	// exact says the placement in hand is aimed at the planned states.
+	exact bool
 
 	report                    string
 	reported                  bool
@@ -251,6 +254,9 @@ func (r *Repair) triage(a Actuator) outcome {
 		n := boxCells(rc.Box)
 		if !repair.IsAir(rc.Block) {
 			item := baseName(rc.Block)
+			if name, _, ok := exactly(rc.Block); ok {
+				item = blueprint.Item(name)
+			}
 			if _, ok := items[item]; !ok {
 				r.noItem += n
 				continue
@@ -290,8 +296,9 @@ func (r *Repair) cell() outcome {
 			continue
 		}
 		curName, wantName := baseName(cur), baseName(rc.Block)
-		if curName == wantName {
-			// The block is there with other states, which a click cannot set.
+		if curName == wantName && !r.replaceable(rc.Block, pos) {
+			// The block is there with other states, and either no click sets
+			// them or breaking it would lose what it holds.
 			r.stateOnly++
 			continue
 		}
@@ -374,8 +381,17 @@ func (r *Repair) breakCell(a Actuator) outcome {
 }
 
 func (r *Repair) placeCell(a Actuator) outcome {
+	name, states, exact := exactly(r.want)
 	if r.place == nil {
-		r.place = NewPlaceBlock(r.world, r.self, r.target, baseName(r.want), WithLogger(r.log))
+		// With nothing to click for the planned states, a plain block beats a
+		// hole, and a later run can turn it once it has a neighbour.
+		r.exact = exact && r.clickable(name, states, r.target)
+		if r.exact {
+			// A one-cell stamp aims the click that gives these states.
+			r.place = NewBuild(r.world, r.self, BuildSpec{Cells: []BuildCell{{Pos: r.target, Block: name, States: states}}}, WithLogger(r.log))
+		} else {
+			r.place = NewPlaceBlock(r.world, r.self, r.target, baseName(r.want), WithLogger(r.log))
+		}
 		if err := r.place.Ready(r.self()); err != nil {
 			return r.cellFailed(err)
 		}
@@ -385,11 +401,72 @@ func (r *Repair) placeCell(a Actuator) outcome {
 	case Running:
 		return outcome{st: Running}
 	case Done:
+		// A stamp ends well even when it had to leave its cell out.
+		if r.exact && !r.holds(r.target, r.want) {
+			return r.cellFailed(errors.New("the block did not take its planned states"))
+		}
 		r.changed++
 		r.phase = rpCell
 		return next
 	}
 	return r.cellFailed(err)
+}
+
+func (r *Repair) holds(pos protocol.BlockPos, want string) bool {
+	name, props, known := r.world.State(pos)
+	return known && r.match.Canonical(name, repair.RenderStates(props)) == want
+}
+
+// replaceable says a block standing in the wrong states can be broken and put
+// back in the planned ones.
+func (r *Repair) replaceable(want string, pos protocol.BlockPos) bool {
+	name, states, ok := exactly(want)
+	if !ok || holdsContents(name) {
+		return false
+	}
+	// Broken with nothing to click, the block could not be put back.
+	return r.clickable(name, states, pos)
+}
+
+// clickable says there is a block to click that gives the states at pos.
+func (r *Repair) clickable(name string, states map[string]any, pos protocol.BlockPos) bool {
+	if blueprint.ClickDerivable(states) {
+		below, known := r.world.Block(protocol.BlockPos{pos.X(), pos.Y() - 1, pos.Z()})
+		return known && !path.Passable(below)
+	}
+	recipe, found := blueprint.Recipe(name, states)
+	if !found {
+		return false
+	}
+	_, ok := clickFor(r.world, name, states, recipe, pos)
+	return ok
+}
+
+// exactly splits a planned block whose states a unit can choose when placing it.
+func exactly(want string) (string, map[string]any, bool) {
+	name, states := repair.Placement(want)
+	if len(states) == 0 {
+		return name, nil, false
+	}
+	if blueprint.ClickDerivable(states) {
+		return name, states, true
+	}
+	_, ok := blueprint.Recipe(name, states)
+	return name, states, ok
+}
+
+// holdsContents says a block keeps something that breaking it would lose.
+func holdsContents(name string) bool {
+	for _, part := range []string{
+		"chest", "barrel", "furnace", "smoker", "hopper", "dispenser", "dropper", "shulker_box", "sign",
+		"banner", "brewing_stand", "crafter", "lectern", "jukebox", "bookshelf", "pot", "frame", "campfire",
+		"spawner", "skull", "head", "command_block", "beacon",
+	} {
+		if strings.Contains(name, part) {
+			return true
+		}
+	}
+	return false
 }
 
 // cellFailed gives up on the cell, not the run, unless failures pile up: one

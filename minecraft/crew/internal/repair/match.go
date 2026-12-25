@@ -155,3 +155,24 @@ func splitBlock(block string) (string, map[string]string) {
 	flush()
 	return name, states
 }
+
+// Placement splits a planned block into its name and the states a placement
+// has to give it, typed as the placement table keys them. States that change
+// in use are left out.
+func Placement(block string) (string, map[string]any) {
+	name, raw := splitBlock(block)
+	states := map[string]any{}
+	for k, v := range raw {
+		if ignoredStates[k] {
+			continue
+		}
+		if s, err := strconv.Unquote(v); err == nil {
+			states[k] = s
+		} else if n, err := strconv.ParseInt(v, 10, 32); err == nil {
+			states[k] = int32(n)
+		} else {
+			states[k] = v == "true"
+		}
+	}
+	return name, states
+}
