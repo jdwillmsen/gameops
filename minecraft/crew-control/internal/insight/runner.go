@@ -2,6 +2,7 @@ package insight
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"time"
 
@@ -71,7 +72,14 @@ func (r *Runner) Once(ctx context.Context) {
 	open, history := Derive(evs)
 	open = append(carried(r.open, evs, now.Add(-lookback)), open...)
 	r.open = open
-	in := Input{Now: now, Events: evs, Open: open}
+	var activity map[string]UnitNow
+	if r.Activity != nil {
+		activity = r.Activity(ctx)
+	}
+	// The report narrows only what is judged now. It is just the latest poll,
+	// and a task past the lookback cannot be derived again once dropped from
+	// r.open.
+	in := Input{Now: now, Events: evs, Open: reported(open, activity)}
 	if r.Worlds != nil {
 		in.Worlds = r.Worlds()
 	}
@@ -80,7 +88,6 @@ func (r *Runner) Once(ctx context.Context) {
 	}
 	fs := Evaluate(r.Cfg, in, history)
 	if r.Activity != nil {
-		activity := r.Activity(ctx)
 		settle(activity, evs)
 		var stalled []Finding
 		r.stalls, stalled = NoProgress(r.Cfg, now, r.stalls, activity)
@@ -130,15 +137,36 @@ next:
 	return out
 }
 
+// reported keeps the open tasks that their units do not deny running: a task
+// that ended while nothing was recording leaves no end event, and a unit that
+// then rests starts nothing to show it. A unit with no report keeps its tasks.
+func reported(open []OpenTask, units map[string]UnitNow) []OpenTask {
+	var out []OpenTask
+	for _, t := range open {
+		if u, ok := units[t.Unit]; !ok || u.Task == t.Task {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
 // Derive finds the tasks still running and the finished durations per
-// template. A roll-up has no single run time, so it adds none.
+// template. A unit runs one task at a time, so its next start or its going
+// offline closes a task whose end was never recorded. A roll-up has no single
+// run time, so it adds none.
 func Derive(evs []unitlog.Event) ([]OpenTask, map[string][]time.Duration) {
 	started := map[string]unitlog.Event{}
 	order := []string{}
 	history := map[string][]time.Duration{}
+	endUnit := func(unit string) {
+		maps.DeleteFunc(started, func(_ string, st unitlog.Event) bool { return st.Unit == unit })
+	}
 	for _, e := range evs {
 		switch e.Kind {
+		case unitlog.KindOffline:
+			endUnit(e.Unit)
 		case unitlog.KindTaskStarted:
+			endUnit(e.Unit)
 			if e.Task != "" {
 				if _, ok := started[e.Task]; !ok {
 					order = append(order, e.Task)
@@ -156,6 +184,8 @@ func Derive(evs []unitlog.Event) ([]OpenTask, map[string][]time.Duration) {
 	for _, id := range order {
 		if st, ok := started[id]; ok {
 			open = append(open, OpenTask{Task: id, StartID: st.ID, Unit: st.Unit, Template: st.Template, Since: st.At})
+			// A task started again is in order twice.
+			delete(started, id)
 		}
 	}
 	return open, history
