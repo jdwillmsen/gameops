@@ -1645,7 +1645,7 @@ are bottom-up. `build_order` is optional: absent, the placement order is
 derived layer by layer bottom-up, solid blocks before blocks that need
 support (torches, lanterns, doors, ladders, redstone_wire, repeaters,
 comparators, levers, buttons, pressure plates, rails, carpets, signs, vines,
-trapdoors), and the validator's support check runs against that derived
+trapdoors, plants, snow layers, flower pots), and the validator's support check runs against that derived
 order. An explicit `build_order` overrides it — every `{x,y,z}` cell exactly
 once, bottom-up — and is validated the same way. `materials` is checked
 against the blocks (air is omitted and a two-part door counts once). Sizes
