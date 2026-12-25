@@ -37,7 +37,7 @@ func liveShapes(t *testing.T) {
 	t.Cleanup(func() { shape.Fallback = old })
 }
 
-var hazards = []string{"lava", "flowing_lava", "fire", "soul_fire", "magma", "cactus", "campfire", "soul_campfire", "powder_snow", "sweet_berry_bush", "wither_rose"}
+var hazards = []string{"lava", "flowing_lava", "fire", "soul_fire", "magma", "cactus", "campfire", "soul_campfire", "powder_snow", "sweet_berry_bush", "wither_rose", "end_portal", "end_gateway"}
 
 // Lava and magma are a floor's height; the rest stand on the floor.
 func level(hazard string) int32 {

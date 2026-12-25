@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 
 	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
@@ -18,6 +19,13 @@ const (
 	crystalItem = "end_crystal"
 	// crystalFace is the upper side of a block.
 	crystalFace = 1
+	// crystalClear is how far off the crystal's column the unit stands. A
+	// crystal is two blocks wide, and the server refuses one that would
+	// overlap any entity, the unit placing it included.
+	crystalClear = 2
+	// crystalAimTicks is how long the unit looks at the block before the
+	// click: the server reads the look of the inputs before it.
+	crystalAimTicks = 5
 )
 
 var errNoCrystalPlaced = errors.New("the server did not take the crystal")
@@ -29,8 +37,10 @@ type PlaceCrystal struct {
 	self  func() belief.Snapshot
 	block protocol.BlockPos
 
-	ap      approach
+	world   path.Blocks
+	nav     *navigator
 	arrived bool
+	aimed   int
 	held    int
 	clicked bool
 	waited  int
@@ -39,8 +49,7 @@ type PlaceCrystal struct {
 
 // NewPlaceCrystal sets a crystal on top of block.
 func NewPlaceCrystal(world path.Blocks, self func() belief.Snapshot, block protocol.BlockPos) Skill {
-	above := protocol.BlockPos{block.X(), block.Y() + 1, block.Z()}
-	return &PlaceCrystal{self: self, block: block, ap: approach{world: world, target: above}}
+	return &PlaceCrystal{self: self, block: block, world: world}
 }
 
 func (p *PlaceCrystal) Name() string { return "place_crystal" }
@@ -70,7 +79,35 @@ func (p *PlaceCrystal) Progress() int {
 }
 
 // Resume walks back after a fight; a crystal already clicked is only waited on.
-func (p *PlaceCrystal) Resume() { p.arrived, p.ap.nav = false, nil }
+func (p *PlaceCrystal) Resume() { p.arrived, p.nav, p.aimed = false, nil, 0 }
+
+// aim is the look from a unit standing at feet to the top of the block.
+func (p *PlaceCrystal) aim(feet mgl32.Vec3) (yaw, pitch float32) {
+	d := mgl32.Vec3{float32(p.block.X()) + 0.5, float32(p.block.Y()) + 1, float32(p.block.Z()) + 0.5}.
+		Sub(feet.Add(mgl32.Vec3{0, eyeHeight, 0}))
+	yaw = float32(math.Atan2(float64(-d.X()), float64(d.Z())) * 180 / math.Pi)
+	pitch = float32(-math.Atan2(float64(d.Y()), math.Hypot(float64(d.X()), float64(d.Z()))) * 180 / math.Pi)
+	return yaw, pitch
+}
+
+func (p *PlaceCrystal) walk(a Actuator) (arrived bool, err error) {
+	if p.nav == nil {
+		above := protocol.BlockPos{p.block.X(), p.block.Y() + 1, p.block.Z()}
+		stand, ok := standNear(p.world, above, a.Pose(), crystalClear)
+		if !ok {
+			return false, fmt.Errorf("%w: no standing spot clear of the crystal", errReach)
+		}
+		p.nav = newNavigator(p.world, stand, arriveSlack)
+	}
+	switch st, err := p.nav.step(a); st {
+	case Running:
+		return false, nil
+	case Done:
+		return true, nil
+	default:
+		return false, fmt.Errorf("%w: getting to the crystal's block: %w", errReach, err)
+	}
+}
 
 func (p *PlaceCrystal) Step(ctx context.Context, a Actuator) (Status, error) {
 	if err := ctx.Err(); err != nil {
@@ -87,8 +124,8 @@ func (p *PlaceCrystal) Step(ctx context.Context, a Actuator) (Status, error) {
 		return Done, nil
 	}
 	if !p.arrived {
-		arrived, st, err := p.ap.step(a)
-		if st == Failed {
+		arrived, err := p.walk(a)
+		if err != nil {
 			return Failed, err
 		}
 		if !arrived {
@@ -96,7 +133,9 @@ func (p *PlaceCrystal) Step(ctx context.Context, a Actuator) (Status, error) {
 		}
 		p.arrived = true
 	}
-	if !p.clicked {
+	pose := a.Pose()
+	yaw, pitch := p.aim(pose.Feet)
+	if !p.clicked && p.aimed >= crystalAimTicks {
 		clicker, ok := a.(blockClicker)
 		if !ok {
 			return Failed, errors.New("this unit cannot click blocks")
@@ -114,8 +153,8 @@ func (p *PlaceCrystal) Step(ctx context.Context, a Actuator) (Status, error) {
 	if p.waited++; p.waited >= answerTicks {
 		return Failed, errNoCrystalPlaced
 	}
-	pose := a.Pose()
-	if err := a.Tick(act.Input{Yaw: pose.Yaw, Pitch: pose.Pitch}); err != nil {
+	p.aimed++
+	if err := a.Tick(act.Input{Yaw: yaw, Pitch: pitch}); err != nil {
 		return Failed, err
 	}
 	return Running, nil

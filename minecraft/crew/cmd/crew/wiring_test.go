@@ -567,6 +567,27 @@ func TestArriveOpensNoLoadingScreenTheServerDidNot(t *testing.T) {
 	}
 }
 
+func TestCloseCreditsAnswersOnlyTheUnitsOwnScreen(t *testing.T) {
+	w := &recordingWriter{}
+	for _, sc := range []*packet.ShowCredits{
+		{PlayerRuntimeID: 8, StatusType: packet.ShowCreditsStatusStart},
+		{PlayerRuntimeID: 7, StatusType: packet.ShowCreditsStatusEnd},
+	} {
+		if err := closeCredits(w, 7, sc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(w.sent) != 0 {
+		t.Fatalf("answered a screen that was not this unit's: %+v", w.sent)
+	}
+	if err := closeCredits(w, 7, &packet.ShowCredits{PlayerRuntimeID: 7, StatusType: packet.ShowCreditsStatusStart}); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := w.sent[0].(*packet.ShowCredits); !ok || got.StatusType != packet.ShowCreditsStatusEnd {
+		t.Errorf("sent %+v", w.sent)
+	}
+}
+
 type recordingWriter struct{ sent []packet.Packet }
 
 func (w *recordingWriter) WritePacket(pk packet.Packet) error {
