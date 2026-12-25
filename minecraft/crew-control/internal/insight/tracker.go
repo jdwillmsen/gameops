@@ -80,6 +80,14 @@ func (t *Tracker) Apply(now time.Time, fs []Finding) (changed bool) {
 	return changed
 }
 
+// firing says whether rule holds against unit now.
+func (t *Tracker) firing(rule, unit string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	_, ok := t.live[Finding{Rule: rule, Unit: unit}.Key()]
+	return ok
+}
+
 // List returns firing insights first, then resolved ones, newest first within
 // each.
 func (t *Tracker) List() []Insight {
