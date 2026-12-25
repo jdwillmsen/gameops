@@ -477,3 +477,37 @@ func TestEnsure_FallsBackWhenTheDownloadFails(t *testing.T) {
 		t.Errorf("%d downloads of an address that is down, want 1", n)
 	}
 }
+
+func TestEnsure_ADownloadThatFailsWithNothingInstalledIsHeldToo(t *testing.T) {
+	var asked atomic.Int64
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked.Add(1)
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	t.Cleanup(down.Close)
+	archive, sha := release(t)
+	u, _ := newUnmined(t, archive, sha)
+	u.URL = down.URL
+
+	for range 2 {
+		if got, err := u.Ensure(context.Background()); err == nil {
+			t.Fatalf("got %q from an address that is down", got)
+		}
+	}
+	if n := asked.Load(); n != 1 {
+		t.Errorf("%d downloads, want 1", n)
+	}
+}
+
+func TestEnsure_ACallerThatGaveUpSetsNoHold(t *testing.T) {
+	archive, sha := release(t)
+	u, _ := newUnmined(t, archive, sha)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := u.Ensure(ctx); err == nil {
+		t.Fatal("a cancelled install succeeded")
+	}
+	if _, err := u.Ensure(context.Background()); err != nil {
+		t.Fatalf("the next caller was held off: %v", err)
+	}
+}

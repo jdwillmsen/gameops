@@ -110,8 +110,8 @@ type Unmined struct {
 	mu sync.Mutex
 	// refused remembers a failed install that is being held off: a download
 	// that failed its digest check, so the same archive is not fetched again
-	// on every cycle only to be refused, or any failure an earlier build is
-	// standing in for.
+	// on every cycle only to be refused, or any other failure, so that a
+	// download that hangs does not delay every snapshot.
 	refused      error
 	refusedUntil time.Time
 }
@@ -121,9 +121,10 @@ type Unmined struct {
 // asking again sooner.
 const refusalHold = 6 * time.Hour
 
-// retryHold is how long any other failed install is left alone while an
-// older build is standing in, so that a cycle's renders ask only once.
-const retryHold = 10 * time.Minute
+// retryHold is how long any other failed install is left alone. It is longer
+// than a refresh interval, so that a download that hangs is not waited on by
+// every cycle.
+const retryHold = time.Hour
 
 func (u *Unmined) Prepare(ctx context.Context) error {
 	bin, err := u.Ensure(ctx)
@@ -157,13 +158,15 @@ func (u *Unmined) Ensure(ctx context.Context) (string, error) {
 			u.refused = nil
 			return bin, nil
 		}
+		// A refused download has already set a longer hold of its own, and
+		// a caller that gave up says nothing about the download.
+		if ctx.Err() == nil && (u.refused == nil || !time.Now().Before(u.refusedUntil)) {
+			u.refused, u.refusedUntil = err, time.Now().Add(retryHold)
+		}
 	}
 	earlier := u.earlier()
 	if earlier == "" || ctx.Err() != nil {
 		return "", err
-	}
-	if u.refused == nil || !time.Now().Before(u.refusedUntil) {
-		u.refused, u.refusedUntil = err, time.Now().Add(retryHold)
 	}
 	return earlier, nil
 }

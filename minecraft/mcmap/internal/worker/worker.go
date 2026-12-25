@@ -197,6 +197,19 @@ type Worker struct {
 	// layersOpened is whether Layers has been given a world at all, and
 	// layersRetry that the last opening failed and is to be made again.
 	layersOpened, layersRetry bool
+	// clock replaces time.Now in tests.
+	clock func() time.Time
+}
+
+// quiet reports whether a snapshot started now would be inside a quiet
+// window or could still be holding the world when one begins.
+func (w *Worker) quiet(now time.Time) bool {
+	if !w.Quiet.Contains(now) && !w.Quiet.Contains(now.Add(w.Lead)) {
+		return false
+	}
+	metricSnapshots.WithLabelValues("quiet").Inc()
+	w.Logger.Info("refresh skipped: inside or too close to a quiet window")
+	return true
 }
 
 // Status is what the last cycles achieved, for the web page to report.
@@ -388,18 +401,26 @@ func (w *Worker) levels(ctx context.Context, now time.Time) {
 // Cycle runs one refresh. now is passed in so the quiet windows and the
 // recorded times come from one reading of the clock.
 func (w *Worker) Cycle(ctx context.Context, now time.Time) Outcome {
-	if w.Quiet.Contains(now) || w.Quiet.Contains(now.Add(w.Lead)) {
-		metricSnapshots.WithLabelValues("quiet").Inc()
-		w.Logger.Info("refresh skipped: inside or too close to a quiet window")
+	if w.quiet(now) {
 		return Quiet
+	}
+	clock := w.clock
+	if clock == nil {
+		clock = time.Now
 	}
 
 	// A renderer that cannot run costs the pictures only. The snapshot is
 	// still taken: the retained copies are what a lost world is recovered
 	// from.
+	began := clock()
 	unready := w.Renderer.Prepare(ctx)
 	if unready != nil {
 		w.Logger.Error("renderer unavailable; the world is still copied and kept, and nothing is drawn", "error", unready)
+	}
+	// Preparing can mean a download that hangs for minutes, long enough to
+	// carry the snapshot into a window that was clear when the cycle began.
+	if w.quiet(now.Add(clock().Sub(began))) {
+		return Quiet
 	}
 
 	stats, err := w.Syncer.Sync(ctx)
