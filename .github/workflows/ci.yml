@@ -137,16 +137,23 @@ jobs:
           go run ./minecraft/crew-control/internal/pgschema \
             -configmap "$RUNNER_TEMP/migrations-configmap.yaml" \
             -source "jdwlabs/platform@$sha:$path"
+      # A skipped test still reports its package as ok, so here, where there is
+      # a database, any skip is a failure.
       - name: test against postgres
-        run: >-
-          go test -p 1 -race -count=1
-          ./minecraft/crew-control/internal/alerts/...
-          ./minecraft/crew-control/internal/events/...
-          ./minecraft/crew-control/internal/export/...
-          ./minecraft/crew-control/internal/jobs/...
-          ./minecraft/crew-control/internal/ledger/...
-          ./minecraft/crew-control/internal/replay/...
-          ./minecraft/crew-control/internal/work/...
+        run: |
+          set -euo pipefail
+          go test -p 1 -race -count=1 -v \
+            ./minecraft/crew-control/internal/alerts/... \
+            ./minecraft/crew-control/internal/events/... \
+            ./minecraft/crew-control/internal/export/... \
+            ./minecraft/crew-control/internal/jobs/... \
+            ./minecraft/crew-control/internal/ledger/... \
+            ./minecraft/crew-control/internal/replay/... \
+            ./minecraft/crew-control/internal/work/... | tee "$RUNNER_TEMP/test.log"
+          if grep -E -- '--- SKIP' "$RUNNER_TEMP/test.log"; then
+            echo "::error::tests were skipped"
+            exit 1
+          fi
 
   # The one required check. Its name never changes, however many component
   # jobs a change fans out to; a change touching no component skips them and
