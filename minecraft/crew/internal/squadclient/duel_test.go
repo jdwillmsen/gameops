@@ -114,13 +114,20 @@ func TestFetchDuelFailsClosedWithoutAStaleWindow(t *testing.T) {
 	dr.set(duelGoBody, 0)
 	log := newRecLog()
 	c := newTestClient(t, srv.URL, "crew-18", log)
-	c.duelEvery = 5 * time.Millisecond
+	// The interval never runs out by itself; expire ages the last read past it,
+	// so a slow machine cannot turn "inside the interval" into "after it".
+	c.duelEvery = time.Hour
+	expire := func() {
+		c.duelMu.Lock()
+		defer c.duelMu.Unlock()
+		c.duelAt, c.duelTry = c.duelAt.Add(-2*c.duelEvery), c.duelTry.Add(-2*c.duelEvery)
+	}
 
 	if _, ok := c.FetchDuel(context.Background()); !ok {
 		t.Fatal("the healthy ask did not serve")
 	}
 	dr.set("", http.StatusInternalServerError)
-	time.Sleep(8 * time.Millisecond)
+	expire()
 	if d, ok := c.FetchDuel(context.Background()); ok {
 		t.Errorf("a failed read served %+v", d)
 	}
@@ -136,7 +143,7 @@ func TestFetchDuelFailsClosedWithoutAStaleWindow(t *testing.T) {
 	}
 
 	dr.set("not json", 0)
-	time.Sleep(8 * time.Millisecond)
+	expire()
 	if _, ok := c.FetchDuel(context.Background()); ok {
 		t.Error("an unreadable body served a duel")
 	}
