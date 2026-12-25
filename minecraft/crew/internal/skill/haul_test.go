@@ -3,6 +3,7 @@ package skill
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -408,7 +409,8 @@ func TestWithdrawLeavesAPieceTheServerWillNotWearInTheInventory(t *testing.T) {
 	r := haulRig(t, w)
 	gearChest(r)
 	r.refuseWear = true
-	s := NewWithdrawChest(w, r.self, srcA, nil, IntoHotbar(), Anywhere(gearNames...), Wear(), OneOf(1, helmets...))
+	log := &capture{}
+	s := NewWithdrawChest(w, r.self, srcA, nil, IntoHotbar(), Anywhere(gearNames...), Wear(), WithLogger(log), OneOf(1, helmets...))
 	if st, err := r.run(s, 1500); st != Done || err != nil {
 		t.Fatalf("status %v, err %v", st, err)
 	}
@@ -416,7 +418,70 @@ func TestWithdrawLeavesAPieceTheServerWillNotWearInTheInventory(t *testing.T) {
 		t.Errorf("armour %+v, helmets held %d", r.self().Armour, r.have("iron_helmet"))
 	}
 	if open, _, _ := r.Container(); open {
-		t.Error("the chest was left open")
+		t.Error("a window was left open")
+	}
+	if r.wearRequests != 1 {
+		t.Errorf("wear requests = %d, want one per refused piece", r.wearRequests)
+	}
+	if got := wearEvents(log); !slices.Equal(got, []string{"kit_wear_sent", "kit_wear_rejected"}) {
+		t.Errorf("logged %v", got)
+	}
+	for _, l := range log.lines {
+		if l.event == "kit_wear_rejected" && l.fields["status"] != uint8(act.StatusBadSource) {
+			t.Errorf("rejected fields = %v, want the server's status", l.fields)
+		}
+	}
+}
+
+func wearEvents(log *capture) []string {
+	var out []string
+	for _, l := range log.lines {
+		if strings.HasPrefix(l.event, "kit_wear_") {
+			out = append(out, l.event)
+		}
+	}
+	return out
+}
+
+func TestWithdrawWearsACarriedPieceWithNothingToTake(t *testing.T) {
+	w := haulWorld()
+	r := haulRig(t, w)
+	gearChest(r)
+	r.give(0, 400, 1) // iron helmet
+	log := &capture{}
+	s := NewWithdrawChest(w, r.self, srcA, nil, Wear(), WithLogger(log))
+	if st, err := r.run(s, 1500); st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if len(r.self().Armour) != 1 || r.have("iron_helmet") != 0 {
+		t.Errorf("armour %+v, helmets held %d", r.self().Armour, r.have("iron_helmet"))
+	}
+	if got := wearEvents(log); !slices.Equal(got, []string{"kit_wear_sent", "kit_wear_accepted"}) {
+		t.Errorf("logged %v", got)
+	}
+	if open, _, _ := r.Container(); open {
+		t.Error("a window was left open")
+	}
+}
+
+func TestWithdrawFinishesWhenTheInventoryScreenDoesNotOpen(t *testing.T) {
+	w := haulWorld()
+	r := haulRig(t, w)
+	gearChest(r)
+	r.ignoreInventory = true
+	log := &capture{}
+	s := NewWithdrawChest(w, r.self, srcA, nil, IntoHotbar(), Anywhere(gearNames...), Wear(), WithLogger(log), OneOf(1, helmets...))
+	if st, err := r.run(s, 1500); st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if r.wearRequests != 0 || r.have("iron_helmet") != 1 {
+		t.Errorf("wear requests %d, helmets held %d", r.wearRequests, r.have("iron_helmet"))
+	}
+	if got := wearEvents(log); !slices.Equal(got, []string{"kit_wear_no_screen"}) {
+		t.Errorf("logged %v, want one try", got)
+	}
+	if open, _, _ := r.Container(); open {
+		t.Error("a window was left open")
 	}
 }
 

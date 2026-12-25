@@ -392,8 +392,11 @@ the hotbar before taking everything it needed logs `kit_no_room` instead of
 `kit_empty`. The task queue waits while a visit is under way.
 
 With `KIT_GEAR=true` a visit also takes, for each empty armour slot, the best
-piece the chest holds (netherite down to leather) and puts it on before it
-closes the chest, and a pickaxe and an axe when the unit carries none. Armour
+piece the chest holds (netherite down to leather), and a pickaxe and an axe when
+the unit carries none. It then closes the chest, opens its own inventory, which
+is the only screen the server takes armour on, and puts the pieces on. Each try
+logs `kit_wear_sent`, then `kit_wear_accepted` or `kit_wear_rejected` with the
+server's status. Armour
 and tools may land off the hotbar. A unit that lacks only gear sets out as
 well, even with a full hotbar. A piece left carried by a visit that failed part
 way is put on at the next visit, when something else sends the unit back. `KIT_REACH` replaces the 96 block limit above.

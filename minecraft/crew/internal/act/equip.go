@@ -2,6 +2,7 @@ package act
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
@@ -13,10 +14,20 @@ import (
 // server lists them: helmet, chest, legs, boots.
 const armourSlots = 4
 
+// OpenInventory shows the unit's own inventory screen, closing any other
+// window first, and reports whether it is up. CloseContainer shuts it.
+func (a *Actuator) OpenInventory() bool {
+	a.openInventory(time.Now().Add(inventoryOpenIn))
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.cont.open && a.cont.kind == inventoryWindow
+}
+
 // Equip moves one inventory stack onto an empty armour slot, returning the
 // request ID to poll with Response. A stack request is the only way a client
 // moves a worn piece: the server answers it and sends no slot update, which
-// is why belief reads the answer.
+// is why belief reads the answer. The server refuses it unless the inventory
+// screen is open.
 func (a *Actuator) Equip(from belief.Item, armourSlot int) (requestID int32, err error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
