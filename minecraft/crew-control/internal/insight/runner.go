@@ -41,6 +41,8 @@ type Runner struct {
 	// the lookback and R3 must not lose it when it is most overdue.
 	open   []OpenTask
 	stalls Stalls
+	// watching is when the first tick ran.
+	watching time.Time
 	// Stopped, when set, says which units are declared as not running.
 	Stopped func() map[string]bool
 	// InWorld, when set, maps each unit that is in the world to the name of
@@ -87,6 +89,9 @@ func (r *Runner) Run(ctx context.Context) {
 // as they were: not knowing is not the same as everything being fine.
 func (r *Runner) Once(ctx context.Context) {
 	now := r.Now()
+	if r.watching.IsZero() {
+		r.watching = now
+	}
 	evs, err := r.load(ctx, now)
 	if err != nil {
 		return
@@ -101,7 +106,7 @@ func (r *Runner) Once(ctx context.Context) {
 	// The report narrows only what is judged now. It is just the latest poll,
 	// and a task past the lookback cannot be derived again once dropped from
 	// r.open.
-	in := Input{Now: now, Events: evs, Open: reported(open, activity)}
+	in := Input{Now: now, Watching: r.watching, Events: evs, Open: reported(open, activity)}
 	if r.Worlds != nil {
 		in.Worlds = r.Worlds()
 	}
