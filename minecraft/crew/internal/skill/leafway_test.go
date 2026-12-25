@@ -142,3 +142,17 @@ func TestLeafWayGivesUpAfterTooManyLeaves(t *testing.T) {
 		t.Errorf("err = %v, want the way given up", err)
 	}
 }
+
+// A unit on a slab stands above the floor of its own cell, so the column it
+// leaves reaches cells a task area beginning past it does not cover.
+func TestLeafWayCollectsNoLeavesOutsideTheArea(t *testing.T) {
+	w := flatWorld(10)
+	w[protocol.BlockPos{1, 1, 1}] = "oak_slab"
+	w[protocol.BlockPos{0, 1, 1}] = "oak_leaves"
+	way := &leafWay{to: protocol.BlockPos{0, 1, 2}}
+	area := &Area{Min: protocol.BlockPos{0, 0, 2}, Max: protocol.BlockPos{9, 6, 9}}
+	p := act.Pose{Feet: feetAt(1, 1.5, 1), OnGround: true}
+	if got := wayLeaves(t, w, way, area, p); len(got) != 0 {
+		t.Errorf("would break %v outside the area", got)
+	}
+}
