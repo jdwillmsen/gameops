@@ -112,6 +112,15 @@ func WithToolUpkeep() Option { return func(o *options) { o.upkeep = true } }
 // WithUpkeepMemory keeps tool upkeep's backoff across the tasks of one unit.
 func WithUpkeepMemory(m *UpkeepMemory) Option { return func(o *options) { o.memory = m } }
 
+// UpkeepMemoryOf is the memory the options carry, or nil.
+func UpkeepMemoryOf(opts ...Option) *UpkeepMemory {
+	var o options
+	for _, f := range opts {
+		f(&o)
+	}
+	return o.memory
+}
+
 // UpkeepOf says whether the options ask for tool upkeep.
 func UpkeepOf(opts ...Option) bool {
 	var o options

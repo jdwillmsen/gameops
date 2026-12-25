@@ -147,19 +147,9 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 	if err != nil {
 		log.Error("scaffold_record_unreadable", logging.Fields{"error": err.Error()})
 	}
-	upkeep := skill.NewUpkeepMemory()
+	skillOptions := unitSkillOptions(cfg, logAdapter{log}, guard, journal)
 	runner := newUnitRunner(func(t task.Template) ([]skill.Skill, error) {
-		opts := []skill.Option{skill.WithLogger(logAdapter{log}), skill.WithGuard(guard)}
-		if journal != nil {
-			opts = append(opts, skill.WithScaffold(journal))
-		}
-		if cfg.ToolUpkeep {
-			opts = append(opts, skill.WithToolUpkeep(), skill.WithUpkeepMemory(upkeep))
-		}
-		if h := cfg.Home; h != nil {
-			opts = append(opts, skill.WithHome(protocol.BlockPos{h[0], h[1], h[2]}))
-		}
-		return task.Expand(t, world, tracker.Snapshot, opts...)
+		return task.Expand(t, world, tracker.Snapshot, skillOptions()...)
 	}, tracker.Snapshot, time.Duration(cfg.TaskTimeoutS)*time.Second, logAdapter{log}, lf)
 	runner.SetRole(string(cfg.Role))
 	// An idle unit never breaks a block, whatever an earlier mode left on disk.
