@@ -66,7 +66,7 @@ need a player, so crew units cannot work them; the director uses `fill`.
 
 ## Repairing damage
 
-`cmd/arenarepair` restores only what a fight changed (design: `docs/specs/2026-10-27-crew-colosseum-repair-bot-design.md`). It reads the world database, never the console, so scanning writes nothing. Run it from the repo root after `arena.sh run` has returned.
+`cmd/arenarepair` restores only what a fight changed (design: `docs/specs/2026-10-27-crew-colosseum-repair-bot-design.md`). It reads blocks from the world database, never the console, so scanning changes no block. Run it from the repo root after `arena.sh run` has returned.
 
 ```
 go run ./minecraft/crew/cmd/arenarepair plan  --lab k8s:<ns>/<pod>                 # damage report, nothing sent
@@ -90,18 +90,26 @@ So `plan`, `apply` and `snapshot` with `--lab` wait until 90 s have passed since
 the arena was last used, and each rescan of `apply --execute` also waits 90 s
 after its own last block change. Saving is not held while they wait, and Ctrl-C
 stops them. 90 s is a margin over those measurements, not a proven limit.
-`--settle` changes it and `--settle 0` turns it off. `--world` and `--scan` never
-wait, so a copy you bring yourself is only as good as when it was taken.
+`--settle` changes it. `--world` and `--scan` never wait, so a copy you bring
+yourself is only as good as when it was taken.
+
+The same commands also refuse, exiting 2 without waiting, while `tickingarea
+list` shows a director run's `crew-arena-run-<n>` areas. Either a run is under
+way or one was killed and left them: if nothing is running, remove each with
+`tickingarea remove <name>`. A list that cannot be read is an error. A rescan
+refused this way leaves the repair in place, unchecked. `--settle 0` turns off
+both the wait and this check.
 
 The last use is read from the server log (`kubectl logs`, or `docker compose
 logs`): a ticking area added or removed, which a director run, a repair and a
 rebuild all do. If the log cannot be read, the tool waits the full time and says
-so. It does not see:
+so. Neither the log nor the list shows:
 
-- a run still going whose ticking areas were added more than 90 s ago;
-- a run killed before it removed its ticking areas;
-- blocks changed without one, such as console fills, players or explosions;
-- lines lost to a server container restart or log rotation.
+- blocks changed without a ticking area, such as console fills, players or
+  explosions.
+
+The log also misses an `arena.sh build` that added its areas more than 90 s ago,
+and lines lost to a server container restart or log rotation.
 
 `blocks filled` lines are not used, because the unit kit refills the work yards
 every minute.
