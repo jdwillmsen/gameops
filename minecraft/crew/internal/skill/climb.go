@@ -208,12 +208,15 @@ func (c *climber) wayUp(cell protocol.BlockPos) error {
 }
 
 // spotsNear lists the cells around at that a pillar might do better from, the
-// most open above first, as a roof is what usually rules a column out, and then
-// the nearest.
+// most open above first, as a roof is what usually rules a column out, then
+// those beside a side, as a pillar out in the open leads nowhere, and then the
+// nearest.
 func (c *climber) spotsNear(at protocol.BlockPos) []protocol.BlockPos {
 	type spot struct {
 		cell       protocol.BlockPos
 		open, away int32
+		// inOpen says nothing stands beside the cell.
+		inOpen int
 	}
 	var found []spot
 	for dx := int32(-climbReach); dx <= climbReach; dx++ {
@@ -225,7 +228,12 @@ func (c *climber) spotsNear(at protocol.BlockPos) []protocol.BlockPos {
 				if cell == at || !shape.Empty(name) || !path.Standable(c.world, cell) {
 					continue
 				}
-				s := spot{cell: cell, away: dx*dx + dy*dy + dz*dz}
+				s := spot{cell: cell, away: dx*dx + dy*dy + dz*dz, inOpen: 1}
+				for _, d := range [4][2]int32{{1, 0}, {-1, 0}, {0, 1}, {0, -1}} {
+					if name, known := c.world.Block(protocol.BlockPos{cell.X() + d[0], cell.Y(), cell.Z() + d[1]}); known && !path.Passable(name) {
+						s.inOpen = 0
+					}
+				}
 				for ; s.open < climbMax; s.open++ {
 					name, known := c.world.Block(protocol.BlockPos{cell.X(), cell.Y() + 2 + s.open, cell.Z()})
 					if !known || !path.Passable(name) {
@@ -237,7 +245,7 @@ func (c *climber) spotsNear(at protocol.BlockPos) []protocol.BlockPos {
 		}
 	}
 	slices.SortStableFunc(found, func(p, q spot) int {
-		return cmp.Or(cmp.Compare(q.open, p.open), cmp.Compare(p.away, q.away))
+		return cmp.Or(cmp.Compare(q.open, p.open), cmp.Compare(p.inOpen, q.inOpen), cmp.Compare(p.away, q.away))
 	})
 	out := make([]protocol.BlockPos, 0, len(found))
 	for _, s := range found {
