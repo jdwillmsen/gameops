@@ -277,3 +277,17 @@ func TestABlockedCleanupJudgesItsCellsAgain(t *testing.T) {
 		t.Errorf("%d judgements kept", len(c.leaves))
 	}
 }
+
+// In a wide pit the walk can stop mid-floor, where the nearest columns are all
+// too far from a side to lead anywhere.
+func TestGoHomeClimbsOutOfAWidePitFromAnywhereOnItsFloor(t *testing.T) {
+	for _, z := range []float32{5.5, 8.5, 11, 14.5} {
+		w, _, j := pit(t, 3, 14)
+		r := withPickaxe(newRig(t, w, mgl32.Vec3{4.5, -2, z}))
+		r.give(1, idCobblestone, 16)
+
+		if st, err := goHomeFrom(w, r, j); st != Done || err != nil {
+			t.Errorf("from z %v: status %v, err %v, at %v", z, st, err, r.Pose().Feet)
+		}
+	}
+}
