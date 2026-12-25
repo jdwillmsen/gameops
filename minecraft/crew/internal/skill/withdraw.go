@@ -500,9 +500,11 @@ func isWorn(s belief.Snapshot, slot int) bool {
 	return false
 }
 
-// wearing puts on the armour the visit took, one piece at a time. A piece the
-// server will not wear, or an actuator that cannot, leaves it in the
-// inventory: the visit still brought it.
+// wearing puts on carried armour wherever nothing is worn, one piece at a time.
+// Not only what this visit took: a visit that failed part way leaves its pieces
+// carried, and a later one does not take them again. A piece the server will
+// not wear, or an actuator that cannot, leaves it in the inventory: the visit
+// still brought it.
 func (w *Withdraw) wearing(a Actuator, snap belief.Snapshot) outcome {
 	ph := &w.phase
 	eq, ok := a.(Equipper)
@@ -540,7 +542,7 @@ func (w *Withdraw) wearing(a Actuator, snap belief.Snapshot) outcome {
 	}
 	for _, it := range snap.Inventory {
 		slot := armourSlotOf(it.Name)
-		if slot < 0 || ph.taken[it.Name] == 0 || isWorn(snap, slot) || ph.wearSkip[slot] {
+		if slot < 0 || isWorn(snap, slot) || ph.wearSkip[slot] {
 			continue
 		}
 		id, err := eq.Equip(it, slot)

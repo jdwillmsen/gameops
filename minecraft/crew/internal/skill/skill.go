@@ -218,8 +218,8 @@ func Anywhere(names ...string) Option {
 // still needs for tool handles is not fuel.
 func Keep(n map[string]int) Option { return func(o *options) { o.keep = n } }
 
-// Wear makes a withdraw put on the armour it took, while the chest is still
-// open, when the actuator can.
+// Wear makes a withdraw put on carried armour wherever nothing is worn, while
+// the chest is still open, when the actuator can.
 func Wear() Option { return func(o *options) { o.wear = true } }
 
 // Equipper is implemented by an actuator that can put a piece of armour on.
