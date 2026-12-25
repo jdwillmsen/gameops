@@ -542,10 +542,13 @@ func TestRandomWorldsMatchTheReference(t *testing.T) {
 			// The model holds a jump back on the tick after a ledge landing.
 			jumps := jump && !p.settling
 			standing := p.OnGround && !jumps
-			if p.OnGround {
+			if p.OnGround || p.launched {
 				v = p.Carry.Add(dir.Mul(walkAccel * fwd))
 				if jumps {
 					dy = jumpVelocity
+				}
+				if p.launched {
+					dy = p.vy
 				}
 			} else {
 				v = p.Carry.Add(dir.Mul(airAccel * fwd))
