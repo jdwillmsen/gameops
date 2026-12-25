@@ -1,6 +1,7 @@
 package skill
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -132,5 +133,74 @@ func TestOnlySolidItemsAreKeptOutOfTheBody(t *testing.T) {
 		if got := p.standsInTarget(mgl32.Vec3{8.29, 1, 5.76}); got != want {
 			t.Errorf("%s: %v, want %v", item, got, want)
 		}
+	}
+}
+
+// intoTarget puts the unit where its body reaches into the cell {8,1,6}.
+func (r *rig) intoTarget() {
+	r.Actuator.Apply(&packet.MovePlayer{EntityRuntimeID: 1, Position: mgl32.Vec3{8.5, 1 + eyeHeight, 6.5}, Mode: packet.MoveModeTeleport})
+}
+
+func inTargetRig(t *testing.T, w simWorld) (*rig, *Place) {
+	r := newRig(t, w, mgl32.Vec3{8.5, 1, 6.5})
+	r.give(3, idCobblestone, 8)
+	return r, NewPlaceBlock(w, r.self, protocol.BlockPos{8, 1, 6}, "cobblestone").(*Place)
+}
+
+// In the middle of the target there is no stepping to the centre of this cell:
+// the unit has to walk to another.
+func TestPlaceBlockWalksOutOfTheTargetCell(t *testing.T) {
+	w := flatWorld(12)
+	r, p := inTargetRig(t, w)
+	st, err := r.run(p, 400)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if f := r.Pose().Feet; inBody(f[0], f[1], f[2], p.target) || w[p.target] != "cobblestone" {
+		t.Errorf("feet at %v, target holds %q", f, w[p.target])
+	}
+}
+
+func TestPlaceBlockFailsWithNowhereToStepTo(t *testing.T) {
+	w := flatWorld(12)
+	for x := int32(2); x <= 14; x++ {
+		for z := int32(0); z <= 12; z++ {
+			for y := int32(1); y <= 8; y++ {
+				if x != 8 || z != 6 {
+					w[protocol.BlockPos{x, y, z}] = "stone"
+				}
+			}
+		}
+	}
+	r, p := inTargetRig(t, w)
+	st, err := r.run(p, 400)
+	if st != Failed || !errors.Is(err, errInBody) || !strings.Contains(err.Error(), "nowhere in reach") {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if r.placeClicks != 0 {
+		t.Errorf("clicked %d times", r.placeClicks)
+	}
+}
+
+func TestPlaceBlockStopsSteppingAsideAfterItsTries(t *testing.T) {
+	r, p := inTargetRig(t, flatWorld(12))
+	p.asides = placeAsides
+	st, err := r.run(p, 400)
+	if st != Failed || !errors.Is(err, errInBody) || r.placeClicks != 0 {
+		t.Fatalf("status %v, err %v, %d clicks", st, err, r.placeClicks)
+	}
+}
+
+// A unit held on its pillar must not walk off it to make room.
+func TestPlaceBlockFromAPillarDoesNotStepAside(t *testing.T) {
+	r, p := inTargetRig(t, flatWorld(12))
+	p.ap.stay = true
+	before := r.Pose().Feet
+	st, err := r.run(p, 100)
+	if st != Failed || !errors.Is(err, errInBody) {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if after := r.Pose().Feet; after != before || r.placeClicks != 0 {
+		t.Errorf("moved from %v to %v, clicked %d times", before, after, r.placeClicks)
 	}
 }
