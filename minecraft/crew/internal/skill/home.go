@@ -11,7 +11,6 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
-	"github.com/jdwillmsen/gameops/minecraft/crew/internal/scaffold"
 )
 
 const (
@@ -41,8 +40,6 @@ const (
 	// homeStep is the least a finished hop must better the unit's closest
 	// approach by to count as headway.
 	homeStep = 1
-	// homeMaxClimbs bounds the pillars one trip builds.
-	homeMaxClimbs = 2
 )
 
 var (
@@ -82,14 +79,7 @@ type GoHome struct {
 	// blocked is the first goal of a run of failed hops, the longest and most
 	// homeward of them, so the one a trapped unit climbs toward.
 	blocked protocol.BlockPos
-	cl      *climber
-	climbs  int
-	// climbFail is the failure the trip ends with if the climb comes to nothing.
-	climbFail error
-	// journal records a climb's blocks, so they are taken down again. A trip
-	// without one never places any.
-	journal *scaffold.Journal
-	log     Logger
+	exit    pitExit
 	// route is the long way round, once ordinary hops have failed, and routes
 	// how many the trip has looked for.
 	route  *homeRoute
@@ -104,7 +94,7 @@ func NewGoHome(world path.Blocks, self func() belief.Snapshot, home protocol.Blo
 	for _, f := range opts {
 		f(&o)
 	}
-	return &GoHome{world: world, self: self, home: home, within: within, journal: o.scaffold, log: o.log}
+	return &GoHome{world: world, self: self, home: home, within: within, exit: pitExit{journal: o.scaffold, log: o.log}}
 }
 
 func (g *GoHome) Name() string { return "go_home" }
@@ -122,14 +112,7 @@ func (g *GoHome) Ready(s belief.Snapshot) error {
 // Resume plans afresh after a fight: the unit has moved since the plan.
 func (g *GoHome) Resume() {
 	g.measured, g.idleHops = false, 0
-	// The fight moved the unit off its column; what it built is recorded.
-	if g.cl != nil {
-		// A climb interrupted before its first block is not one spent.
-		if g.cl.built == 0 && !g.cl.placed {
-			g.climbs--
-		}
-		g.cl = nil
-	}
+	g.exit.interrupt()
 	// A route starts where the unit was, so it is dropped, not resumed.
 	if g.route != nil {
 		g.route, g.nav = nil, nil
@@ -175,7 +158,7 @@ func (g *GoHome) Step(ctx context.Context, a Actuator) (Status, error) {
 	if AtHome(p.Feet, g.home, g.within) {
 		return Done, nil
 	}
-	if g.cl != nil {
+	if g.exit.cl != nil {
 		return g.climb(a)
 	}
 	if g.nav == nil && g.route != nil {
@@ -256,45 +239,32 @@ func (g *GoHome) Step(ctx context.Context, a Actuator) (Status, error) {
 // pillars out and goes on, any other looks for a long way round, and with
 // neither the trip fails with why.
 func (g *GoHome) stuck(a Actuator, reason error) (Status, error) {
-	if g.journal == nil || g.climbs >= homeMaxClimbs || !inPit(g.world, a.Pose().Feet) {
+	if g.exit.climbs >= pitClimbs || !g.exit.shutIn(g.world, a.Pose()) {
 		if g.lookFurther(a.Pose(), reason) {
 			return g.idle(a)
 		}
 		return Failed, reason
 	}
-	// Refused whole, as a pillar cut short gets the unit nowhere.
-	if g.journal.AwayRoom() < climbMax {
-		if g.log != nil {
-			g.log.Info("climb_refused", map[string]any{"error": scaffold.ErrAwayFull.Error()})
-		}
-		return Failed, fmt.Errorf("%w: %w", reason, scaffold.ErrAwayFull)
-	}
-	g.startClimb(reason)
-	return g.idle(a)
-}
-
-func (g *GoHome) startClimb(reason error) {
-	g.climbs++
-	g.climbFail = reason
-	dim := g.self().Dimension
 	goal := g.blocked
 	if goal == (protocol.BlockPos{}) {
 		// No hop has failed to say where the walk was cut off.
 		goal = g.home
 	}
-	g.cl = &climber{world: g.world, self: g.self, goal: goal, log: g.log, besideFirst: true,
-		record: func(c protocol.BlockPos, name string) error { return g.journal.AddAway(dim, c, name) }}
+	if err := g.exit.start(g.world, g.self, goal, reason); err != nil {
+		return Failed, err
+	}
+	return g.idle(a)
 }
 
 // climb pillars the unit up until it can walk on, and plans the trip afresh
 // from there.
 func (g *GoHome) climb(a Actuator) (Status, error) {
-	done, err := g.cl.step(a)
+	done, err := g.exit.step(a)
 	switch {
 	case err != nil:
-		return Failed, fmt.Errorf("%w: climbing out: %w", g.climbFail, err)
+		return Failed, err
 	case done:
-		g.cl, g.hopFails, g.stalled = nil, 0, 0
+		g.hopFails, g.stalled = 0, 0
 		g.measured, g.idleHops = false, 0
 		return g.idle(a)
 	}

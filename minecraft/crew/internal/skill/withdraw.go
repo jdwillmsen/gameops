@@ -40,6 +40,7 @@ const (
 	wTake
 	wWear
 	wDrain
+	wClimb
 )
 
 // Withdraw moves wanted items from a chest into the inventory.
@@ -60,6 +61,7 @@ type Withdraw struct {
 
 	phase wPhaseState
 	reach chestApproach
+	exit  pitExit
 
 	seen    ChestSeen
 	hasSeen bool
@@ -105,6 +107,7 @@ func NewWithdrawChest(world ChestWorld, self func() belief.Snapshot, chest proto
 	}
 	w := &Withdraw{world: world, self: self, chest: chest, want: map[string]int{}, log: o.log, groups: o.groups, slots: inventorySlots, anywhere: o.anywhere, wear: o.wear, hurried: o.hurried}
 	w.reach.hurried = o.hurried
+	w.exit = pitExit{journal: o.scaffold, log: o.log}
 	if o.hotbar {
 		w.slots = hotbarSlots
 	}
@@ -140,6 +143,7 @@ func (w *Withdraw) Full() bool { return w.phase.full }
 // short and may be taken once more, up to what the inventory has room for.
 func (w *Withdraw) Resume() {
 	ph := &w.phase
+	w.exit.interrupt()
 	ph.p, ph.nav, ph.opened, ph.waited, ph.clicks = wStart, nil, false, 0, 0
 	ph.pending, ph.settling, ph.drain = false, false, nil
 	ph.wearPending, ph.wearSettle = false, false
@@ -158,6 +162,8 @@ func (w *Withdraw) Step(ctx context.Context, a Actuator) (Status, error) {
 		switch w.phase.p {
 		case wStart:
 			o = w.start(a)
+		case wClimb:
+			o = w.climb(a)
 		case wWalk:
 			o = w.walk(a)
 		case wOpen:
@@ -228,7 +234,7 @@ func (w *Withdraw) start(a Actuator) outcome {
 	case approachNone:
 		return w.failed(a, errors.New("no standing spot within reach of the chest"))
 	case approachGiveUp:
-		return w.failed(a, w.reach.err())
+		return w.stuck(a, w.reach.err())
 	case approachWait:
 		w.reach.pause()
 		return w.idle(a)
@@ -251,7 +257,32 @@ func (w *Withdraw) walk(a Actuator) outcome {
 		w.phase.nav, w.phase.p = nil, wStart
 		return w.idle(a)
 	}
-	return w.failed(a, fmt.Errorf("getting to the chest: %w", err))
+	if errors.As(err, &te) {
+		return w.failed(a, fmt.Errorf("getting to the chest: %w", err))
+	}
+	return w.stuck(a, fmt.Errorf("getting to the chest: %w", err))
+}
+
+// stuck is a chest no walk gets to: a unit shut in a pit pillars out and walks
+// again, and any other fails with why.
+func (w *Withdraw) stuck(a Actuator, reason error) outcome {
+	if err := w.exit.outOfPit(w.world, w.self, w.chest, a.Pose(), reason); err != nil {
+		return w.failed(a, err)
+	}
+	w.phase.nav, w.phase.p = nil, wClimb
+	return w.idle(a)
+}
+
+func (w *Withdraw) climb(a Actuator) outcome {
+	done, err := w.exit.step(a)
+	switch {
+	case err != nil:
+		return w.failed(a, err)
+	case done:
+		w.phase.p, w.reach = wStart, chestApproach{hurried: w.reach.hurried}
+		return w.idle(a)
+	}
+	return outcome{st: Running}
 }
 
 func (w *Withdraw) open(a Actuator, snap belief.Snapshot) outcome {

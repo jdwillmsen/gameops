@@ -212,15 +212,17 @@ func (c *climber) wayUp(cell protocol.BlockPos) error {
 }
 
 // spotsNear lists the cells around at that a pillar might do better from, the
-// most open above first, as a roof is what usually rules a column out, then,
-// with besideFirst, those beside a side, as a pillar out in the open of a pit
-// leads nowhere, and then the nearest.
+// most open above first, as a roof is what usually rules a column out, and then
+// the nearest. With besideFirst those beside a side take turns with those out in
+// the open, a side one first: the way out of a pit is usually up a wall, and the
+// walls must not use up the tries where it is up a ledge instead.
 func (c *climber) spotsNear(at protocol.BlockPos) []protocol.BlockPos {
 	type spot struct {
 		cell       protocol.BlockPos
 		open, away int32
-		// inOpen is set for a cell with no side by it, when sides count.
-		inOpen int
+		// inOpen is set for a cell with no side by it, when sides count, and
+		// turn is its place among the cells alike in that and in open.
+		inOpen, turn int
 	}
 	var found []spot
 	for dx := int32(-climbReach); dx <= climbReach; dx++ {
@@ -249,8 +251,19 @@ func (c *climber) spotsNear(at protocol.BlockPos) []protocol.BlockPos {
 		}
 	}
 	slices.SortStableFunc(found, func(p, q spot) int {
-		return cmp.Or(cmp.Compare(q.open, p.open), cmp.Compare(p.inOpen, q.inOpen), cmp.Compare(p.away, q.away))
+		return cmp.Or(cmp.Compare(q.open, p.open), cmp.Compare(p.away, q.away))
 	})
+	if c.besideFirst {
+		turns := map[[2]int32]int{}
+		for i, s := range found {
+			key := [2]int32{s.open, int32(s.inOpen)}
+			found[i].turn = turns[key]
+			turns[key]++
+		}
+		slices.SortStableFunc(found, func(p, q spot) int {
+			return cmp.Or(cmp.Compare(q.open, p.open), cmp.Compare(p.turn, q.turn), cmp.Compare(p.inOpen, q.inOpen))
+		})
+	}
 	out := make([]protocol.BlockPos, 0, len(found))
 	for _, s := range found {
 		out = append(out, s.cell)

@@ -46,6 +46,7 @@ const (
 	dOpen
 	dMove
 	dDrain
+	dClimb
 )
 
 // A ContainerOpen can arrive after the wait gave up. The skill keeps sending
@@ -67,6 +68,7 @@ type Deposit struct {
 	phase   depositPhase
 	nav     *navigator
 	reach   chestApproach
+	exit    pitExit
 
 	opened   bool
 	waited   int
@@ -95,7 +97,7 @@ func NewDepositChest(world ChestWorld, self func() belief.Snapshot, chest protoc
 	for _, f := range opts {
 		f(&o)
 	}
-	return &Deposit{world: world, self: self, chest: chest, item: item, qty: qty, log: o.log, rejected: map[int]bool{}}
+	return &Deposit{world: world, self: self, chest: chest, item: item, qty: qty, log: o.log, exit: pitExit{journal: o.scaffold, log: o.log}, rejected: map[int]bool{}}
 }
 
 func (d *Deposit) Name() string { return "deposit_chest" }
@@ -114,6 +116,7 @@ func (d *Deposit) Ready(s belief.Snapshot) error {
 // is forgotten: what was deposited shows in the inventory, which the amount
 // left is read from.
 func (d *Deposit) Resume() {
+	d.exit.interrupt()
 	d.phase, d.nav, d.opened, d.waited, d.clicks = dStart, nil, false, 0, 0
 	d.pending, d.settling, d.drainErr = false, false, nil
 }
@@ -135,6 +138,8 @@ func (d *Deposit) Step(ctx context.Context, a Actuator) (Status, error) {
 		switch d.phase {
 		case dStart:
 			o = d.start(a)
+		case dClimb:
+			o = d.climb(a)
 		case dWalk:
 			o = d.walk(a)
 		case dOpen:
@@ -188,7 +193,7 @@ func (d *Deposit) start(a Actuator) outcome {
 	case approachNone:
 		return d.failed(a, errors.New("no standing spot within reach of the chest"))
 	case approachGiveUp:
-		return d.failed(a, d.reach.err())
+		return d.stuck(a, d.reach.err())
 	case approachWait:
 		d.reach.pause()
 		return d.idle(a)
@@ -236,7 +241,32 @@ func (d *Deposit) walk(a Actuator) outcome {
 		d.nav, d.phase = nil, dStart
 		return d.idle(a)
 	}
-	return d.failed(a, fmt.Errorf("getting to the chest: %w", err))
+	if errors.As(err, &te) {
+		return d.failed(a, fmt.Errorf("getting to the chest: %w", err))
+	}
+	return d.stuck(a, fmt.Errorf("getting to the chest: %w", err))
+}
+
+// stuck is a chest no walk gets to: a unit shut in a pit pillars out and walks
+// again, and any other fails with why.
+func (d *Deposit) stuck(a Actuator, reason error) outcome {
+	if err := d.exit.outOfPit(d.world, d.self, d.chest, a.Pose(), reason); err != nil {
+		return d.failed(a, err)
+	}
+	d.nav, d.phase = nil, dClimb
+	return d.idle(a)
+}
+
+func (d *Deposit) climb(a Actuator) outcome {
+	done, err := d.exit.step(a)
+	switch {
+	case err != nil:
+		return d.failed(a, err)
+	case done:
+		d.phase, d.reach = dStart, chestApproach{hurried: d.reach.hurried}
+		return d.idle(a)
+	}
+	return outcome{st: Running}
 }
 
 func (d *Deposit) idle(a Actuator) outcome {
