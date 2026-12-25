@@ -58,6 +58,18 @@ func TestWalksAreAimedClearOfTheBreath(t *testing.T) {
 	}
 }
 
+// A walk out ends perchStand short of its cell, which from near the middle of
+// a small pool is still inside the margin unless the cell allows for it.
+func TestAWalkOutOfTheBreathEndsClearOfTheMargin(t *testing.T) {
+	pool := arena.Sub(mgl32.Vec3{8, 0, 0})
+	r := newDragonWarrior(t, "vanguard", pool.Add(mgl32.Vec3{0.8, 0, 0}), arena.Add(mgl32.Vec3{0, 3, 0}))
+	r.breathe(91, pool, 3)
+	r.run(120)
+	if inBreath(r.l.breath(), r.feet()) {
+		t.Errorf("still in the pool, %.2f from its middle", horizontal(r.feet(), pool))
+	}
+}
+
 func TestWarriorsReachThePerchRoundTheBreath(t *testing.T) {
 	start := arena.Sub(mgl32.Vec3{20, 0, 0})
 	r := newDragonWarrior(t, "vanguard", start, arena.Add(mgl32.Vec3{0, 3, 0}))
