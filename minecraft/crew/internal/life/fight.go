@@ -332,7 +332,7 @@ func (l *Life) approach(ctx context.Context, a skill.Actuator, p act.Pose, e bel
 			l.giveUp(e.ID, endNoStandCell)
 			return l.stillFacing(a, p, e)
 		}
-		l.chase = skill.NewNavigate(l.world, l.self, goal, chaseWithin)
+		l.chase = skill.NewNavigate(l.footing(), l.self, goal, chaseWithin)
 		l.chaseGoal, l.chaseAt = cell, l.tick
 	}
 	switch st, _ := l.chase.Step(ctx, a); st {
@@ -350,11 +350,12 @@ func (l *Life) stillFacing(a skill.Actuator, p act.Pose, e belief.Entity) error 
 
 // standNear finds a cell to walk to that is at or beside the mob's own.
 func (l *Life) standNear(cell protocol.BlockPos) (protocol.BlockPos, bool) {
-	if c, ok := cellAt(l.world, cell.X(), cell.Z(), cell.Y()); ok {
+	world := l.footing()
+	if c, ok := cellAt(world, cell.X(), cell.Z(), cell.Y()); ok {
 		return c, true
 	}
 	for _, d := range [...][2]int32{{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}} {
-		if c, ok := cellAt(l.world, cell.X()+d[0], cell.Z()+d[1], cell.Y()); ok {
+		if c, ok := cellAt(world, cell.X()+d[0], cell.Z()+d[1], cell.Y()); ok {
 			return c, true
 		}
 	}

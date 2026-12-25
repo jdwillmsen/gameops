@@ -78,6 +78,9 @@ func (w breathWorld) Block(p protocol.BlockPos) (string, bool) {
 	return n, ok
 }
 
+// footing is the ground clear of whatever breath lies about now.
+func (l *Life) footing() path.Blocks { return l.ground(l.breath()) }
+
 // ground is the world a walk in this fight is planned over.
 func (l *Life) ground(clouds []cloud) path.Blocks {
 	if len(clouds) == 0 {
@@ -106,8 +109,9 @@ func (l *Life) leaveBreath(ctx context.Context, a skill.Actuator, s belief.Snaps
 			return false, nil
 		}
 		w.boss.out = skill.NewNavigate(l.ground(clouds), l.self, goal, perchStand)
-		w.boss.walk = nil
-		l.chase = nil
+		// Walks planned before the pool landed may run through it.
+		w.boss.walk, w.walk = nil, nil
+		l.chase, l.flee = nil, nil
 	}
 	st, _ := w.boss.out.Step(ctx, a)
 	if st == skill.Running {
@@ -117,9 +121,14 @@ func (l *Life) leaveBreath(ctx context.Context, a skill.Actuator, s belief.Snaps
 	return false, nil
 }
 
-// clearCell is the nearest ground to the unit that no pool covers.
+// clearCell is the nearest ground to the unit that no pool covers, far enough
+// out that a walk ending perchStand short of it is still clear.
 func (l *Life) clearCell(p act.Pose, clouds []cloud) (protocol.BlockPos, bool) {
 	world := l.ground(clouds)
+	wide := make([]cloud, len(clouds))
+	for i, c := range clouds {
+		wide[i] = cloud{c.at, c.radius + perchStand}
+	}
 	at := cellOf(p.Feet)
 	var best protocol.BlockPos
 	nearest := math.MaxFloat64
@@ -130,7 +139,7 @@ func (l *Life) clearCell(p act.Pose, clouds []cloud) (protocol.BlockPos, bool) {
 				continue
 			}
 			stand := mgl32.Vec3{float32(c.X()) + 0.5, float32(c.Y()), float32(c.Z()) + 0.5}
-			if d := horizontal(p.Feet, stand); d < nearest && !inBreath(clouds, stand) {
+			if d := horizontal(p.Feet, stand); d < nearest && !inBreath(wide, stand) {
 				best, nearest = c, d
 			}
 		}

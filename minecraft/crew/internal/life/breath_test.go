@@ -6,6 +6,8 @@ import (
 	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 )
 
 func (r *rig) breathe(id uint64, at mgl32.Vec3, radius float32) {
@@ -16,16 +18,41 @@ func (r *rig) breathe(id uint64, at mgl32.Vec3, radius float32) {
 }
 
 func TestWarriorsLeaveDragonBreath(t *testing.T) {
+	pool := arena.Sub(mgl32.Vec3{8, 0, 0})
+	offsets := map[string]mgl32.Vec3{
+		"middle": {}, "toward the dragon": {2, 0, 0}, "aside": {-3, 0, 1}, "near the edge": {0, 0, 4.5},
+	}
 	for _, role := range []string{"vanguard", "striker", "ranger"} {
-		t.Run(role, func(t *testing.T) {
-			start := arena.Sub(mgl32.Vec3{8, 0, 0})
-			r := newDragonWarrior(t, role, start, arena.Add(mgl32.Vec3{0, 3, 0}))
-			r.breathe(91, start, 5)
-			r.run(120)
-			if d := horizontal(r.feet(), start); d < 5 {
-				t.Errorf("still %.1f from the middle of a pool of radius 5", d)
-			}
-		})
+		for where, off := range offsets {
+			t.Run(role+" "+where, func(t *testing.T) {
+				r := newDragonWarrior(t, role, pool.Add(off), arena.Add(mgl32.Vec3{0, 3, 0}))
+				r.breathe(91, pool, 5)
+				r.run(120)
+				if inBreath(r.l.breath(), r.feet()) {
+					t.Errorf("still in the pool, %.2f from its middle", horizontal(r.feet(), pool))
+				}
+			})
+		}
+	}
+}
+
+func TestWalksAreAimedClearOfTheBreath(t *testing.T) {
+	r := newDragonWarrior(t, "vanguard", arena, arena.Add(mgl32.Vec3{0, 20, 0}))
+
+	mob := arena.Add(mgl32.Vec3{6, 0, 0})
+	r.breathe(91, mob, 0.5)
+	cell, ok := r.l.standNear(cellOf(mob))
+	if !ok || cell == cellOf(mob) {
+		t.Errorf("standNear a mob in a small pool = %v, %v; want a cell beside it", cell, ok)
+	}
+
+	// The straight way from a threat lands in this pool.
+	away := arena.Add(mgl32.Vec3{-8, 0, 0})
+	r.breathe(92, away, 3)
+	goal, ok := r.l.fleeGoal(r.a.Pose(), belief.Entity{Pos: arena.Add(mgl32.Vec3{2, 0, 0})}, 8)
+	centre := mgl32.Vec3{float32(goal.X()) + 0.5, float32(goal.Y()), float32(goal.Z()) + 0.5}
+	if !ok || inBreath(r.l.breath(), centre) {
+		t.Errorf("fleeGoal = %v, %v; want ground clear of the pool", goal, ok)
 	}
 }
 

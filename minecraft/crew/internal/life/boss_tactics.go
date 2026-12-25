@@ -470,7 +470,7 @@ func (l *Life) bossRegroup(ctx context.Context, a skill.Actuator, p act.Pose, e 
 			b.walkRetry = l.tick + regroupRetry
 			return l.stillFacing(a, p, e)
 		}
-		b.walk = skill.NewNavigate(l.world, l.self, goal, w.p.RegroupWithin/2)
+		b.walk = skill.NewNavigate(l.footing(), l.self, goal, w.p.RegroupWithin/2)
 		b.walkGoal, b.walkAt = cell, l.tick
 	}
 	switch st, _ := b.walk.Step(ctx, a); st {

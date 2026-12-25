@@ -270,7 +270,7 @@ func (l *Life) warriorApproach(ctx context.Context, a skill.Actuator, p act.Pose
 			// of it leaves the swing out of reach.
 			within = 0.5
 		}
-		l.chase = skill.NewNavigate(l.world, l.self, goal, within)
+		l.chase = skill.NewNavigate(l.footing(), l.self, goal, within)
 		l.chaseGoal, l.chaseAt = cell, l.tick
 	}
 	switch st, _ := l.chase.Step(ctx, a); st {
@@ -319,7 +319,7 @@ func (l *Life) flankCell(p act.Pose, e belief.Entity) (protocol.BlockPos, bool) 
 	for _, dist := range [...]float32{2, 1} {
 		x := int32(math.Floor(float64(e.Pos.X() + px*dist)))
 		z := int32(math.Floor(float64(e.Pos.Z() + pz*dist)))
-		if goal, ok := cellAt(l.world, x, z, near.Y()); ok {
+		if goal, ok := cellAt(l.footing(), x, z, near.Y()); ok {
 			return goal, true
 		}
 	}
