@@ -170,7 +170,7 @@ func (l *Life) closeOnBlaze(ctx context.Context, a skill.Actuator, p act.Pose, e
 		// says the wait is for this fight, not for a fight not yet begun.
 		return l.stillFacing(a, p, e)
 	}
-	if l.chase == nil || (l.tick-l.chaseAt >= chaseEvery && l.chaseGoal != g3) {
+	if l.chase == nil || (l.tick-l.chaseAt >= chaseEvery && l.chaseGoal != g3 && !skill.Holds(l.chase, goal)) {
 		l.chase = skill.NewNavigate(l.world, l.self, goal, within)
 		l.chaseGoal, l.chaseAt = g3, l.tick
 	}

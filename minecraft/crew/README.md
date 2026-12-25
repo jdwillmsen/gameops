@@ -562,8 +562,11 @@ really stands, not its cell's centre, so a unit that brushed a fence post or a
 gate can plan its way out; a diagonal move needs both cells beside it open.
 A walk expands at most 512 cells of its search in one tick, so a long or
 hopeless plan takes a few ticks with the unit standing, up to 16 for a search
-that fails twice over. A unit in a hazard or a cobweb plans at once. The checks
-that only ask whether a spot can be reached are not spread out this way.
+that fails twice over. A unit in a hazard or a cobweb plans at once. One moved
+while it plans starts again from where it is, and after twice plans at once. A
+chase or follow leaves a slow plan in place, and walks it a while, unless its
+target gets more than 8 blocks from where the plan leads. The checks that only
+ask whether a spot can be reached are not spread out this way.
 Ladders are collided with and climbed
 when the unit walks into one, but the planner does not route up them.
 

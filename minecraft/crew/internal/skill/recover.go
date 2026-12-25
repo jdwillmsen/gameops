@@ -199,7 +199,7 @@ func (r *Recover) sweep(a Actuator) (Status, error) {
 	if item.ID != r.target {
 		r.target, r.attempts, r.nav = item.ID, 0, nil
 	}
-	if cell := cellOf(item.Pos); r.nav != nil && cell != r.navCell {
+	if cell := cellOf(item.Pos); r.nav != nil && cell != r.navCell && !r.nav.holds(cell) {
 		// An item that drifted, as in water, needs a new route.
 		r.nav = nil
 	}

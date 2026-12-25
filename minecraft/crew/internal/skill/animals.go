@@ -397,7 +397,7 @@ func (t *Tend) reach(a Actuator, e belief.Entity) (arrived bool, st Status, err 
 		return true, Running, nil
 	}
 	cell := cellOf(e.Pos)
-	if t.nav == nil || (cell != t.navTo && t.tick-t.navAt >= entityReplan) {
+	if t.nav == nil || (cell != t.navTo && t.tick-t.navAt >= entityReplan && !t.nav.holds(cell)) {
 		t.nav, t.navTo, t.navAt, t.beside = newNavigator(t.world, cell, entityStand), cell, t.tick, false
 	}
 	st, err = t.nav.step(a)

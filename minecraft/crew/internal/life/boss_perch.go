@@ -82,7 +82,7 @@ func (l *Life) perchApproach(ctx context.Context, a skill.Actuator, p act.Pose, 
 		return l.stillFacing(a, p, e)
 	}
 	cell := cellOf(e.Pos)
-	if b.walk == nil || (l.tick-b.walkAt >= chaseEvery && b.walkGoal != cell) {
+	if b.walk == nil || (l.tick-b.walkAt >= chaseEvery && b.walkGoal != cell && !skill.Holds(b.walk, cell)) {
 		goal, ok := l.strikeCell(p, e)
 		if !ok {
 			b.walkRetry = l.tick + regroupRetry

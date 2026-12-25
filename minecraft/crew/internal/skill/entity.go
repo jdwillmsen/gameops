@@ -209,7 +209,7 @@ func (u *EntityUse) idle(a Actuator, p act.Pose) (Status, error) {
 func (u *EntityUse) approach(a Actuator, p act.Pose, e belief.Entity) (Status, error) {
 	cell := cellOf(e.Pos)
 	goal := [2]int32{cell.X(), cell.Z()}
-	if u.walk == nil || (u.walkGoal != goal && u.tick-u.walkAt >= entityReplan) {
+	if u.walk == nil || (u.walkGoal != goal && u.tick-u.walkAt >= entityReplan && !u.walk.holds(cell)) {
 		u.walk, u.walkGoal, u.walkAt = newNavigator(u.world, cell, entityStand), goal, u.tick
 	}
 	st, err := u.walk.step(a)

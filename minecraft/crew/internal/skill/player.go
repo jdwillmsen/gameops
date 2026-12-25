@@ -134,7 +134,7 @@ func (w *PlayerWalk) Step(ctx context.Context, a Actuator) (Status, error) {
 		return w.look(a, p, dx, dz)
 	}
 	goal := cellOf([3]float32(e.Pos))
-	if w.nav == nil || (w.tick-w.navAt >= playerReplan && moved(w.nav.goal, goal)) {
+	if w.nav == nil || (w.tick-w.navAt >= playerReplan && moved(w.nav.goal, goal) && !w.nav.holds(goal)) {
 		w.nav, w.navAt = newNavigator(w.world, goal, playerNear), w.tick
 	}
 	st, err := w.nav.step(a)
