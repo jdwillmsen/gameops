@@ -96,6 +96,25 @@ code=0; "$script" k8s:x '*' 0 >/dev/null 2>&1 || code=$?
 # standing outside the lab square and one inside it, which must get the case.
 stub=$(mktemp -d)
 trap 'rm -rf "$stub"' EXIT
+# The server log as kubectl --timestamps gives it: asked for its last line, then
+# for what followed. $1 is the whole kubectl line, $2 and $3 where the unit is.
+cat >"$stub/serverlog" <<'STUB'
+#!/usr/bin/env bash
+block() {
+  printf '%s [INFO] Target data: [\n%s {"position":{"x":%s,"y":65.62,"z":%s}}\n%s ]\n' "$1" "$1" "$2" "$3" "$1"
+}
+last=2026-01-01T00:00:00.5Z
+[[ $1 == *--tail=1* ]] && { echo "$last an earlier line"; exit; }
+case ${MODE:-} in
+  stale) block "$last" "$2" "$3" ;;
+  twoanswers) block 2026-01-01T00:00:01.000000000Z "$2" "$3"; block 2026-01-01T00:00:01.100000000Z "$2" "$3" ;;
+  nobody)
+    echo "2026-01-01T00:00:01.000000000Z [ERROR] No targets matched selector"
+    block 2026-01-01T00:00:01.100000000Z "$2" "$3" ;;
+  *) block 2026-01-01T00:00:01.000000000Z "$2" "$3" ;;
+esac
+STUB
+chmod +x "$stub/serverlog"
 cat >"$stub/kubectl" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
@@ -107,15 +126,16 @@ case "$*" in
     for u in 1 2 3; do
       role=miner
       [[ $u == 1 ]] && role=warrior
-      printf '{"metadata":{"name":"crew-0%s"},"spec":{"template":{"spec":{"containers":[{"env":[{"name":"MC_USERNAME","value":"U%s"},{"name":"CREW_UNIT_ROLE","value":"%s"}]}]}}}}' "$u" "$u" "$role"
-      [[ $u == 3 ]] || printf ,
+      printf '{"metadata":{"name":"crew-0%s"},"spec":{"template":{"spec":{"containers":[{"env":[{"name":"MC_HOST","value":"x-crew-lab-prd-minecraft-bedrock.ns.svc"},{"name":"MC_USERNAME","value":"U%s"},{"name":"CREW_UNIT_ROLE","value":"%s"}]}]}}}}' "$u" "$u" "$role"
+      printf ,
     done
+    printf '{"metadata":{"name":"crew-23"},"spec":{"template":{"spec":{"containers":[{"env":[{"name":"MC_HOST","value":"other-world-minecraft-bedrock.ns.svc"},{"name":"MC_USERNAME","value":"U23"}]}]}}}}'
     echo ']}' ;;
-  *port-forward*) exec sleep 60 ;;
+  *port-forward*) echo "$*" >>"$STUB/forwarded"; exec sleep 60 ;;
   *send-command*) a="$*"; echo "${a##*name=}" >"$STUB/asked" ;;
   *logs*)
     z=0; [[ $(<"$STUB/asked") == U2* ]] && z=-750
-    printf 'Target data: [\n{"position":{"x":-277,"y":65.62,"z":%s}}\n]\n' "$([[ $z == 0 ]] && echo -437 || echo $z)" ;;
+    "$STUB/serverlog" "$*" -277 "$([[ $z == 0 ]] && echo -437 || echo $z)" ;;
 esac
 STUB
 cat >"$stub/curl" <<'STUB'
@@ -133,6 +153,7 @@ out=$(STUB=$stub PATH="$stub:$PATH" "$script" k8s:x pad-13 5 2>&1) || true
 grep -q 'crew-02 stands outside the lab square' <<<"$out" || fail "a unit outside the lab was kept: $out"
 grep -q '^pad-13 crew-03 ' <<<"$out" || fail "the case did not move to the other unit: $out"
 grep -q 'crew-01' <<<"$out" && fail "a warrior was used: $out"
+grep -q 'crew-23' "$stub/forwarded" && fail "another world's unit was reached: $(<"$stub/forwarded")"
 
 # One unit, standing by pad 13, and a server stand-in that answers only while
 # its port-forward is alive. $MODE says what becomes of the task.
@@ -142,10 +163,10 @@ case "$*" in
   *"get secret"*) printf dG9r ;;
   *"get pods -o name"*) echo pod/x-crew-lab-prd-minecraft-bedrock-0 ;;
   *"get pod "*) echo server ;;
-  *"get deploy"*) echo '{"items":[{"metadata":{"name":"crew-97"},"spec":{"template":{"spec":{"containers":[{"env":[{"name":"MC_USERNAME","value":"U97"}]}]}}}}]}' ;;
+  *"get deploy"*) echo '{"items":[{"metadata":{"name":"crew-97"},"spec":{"template":{"spec":{"containers":[{"env":[{"name":"MC_HOST","value":"x-crew-lab-prd-minecraft-bedrock.ns.svc"},{"name":"MC_USERNAME","value":"U97"}]}]}}}}]}' ;;
   *port-forward*) echo $$ >"$STUB/forward"; exec sleep 60 ;;
   *send-command*) echo "$*" >>"$STUB/console" ;;
-  *logs*) printf 'Target data: [\n{"position":{"x":-277,"y":65.62,"z":-437}}\n]\n' ;;
+  *logs*) "$STUB/serverlog" "$*" -277 -437 ;;
 esac
 STUB
 cat >"$stub/curl" <<'STUB'
@@ -167,6 +188,11 @@ run() { rm -f "$stub"/{forward,console,cancelled,submitted}; code=0; out=$(MODE=
 run refused pad-13
 grep -q '^pad-13 crew-97 fail submit_rejected' <<<"$out" || fail "refused submit: $out"
 grep -q ' tp ' "$stub/console" && fail "a unit that refused the task was teleported"
+
+for mode in stale twoanswers nobody; do
+  run "$mode" pad-13
+  grep -q '^pad-13 crew-97 fail approach_server_position_unreadable' <<<"$out" || fail "$mode: an answer that may not be this unit's was taken: $out"
+done
 
 run notool pad-13
 grep -q '^pad-13 crew-97 could-not-run no_axe_in_inventory' <<<"$out" || fail "a missing tool is not a skip: $out"
@@ -195,20 +221,35 @@ case "$*" in
   *"get deploy"*)
     plan=
     [[ $MODE == planned ]] && plan=',{"name":"WORK_PLAN","value":"[]"}'
-    printf '{"items":[{"metadata":{"name":"crew-98"},"spec":{"template":{"spec":{"containers":[{"env":[{"name":"MC_USERNAME","value":"U98"},{"name":"CREW_UNIT_ROLE","value":"builder"}%s]}]}}}}]}\n' "$plan" ;;
+    printf '{"items":[{"metadata":{"name":"crew-98"},"spec":{"template":{"spec":{"containers":[{"env":[{"name":"MC_HOST","value":"x-crew-lab-prd-minecraft-bedrock.ns.svc"},{"name":"MC_USERNAME","value":"U98"},{"name":"CREW_UNIT_ROLE","value":"builder"}%s]}]}}}}]}\n' "$plan" ;;
   *port-forward*) exec sleep 60 ;;
   *send-command*)
     all="$*"
     line=${all##*send-command }
     echo "$line" >>"$STUB/console"
     read -r verb a b _ <<<"$line"
+    if [[ $verb == tag && $b == remove ]]; then
+      [[ $MODE != tagfail ]] || exit 1
+      [[ $MODE != tagflaky || -e $STUB/flaked ]] || { echo >"$STUB/flaked"; exit 1; }
+    fi
     case "$verb $a $b" in
       "gamemode survival U98") [[ $MODE == tagless ]] || echo false >"$STUB/creative" ;;
       "gamemode creative U98") echo true >"$STUB/creative" ;;
       "give U98 "*) echo "$b ${line##* }" >>"$STUB/items" ;;
-      "clear U98 "*) [[ $MODE == stuck ]] || sed -i "/^$b /d" "$STUB/items" ;;
+      "clear U98 "*)
+        read -r _ _ _ _ max <<<"$line"
+        if [[ $MODE == stuck ]]; then
+          :
+        elif [[ -n $max ]]; then
+          awk -v n="$b" -v m="$max" '$1 == n { take = $2 < m ? $2 : m; $2 -= take; m -= take } $2 > 0' \
+            "$STUB/items" >"$STUB/items.left"
+          mv "$STUB/items.left" "$STUB/items"
+        else
+          sed -i "/^$b /d" "$STUB/items"
+        fi
+        [[ $MODE != loses ]] || sed -i '/^iron_sword /d' "$STUB/items" ;;
     esac ;;
-  *logs*) printf 'Target data: [\n{"position":{"x":-430,"y":65.62,"z":-498}}\n]\n' ;;
+  *logs*) "$STUB/serverlog" "$*" -430 -498 ;;
 esac
 STUB
 cat >"$stub/curl" <<'STUB'
@@ -217,8 +258,11 @@ cat >"$stub/curl" <<'STUB'
 case "$*" in
   *healthz*) printf 200 ;;
   */v1/state*)
-    jq -Rn --argjson creative "$(<"$STUB/creative")" '[inputs | split(" ")] as $i
-      | {session_id: "s1", state: {spawned: true, creative: $creative, position: [2, 65.62, -402],
+    session=s1 x=2
+    [[ $MODE == reconnect && -e $STUB/gathering ]] && session=s2
+    [[ $MODE == outside ]] && x=600
+    jq -Rn --arg session "$session" --argjson x "$x" --argjson creative "$(<"$STUB/creative")" '[inputs | split(" ")] as $i
+      | {session_id: $session, state: {spawned: true, creative: $creative, position: [$x, 65.62, -402],
          inventory: [$i | to_entries[] | {slot: .key, name: .value[0], count: (.value[1] | tonumber)}]}}' <"$STUB/items" ;;
   */cancel*) echo >"$STUB/cancelled" ;;
   *" -d "*)
@@ -229,7 +273,14 @@ case "$*" in
   *) state=done reason=
     if [[ -e $STUB/gathering && ! -e $STUB/cancelled ]]; then
       [[ $MODE == running ]] && state=running
-      [[ $MODE == failing ]] && state=failed reason="no path"
+      [[ $MODE == failing || $MODE == reconnect ]] && state=failed reason="no path"
+      # It uses up all its dirt on the way to the top.
+      [[ $MODE != uses ]] || sed -i '/^dirt /d' "$STUB/items"
+      # Somebody takes the unit once its first case has read its result.
+      if [[ $MODE == taken ]]; then
+        echo >>"$STUB/reads"
+        (($(wc -l <"$STUB/reads") <= 2)) || { echo '[{"id":"other","state":"running"}]'; exit; }
+      fi
     fi
     [[ $MODE == busy ]] && state=running
     updated=2000-01-01T00:00:00Z id=t1
@@ -248,10 +299,11 @@ STUB
 chmod +x "$stub/courses.sh"
 
 world() {
-  rm -f "$stub"/{console,cancelled,gathering,submitted,rebuilt}
+  rm -f "$stub"/{console,cancelled,gathering,submitted,rebuilt,flaked,reads}
   echo true >"$stub/creative"
   date -u +%Y-%m-%dT%H:%M:%SZ >"$stub/born"
   printf 'iron_sword 1\nbread 8\negg 1\n' >"$stub/items"
+  [[ -z ${1:-} ]] || echo "$1" >>"$stub/items"
 }
 # A background job starts with SIGINT ignored, which bash cannot then trap.
 lending=(env --default-signal=INT "STUB=$stub" "PATH=$stub:$PATH" FIELDTEST_KIT_WAIT_S=0 "FIELDTEST_COURSES=$stub/courses.sh")
@@ -264,6 +316,7 @@ given_back() {
   [[ $(<"$stub/creative") == true ]] || fail "$1: left in survival"
   [[ $(<"$stub/items") == $'iron_sword 1\nbread 8\negg 1' ]] || fail "$1: left holding $(<"$stub/items")"
   grep -q '^tag U98 remove kit_survival' "$stub/console" || fail "$1: the tag was not removed"
+  grep -q '^tp U98 2 64' "$stub/console" || fail "$1: not sent back where it stood"
 }
 
 borrow ok
@@ -301,6 +354,58 @@ grep -qE '^(iron_pickaxe|dirt)' "$stub/items" && fail "something given was left"
 borrow stuck
 grep -q 'COULD NOT RESTORE crew-98 (U98): still holds the given iron_pickaxe' <<<"$out" || fail "a failed restore must be loud: $out"
 ((code == 4)) || fail "a failed restore exits $code, want 4"
+
+borrow_with() {
+  world "$1"
+  code=0
+  out=$("${lending[@]}" MODE="$2" "$script" --borrow --confirm-overwrite k8s:x fell-oak-1 5 2>&1) || code=$?
+}
+
+# Held by someone else already, or somewhere it cannot walk back from: not
+# borrowed, and nothing done to it.
+for mode in survival:borrow_unit_is_already_in_survival outside:borrow_unit_stands_outside_the_lab_square; do
+  world
+  [[ ${mode%:*} != survival ]] || echo false >"$stub/creative"
+  code=0; out=$("${lending[@]}" MODE="${mode%:*}" "$script" --borrow --confirm-overwrite k8s:x fell-oak-1 5 2>&1) || code=$?
+  grep -q "^fell-oak-1 - could-not-run ${mode#*:} 0" <<<"$out" || fail "${mode%:*}: $out"
+  [[ ! -e $stub/console ]] || fail "${mode%:*}: touched: $(<"$stub/console")"
+done
+
+borrow loses
+grep -q 'COULD NOT RESTORE crew-98 (U98): has 0 of its 1 iron_sword' <<<"$out" || fail "a lost item of its own went unsaid: $out"
+((code == 4)) || fail "losing an item exits $code, want 4"
+
+borrow tagfail
+grep -q 'COULD NOT RESTORE crew-98 (U98): the kit_survival tag could not be removed' <<<"$out" || fail "restored with the tag on: $out"
+((code == 4)) || fail "a tag that stays exits $code, want 4"
+borrow tagflaky
+((code == 0)) || fail "one failed tag removal is not retried: $out"
+(($(grep -c '^tag U98 remove' "$stub/console") == 2)) || fail "tag removal not sent again"
+given_back tagflaky
+
+borrow reconnect
+grep -q '^fell-oak-1 crew-98 could-not-run borrow_unit_reconnected ' <<<"$out" || fail "a reconnect read as a failure: $out"
+
+# Its own dirt: topped up all the same, only the given taken back, and using it
+# up is not a loss.
+borrow_with 'dirt 3' ok
+((code == 0)) || fail "a unit with dirt of its own: $out"
+grep -q '^give U98 dirt 13' "$stub/console" || fail "not topped up: $(<"$stub/console")"
+grep -q '^dirt 3$' "$stub/items" || fail "its own dirt was taken: $(<"$stub/items")"
+borrow_with 'dirt 3' uses
+((code == 0)) || fail "using up its dirt read as a failed restore: $out"
+
+world
+code=0; out=$("${lending[@]}" MODE=taken "$script" --borrow --confirm-overwrite k8s:x 'fell-oak-[12]' 5 2>&1) || code=$?
+grep -q '^fell-oak-2 - could-not-run borrow_unit_busy 0' <<<"$out" || fail "a unit taken between cases: $out"
+grep -q '^tag U98 remove kit_survival' "$stub/console" || fail "a taken unit kept the tag"
+grep -q '^tp U98 ' "$stub/console" && fail "a taken unit was teleported"
+
+# No case in the table lies outside the lab square, so one is added to a copy.
+sed '/^gate-door|/a out-square||goto 600 64 -400|done' "$script" >"$stub/outside.sh"
+world
+out=$("${lending[@]}" MODE=ok bash "$stub/outside.sh" k8s:x out-square 5 2>&1) || true
+grep -q '^out-square crew-98 could-not-run outside_the_lab_square ' <<<"$out" || fail "a case outside the square was run: $out"
 
 for signal in TERM INT HUP; do
   world

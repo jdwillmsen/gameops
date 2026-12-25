@@ -29,6 +29,7 @@
 # check a gatherer's own kit or work plan. A run killed with SIGKILL cannot
 # restore the builder; the next run says so instead of borrowing it.
 #
+# Only units that join the lab server itself are considered.
 # Warriors are left out unless --units names them: one breaks off a task to
 # fight, so its result says nothing about the field.
 # Only idle units are used (nothing queued or running, and nobody else has
@@ -471,14 +472,21 @@ session_of() { jq -r '.session_id // ""' <<<"$1"; }
 # Seconds the unit kit is given to act on a tag: it runs every 2 s.
 kit_wait=${FIELDTEST_KIT_WAIT_S:-6}
 
-# The dirt is what it pillars up with to reach the top of a tall trunk.
-lend=(iron_pickaxe iron_axe dirt)
-lent_count() { if [[ $1 == dirt ]]; then echo 16; else echo 1; fi; }
+lend=(iron_pickaxe iron_axe)
+# Dirt is what it pillars up with to reach the top of a tall trunk. It is used
+# up as it works, so it is topped up to this many and not counted among the
+# unit's own items.
+pillar_dirt=16
+
+count_of() { item_counts "$1" | awk -v n="$2" '$1 == n { c = $2 } END { print c + 0 }'; }
+
+# Dirt handed out so far. A file, because a case tops up from its own subshell.
+dirt_given() { awk '{ n += $1 } END { print n + 0 }' "$tmp/dirt"; }
 
 # Puts the borrowed unit in survival with the given tools, again if it has
 # reconnected and lost them. Sets hold_err.
 hold_ready() {
-  local unit=$1 name=${name_of[$1]} state tool try
+  local unit=$1 name=${name_of[$1]} state tool try have
   state=$(unit_state "$unit") || { hold_err=borrow_unit_unreadable; return 1; }
   # Sent even when it reads as survival: just after a reconnect it can read so
   # while the tag is gone and the kit is about to put it back in creative.
@@ -493,8 +501,13 @@ hold_ready() {
       { hold_err=kit_survival_tag_had_no_effect; return 1; }
   fi
   for tool in ${given[@]+"${given[@]}"}; do
-    has_item "$state" "$tool" || console "give $name $tool $(lent_count "$tool")" || { hold_err=console_command_failed; return 1; }
+    has_item "$state" "$tool" || console "give $name $tool 1" || { hold_err=console_command_failed; return 1; }
   done
+  have=$(count_of "$state" dirt)
+  if ((have < pillar_dirt)); then
+    console "give $name dirt $((pillar_dirt - have))" || { hold_err=console_command_failed; return 1; }
+    echo "$((pillar_dirt - have))" >>"$tmp/dirt"
+  fi
   for ((try = 0; try < 10; try++)); do
     state=$(unit_state "$unit") || { hold_err=borrow_unit_unreadable; return 1; }
     if in_hotbar "$state" iron_pickaxe && in_hotbar "$state" iron_axe && in_hotbar "$state" dirt; then return 0; fi
@@ -520,6 +533,8 @@ borrow_start() {
   item_counts "$state" >"$tmp/items"
   home=$(jq -r '.state.position | "\(.[0]) \(.[1] - 1.62) \(.[2])"' <<<"$state")
   home_session=$(session_of "$state")
+  own_dirt=$(count_of "$state" dirt)
+  : >"$tmp/dirt"
   given=()
   for tool in "${lend[@]}"; do
     has_item "$state" "$tool" || given+=("$tool")
@@ -537,37 +552,55 @@ restored() {
   for tool in ${given[@]+"${given[@]}"}; do
     ! has_item "$state" "$tool" || { echo "still holds the given $tool"; return 1; }
   done
+  if ((own_dirt == 0 && $(dirt_given) > 0)) && has_item "$state" dirt; then
+    echo "still holds the given dirt"
+    return 1
+  fi
   while read -r item count; do
     # It eats while it works.
-    [[ $item != bread ]] || continue
-    now=$(item_counts "$state" | awk -v n="$item" '$1 == n { print $2 }')
-    ((${now:-0} >= count)) || {
+    [[ $item != bread && $item != dirt ]] || continue
+    now=$(count_of "$state" "$item")
+    ((now >= count)) || {
       if [[ $(session_of "$state") != "$home_session" ]]; then
         echo "lost $item when it reconnected"
       else
-        echo "has ${now:-0} of its $count $item"
+        echo "has $now of its $count $item"
       fi
       return 1
     }
   done <"$tmp/items"
 }
 
+# With "stay" the unit is not teleported home: someone else has it working.
 restore() {
   [[ -n $borrowed ]] || return 0
-  local unit=$borrowed name=${name_of[$borrowed]} tool try why=""
+  local unit=$borrowed name=${name_of[$borrowed]} stay=${1:-} tool try why="" dirt clear_dirt="" untagged=false
+  dirt=$(dirt_given)
+  # Its own dirt cannot be told from the given, so no more than was given is
+  # taken from a unit that had some.
+  if ((dirt > 0)); then
+    clear_dirt="clear $name dirt"
+    ((own_dirt == 0)) || clear_dirt+=" -1 $dirt"
+  fi
   for ((try = 0; try < 5; try++)); do
-    console "tag $name remove kit_survival" || true
+    # Nothing the unit reports shows the tag, so only a delivered command does.
+    if console "tag $name remove kit_survival"; then untagged=true; fi
     for tool in ${given[@]+"${given[@]}"}; do
       console "clear $name $tool" || true
     done
+    # A counted clear goes through once, or each retry would eat into its own.
+    if [[ -n $clear_dirt ]] && console "$clear_dirt" && ((own_dirt > 0)); then clear_dirt=""; fi
     console "gamemode creative $name" || true
-    console "tp $name $home" || true
+    [[ $stay == stay ]] || console "tp $name $home" || true
     sleep 2
-    if why=$(restored "$unit"); then
-      borrowed=""
-      echo "fieldtest.sh: restored $unit ($name): creative, its own items, given tools cleared" >&2
-      return 0
+    why=$(restored "$unit") || continue
+    if ! $untagged; then
+      why="the kit_survival tag could not be removed"
+      continue
     fi
+    borrowed=""
+    echo "fieldtest.sh: restored $unit ($name): creative, its own items, given tools cleared" >&2
+    return 0
   done
   borrowed=""
   restore_failed=true
@@ -576,6 +609,7 @@ restore() {
 !!! Check it, and run on the lab console:
 !!!   tag $name remove kit_survival
 $(for tool in ${given[@]+"${given[@]}"}; do echo "!!!   clear $name $tool"; done)
+$( ((dirt == 0)) || echo "!!!   clear $name dirt$( ((own_dirt == 0)) || echo " -1 $dirt")")
 !!!   gamemode creative $name
 EOF
   return 1
@@ -652,10 +686,13 @@ if [[ -n $reset ]]; then
   "$here/courses.sh" --confirm-overwrite "k8s:$ns/$pod" "$reset" >&2 || die "reset of $reset failed"
 fi
 
-# crew-NN deployments and the in-game name each logs in as.
-mapfile -t found < <(kubectl -n "$ns" get deploy -o json | jq -r '
+# crew-NN deployments and the in-game name each logs in as. Only units that
+# join the lab's own server count: another world's unit can carry the same kind
+# of name in this namespace.
+mapfile -t found < <(kubectl -n "$ns" get deploy -o json | jq -r --arg server "${pod%-0}" '
   .items[] | select(.metadata.name | test("^crew-[0-9]+$"))
   | (.spec.template.spec.containers[0].env // [] | map({(.name): (.value // "")}) | add // {}) as $e
+  | select(($e.MC_HOST // "" | split(".")[0]) == $server)
   | [.metadata.name, $e.MC_USERNAME // "-", $e.CREW_UNIT_ROLE // "-", ($e | has("WORK_PLAN"))]
   | @tsv')
 candidates=()
@@ -773,17 +810,30 @@ submit() {
   echo "$id"
 }
 
-# The server's own view of where the unit stands (feet), "x y z". Serialised:
-# the console answer carries no name, so two queries at once could not be told
-# apart in the log.
+server_log() { kubectl -n "$ns" logs -c "$ctr" "$pod" --timestamps "$@" 2>/dev/null; }
+
+# The server's own view of where the unit stands (feet), "x y z". The answer
+# carries no name, so it is taken as this unit's only when it is the one answer
+# logged since the query went out and no selector matched nobody: another
+# session's query in the same moment leaves two, and the position unread.
+# Serialised so that this run's own queries do not do that to each other.
 server_pos() {
-  local uname=$1 block
+  local uname=$1 block since
   (
     flock 9
+    since=$(server_log --tail=1 | awk 'END { print $1 }')
+    [[ -n $since ]] || exit 1
     kubectl -n "$ns" exec -c "$ctr" "$pod" -- send-command "querytarget @a[name=$uname]" >/dev/null 2>&1 || exit 1
     sleep 1.5
-    block=$(kubectl -n "$ns" logs -c "$ctr" "$pod" --since=10s 2>/dev/null |
-      awk '/Target data: \[/ {buf="["; inb=1; next} inb {buf = buf $0} inb && /^\]/ {last=buf; inb=0} END {print last}')
+    block=$(server_log --since-time="$since" | awk -v since="$since" '
+      function at(t) { sub(/Z$/, "", t); if (!index(t, ".")) t = t "."; return substr(t "000000000", 1, 29) }
+      at($1) <= at(since) { next }
+      { sub(/^[^ ]+ /, "") }
+      /No targets matched selector/ { nobody = 1 }
+      /Target data: \[/ { buf = "["; inb = 1; n++; next }
+      inb { buf = buf $0 }
+      inb && /^\]/ { inb = 0 }
+      END { if (n == 1 && !inb && !nobody) print buf }')
     [[ -n $block ]] || exit 1
     jq -er '.[0].position | "\(.x) \(.y - 1.62) \(.z)"' <<<"$block"
   ) 9>"$tmp/lock"
@@ -1012,14 +1062,14 @@ while :; do
       if [[ $u == "$borrowed" ]]; then
         could_not_run "$cnr" "$c" ${tool_pending[@]+"${tool_pending[@]}"}
         tool_pending=()
-        restore || true
+        if [[ $cnr == borrow_unit_busy ]]; then restore stay || true; else restore || true; fi
       else
         pending=("$c" ${pending[@]+"${pending[@]}"})
       fi
       continue
     fi
     record "$line"
-    [[ $u == "$borrowed" ]] || free+=("$u")
+    free+=("$u")
   done
   # Given back as soon as its last case is over, and the field left as found.
   if [[ -n $borrowed ]] && ((!${#tool_pending[@]} && !${#job_pid[@]})); then
