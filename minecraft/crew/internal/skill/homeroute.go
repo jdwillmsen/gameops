@@ -172,9 +172,8 @@ func (g *GoHome) advance() {
 	r := g.route
 	r.at = r.next()
 	if r.stretch && r.at == len(r.plan)-1 {
-		// Ordinary hops carry on from here, as at the start of a trip.
+		// Ordinary hops carry on from here.
 		g.route = nil
-		g.measured, g.idleHops = false, 0
 	}
 }
 
