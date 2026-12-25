@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -295,6 +296,10 @@ func (t *DragonTest) Run(ctx context.Context) (done []BossRecord, err error) {
 	// Restoring the squad forgets the saved places, the only sign that an
 	// earlier run may have left its dragon wounded.
 	wounded := left
+	// The kill reaches nothing while the End is unloaded, so until the step
+	// below has run with it loaded, the next run has to try again.
+	unchecked := left
+	everyone := homesFile{Lab: homes.Lab, Homes: maps.Clone(homes.Homes)}
 	defer func() {
 		t.d.cleaning = true
 		if wounded {
@@ -304,6 +309,9 @@ func (t *DragonTest) Run(ctx context.Context) (done []BossRecord, err error) {
 			err = errors.Join(err, e)
 		}
 		err = errors.Join(err, t.restore(homes))
+		if unchecked {
+			err = errors.Join(err, t.saveHomes(everyone))
+		}
 		for i := range endAreas {
 			_, _ = t.d.exec(inEnd("tickingarea remove " + dragonAreaName(i)))
 		}
@@ -327,6 +335,7 @@ func (t *DragonTest) Run(ctx context.Context) (done []BossRecord, err error) {
 			return nil, err
 		}
 		t.d.sleep(t.Settle)
+		unchecked = false
 	}
 
 	killed := true
