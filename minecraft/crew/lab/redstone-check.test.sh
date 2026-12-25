@@ -29,7 +29,7 @@ case " $* " in
     ;;
   # Only the newest reply: the stub does not honour --since-time.
   *" logs "*)
-    if [[ ${REFUSE_LOGS:-} == true || ! "$*" =~ --since-time=[0-9-]+T[0-9:]+\.[0-9]+Z ]]; then
+    if [[ ${REFUSE_LOGS:-} == true || ! "$*" =~ --since-time=[0-9-]+T[0-9:]+(\.[0-9]+)?Z ]]; then
       echo 'error: invalid argument for --since-time' >&2
       exit 1
     fi

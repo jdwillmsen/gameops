@@ -46,21 +46,16 @@ fi
 
 cmd() { "${exec_prefix[@]}" send-command "$@" >/dev/null 2>&1; }
 
-# Sets started to now. The fraction matters: the same block is asked about
-# again within a second, and an answer from before a circuit was set must not
-# count. It comes from bash because BusyBox date has no fractions.
-mark_now() {
-  local now=$EPOCHREALTIME TZ=UTC0
-  printf -v started '%(%Y-%m-%dT%H:%M:%S)T.%sZ' "${now%[.,]*}" "${now#*[.,]}"
-}
-
 # holds <testforblock command>: whether the server found the block. The
 # command's own coordinates pick its reply out of a busy console.
 holds() {
   local at started reply
   read -r _ x y z _ <<<"$1"
   at="$x,$y,$z"
-  mark_now
+  # Whole seconds: BusyBox date has no fractions and kubectl drops them. An
+  # answer from earlier in the same second can only cost another round, since
+  # a circuit in its expected state is always given a second to leave it.
+  started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   # shellcheck disable=SC2086 # the command is split into its arguments
   cmd $1
   for _ in 1 2 3 4 5 6; do
@@ -96,7 +91,7 @@ if ((${#areas[@]} == 0 || ${#requires[@]} == 0)); then
 fi
 
 # A log that cannot be read looks just like a gallery that is not there.
-mark_now
+started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 for try in 1 2 3; do
   if err=$(server_logs "$started" 2>&1 >/dev/null); then break; fi
   if ((try == 3)); then
