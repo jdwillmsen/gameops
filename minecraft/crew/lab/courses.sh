@@ -161,10 +161,12 @@ done
 # packs and subsystems tag theirs ([Scripting], [Log], ...), and a script error
 # in the unit kit says nothing about the field. The server never echoes a
 # command, so an untagged reply to someone else's command in the same window
-# still counts.
+# still counts. The console tools mark their replies by removing areas nobody
+# added, and those refusals are not the build's either.
 errors=$(server_logs "$started" |
   awk -v end="at $mx,318,$mz." '!done { print } index($0, end) { done = 1 }' |
   grep -a 'ERROR\] [^[]' |
-  grep -cv -e '] 0 blocks filled' -e 'already exists' -e 'No targets matched selector' -e 'Feature could not be placed' || true)
+  grep -cv -e '] 0 blocks filled' -e 'already exists' -e 'No targets matched selector' -e 'Feature could not be placed' \
+    -e 'No ticking areas named crew-reply-' -e 'No ticking areas named arenarepair-probe-' || true)
 echo "courses.sh: built $field ($lines commands, $errors errors)"
 ((errors == 0))

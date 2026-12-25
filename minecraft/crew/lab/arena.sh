@@ -339,7 +339,9 @@ until logged "at $mx,318,$mz"; do
 done
 
 # Not failures: "0 blocks filled" where a rebuild lays the same block twice,
-# and the probes' unloaded columns.
-errors=$(server_logs "$started" | grep ERROR | grep -cv -e '] 0 blocks filled' -e 'outside of the world' -e 'already exists' || true)
+# the probes' unloaded columns, and the areas nobody added that the console
+# tools remove to mark their replies.
+errors=$(server_logs "$started" | grep ERROR | grep -cv -e '] 0 blocks filled' -e 'outside of the world' -e 'already exists' \
+  -e 'No ticking areas named crew-reply-' -e 'No ticking areas named arenarepair-probe-' || true)
 echo "arena.sh: built arena ($lines commands, $errors errors)"
 ((errors == 0))
