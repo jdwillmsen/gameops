@@ -13,7 +13,9 @@
 #
 # Output, one line per case as it finishes:
 #   <case> <unit> <pass|fail|could-not-run> <reason> <seconds>
-# then "summary pass=N fail=M could-not-run=L units=K seconds=S". A case that
+# then "summary pass=N fail=M could-not-run=L units=K seconds=S". pass counts
+# the cases that did what the table expects, refusals included, and a note says
+# how many of them were refusals. A case that
 # could not run was not tested, for the reason given: it lies outside the lab
 # square, the unit lacks the tool, no unit was free or the run was stopped.
 # Exit 0 only when every selected case passed, 1 when any failed, 3 when none
@@ -43,8 +45,8 @@
 # its case goes to another. The token is held in a shell variable, never printed or written to
 # disk. On a timeout, an error or INT/TERM, every task this run started that is
 # still going is cancelled and the port-forwards are killed. A unit whose case
-# fails is teleported to the hub, so the next case does not start from where it
-# was left.
+# fails or is refused as expected is teleported to the hub, so the next case does
+# not start from where it was left.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -53,7 +55,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 #   pre     "x y z" to goto first (a case that needs the unit already at a
 #           field, or on one side of an obstacle), or empty
 #   task    "goto x y z" or a template JSON object
-#   expect  done or failed
+#   expect  done, or failed: the planner must refuse with "no path". Any other
+#           failure, a timeout or a death included, still fails the case.
 # A goto that is expected to be done is also verified on the server. Cells are
 # standing positions: feet y, so one above the block's top surface.
 # Fields: trees at x -444..-301, courses at x -294..-151, grounds at x
@@ -74,8 +77,10 @@ drops-step-1||goto -285 65 -469|done
 drops-step-2||goto -282 66 -469|done
 drops-step-3||goto -279 67 -469|done
 drops-step-4||goto -276 68 -469|done
-drops-step-5||goto -273 69 -469|done
-drops-step-6||goto -270 70 -469|done
+# The planner refuses a jump where a miss would hurt the unit. Both start on top
+# of step 4, so an unbuilt course or a boxed-in start is not taken for that.
+drops-step-5|-276 68 -469|goto -273 69 -469|failed
+drops-step-6|-276 68 -469|goto -270 70 -469|failed
 # courses: shapes cell (-196,-494)
 shapes-slab-bottom||goto -193 64 -490|done
 shapes-slab-top||goto -191 65 -490|done
@@ -115,6 +120,10 @@ climb-landing||goto 211 77 -142|done
 gate-door|161 64 -142|goto 161 64 -138|done
 EOF
 }
+
+# The reason a unit gives when the planner will not take it there, as
+# await_task spells it.
+refusal=walking_to_the_goal:_no_path
 
 case_names=()
 declare -A case_pre case_task case_expect
@@ -411,7 +420,7 @@ fi
 tmp=$(mktemp -d)
 pids=()
 declare -A port_of name_of plan_of
-ran=false summarised=false npass=0 nfail=0 ncnr=0 units_used=0
+ran=false summarised=false npass=0 nfail=0 ncnr=0 nrefused=0 units_used=0
 borrow_unit="" borrowed="" restore_failed=false
 given=()
 started=$SECONDS
@@ -430,6 +439,7 @@ pending=() tool_pending=()
 # A case's result line, counted in the summary.
 record() {
   echo "$1"
+  [[ $1 != *" pass refused_as_expected "* ]] || nrefused=$((nrefused + 1))
   case $1 in
     *" pass "*) npass=$((npass + 1)) ;;
     *" could-not-run "*) ncnr=$((ncnr + 1)) ;;
@@ -449,6 +459,7 @@ summary() {
     echo "note: gather and fell cases ran on $borrow_unit, a builder held in survival with given tools;" \
       "they do not check a gatherer's own kit or work plan"
   fi
+  ((nrefused == 0)) || echo "note: $nrefused of the passes are refusals the case expects, not walks"
   echo "summary pass=$npass fail=$nfail could-not-run=$ncnr units=$units_used seconds=$((SECONDS - started))"
 }
 borrowed_any=false
@@ -923,7 +934,9 @@ run_case() {
     echo "$name $unit $verdict $why $((SECONDS - begin))" >"$tmp/res.$name"
     : >"$tmp/task.$unit"
     # A unit someone else is using stays where it is.
-    if [[ $verdict == fail && $why != *rejected ]] && idle "$port" "$unit"; then
+    # A refusal leaves it on top of step 4, which it has no way down from.
+    if [[ ($verdict == fail && $why != *rejected) || $why == refused_as_expected ]] &&
+      idle "$port" "$unit"; then
       rescue "${name_of[$unit]}"
     fi
   }
@@ -965,8 +978,12 @@ run_case() {
   res=$(await_task "$port" "$id")
   state=${res%% *}
   reason=${res#* }
-  got=$(api "$port" /v1/tasks 2>/dev/null | jq -r --arg id "$id" '.[] | select(.id == $id and .item != null) | .progress')
-  if [[ $state != "$want" ]]; then
+  got=$(api "$port" /v1/tasks 2>/dev/null | jq -r --arg id "$id" '.[] | select(.id == $id and .item != null) | .progress') || true
+  if [[ $want == failed && $state == failed && $reason == "$refusal" ]]; then
+    finish pass refused_as_expected
+    return 0
+  fi
+  if [[ $want == failed || $state != "$want" ]]; then
     # How far a gather got tells a lost drop from a unit that collected nothing.
     ((${got:-0} == 0)) || reason+=",collected=$got"
     finish fail "task_$state:$reason"
