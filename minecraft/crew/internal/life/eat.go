@@ -77,7 +77,7 @@ func (l *Life) Tending(s belief.Snapshot, working bool) bool {
 		return true
 	}
 	// A visit under way has a chest open, so a meal waits for it.
-	if l.kit.visit != nil || l.inv.busy() {
+	if l.kit.visit != nil || l.food.visit != nil || l.inv.busy() {
 		return true
 	}
 	if l.wantsRecovery(s) {
@@ -87,6 +87,9 @@ func (l *Life) Tending(s belief.Snapshot, working bool) bool {
 		return true
 	}
 	if _, ok := l.wantsMeal(s); ok {
+		return true
+	}
+	if l.wantsFood(s) {
 		return true
 	}
 	if l.wantsRest(s, working) {
@@ -105,7 +108,7 @@ func (l *Life) Tend(ctx context.Context, a skill.Actuator, s belief.Snapshot) er
 	// meal needs the hand, and an item use would keep either up.
 	l.stowShield(a)
 	l.cancelDraw(a)
-	if !l.eat.active && l.kit.visit == nil && !l.inv.busy() {
+	if !l.eat.active && l.kit.visit == nil && l.food.visit == nil && !l.inv.busy() {
 		if food, ok := l.wantsMeal(s); ok {
 			l.eat = eatState{active: true, slot: food.Slot, food: food, startHunger: s.Hunger, startCount: food.Count, blockedUntil: l.eat.blockedUntil}
 			if s.HeldKnown && s.HeldSlot == food.Slot {
@@ -124,6 +127,9 @@ func (l *Life) Tend(ctx context.Context, a skill.Actuator, s belief.Snapshot) er
 	}
 	if l.kit.visit == nil && !l.inv.busy() && l.home.visit != nil {
 		return l.tendHome(ctx, a)
+	}
+	if l.kit.visit == nil && !l.inv.busy() && l.wantsFood(s) {
+		return l.tendFood(ctx, a, s)
 	}
 	if l.kit.visit == nil && (l.inv.busy() || l.inv.next != invNone) {
 		return l.tendInventory(ctx, a, s)

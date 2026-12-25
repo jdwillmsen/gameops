@@ -276,6 +276,17 @@ func TestLifeConfigTurnsTheKitOnOnlyWithAChest(t *testing.T) {
 	}
 }
 
+func TestLifeConfigCarriesTheFoodChest(t *testing.T) {
+	world := blocks.New(noNames{}, 1)
+	lc := lifeConfig(config.Config{FoodChest: &[3]int32{1, 2, 3}}, world)
+	if lc.FoodChest == nil || *lc.FoodChest != (protocol.BlockPos{1, 2, 3}) || lc.World == nil {
+		t.Errorf("config = %+v", lc)
+	}
+	if lc := lifeConfig(config.Config{}, world); lc.FoodChest != nil {
+		t.Errorf("a food chest by default: %v", lc.FoodChest)
+	}
+}
+
 func TestLifeConfigCarriesTheVitalsThresholds(t *testing.T) {
 	lc := lifeConfig(config.Config{RetreatHealth: 7, EmergencyHealth: 3, RestBelow: 9, TaskMinHealth: 13, TaskMinFood: 15}, blocks.New(noNames{}, 1))
 	if want := (life.Vitals{RetreatHealth: 7, EmergencyHealth: 3, RestBelow: 9, TaskMinHealth: 13, TaskMinFood: 15}); lc.Vitals != want {

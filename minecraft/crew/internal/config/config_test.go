@@ -467,6 +467,23 @@ func TestKitChestIsOffUnlessAPositionIsGiven(t *testing.T) {
 	}
 }
 
+func TestFoodChestIsOffUnlessAPositionIsGiven(t *testing.T) {
+	setRequired(t)
+	cfg, err := Load()
+	if err != nil || cfg.FoodChest != nil {
+		t.Fatalf("default = %v, err %v", cfg.FoodChest, err)
+	}
+	t.Setenv("FOOD_CHEST", "303, 64, -400")
+	cfg, err = Load()
+	if err != nil || cfg.FoodChest == nil || *cfg.FoodChest != [3]int32{303, 64, -400} {
+		t.Fatalf("chest = %v, err %v", cfg.FoodChest, err)
+	}
+	t.Setenv("FOOD_CHEST", "1,2")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "FOOD_CHEST") {
+		t.Fatalf("err = %v, want one naming FOOD_CHEST", err)
+	}
+}
+
 func TestWorkPlanIsOptional(t *testing.T) {
 	setRequired(t)
 	if cfg, err := Load(); err != nil || cfg.WorkPlan != "" {

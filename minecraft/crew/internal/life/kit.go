@@ -426,6 +426,7 @@ func (l *Life) endKit(err error) {
 // stopKit abandons a visit a fight interrupts, closing the chest. It sends no
 // input, which the fight's own tick does.
 func (l *Life) stopKit(a skill.Actuator) {
+	l.stopFood(a)
 	k := &l.kit
 	if k.visit == nil {
 		return

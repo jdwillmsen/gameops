@@ -52,6 +52,7 @@ standing rules: `docs/specs/2026-10-14-crew-design.md`.
 | `RECOVER_DROPS` | `false` | A unit that died walks back to the death point and picks up what it dropped (see Recovering drops) |
 | `INV_MANAGE` | `false` | Keep the pack in order: drop junk and surplus filler, and store surplus in a chest before the pack fills (see Inventory manager) |
 | `INV_CHEST` | `KIT_CHEST` | `x,y,z` of the chest surplus goes to; unset falls back to `KIT_CHEST`, and with neither the unit only drops |
+| `FOOD_CHEST` | unset | `x,y,z` of a chest a hungry unit with no food walks to for bread, up to 4 at a time, interrupting its task. It must be within 96 blocks. With no bread there the unit logs `food_chest_empty` once, with a full pack `food_no_room`, and tries again every three minutes. For a unit nothing else feeds |
 | `INV_FULL_SLOTS` | `4` | A trip to the chest starts when this many slots or fewer are free (1 to 16) |
 | `INV_KEEP_FOOD` | `24` | Food items kept, richest first (0 to 256) |
 | `INV_KEEP_BLOCKS` | `128` | Of each building block (planks, logs, stone, bricks, glass, sand) kept (0 to 1024) |

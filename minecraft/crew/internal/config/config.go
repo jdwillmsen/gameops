@@ -125,6 +125,9 @@ type Config struct {
 	// switch gates a lab unit's tactics profile. Empty, the default, means
 	// the unit never fetches one and fights on the shipped behaviour.
 	TacticsControlDir string
+	// FoodChest is the chest a hungry unit with no food fetches bread from; nil
+	// is off.
+	FoodChest *[3]int32
 	// KitChest is the chest a unit without a weapon or food rearms from; nil
 	// leaves the feature off. KitFood is how many food items one visit takes.
 	KitChest *[3]int32
@@ -345,6 +348,10 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	foodChest, err := positionOptional("FOOD_CHEST")
+	if err != nil {
+		return Config{}, err
+	}
 	kitFood, err := intInRange("KIT_FOOD", 8, 1, 64)
 	if err != nil {
 		return Config{}, err
@@ -466,10 +473,11 @@ func Load() (Config, error) {
 
 		TacticsControlDir: strings.TrimSpace(os.Getenv("TACTICS_CONTROL_DIR")),
 
-		KitChest: kitChest,
-		KitFood:  kitFood,
-		KitReach: kitReach,
-		KitGear:  kitGear,
+		FoodChest: foodChest,
+		KitChest:  kitChest,
+		KitFood:   kitFood,
+		KitReach:  kitReach,
+		KitGear:   kitGear,
 
 		ToolUpkeep: toolUpkeep,
 
