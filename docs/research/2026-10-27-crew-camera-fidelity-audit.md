@@ -157,3 +157,12 @@ documentation, on a throwaway server; every one still needs the owner's eye.
 The pack's chest picture already carries the latch, so the first table's "no
 latch" was wrong for a chest seen from that side. Same scene before and after:
 22 to 25 draw calls both times, about 460 more triangles.
+
+### Dropped blocks (2026-12-25, third batch)
+
+A dropped whole block is now a quarter-size cube with its own top, sides and
+bottom; grass and leaves take the camera's one climate colour. Items with their
+own picture, and blocks with holes in a face (flowers, torches, rails), stay
+flat. Glass and leaves are cubes but were not seen dropped. A stack is one cube,
+and held blocks are still flat. Same scene before and after: 31 draw calls both
+times, 60 more triangles for the six cubes. Not compared with a retail client.
