@@ -130,10 +130,11 @@ func TestLongTasks(t *testing.T) {
 		want    bool
 	}{
 		{"zero MAD haul: slightly slower is not flagged", mk(200*time.Millisecond, 20), 900 * time.Millisecond, false},
-		{"zero MAD haul: far slower is flagged", mk(200*time.Millisecond, 20), 5 * time.Second, true},
+		{"zero MAD haul: far slower is flagged", mk(200*time.Millisecond, 20), 2 * time.Minute, true},
 		{"gather within range", mk(17*time.Second, 20), 20 * time.Second, false},
-		{"gather far over range", mk(17*time.Second, 20), 60 * time.Second, true},
-		{"too few samples", mk(17*time.Second, 5), 600 * time.Second, false},
+		{"gather far over range", mk(17*time.Second, 20), 2 * time.Minute, true},
+		{"nine finished runs are too few", mk(17*time.Second, 9), 600 * time.Second, false},
+		{"ten finished runs are enough", mk(17*time.Second, 10), 600 * time.Second, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -143,6 +144,42 @@ func TestLongTasks(t *testing.T) {
 				t.Fatalf("flagged = %v, want %v", len(got) == 1, c.want)
 			}
 		})
+	}
+}
+
+func TestLongTasksNeedARealMarginOverTheUsualTime(t *testing.T) {
+	secs := func(ds ...int) []time.Duration {
+		out := make([]time.Duration, len(ds))
+		for i, d := range ds {
+			out[i] = time.Duration(d) * time.Second
+		}
+		return out
+	}
+	// Median 17 s, longest normal run 41 s.
+	short := secs(12, 14, 15, 16, 17, 17, 18, 19, 22, 41)
+	// Median 10 minutes, spread wide enough for a limit near 911 s.
+	long := secs(480, 540, 540, 540, 600, 600, 660, 660, 660, 720)
+	// No spread at all: only the 5% floor sets the limit, 105 s over the median.
+	steady := secs(600, 600, 600, 600, 600, 600, 600, 600, 600, 600)
+	for _, c := range []struct {
+		name    string
+		hist    []time.Duration
+		elapsed time.Duration
+		want    bool
+	}{
+		{"short task a little over its usual range", short, 40 * time.Second, false},
+		{"short task one minute over the median", short, 77 * time.Second, false},
+		{"stuck short task", short, 78 * time.Second, true},
+		{"long task inside its own spread", long, 911 * time.Second, false},
+		{"long task past its own spread", long, 912 * time.Second, true},
+		{"steady long task slightly over", steady, 705 * time.Second, false},
+		{"steady long task past the floor", steady, 706 * time.Second, true},
+	} {
+		open := []OpenTask{{StartID: 1, Unit: "u", Template: "tpl", Since: t0}}
+		got := LongTasks(DefaultConfig(), t0.Add(c.elapsed), open, map[string][]time.Duration{"tpl": c.hist})
+		if (len(got) == 1) != c.want {
+			t.Errorf("%s: flagged = %v, want %v", c.name, len(got) == 1, c.want)
+		}
 	}
 }
 

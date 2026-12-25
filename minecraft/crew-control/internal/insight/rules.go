@@ -47,8 +47,10 @@ type Config struct {
 
 	// R3: per-template duration threshold median + R3K*sigma, where sigma
 	// is the scaled MAD floored at SigmaFloorFrac of the median and at
-	// SigmaFloorMin.
+	// SigmaFloorMin. The threshold is never less than R3MinExcess of running
+	// time over the median.
 	R3K            float64
+	R3MinExcess    time.Duration
 	SigmaFloorFrac float64
 	SigmaFloorMin  time.Duration
 
@@ -96,7 +98,10 @@ func DefaultConfig() Config {
 	return Config{
 		R1Failures: 3, R1Quiet: 5 * time.Minute,
 		Lambda: 0.2, K: 3, BaselineMinutes: 20, RecentMinutes: 5, MinSamples: 10, SigmaFloor: 0.5,
-		R3K: 3.5, SigmaFloorFrac: 0.05, SigmaFloorMin: time.Second,
+		// A task of seconds varies by more than its spread predicts: on the
+		// lab, normal runs ended up to 32 s over an 18 s median. A minute is
+		// about twice that, and well inside R7's StallAfter.
+		R3K: 3.5, SigmaFloorFrac: 0.05, SigmaFloorMin: time.Second, R3MinExcess: time.Minute,
 		CommonShare: 0.5, CommonUnits: 2, CommonWindow: 2 * time.Minute, CommonErrors: 5,
 		R6Window: time.Hour, R6Band: 0.5, R6MinUnitHours: 1, R6MinDone: 5, R6MinDelta: 1,
 		// Five minutes is R1Quiet again: over three times the poller's 90 s
@@ -380,8 +385,9 @@ func throughput(cfg Config, now time.Time, unit string, es []unitlog.Event, away
 }
 
 // LongTasks is R3. history maps a template to the durations of its finished
-// runs. The sigma floor matters: a template with a 0.2 s median and a zero
-// MAD would otherwise flag every slightly slower run.
+// runs. A template that always took the same time has a zero MAD, so a long one
+// needs the sigma floor and a short one R3MinExcess, or every slightly slower
+// run would be flagged.
 func LongTasks(cfg Config, now time.Time, open []OpenTask, history map[string][]time.Duration) []Finding {
 	var out []Finding
 	for _, t := range open {
@@ -395,7 +401,7 @@ func LongTasks(cfg Config, now time.Time, open []OpenTask, history map[string][]
 		}
 		med := median(secs)
 		sigma := math.Max(mad(secs, med)/0.6745, math.Max(cfg.SigmaFloorFrac*med, cfg.SigmaFloorMin.Seconds()))
-		limit := med + cfg.R3K*sigma
+		limit := med + math.Max(cfg.R3K*sigma, cfg.R3MinExcess.Seconds())
 		if now.Sub(t.Since).Seconds() <= limit {
 			continue
 		}
