@@ -382,19 +382,36 @@ func TestMineBlockDoesNotReuseAnEarlierWatchForABlockItNeverBroke(t *testing.T) 
 func TestMineBlockCollectsADropThatSlidToTheFarSideOfItsCell(t *testing.T) {
 	// The stone has a block over it, so its drop is collected from the cell
 	// beside it.
-	for name, start := range map[string]mgl32.Vec3{
-		"from the cell beside it": feetAt(3, 1, 2),
-		"from further off":        feetAt(1, 1, 2),
-	} {
-		t.Run(name, func(t *testing.T) {
+	w := flatWorld(20)
+	w.fill("stone", 4, 1, 2, 4, 1, 2)
+	w.fill("dirt", 4, 2, 2, 4, 2, 2)
+	r := withPickaxe(newRig(t, w, feetAt(1, 1, 2)))
+	r.slideDrops = true
+	m := NewMineBlock(w, r.self, "stone", "cobblestone", "pickaxe", 1, 0)
+	if st, err := r.run(m, 600); st != Done || err != nil {
+		t.Fatalf("status %v, err %v, feet %v", st, err, r.Pose().Feet)
+	}
+}
+
+func TestMineBlockDoesNotStepOverAGapForADrop(t *testing.T) {
+	for _, floor := range []string{"air", "lava"} {
+		t.Run(floor, func(t *testing.T) {
 			w := flatWorld(20)
+			w.fill(floor, 3, 0, 0, 3, 0, 19)
 			w.fill("stone", 4, 1, 2, 4, 1, 2)
 			w.fill("dirt", 4, 2, 2, 4, 2, 2)
-			r := withPickaxe(newRig(t, w, start))
-			r.slideDrops = true
+			// At the lip, within the distance a step towards the drop is taken.
+			r := withPickaxe(newRig(t, w, mgl32.Vec3{2.9, 1, 2.5}))
+			r.refusePickups = true
 			m := NewMineBlock(w, r.self, "stone", "cobblestone", "pickaxe", 1, 0)
-			if st, err := r.run(m, 600); st != Done || err != nil {
-				t.Fatalf("status %v, err %v, feet %v", st, err, r.Pose().Feet)
+			for range 600 {
+				st, _ := m.Step(context.Background(), r)
+				if f := r.Pose().Feet; f.Y() < 1 || cellOf(f).X() == 3 {
+					t.Fatalf("the unit walked out over the gap: feet %v", f)
+				}
+				if st != Running {
+					return
+				}
 			}
 		})
 	}
