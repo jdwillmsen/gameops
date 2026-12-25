@@ -1319,13 +1319,15 @@ The walk home after a respawn does not climb.
 
 A walk about to give up, and not climbing out of a pit, first searches for a
 long way round, such as past the end of a long wall. It stands still while it
-does, for up to 7 seconds, then follows that way in short hops. A trip gets two
-such searches, so it can stand for about 13 seconds in all. The search covers
-32768 standing spots, enough on flat ground to get round a straight wall
-reaching 60 blocks to each side from 110 blocks away. It sees loaded ground
-only, and does not run at all while home itself is not loaded, so a unit far
-from home that meets a long wall still gives up. A walk that needs more than
-this fails; where a search found no way, it says there is no way round.
+does, for up to 7 seconds a search, then follows that way in short hops. A
+search covers 32768 standing spots, enough on flat ground to get round a
+straight wall reaching 60 blocks to each side from 110 blocks away, and sees
+loaded ground only. With home loaded it searches for home, twice a trip at most.
+With home not loaded it searches for the loaded ground farthest toward home,
+trying 45 degrees to either side if there is no way to that, and walks on in
+ordinary hops from there. It searches so again only once it is 32 blocks closer
+to home, and 8 times a trip at most. A walk that needs more than this fails;
+where a search found no way, it says there is no way round.
 
 A visit to a chest (deposit, withdraw, inspect, and the walk for a replacement
 tool) does the same once its retries are spent and the unit is in such a pit,
