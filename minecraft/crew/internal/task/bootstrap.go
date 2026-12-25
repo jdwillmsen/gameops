@@ -167,7 +167,7 @@ func expandBootstrap(t Template, world skill.ChestWorld, snapshot belief.Snapsho
 	if n := short[itemCobblestone]; n > 0 {
 		add(&hotbarGate{self: self, tool: "pickaxe"})
 		find("stone")
-		add(skill.NewMineBlockWith(world, self, "stone", itemCobblestone, "pickaxe", n, mineRadius))
+		add(skill.NewMineBlockWith(world, self, "stone", itemCobblestone, "pickaxe", n, mineRadius, skill.Reporting(opts...)))
 	}
 	add(skill.NewNear(world, self, table, tableReach))
 	for _, kind := range ToolKinds {

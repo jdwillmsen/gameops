@@ -984,6 +984,7 @@ func Expand(t Template, world skill.ChestWorld, self func() belief.Snapshot, opt
 			mineOpts = append(mineOpts, skill.Seeking(*box, accept))
 		}
 	}
+	mineOpts = append(mineOpts, skill.Reporting(opts...))
 	gather := skill.NewMineBlockWith(world, self, src.Block, t.Item, src.Tool, t.Qty, mineRadius, mineOpts...)
 	if src.Fell {
 		gather = skill.NewFell(world, self, src.Block, t.Item, src.Tool, t.Qty, mineRadius, mineOpts, opts...)

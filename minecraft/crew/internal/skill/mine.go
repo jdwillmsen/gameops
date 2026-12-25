@@ -119,6 +119,10 @@ type Mine struct {
 	// drop; Chancy loosens the first and shortens the second.
 	missLimit  int
 	pickupWait int
+
+	log   Logger
+	drops DropSource
+	watch dropWatch
 }
 
 // Area is an inclusive box of blocks.
@@ -409,6 +413,7 @@ func (m *Mine) seekStep(ctx context.Context, a Actuator) outcome {
 func (m *Mine) aim(b protocol.BlockPos, phase minePhase) {
 	m.target, m.phase = b, phase
 	m.breakStarted, m.waited, m.pickInit = false, 0, false
+	m.watch = dropWatch{}
 }
 
 // Stop releases the server's break session when the skill is abandoned.
@@ -507,6 +512,7 @@ func (m *Mine) breakStep(a Actuator, snap belief.Snapshot, p act.Pose) outcome {
 			}
 		}
 		m.breakStarted, m.sessionOpen = true, true
+		m.startWatch()
 		if m.hold {
 			// Noted at the start: a fight can end the skill's step after the
 			// block has gone and before it sees so.
@@ -553,12 +559,15 @@ func (m *Mine) pickupStep(a Actuator, have int, p act.Pose) outcome {
 		return next
 	}
 	if m.waited >= m.pickupWait+m.lastBreak {
-		if m.misses++; m.misses >= m.missLimit {
+		m.misses++
+		m.logMiss(p)
+		if m.misses >= m.missLimit {
 			return m.failed(a, fmt.Errorf("no pickup after %d breaks", m.missLimit))
 		}
 		m.phase = mFind
 		return next
 	}
+	m.watchDrops()
 	if !m.pickInit {
 		m.pickInit = true
 		m.nav = nil
