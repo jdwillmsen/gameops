@@ -850,7 +850,7 @@ func Expand(t Template, world skill.ChestWorld, self func() belief.Snapshot, opt
 		if !ok {
 			return nil, errors.New("this unit keeps no scaffold record")
 		}
-		return []skill.Skill{skill.NewRemoveScaffold(world, self, journal, t.Forget)}, nil
+		return []skill.Skill{skill.NewRemoveScaffold(world, self, journal, t.Forget, opts...)}, nil
 	}
 	if t.Template == shaftTemplate && t.Entrance != nil && t.Area != nil && t.To != nil {
 		sk, err := skill.NewMineShaft(world, self, skill.ShaftSpec{

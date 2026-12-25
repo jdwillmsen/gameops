@@ -1279,6 +1279,9 @@ pillar's top onto the stamp and back. A unit outside creative mode takes the
 scaffold blocks from the materials chest and uses them up (by hand they drop
 nothing); the tallest library blueprints need well over 64, so put 256 in.
 
+A cleanup in which nothing comes down and the unit does not move for a minute
+fails as stalled and logs `scaffold_stalled`.
+
 Temporary blocks are recorded in `SCAFFOLD_FILE`, with their world and
 dimension, before they are placed; at most 32 stand at once. While any are
 recorded and no task is running, the unit starts a `remove_scaffold` task of its

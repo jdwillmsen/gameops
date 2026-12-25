@@ -158,7 +158,7 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 			if s := tracker.Snapshot(); !journal.Due(s.Dimension, s.Position[0], s.Position[2]) {
 				return nil, false
 			}
-			return skill.NewTeardown(world, tracker.Snapshot, journal), true
+			return skill.NewTeardown(world, tracker.Snapshot, journal, skill.WithLogger(logAdapter{log})), true
 		}, func() {
 			if err := journal.Failed(); err != nil {
 				log.Error("scaffold_record_unwritable", logging.Fields{"error": err.Error()})

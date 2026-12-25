@@ -515,7 +515,7 @@ func (b *Build) abandonPerch() {
 // takeDown removes the pillar, or whatever scaffolding was found standing.
 func (b *Build) takeDown(a Actuator) outcome {
 	if b.teardown == nil {
-		b.teardown = NewTeardown(b.world, b.self, b.journal)
+		b.teardown = NewTeardown(b.world, b.self, b.journal, WithLogger(b.log))
 		b.teardown.ignore = b.stuck
 	}
 	st, err := b.teardown.Step(context.Background(), a)
