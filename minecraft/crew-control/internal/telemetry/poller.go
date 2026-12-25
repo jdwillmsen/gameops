@@ -120,6 +120,11 @@ type Live struct {
 	// connection; both are its own words.
 	Spawned   bool
 	SessionID string
+	// PlanDue is the unit's word that its standing plan has work to do now,
+	// false from one that reports no plan. DoneAt is when a newly finished
+	// task was last seen in its list.
+	PlanDue bool
+	DoneAt  time.Time
 	// Health and Hunger are nil until the unit reported them.
 	Health, Hunger *float32
 	Inventory      []LiveItem
@@ -148,6 +153,11 @@ type stateResponse struct {
 	Unit      struct {
 		Role string `json:"role"`
 	} `json:"unit"`
+	// Plan is absent from a unit with no standing plan, or built before it
+	// said so.
+	Plan *struct {
+		Due bool `json:"due"`
+	} `json:"plan"`
 	State struct {
 		Spawned     bool    `json:"spawned"`
 		Dead        bool    `json:"dead"`
@@ -399,7 +409,14 @@ func (p *Poller) tick(ctx context.Context) {
 				next.Dim = p.positions[i].DimName
 			}
 
+			t := &p.tracks[i]
+			for _, done := range res.st.Tasks.Recent {
+				if done.State == "done" && done.Updated.After(t.doneStamp) {
+					t.doneStamp, t.doneAt = done.Updated, now
+				}
+			}
 			p.lives[i] = Live{
+				PlanDue: s.Spawned && res.st.Plan != nil && res.st.Plan.Due, DoneAt: t.doneAt,
 				ID: p.units[i].ID, Online: true, Dead: s.Dead, At: now,
 				Spawned: s.Spawned, SessionID: res.st.SessionID,
 				Health: next.Health, Hunger: next.Hunger,

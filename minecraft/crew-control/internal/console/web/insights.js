@@ -9,6 +9,7 @@ export const RULE_NAMES = {
   R6: 'World diverges',
   R7: 'No progress',
   R8: 'Keeps reconnecting',
+  R9: 'Idle with work due',
 };
 
 export function percent(x) {

@@ -100,6 +100,9 @@ type Config struct {
 	RejoinLimit  time.Duration
 	RejoinEvery  time.Duration
 	JoinLimit    time.Duration
+
+	// R9: how long a unit with work due may run and finish nothing.
+	IdleAfter time.Duration
 }
 
 func DefaultConfig() Config {
@@ -136,6 +139,10 @@ func DefaultConfig() Config {
 		// The lab staggers joins by 6 s a unit, under three minutes for the
 		// last one, before sign-in and the join itself.
 		JoinLimit: 10 * time.Minute,
+		// In 30 days of lab history miners, choppers and shaft units went ten
+		// minutes with no task only after a failed one, bar once after a walk
+		// home, and never for a night.
+		IdleAfter: 10 * time.Minute,
 	}
 }
 
