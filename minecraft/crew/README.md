@@ -194,6 +194,11 @@ With `DEFEND` the unit watches the entities the server announces:
   holds off going to bed or to shelter, fetching food from a chest or moving it
   to its hotbar, rest, the walk home, recovery, kit visits, inventory upkeep and
   the next queued task, and the wait does not count toward `TASK_TIMEOUT_S`.
+- Except for a warrior, a chase never steps down where the unit could not walk
+  back up, such as into a trench three deep, or where no way back is found
+  within a short search; the mob is left for 10 s. A unit overhanging an edge
+  gets past this check, as does a goal one block below reached through a deeper
+  drop, and a retreat can still step down into a pit.
 - A player is never attacked, and neither are passive mobs. A player's blow
   makes the unit face the player and step back.
 - It does this during a task too: the running skill is stopped (closing a

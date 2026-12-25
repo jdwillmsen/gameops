@@ -3,8 +3,11 @@ package life
 import (
 	"math"
 
+	"github.com/sandertv/gophertunnel/minecraft/protocol"
+
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/skill"
 )
 
@@ -15,6 +18,9 @@ const (
 	// How far past threatRange a hurt unit still waits for such a shooter to
 	// leave.
 	standOffMargin = 2.0
+	// The search for a way back shares the tick with everything else, so it is
+	// short: a chase is, and a way back that takes more is not worth the drop.
+	wayBackNodes = 256
 )
 
 // standOffShooter says a mob of this type can be left standing. Most drowned
@@ -135,4 +141,15 @@ func (l *Life) waitMeal(a skill.Actuator, s belief.Snapshot) bool {
 	l.cancelDraw(a)
 	l.startMeal(food, s)
 	return true
+}
+
+// wayBack says a walk from from to goal can be walked back. The planner steps
+// down farther than a jump climbs, so a chase could end in a pit for good. A
+// way back the search does not find within its limit counts as none.
+func (l *Life) wayBack(from, goal protocol.BlockPos) bool {
+	if goal.Y() >= from.Y()-1 {
+		return true
+	}
+	_, err := path.Find(l.world, goal, from, wayBackNodes)
+	return err == nil
 }
