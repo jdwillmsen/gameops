@@ -50,6 +50,10 @@ const (
 	climbOutVy  = 0.3
 	// The top layer of water stops this far up its block.
 	surfaceLevel = 8.0 / 9
+	// A body falls into water by the air's rules until the water reaches 0.4
+	// up it, judged by whole blocks, which against a surface block is this
+	// depth. One already in the water stays by its rules until it is clear.
+	waterGrip = surfaceLevel - 0.6
 	// With less water than this over the feet a held jump gives no swim-up,
 	// which is what lets a unit bob at the surface.
 	swimDepth = 0.4
@@ -124,6 +128,8 @@ type Pose struct {
 	// pushed says the unit walked into something on its last tick, which on
 	// a ladder is what makes it climb.
 	pushed bool
+	// inWater says the last tick ran by the water's rules.
+	inWater bool
 	// launched says the unit was thrown off the ground and has not stepped
 	// since: the server runs that step with the ground's control and drag.
 	launched bool
@@ -185,7 +191,8 @@ func (p Pose) advance(forward float32, jump, sprint bool, w Solid) (Pose, stepIn
 	}
 	thrown := p.thrown
 	p.thrown = false
-	if depth := WaterDepth(w, p.Feet); depth > 0 {
+	depth := WaterDepth(w, p.Feet)
+	if p.inWater = depth > waterGrip || p.inWater && depth > 0; p.inWater {
 		p.sprinting = false
 		return p.swim(depth, forward, jump, w)
 	}
