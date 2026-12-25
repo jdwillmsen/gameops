@@ -9,7 +9,8 @@ proving grounds are the only pods accepted, and the lab only with
 
 build and remove fill each mechanism's box with air, so they refuse a box
 holding other blocks unless --overwrite is given. Ticking areas are removed on
-the way out; clean removes any that a killed run left.
+the way out. clean removes those a killed run left, but it cannot tell them from
+a live run's, so it lists them and stops unless --any-run is given.
 """
 
 import argparse
@@ -26,7 +27,7 @@ LAB = "k8s:jdwillmsen-prd/jdwillmsen-crew-lab-prd-minecraft-bedrock-0"
 PROVING = "k8s:jdwillmsen-prd/jdwillmsen-proving-grounds-prd-minecraft-bedrock-0"
 # every ticking area this makes starts with this, and clean removes no other
 AREA = "mech-"
-BLOCK_AT = re.compile(r"[Bb]lock at (-?\d+),(-?\d+),(-?\d+)(?!\d)")
+BLOCK_AT = re.compile(r"block at (-?\d+),(-?\d+),(-?\d+)(?!\d)")
 UNLOADED = "outside of the world"
 
 
@@ -109,7 +110,7 @@ class Server:
         if reply is None or "Added ticking area" not in reply:
             if reply is not None:
                 self.areas.discard(name)
-            raise RuntimeError(f"ticking area {name} was not added: {reply} (after a killed run, use clean)")
+            raise RuntimeError(f"ticking area {name} was not added: {reply} (after a killed run, use clean --any-run)")
 
     def remove_area(self, name):
         self.send(f"tickingarea remove {name}")
@@ -123,8 +124,9 @@ class Server:
             except (OSError, subprocess.CalledProcessError):
                 print(f"run.py: could not remove ticking area {name}; run clean", file=sys.stderr)
 
-    def clean(self):
-        """Removes the ticking areas left behind by any run, and only those."""
+    def clean(self, any_run):
+        """Removes the mech- ticking areas of every run, one still going included:
+        a killed run cannot be told from a live one, so it takes any_run."""
         start = datetime.now(timezone.utc) - timedelta(seconds=1)
         skip = len(self.logs(start).splitlines())
         self.send("tickingarea list all-dimensions")
@@ -137,6 +139,9 @@ class Server:
         else:
             raise RuntimeError("cannot read the ticking area list")
         names = re.findall(rf"- ({AREA}[\w-]+):", text)
+        if names and not any_run:
+            raise RuntimeError(f"{', '.join(names)} may belong to a run still going; "
+                               "pass --any-run to remove them")
         for name in names:
             self.remove_area(name)
         print(f"clean: removed {len(names)} ticking areas{': ' if names else ''}{', '.join(names)}")
@@ -347,6 +352,29 @@ def test(server, origin, name, count, overwrite):
     return results
 
 
+def reset(server, at, parts):
+    """Puts everything the intro moves back to where it starts from."""
+    def reads(name, state):
+        return not wrong(server, state, at[name], 0)
+
+    run_steps(server, parts["gate"].on, at["gate"])          # open, so it can shut
+    dais, lights, arm = parts["dais"], parts["lights"], parts["arm"]
+    # lowering a dais that is already down would still make it hop
+    if not reads("dais", dais.off_state):
+        run_steps(server, dais.off, at["dais"])
+    # any change to the watched block flips the bulbs, and either of these two
+    # commands is a change unless the block is already what it writes
+    for steps in (lights.off, lights.on):
+        if reads("lights", lights.off_state):
+            break
+        run_steps(server, steps, at["lights"])
+    run_steps(server, arm.off, at["arm"])
+    for name, state in (("gate", parts["gate"].on_state), ("dais", dais.off_state),
+                        ("lights", lights.off_state), ("arm", arm.off_state)):
+        if wrong(server, state, at[name]):
+            raise RuntimeError(f"{name} would not reset; see what is disturbing it, or: build {name}")
+
+
 def intro(server, origin, timeout=600):
     """The boss entrance: wait for the trip, shut the gate, wipe the lights,
     raise the dais in two strokes."""
@@ -355,10 +383,7 @@ def intro(server, origin, timeout=600):
     for n in ("gate", "lights", "dais", "arm"):
         load(server, at[n], parts[n])
         require_built(server, at[n], parts[n])
-    arm = parts["arm"]
-    run_steps(server, arm.off, at["arm"])
-    if wrong(server, arm.off_state, at["arm"]):
-        raise RuntimeError("the trip would not reset; something nearby keeps setting it off")
+    reset(server, at, parts)
     print("armed: waiting for the sculk sensor", flush=True)
     ax, ay, az = at["arm"]
     deadline = time.monotonic() + timeout
@@ -369,7 +394,11 @@ def intro(server, origin, timeout=600):
     dx, dy, dz = at["dais"]
     run_steps(server, parts["gate"].off, at["gate"])
     server.send(f"playsound mob.wither.spawn @a {dx} {dy + 4} {dz} 1 0.6")
-    run_steps(server, parts["lights"].on, at["lights"])
+    # the lamps answer a change, and the reset may have left either block there
+    lx, ly, lz = at["lights"]
+    lamps = parts["lights"]
+    steps = lamps.on if server.is_block((lx - 1, ly + 1, lz), mechanisms.WALL) else lamps.off
+    run_steps(server, steps, at["lights"])
     for commands, wait in parts["dais"].on:
         run_steps(server, [(commands, wait)], at["dais"])
         server.send(f"particle minecraft:huge_explosion_emitter {dx} {dy + 6} {dz}")
@@ -381,7 +410,7 @@ def intro(server, origin, timeout=600):
 def act(server, args):
     origin = tuple(args.at)
     if args.action == "clean":
-        server.clean()
+        server.clean(args.any_run)
         return 0
     if args.action == "intro":
         intro(server, origin)
@@ -429,6 +458,8 @@ def main():
     p.add_argument("--cycles", type=int, default=20)
     p.add_argument("--confirm-lab", action="store_true", help="needed for any action on the crew lab")
     p.add_argument("--overwrite", action="store_true", help="let build, remove and test clear other blocks")
+    p.add_argument("--any-run", action="store_true",
+                   help="let clean remove ticking areas that another run may still be using")
     p.add_argument("action", choices=("build", "on", "off", "intro", "test", "remove", "clean"))
     p.add_argument("names", nargs="*")
     args = p.parse_args()
