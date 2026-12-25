@@ -16,8 +16,11 @@ case " $* " in
     args="$*"
     read -r x y z block _ <<<"${args##*testforblock }"
     echo "testforblock $x $y $z $block" >>"$COMMANDS"
-    # A circuit reads as off until the check has set it going.
-    if [[ $block == "${MISSING:-}" ]] || { [[ $block == lit_redstone_lamp ]] && ! grep -q '^setblock' "$COMMANDS"; }; then
+    if [[ ${SILENT_FIRST_LOOK:-} == true && $block == lit_redstone_lamp && $(grep -c lit_redstone_lamp "$COMMANDS") == 1 ]]; then
+      exit 0
+    fi
+    # A circuit reads as off until the check has set it going, unless $LIT.
+    if [[ $block == "${MISSING:-}" ]] || { [[ $block == lit_redstone_lamp && ${LIT:-} != true ]] && ! grep -q '^setblock' "$COMMANDS"; }; then
       echo "$ts The block at $x,$y,$z is Air (expected: $block)." >>"$SERVER_LOG"
     else
       echo "$ts Successfully found the block at $x,$y,$z." >>"$SERVER_LOG"
@@ -33,7 +36,8 @@ case " $* " in
       echo 'error: invalid argument for --since-time' >&2
       exit 1
     fi
-    if [[ ${LOSE_LOGS:-} == true && -s $COMMANDS ]]; then
+    if [[ ${LOSE_LOGS:-} == true && -s $COMMANDS ]] ||
+      { [[ ${LOSE_FIRST_LOOK:-} == true ]] && [[ $(grep -c lit_redstone_lamp "$COMMANDS") == 1 ]]; }; then
       echo 'error: connection refused' >&2
       exit 1
     fi
@@ -64,12 +68,13 @@ PLAN
 lab=k8s:jdwillmsen-prd/jdwillmsen-crew-lab-prd-minecraft-bedrock-0
 
 # run <target> [missing block]. With no time to wait, every state is looked at
-# once, so what was seen decides the result and not when the clock ticked.
+# once, so what was seen decides the result and not when the clock ticked. A
+# case that needs a second look sets $WAIT_S far beyond what it can take.
 run() {
   : >"$work/server.log"
   : >"$work/commands"
   env PATH="$work/bin:$PATH" SERVER_LOG="$work/server.log" COMMANDS="$work/commands" MISSING="${2:-}" \
-    CHECK_TIMEOUT_S=0 bash "$here/redstone-check.sh" --plan "$work/checks" "$1" >"$work/out" 2>&1
+    CHECK_TIMEOUT_S="${WAIT_S:-0}" bash "$here/redstone-check.sh" --plan "$work/checks" "$1" >"$work/out" 2>&1
 }
 
 fail() {
@@ -97,6 +102,26 @@ grep -F 'redstone-check.sh: cannot read the server log since ' "$work/out" >/dev
 # Losing the log on the way is named too, not only blamed on the field.
 if LOSE_LOGS=true run "$lab"; then fail 'passed after losing the log'; fi
 grep -F 'connection refused' "$work/out" >/dev/null || fail 'a lost log was not named'
+
+# A log lost during the first look says nothing about the circuit, so a lit one
+# must not pass once the log is back.
+if LIT=true LOSE_FIRST_LOOK=true run "$lab"; then fail 'passed a lit circuit after an unread first look'; fi
+grep -Fx 'sample#1 FAIL got no answer to the first look' "$work/out" >/dev/null || fail 'no FAIL for an unread first look'
+grep -F 'connection refused' "$work/out" >/dev/null || fail 'the unreadable log was not named'
+if grep -Fx 'setblock 158 64 -850 redstone_block' "$work/commands" >/dev/null; then fail 'set a circuit going unseen'; fi
+grep -Fx 'setblock 158 64 -850 air' "$work/commands" >/dev/null || fail 'no reset after an unread first look'
+grep -Fx 'tickingarea remove crew-redstone-0' "$work/commands" >/dev/null || fail 'ticking area left behind after an unread first look'
+
+# One reply that never shows is asked for again.
+SILENT_FIRST_LOOK=true WAIT_S=600 run "$lab" || fail 'one missing reply failed a healthy circuit'
+grep -Fx 'sample#1 PASS' "$work/out" >/dev/null || fail 'no PASS after one missing reply'
+
+if LIT=true run "$lab"; then fail 'passed a circuit lit from the start'; fi
+grep -Fx 'sample#1 FAIL already in the expected state before the check' "$work/out" >/dev/null || fail 'no FAIL for a lit circuit'
+if grep -Fx 'setblock 158 64 -850 redstone_block' "$work/commands" >/dev/null; then fail 'set a lit circuit going'; fi
+
+if run "$lab" lit_redstone_lamp; then fail 'passed a circuit that never lights'; fi
+grep -Fx 'sample#1 FAIL never reached the expected state' "$work/out" >/dev/null || fail 'no FAIL for a dead circuit'
 
 # No gallery: nothing is written, and the ticking area still goes.
 if run "$lab" grass_path; then fail 'ran without a gallery'; fi

@@ -46,8 +46,9 @@ fi
 
 cmd() { "${exec_prefix[@]}" send-command "$@" >/dev/null 2>&1; }
 
-# holds <testforblock command>: whether the server found the block. The
-# command's own coordinates pick its reply out of a busy console.
+# holds <testforblock command>: 0 when the server found the block, 1 when it
+# said the block is not there, 2 when no answer could be read. The command's own
+# coordinates pick its reply out of a busy console.
 holds() {
   local at started reply err=
   read -r _ x y z _ <<<"$1"
@@ -69,7 +70,7 @@ holds() {
     fi
   done
   [[ -z $err ]] || echo "redstone-check.sh: cannot read the server log since $started: $err" >&2
-  return 1
+  return 2
 }
 
 plan=$(mktemp)
@@ -150,9 +151,15 @@ run_check() {
   local c result=
   # A circuit the last check moved may still be moving back.
   local settle=$((SECONDS + timeout))
-  while holds "$expect"; do
+  while true; do
+    local seen=0
+    holds "$expect" || seen=$?
+    # Only an answer in another state lets a later match count as a change.
+    ((seen != 1)) || break
+    # No answer is retried too: one slow reply must not fail a healthy circuit.
     if ((SECONDS >= settle)); then
       result="FAIL already in the expected state before the check"
+      ((seen == 0)) || result="FAIL got no answer to the first look"
       break
     fi
     sleep 1
