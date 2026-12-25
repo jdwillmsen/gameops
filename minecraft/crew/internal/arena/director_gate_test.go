@@ -223,7 +223,7 @@ func saveReply(cmd string) (string, error, bool) {
 	case "save query":
 		return saveReady, nil, true
 	case "save resume":
-		return "[2026-10-01 05:48:31:684 INFO] " + saveResumed, nil, true
+		return "[2026-10-01 05:48:31:684 INFO] " + "Changes to the world are resumed.", nil, true
 	}
 	return "", nil, false
 }

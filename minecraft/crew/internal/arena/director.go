@@ -794,8 +794,7 @@ const (
 	// resumeTries bounds how often an unconfirmed `save resume` is repeated.
 	resumeTries = 10
 
-	saveHeld    = "The command is already running"
-	saveResumed = "Changes to the world are resumed."
+	saveHeld = "The command is already running"
 )
 
 var serverPrefix = regexp.MustCompile(`^(?:NO LOG FILE! - )?\[\d{4}-\d{2}-\d{2} [\d:]+ [A-Z]+\] `)
@@ -805,6 +804,22 @@ var serverPrefix = regexp.MustCompile(`^(?:NO LOG FILE! - )?\[\d{4}-\d{2}-\d{2} 
 func serverSaid(out, message string) bool {
 	for _, line := range strings.Split(out, "\n") {
 		if serverPrefix.ReplaceAllString(strings.TrimSpace(line), "") == message {
+			return true
+		}
+	}
+	return false
+}
+
+// resumedLine is the server's answer to a `save resume` that took. The case,
+// the noun and the full stop are left open: read too strictly, a reworded line
+// would fail every copy of a world whose saving is back on.
+var resumedLine = regexp.MustCompile(`(?i)^changes to the \w+ are resumed\.?$`)
+
+// ResumeConfirmed reports whether out holds the server's own line saying
+// saving is on again. Nothing else confirms it.
+func ResumeConfirmed(out string) bool {
+	for _, line := range strings.Split(out, "\n") {
+		if resumedLine.MatchString(serverPrefix.ReplaceAllString(strings.TrimSpace(line), "")) {
 			return true
 		}
 	}
@@ -850,7 +865,7 @@ func (d *Director) resumeSaving() {
 		if i > 0 {
 			d.sleep(time.Second)
 		}
-		if out, err = d.exec("save resume"); err == nil && serverSaid(out, saveResumed) {
+		if out, err = d.exec("save resume"); err == nil && ResumeConfirmed(out) {
 			return
 		}
 	}

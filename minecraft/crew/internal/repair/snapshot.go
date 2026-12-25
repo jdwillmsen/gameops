@@ -111,7 +111,7 @@ func (s Snapshotter) fetchOnce(ctx context.Context, dest string) (snap Snapshot,
 		// Waited for and not sent again: a late resume still runs, and only
 		// its answer is missing.
 		out, rerr := arena.ExecPatiently(s.Console, "save resume")
-		if rerr == nil && strings.Contains(strings.ToLower(out), "unknown command") {
+		if rerr == nil && !arena.ResumeConfirmed(out) {
 			rerr = fmt.Errorf("server said %q", strings.TrimSpace(out))
 		}
 		if rerr != nil {
