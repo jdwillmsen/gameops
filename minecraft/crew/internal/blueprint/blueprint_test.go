@@ -102,7 +102,7 @@ func TestNeedsSupportAttachedBlocks(t *testing.T) {
 		"rail", "golden_rail", "moss_carpet", "oak_wall_sign",
 		"vine", "twisting_vines", "oak_trapdoor",
 		"cactus", "bamboo", "snow_layer", "flower_pot", "oak_sapling", "bamboo_sapling",
-		"mangrove_propagule", "poppy", "dandelion", "red_tulip", "sunflower",
+		"poppy", "dandelion", "red_tulip", "sunflower",
 		"brown_mushroom", "minecraft:red_mushroom",
 	}
 	for _, name := range attached {
@@ -111,7 +111,8 @@ func TestNeedsSupportAttachedBlocks(t *testing.T) {
 		}
 	}
 	solid := []string{"sea_lantern", "redstone_lamp", "lit_redstone_lamp", "redstone_block", "stone", "oak_planks", "air",
-		"brown_mushroom_block", "mushroom_stem", "bamboo_block", "bamboo_planks", "snow"}
+		"brown_mushroom_block", "mushroom_stem", "bamboo_block", "bamboo_planks", "snow",
+		"mangrove_propagule"}
 	for _, name := range solid {
 		if needsSupport(name) {
 			t.Errorf("%s should not need support", name)

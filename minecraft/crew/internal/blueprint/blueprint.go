@@ -252,13 +252,14 @@ func (b *Blueprint) validateStacks(stacks []Stack) error {
 
 // plants are what stands only while something is under it, and is not named
 // like any of the other attached blocks. Full blocks that share a word with
-// one, such as a mushroom block or a bamboo block, are left out.
+// one, such as a mushroom block or a bamboo block, are left out, and so is
+// mangrove_propagule: a hanging one has its support above it.
 var plants = map[string]bool{
 	"allium": true, "azure_bluet": true, "bamboo": true, "blue_orchid": true,
 	"brown_mushroom": true, "cactus": true, "cactus_flower": true,
 	"closed_eyeblossom": true, "cornflower": true, "crimson_fungus": true,
 	"dandelion": true, "flower_pot": true, "golden_dandelion": true, "lilac": true,
-	"lily_of_the_valley": true, "mangrove_propagule": true, "open_eyeblossom": true,
+	"lily_of_the_valley": true, "open_eyeblossom": true,
 	"oxeye_daisy": true, "peony": true, "pink_petals": true, "pitcher_plant": true,
 	"poppy": true, "red_mushroom": true, "rose_bush": true, "snow_layer": true,
 	"sunflower": true, "warped_fungus": true, "wildflowers": true, "wither_rose": true,
