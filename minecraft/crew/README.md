@@ -1653,12 +1653,12 @@ are limited to 48 blocks per axis and the compact palette to 64 entries.
 
 `internal/blueprint/library_test.go` holds every file in `blueprints/` to more
 than that, so a new one is checked without being listed: nothing a survival
-player cannot place or carry and, in every rotation, a torch, door or other
-attached block has its support when its turn comes, and every other block ends
-up with something to be clicked against. Cells a unit leaves out are declared
-there by name and count: poured water, tilled soil, crops and cane, and a few
-dispensers and pistons in the circuits that have nothing to be clicked against.
-A blueprint with no entry has to build whole.
+player cannot place or carry and, in every rotation, a torch, door, plant or
+other attached block has its support when its turn comes, and the build gets
+through the queue the way a unit works it, putting a cell with nothing to click
+back once. Pillars are not played. Cells a unit leaves out, and the circuits
+where a build gives up or strands a block, are declared there; a blueprint with
+no entry has to build whole.
 
 The library:
 
