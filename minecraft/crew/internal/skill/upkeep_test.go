@@ -61,6 +61,8 @@ type shop struct {
 	log     capture
 	// failCrafts is how many crafts the server refuses first.
 	failCrafts int
+	// grid is what a failed craft left in the crafting grid.
+	grid []slotStack
 	// mute keeps a slot change from being told yet.
 	mute bool
 }
@@ -679,4 +681,31 @@ func TestUpkeepMemoryTakesTasksBuiltAtOnce(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+func (s *shop) EmptyGrid() {
+	for _, st := range s.grid {
+		for i := range s.inv {
+			if s.inv[i].count == 0 {
+				s.inv[i] = st
+				s.tell(i)
+				break
+			}
+		}
+	}
+	s.grid = nil
+}
+
+func TestUpkeepEmptiesTheGridBeforeItPlans(t *testing.T) {
+	s := newShop(newRig(t, toolWorld(), feetAt(2, 1, 2)))
+	s.put(10, idStick, 2)
+	s.put(11, idTable, 1)
+	// The only cobblestone there is sits in the grid.
+	s.nextID++
+	s.grid = []slotStack{{idCobblestone, 3, s.nextID}}
+
+	st, err := s.run(t, s.miner(2), 2000, func() bool { return len(s.crafted) > 0 })
+	if len(s.crafted) == 0 || s.crafted[0] != "stone_pickaxe" {
+		t.Fatalf("crafted %v (status %v, err %v): %s", s.crafted, st, err, s.events())
+	}
 }

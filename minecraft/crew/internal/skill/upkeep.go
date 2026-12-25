@@ -139,6 +139,8 @@ type ToolUpkeep struct {
 	// before another is tried after one that failed.
 	bringing, holdFailed bool
 	holdWait             int
+	// emptyWait spaces out asking for what is stuck in the crafting grid.
+	emptyWait int
 	// frozen is the progress reported while the inventory holds what a
 	// replacement took out to spend.
 	frozen int
@@ -341,6 +343,7 @@ func (u *ToolUpkeep) Step(ctx context.Context, a Actuator) (Status, error) {
 	u.craftWait = max(u.craftWait-1, 0)
 	u.visitWait = max(u.visitWait-1, 0)
 	u.holdWait = max(u.holdWait-1, 0)
+	u.emptyWait = max(u.emptyWait-1, 0)
 	if u.chain != nil {
 		st, err := u.chain.Step(ctx, a)
 		if st != Running {
@@ -372,6 +375,12 @@ func (u *ToolUpkeep) Step(ctx context.Context, a Actuator) (Status, error) {
 		return u.wait(a, stuckPickaxe)
 	}
 	if state != toolGood && u.inner.atRest() {
+		// What a failed craft left in the grid is not in the inventory, and
+		// the plan would go without it.
+		if g, ok := a.(gridEmptier); ok && u.emptyWait == 0 {
+			g.EmptyGrid()
+			u.emptyWait, s = upkeepRetryTicks, u.self()
+		}
 		if chain := u.replacement(s); chain != nil {
 			u.frozen = u.inner.gathered()
 			u.inner.Stop(a)
@@ -390,6 +399,12 @@ func (u *ToolUpkeep) Step(ctx context.Context, a Actuator) (Status, error) {
 	}
 	return u.inner.Step(ctx, a)
 }
+
+// gridEmptier is an actuator that can take back what is left in the crafting
+// grid.
+type gridEmptier interface{ EmptyGrid() }
+
+var _ gridEmptier = (*act.Actuator)(nil)
 
 // wait holds the unit still and says why.
 func (u *ToolUpkeep) wait(a Actuator, reason string) (Status, error) {
