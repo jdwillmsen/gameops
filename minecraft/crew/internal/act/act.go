@@ -463,6 +463,7 @@ func (a *Actuator) Apply(pk packet.Packet) {
 			// The server was told about the sprint and has not changed its
 			// mind; forgetting it would leave a stop unsent.
 			sprinting:  a.pose.sprinting,
+			inWater:    a.pose.inWater,
 			sprintHalt: a.pose.sprintHalt,
 			// The glide goes on through a correction, on the velocity the
 			// server says it has.

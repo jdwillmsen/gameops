@@ -185,3 +185,22 @@ func TestWaterDepthIsMeasuredFromTheFeetToTheSurface(t *testing.T) {
 		t.Errorf("a world without water has depth %v", d)
 	}
 }
+
+// Water just over the feet does not hold the unit: the server falls it by the
+// air's rules until the water reaches 0.4 up the body.
+func TestAUnitBarelyInWaterStillFalls(t *testing.T) {
+	// The pool's surface stands at 1+8/9.
+	for name, c := range map[string]struct {
+		feet float32
+		next float32
+	}{
+		"0.17 deep": {1.72, (-0.3 - gravity) * verticalDrag},
+		"0.48 deep": {1.41, -0.3*waterDrag - waterSink},
+	} {
+		p := Pose{Feet: mgl32.Vec3{4.5, c.feet, 4.5}, vy: -0.3}
+		p, _ = p.advance(0, false, false, lake{})
+		if d := p.vy - c.next; d > 1e-5 || d < -1e-5 {
+			t.Errorf("%s: next fall %v, want %v", name, p.vy, c.next)
+		}
+	}
+}
