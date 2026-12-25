@@ -44,12 +44,7 @@ var unbuilt = map[string]map[string]int{
 
 // stops lists, by blueprint and rotation, where a build gives up: what would
 // adjoin the cell is placed too late for its one more turn.
-var stops = map[string]map[int]string{
-	"hidden_staircase": {
-		90:  "quartz_block at {3 2 2} after 37 of 43",
-		180: "quartz_block at {1 2 3} after 38 of 43",
-	},
-}
+var stops = map[string]map[int]string{}
 
 // stranded lists, by blueprint and rotation, the recipe cells a build leaves
 // out because what they are clicked against is not there.
