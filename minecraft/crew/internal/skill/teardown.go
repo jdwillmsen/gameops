@@ -180,7 +180,7 @@ func (t *Teardown) Step(ctx context.Context, a Actuator) (Status, error) {
 	// Breaking the block underfoot leaves the unit falling; reach is judged
 	// from where it lands. A walk goes on, since a jump up needs its push for
 	// the whole of the rise.
-	if !pose.OnGround && !t.cb.open && t.nav == nil && t.trip == nil {
+	if !pose.OnGround && !t.cb.open && t.nav == nil && t.trip == nil && t.homeward == nil {
 		return Running, a.Tick(idle)
 	}
 	if !t.busy {
@@ -220,7 +220,9 @@ func (t *Teardown) Step(ctx context.Context, a Actuator) (Status, error) {
 			t.removed++
 		}
 		open := t.cb.open
-		t.busy, t.cb = false, cellBreak{}
+		// A walk that came within reach was left unfinished, and would let the
+		// unit walk on before it has landed.
+		t.busy, t.cb, t.nav = false, cellBreak{}, nil
 		if err := t.journal.Remove(t.cur); err != nil {
 			return Failed, err
 		}
