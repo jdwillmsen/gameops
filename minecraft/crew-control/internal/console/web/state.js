@@ -32,6 +32,7 @@ export const tileSrc = (id, mode) => `/units/${encodeURIComponent(id)}/camera?mo
 export const wallSrc = (id, quality = DEFAULT_QUALITY) => `/units/${encodeURIComponent(id)}/camera?mode=first&hud=0&r=2&q=${qualityOf(quality)}`;
 
 export function badge(s) {
+  if (s.stopped) return 'stopped';
   if (!s.online) return 'offline';
   if (s.dead) return 'dead';
   const hp = typeof s.health === 'number' ? `hp ${Math.round(s.health)} ` : '';

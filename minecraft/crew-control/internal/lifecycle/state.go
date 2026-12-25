@@ -20,6 +20,10 @@ const (
 	Failed       State = "failed"
 )
 
+// Stopped is how a unit the declaration has not running reads to a viewer. It
+// is not a step: nothing moves into it and no history records it.
+const Stopped State = "stopped"
+
 // none is a unit nothing has been recorded about.
 const none State = ""
 

@@ -63,6 +63,7 @@ units:
     squad: lab-alpha           # optional
     squad_role: striker        # optional
     retire: false
+    stopped: false             # optional; true for a unit that is declared but not running
 ```
 
 The file is read every 5 s, and a change applies once two reads in a row agree, so that a file caught half written cannot drop units. A file with any fault, including an unknown key, a repeated unit id or name, no units, or anything marking the FWB world (`fwb` as a kind, or inside a world's id, name, level, server host or save path, or a unit's url, which `CREW_UNITS` is checked for too), is refused whole: the last good declaration stays in force, `registry_invalid` is logged once per fault and `crew_registry_valid` reads 0. At most 8 worlds and 26 units.
@@ -70,6 +71,12 @@ The file is read every 5 s, and a change applies once two reads in a row agree, 
 The FWB check reads names and hostnames only. It cannot see where an IP address or a unit's own `MC_HOST` points, so it does not prove where a unit plays.
 
 A unit added or removed takes effect without a restart, and the others keep their state. A removed unit's fleet series go, its firing alerts resolve and its unfinished work fails, so a job moves the step elsewhere. Its lifecycle goes to `failed` (`heartbeat_lost`) after 60 s and then `retired`; see [Retired units](#retired-units) for declaring it again. A unit moved to another world has its unfinished work failed too. At most 3 units may be removed or moved at once; see [Removing many units](#removing-many-units). The release is retried until the store takes it. Nothing is released until the lifecycle history has been read; see [Until the history is read](#until-the-history-is-read). A move made while the service is down is not noticed.
+
+### Stopped units
+
+A unit that is meant not to be running stays in the file with `stopped: true`. It is not polled, reads as `stopped` on the console and in `GET /v1/units`, raises no alerts, and of the `crew_fleet_unit_state` series has `state="stopped"` only, so a share of units offline leaves it out. Its queued work waits, and a queued job step may move to another unit, as for an offline one. Nothing is recorded in its lifecycle history; started again, it goes through `requested` with a new unit's time to come up.
+
+A file without the field reads as before. A build that does not know `stopped` refuses the whole file as having an unknown key, so write it only when it is true, and take it out before rolling back to such a build.
 
 ### Removing many units
 
@@ -689,9 +696,9 @@ fall back to text.
 
 ## Fleet overview
 
-`?view=fleet` (the **Fleet** button, or `o`) is a table of every unit for the signed-out public view and for operators alike, fed only by the `/v1/units/stream` events the console already receives. Each row shows state, time in that state, health and hunger bars, the task, and a three-minute health trail; a strip of stat tiles counts online, working, idle, stuck, dead and offline units and the tasks done and failed in the live feed window (the events the console holds: the stream's backlog of up to 200, then every live event up to 300, so those two are a window, not a total). Signed-in streams add a position column on wide screens. A state never rides on colour alone: each has its own shape and word.
+`?view=fleet` (the **Fleet** button, or `o`) is a table of every unit for the signed-out public view and for operators alike, fed only by the `/v1/units/stream` events the console already receives. Each row shows state, time in that state, health and hunger bars, the task, and a three-minute health trail; a strip of stat tiles counts online, working, idle, stuck, dead, offline and stopped units and the tasks done and failed in the live feed window (the events the console holds: the stream's backlog of up to 200, then every live event up to 300, so those two are a window, not a total). Signed-in streams add a position column on wide screens. A state never rides on colour alone: each has its own shape and word.
 
-- **States.** `working` and `idle` come from the unit's task; `dead` and `offline` from its status. `stuck` is a working unit whose current task the feed named stuck (no progress for 90 s); it clears when the task or its progress changes, or 10 minutes after the report (`STUCK_HOLD_MS`), because the feed carries no "unstuck" event and the unit list no stuck flag.
+- **States.** `working` and `idle` come from the unit's task; `dead` and `offline` from its status, `stopped` from the registry. `stuck` is a working unit whose current task the feed named stuck (no progress for 90 s); it clears when the task or its progress changes, or 10 minutes after the report (`STUCK_HOLD_MS`), because the feed carries no "unstuck" event and the unit list no stuck flag.
 - **Time in state** is exact when the console saw the change or the feed backlog dates it; otherwise it is a floor, shown as `>=` the time since the page opened. Leaving `stuck` restarts the clock. The trail is a client-side window of one sample per 2 s, since the stream carries no history. Each sample is labelled by the time it was taken, and nothing is sampled while the stream is silent, so an outage or a throttled tab shows as a break, not a flat line.
 - **Sort and filter** by state, name, health, hunger, task or time in state (unknown values always last); filter by text, state, task kind and health or hunger at most 6, 10 or 15. Both live in the address (`sort`, `dir`, `q`, `st`, `task`, `hp`, `food`) so a view can be linked.
 - **Keys.** `/` filters; arrows, `j`/`k`, Home, End and PageUp/Down move between rows; Enter or a click focuses the unit's camera; `a` jumps to the next unit that needs a look; Esc clears the filter. While the fleet is up the console's own `j`/`k`, `a`, digit and bracket keys are the table's, wherever focus sits, so they never leave it; click a row to open a unit.
@@ -1104,9 +1111,9 @@ the units' own.
 | `crew_fleet_unit_swings_total`, `crew_fleet_unit_hits_landed_total`, `crew_fleet_unit_damage_taken_total` | counter | `world`, `unit` | A warrior's swings, landed hits and health lost, summed from the growth of `tasks.fight.total` in its state between polls. The first reading, one after the unit was offline or reported no fight, and one after a restart (any total going down) only set a baseline, so a unit's history from before crew-control watched is never counted and growth across such a gap is lost. Hits are an upper bound when several warriors fight one target |
 | `crew_fleet_deaths_by_day_phase_total` | counter | `world`, `phase` | The same deaths by the unit's own day phase when found dead: `dawn`, `day`, `dusk`, `night`, or `unknown` for a unit with no clock (an older unit, or before the server sent the time) |
 | `crew_fleet_unit_stuck_total` | counter | `world`, `unit` | Stalls (no progress for 90 s on a running task), once each |
-| `crew_fleet_units` | gauge | `world`, `state` | Units per state at the last poll; the five states sum to the world's units |
-| `crew_fleet_units_online` | gauge | `world` | Everything but `offline`, per world |
-| `crew_fleet_unit_state` | gauge | `world`, `unit`, `state` | 1 for each unit's current state, 0 otherwise |
+| `crew_fleet_units` | gauge | `world`, `state` | Units per state at the last poll; the six states sum to the world's units |
+| `crew_fleet_units_online` | gauge | `world` | Everything but `offline` and `stopped`, per world |
+| `crew_fleet_unit_state` | gauge | `world`, `unit`, `state` | 1 for each unit's current state, 0 otherwise; a stopped unit has the `stopped` series only |
 | `crew_fleet_unit_state_seconds_total` | counter | `world`, `unit`, `state` | Time each unit has spent in each state |
 | `crew_fleet_unit_health` | gauge | `world`, `unit` | Health points (0 to 20) at the last poll. Absent while the unit is offline or has not reported one, so a gap is never a zero |
 | `crew_fleet_unit_hunger` | gauge | `world`, `unit` | Food level (0 to 20) at the last poll, absent on the same terms |

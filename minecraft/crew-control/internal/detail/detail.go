@@ -62,11 +62,12 @@ type xpJSON struct {
 }
 
 type body struct {
-	ID     string     `json:"id"`
-	Name   string     `json:"name"`
-	Online bool       `json:"online"`
-	Save   sourceJSON `json:"save"`
-	Live   sourceJSON `json:"live"`
+	ID      string     `json:"id"`
+	Name    string     `json:"name"`
+	Online  bool       `json:"online"`
+	Stopped bool       `json:"stopped,omitempty"`
+	Save    sourceJSON `json:"save"`
+	Live    sourceJSON `json:"live"`
 
 	Health *playerdata.Gauge `json:"health,omitempty"`
 	Hunger *playerdata.Gauge `json:"hunger,omitempty"`
@@ -126,7 +127,7 @@ func Handler(units roster.View, live func(string) (telemetry.Live, bool), saves 
 // in the poll; the save holds none. Everything else — armour, experience,
 // the ender chest — only the save knows.
 func detail(unit roster.Unit, live func(string) (telemetry.Live, bool), saves Source) body {
-	out := body{ID: unit.ID, Name: unit.Name, Effects: []telemetry.LiveEffect{}, Inventory: []playerdata.Item{}, Armor: []playerdata.Item{}}
+	out := body{ID: unit.ID, Name: unit.Name, Stopped: unit.Stopped, Effects: []telemetry.LiveEffect{}, Inventory: []playerdata.Item{}, Armor: []playerdata.Item{}}
 
 	lv, liveOK := live(unit.ID)
 	if liveOK && lv.Online {

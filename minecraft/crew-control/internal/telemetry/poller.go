@@ -49,14 +49,16 @@ type Status struct {
 	// until it has one; Raining is its last rain event. Status is curated
 	// and leaves the biome out, but that is not secrecy: the unit's own
 	// state, served by the proxy to anyone, carries env.biome.
-	DayPhase string       `json:"day_phase,omitempty"`
-	Raining  bool         `json:"raining,omitempty"`
-	Online   bool         `json:"online"`
-	Health   *float32     `json:"health"`
-	Hunger   *float32     `json:"hunger"`
-	Dead     bool         `json:"dead"`
-	Task     *TaskSummary `json:"task"`
-	Seen     time.Time    `json:"seen"`
+	DayPhase string `json:"day_phase,omitempty"`
+	Raining  bool   `json:"raining,omitempty"`
+	Online   bool   `json:"online"`
+	// Stopped is the declaration's word that the unit is not running.
+	Stopped bool         `json:"stopped,omitempty"`
+	Health  *float32     `json:"health"`
+	Hunger  *float32     `json:"hunger"`
+	Dead    bool         `json:"dead"`
+	Task    *TaskSummary `json:"task"`
+	Seen    time.Time    `json:"seen"`
 }
 
 type TaskSummary struct {
@@ -247,7 +249,7 @@ func NewPoller(r roster.View, client *http.Client, every time.Duration) *Poller 
 	}
 	for i, u := range units {
 		p.positions[i] = Position{ID: u.ID, World: u.World}
-		p.statuses[i] = Status{ID: u.ID, Name: u.Name, World: u.World}
+		p.statuses[i] = Status{ID: u.ID, Name: u.Name, World: u.World, Stopped: u.Stopped}
 		p.lives[i] = Live{ID: u.ID}
 		p.workCaches[u.ID] = &feedCache{}
 	}
@@ -277,7 +279,7 @@ type result struct {
 // sameUnit ignores what a change of declaration can alter without changing
 // anything the poller holds or shows.
 func sameUnit(a, b roster.Unit) bool {
-	return a.ID == b.ID && a.Name == b.Name && a.World == b.World && a.URL.String() == b.URL.String()
+	return a.ID == b.ID && a.Name == b.Name && a.World == b.World && a.URL.String() == b.URL.String() && a.Stopped == b.Stopped
 }
 
 // reconcile follows the roster: units it added start fresh, units it removed
@@ -301,13 +303,15 @@ func (p *Poller) reconcile() {
 	var added []string
 	for i, u := range units {
 		j, known := old[u.ID]
-		if known && p.units[j].World == u.World {
+		// A unit stopped or started again carries nothing across: what it
+		// held was read from a process that is gone.
+		if known && p.units[j].World == u.World && p.units[j].Stopped == u.Stopped {
 			statuses[i], failures[i], tracks[i] = p.statuses[j], p.failures[j], p.tracks[j]
 			positions[i], lives[i], caches[u.ID] = p.positions[j], p.lives[j], p.workCaches[u.ID]
 			statuses[i].Name = u.Name
 			continue
 		}
-		statuses[i] = Status{ID: u.ID, Name: u.Name, World: u.World}
+		statuses[i] = Status{ID: u.ID, Name: u.Name, World: u.World, Stopped: u.Stopped}
 		positions[i] = Position{ID: u.ID, World: u.World}
 		lives[i] = Live{ID: u.ID}
 		caches[u.ID] = &feedCache{}
@@ -340,6 +344,9 @@ func (p *Poller) tick(ctx context.Context) {
 	results := make([]result, len(p.units))
 	var wg sync.WaitGroup
 	for i := range p.units {
+		if p.units[i].Stopped {
+			continue
+		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -355,6 +362,9 @@ func (p *Poller) tick(ctx context.Context) {
 	p.mu.Lock()
 	changed := false
 	for i, res := range results {
+		if p.units[i].Stopped {
+			continue
+		}
 		next := p.statuses[i]
 		if res.err == nil {
 			p.failures[i] = 0

@@ -75,6 +75,7 @@ const states = [
   { key: 'idle', name: 'Idle' },
   { key: 'dead', name: 'Dead' },
   { key: 'offline', name: 'Offline' },
+  { key: 'stopped', name: 'Stopped' },
 ];
 
 export const PANELS = {
@@ -88,7 +89,7 @@ export const PANELS = {
 
   'fleet-states': {
     title: 'Units by state',
-    about: 'How many units were working, idle, dead or offline over time, for the whole fleet.',
+    about: 'How many units were working, idle, dead, offline or stopped over time, for the whole fleet.',
     size: { w: 6, h: 2 },
     query: ({ data, filter }) => {
       const rows = windowSamples(data.samples(), filter);
@@ -232,7 +233,7 @@ export const PANELS = {
         h('div', { className: 'db-scroll' }, h('table', {}, h('caption', { className: 'cc-sr', textContent: 'Unit status' }),
           h('thead', {}, h('tr', {}, ...['Unit', 'State', 'Health', 'Hunger', 'Task'].map(t => h('th', { scope: 'col', textContent: t, className: t === 'Health' || t === 'Hunger' ? 'cc-num' : '' })))), body)));
       host.append(root);
-      const tone = { working: 'good', idle: 'good', dead: 'critical', offline: 'serious', stuck: 'warning' };
+      const tone = { working: 'good', idle: 'good', dead: 'critical', offline: 'serious', stuck: 'warning', stopped: 'good' };
       return {
         update: m => {
           body.replaceChildren(...m.rows.map(r => h('tr', {},

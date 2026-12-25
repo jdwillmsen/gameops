@@ -72,7 +72,7 @@ func (a *API) units(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	world, state := q.Get("world"), State(q.Get("state"))
-	if state != none && !slices.Contains(States, state) {
+	if state != none && state != Stopped && !slices.Contains(States, state) {
 		reply(w, http.StatusBadRequest, map[string]string{"error": "unknown state"})
 		return
 	}
@@ -86,6 +86,9 @@ func (a *API) units(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []unitView{}
 	for _, rec := range a.Tracker.List(retired || state == Retired) {
+		if !rec.stoppedAt.IsZero() {
+			rec.State, rec.Reason, rec.Since, rec.Parked, rec.Degraded = Stopped, "", rec.stoppedAt, false, ""
+		}
 		if world != "" && rec.World != world || state != none && rec.State != state || !a.Visible(r, rec.World) {
 			continue
 		}

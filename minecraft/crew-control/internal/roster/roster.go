@@ -46,6 +46,9 @@ type Unit struct {
 	Role, Squad, SquadRole string
 	// Retire marks a unit the declaration wants taken out of service.
 	Retire bool
+	// Stopped marks a unit that is declared but deliberately not running, so
+	// it is neither polled nor counted as lost.
+	Stopped bool
 }
 
 // View is what the rest of the service reads a roster through, so a registry

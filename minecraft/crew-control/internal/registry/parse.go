@@ -103,6 +103,7 @@ type fileUnit struct {
 	Squad     string `yaml:"squad"`
 	SquadRole string `yaml:"squad_role"`
 	Retire    bool   `yaml:"retire"`
+	Stopped   bool   `yaml:"stopped"`
 }
 
 type file struct {
@@ -175,7 +176,7 @@ func Parse(raw []byte) (*Snapshot, error) {
 				return nil, fmt.Errorf("unit %s %s %q must match %s", u.ID, f.field, f.value, f.shape)
 			}
 		}
-		u.Role, u.Squad, u.SquadRole, u.Retire = fu.Role, fu.Squad, fu.SquadRole, fu.Retire
+		u.Role, u.Squad, u.SquadRole, u.Retire, u.Stopped = fu.Role, fu.Squad, fu.SquadRole, fu.Retire, fu.Stopped
 		units = append(units, u)
 	}
 	r, err := roster.New(units)
