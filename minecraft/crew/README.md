@@ -1242,9 +1242,11 @@ The result is one line on the finished task's `reason`: damaged cells by kind
 (`missing`, `intruder`, `replaced`) and by zone, worst first, then the top
 changes; a real run leads with what it repaired and ends with what is still
 wrong. Cells the unit has no chunk for are never touched. A block that is right
-except for a state the placement table can set (a stair's facing) is broken and
-put back; one with no such click, or one that holds things (a chest, a furnace,
-a sign), is left and counted, as are blocks with no item. A stair or slab with
+except for a state the placement table can set is broken and put back only if it
+is a stair, slab, log or pillar, lantern, end rod, ladder, lever, repeater,
+trapdoor or piston. Everything else is left and counted, as are blocks with no
+item, so doors, beds, containers and crops are never broken for a state. If the
+second placement fails, the cell stays empty until a later run. A stair or slab with
 nothing under it is built against a neighbour, and one judged before its
 neighbour was back is mended by running the task again. A task fails, naming
 `arenarepair`, when the

@@ -253,10 +253,7 @@ func (r *Repair) triage(a Actuator) outcome {
 	for _, rc := range repair.OrderRects(d.Rects) {
 		n := boxCells(rc.Box)
 		if !repair.IsAir(rc.Block) {
-			item := baseName(rc.Block)
-			if name, _, ok := exactly(rc.Block); ok {
-				item = blueprint.Item(name)
-			}
+			item := blueprint.Item(baseName(rc.Block))
 			if _, ok := items[item]; !ok {
 				r.noItem += n
 				continue
@@ -298,7 +295,7 @@ func (r *Repair) cell() outcome {
 		curName, wantName := baseName(cur), baseName(rc.Block)
 		if curName == wantName && !r.replaceable(rc.Block, pos) {
 			// The block is there with other states, and either no click sets
-			// them or breaking it would lose what it holds.
+			// them or it is not one that is safe to break.
 			r.stateOnly++
 			continue
 		}
@@ -390,7 +387,8 @@ func (r *Repair) placeCell(a Actuator) outcome {
 			// A one-cell stamp aims the click that gives these states.
 			r.place = NewBuild(r.world, r.self, BuildSpec{Cells: []BuildCell{{Pos: r.target, Block: name, States: states}}}, WithLogger(r.log))
 		} else {
-			r.place = NewPlaceBlock(r.world, r.self, r.target, baseName(r.want), WithLogger(r.log))
+			block := baseName(r.want)
+			r.place = newPlaceAs(r.world, r.self, r.target, blueprint.Item(block), block, WithLogger(r.log))
 		}
 		if err := r.place.Ready(r.self()); err != nil {
 			return r.cellFailed(err)
@@ -421,7 +419,7 @@ func (r *Repair) holds(pos protocol.BlockPos, want string) bool {
 // back in the planned ones.
 func (r *Repair) replaceable(want string, pos protocol.BlockPos) bool {
 	name, states, ok := exactly(want)
-	if !ok || holdsContents(name) {
+	if !ok || !mayBreak(name, states) {
 		return false
 	}
 	// Broken with nothing to click, the block could not be put back.
@@ -445,7 +443,9 @@ func (r *Repair) clickable(name string, states map[string]any, pos protocol.Bloc
 // exactly splits a planned block whose states a unit can choose when placing it.
 func exactly(want string) (string, map[string]any, bool) {
 	name, states := repair.Placement(want)
-	if len(states) == 0 {
+	// The server settles some of what a two-block thing asks for, such as a
+	// door's hinge, so the placement cannot be held to it.
+	if len(states) == 0 || twoBlocks(name) {
 		return name, nil, false
 	}
 	if blueprint.ClickDerivable(states) {
@@ -455,18 +455,31 @@ func exactly(want string) (string, map[string]any, bool) {
 	return name, states, ok
 }
 
-// holdsContents says a block keeps something that breaking it would lose.
-func holdsContents(name string) bool {
-	for _, part := range []string{
-		"chest", "barrel", "furnace", "smoker", "hopper", "dispenser", "dropper", "shulker_box", "sign",
-		"banner", "brewing_stand", "crafter", "lectern", "jukebox", "bookshelf", "pot", "frame", "campfire",
-		"spawner", "skull", "head", "command_block", "beacon",
-	} {
-		if strings.Contains(name, part) {
-			return true
-		}
+// mayBreak says a block in the wrong states is one that can be broken to set
+// them: it holds nothing and does not change by itself. Anything not listed is
+// left alone.
+func mayBreak(name string, states map[string]any) bool {
+	if _, pillar := states["pillar_axis"]; pillar {
+		return true
 	}
-	return false
+	switch name {
+	case "lantern", "soul_lantern", "end_rod", "ladder", "lever", "unpowered_repeater", "powered_repeater",
+		"trapdoor", "piston", "sticky_piston":
+		return true
+	}
+	if strings.HasSuffix(name, "_slab") {
+		return !strings.Contains(name, "double")
+	}
+	return strings.HasSuffix(name, "_stairs") || strings.HasSuffix(name, "_trapdoor")
+}
+
+// twoBlocks says one placement makes two cells.
+func twoBlocks(name string) bool {
+	switch name {
+	case "bed", "tall_grass", "large_fern", "sunflower", "rose_bush", "peony", "lilac", "pitcher_plant", "tall_seagrass":
+		return true
+	}
+	return strings.HasSuffix(name, "_door") || strings.HasSuffix(name, "_bed")
 }
 
 // cellFailed gives up on the cell, not the run, unless failures pile up: one
