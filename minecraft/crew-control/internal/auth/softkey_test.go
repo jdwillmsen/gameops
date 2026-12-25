@@ -36,6 +36,8 @@ func newSoftKey(t *testing.T) *softKey {
 type answer struct {
 	rpID, origin, challenge string
 	typ                     string
+	// unverified answers as an authenticator that checked nobody.
+	unverified bool
 }
 
 func (k *softKey) clientData(a answer, typ string) []byte {
@@ -78,7 +80,11 @@ func (k *softKey) get(a answer, userHandle []byte, counter uint32) []byte {
 		k.count++
 		counter = k.count
 	}
-	ad := authData(a.rpID, 0x01|0x04, counter, nil)
+	flags := byte(0x01 | 0x04)
+	if a.unverified {
+		flags = 0x01
+	}
+	ad := authData(a.rpID, flags, counter, nil)
 	cdj := k.clientData(a, "webauthn.get")
 	h := sha256.Sum256(cdj)
 	digest := sha256.Sum256(append(append([]byte{}, ad...), h[:]...))

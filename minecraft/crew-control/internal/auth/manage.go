@@ -70,15 +70,6 @@ func (a *Auth) stillSignedIn(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
-func (a *Auth) withoutPasskeys() (out []string) {
-	for _, o := range a.ops {
-		if len(a.keys.Existing(o.ID)) == 0 {
-			out = append(out, o.ID)
-		}
-	}
-	return out
-}
-
 // removeCheck is how this sign-in proves itself again before a removal: a
 // passkey session by using that passkey, so a stolen cookie is not enough; an
 // Xbox session, which has none, by being recent.
@@ -314,16 +305,15 @@ func (a *Auth) removeFinish(w http.ResponseWriter, r *http.Request) {
 		_, ok := a.verify(r)
 		return ok
 	}
-	removed, err := a.keys.Remove(q)
+	removed, bare, err := a.keys.Remove(q)
 	if err != nil {
 		a.removalRefused(w, s, err)
 		return
 	}
 	// An invite from a removed passkey no longer stands whether or not this
 	// write works, so a failure is logged and the removal holds. An invite for
-	// someone now left with no passkey is dropped too: it stopped standing when
-	// they got one, and would start to again.
-	bare := a.withoutPasskeys()
+	// someone this removal left with no passkey is dropped too: it stopped
+	// standing when they got one, and would start to again.
 	if err := a.invites.drop(func(op string, in issued) bool {
 		return slices.Contains(removed, in.ByKey) || slices.Contains(bare, op)
 	}); err != nil {
