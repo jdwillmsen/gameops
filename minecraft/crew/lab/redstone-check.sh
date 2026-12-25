@@ -132,7 +132,19 @@ for a in "${areas[@]}"; do
   done
 done
 for r in "${requires[@]}"; do
-  if ! holds "$r"; then
+  # No answer is asked for again: one slow reply says nothing about the gallery.
+  deadline=$((SECONDS + timeout))
+  while true; do
+    seen=0
+    holds "$r" || seen=$?
+    ((seen == 2)) || break
+    if ((SECONDS >= deadline)); then
+      echo "redstone-check.sh: the server gave no answer for $r, so the gallery could not be checked; try again" >&2
+      exit 1
+    fi
+    sleep 1
+  done
+  if ((seen != 0)); then
     echo "redstone-check.sh: the gallery is missing or was built by another version ($r failed); build it again with courses.sh from the same version as these checks" >&2
     exit 1
   fi

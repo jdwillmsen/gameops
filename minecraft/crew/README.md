@@ -2037,10 +2037,12 @@ shaft one block deep, since a unit pours no water.
 x 304..439, z -860..-697, one numbered pad each in name order; only the crew
 lab takes it. `lab/redstone-check.sh <lab>` (the crew lab or proving grounds)
 then drives each redstone circuit and exits non-zero when one fails. It writes
-nothing unless the gallery was completely built from the same layout: the build
-ends by writing a row of concrete blocks in the first road, derived from every
-exhibit and check, and the checks require that row. Build the gallery again
-after a change to it. Run it against a freshly built gallery: a check leaves
+nothing unless the gallery carries the marker of the same layout, a row of
+concrete blocks in the first road derived from every exhibit and check: the
+build clears it first and writes it last, so a build cut short has none. A build
+in which single commands failed still gets it; `courses.sh` reports those errors
+and exits non-zero, so build again before checking, as after any change to the
+gallery. Run it against a freshly built gallery: a check leaves
 items in the chests. `stock` in a blueprint is what a circuit holds from the
 start, and `items` in a check is what the check feeds it.
 
