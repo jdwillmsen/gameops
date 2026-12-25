@@ -2,7 +2,7 @@
 // has loaded, stand-in boxes before that and for types the table lacks.
 import * as THREE from 'three';
 import { compileAnimations, pose } from './molang.js';
-import { holdPose, iconName, lookParts, wornBox, recolorTrim, trimKey, trimPaletteName } from './equip.js';
+import { holdPose, iconName, lookParts, wornBox, cubeUVs, recolorTrim, trimKey, trimPaletteName } from './equip.js';
 
 const RAD = Math.PI / 180;
 const BLOCK = 1 / 16; // model units per block
@@ -227,6 +227,7 @@ export function createEntities(scene) {
   const trimGeos = new Map(); // table bone -> Map("slot|pattern") -> geometry
   const trimLooks = new Map(); // "pattern|palette|legs" -> {tex, mat}
   const iconGeos = new Map(); // item name -> held icon geometry
+  const cubeGeos = new Map(); // block name -> dropped cube geometry
   const heldMats = {}; // shared materials of held items, over the item sheet
   let shieldGeos = null;
   const skinOffsets = new WeakMap(); // model -> where its player texture sits on the sheet
@@ -580,9 +581,34 @@ export function createEntities(scene) {
     return items.doc.items['minecraft:' + key] ?? items.doc.placeholder;
   }
 
-  // A flat icon rather than a model: the item sheet has one picture per item
-  // and nothing to extrude a block from.
+  // A dropped block is a small cube. Every drop of one kind shares its box and
+  // every cube shares one material, so a heap of them costs no more to keep
+  // than one. The faces are shaded as placed blocks are, in linear light.
+  function cubeGeometry(key, rects) {
+    let geo = cubeGeos.get(key);
+    if (!geo) {
+      geo = new THREE.BoxGeometry(.25, .25, .25);
+      geo.getAttribute('uv').array.set(cubeUVs(rects));
+      const shade = [.6, .6, 1, .5, .8, .8].flatMap(s => Array(12).fill(s ** 2.2));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(shade, 3));
+      cubeGeos.set(key, geo);
+    }
+    return geo;
+  }
+
+  // A block drops as a cube; anything else is its flat picture from the item
+  // sheet.
   function buildItem(name) {
+    const key = iconName(name, n => 'minecraft:' + n in items.doc.items);
+    const cube = items.doc.cubes?.['minecraft:' + key];
+    if (cube) {
+      heldMats.cube ??= new THREE.MeshBasicMaterial({ map: items.tex, alphaTest: .5, vertexColors: true });
+      const mesh = new THREE.Mesh(cubeGeometry(key, cube), heldMats.cube);
+      mesh.position.y = .25;
+      const group = new THREE.Group();
+      group.add(mesh);
+      return { group, head: null, bones: [], height: .5, item: mesh, owned: [] };
+    }
     const r = itemRect(name);
     const geo = new THREE.PlaneGeometry(.4, .4);
     const uv = geo.getAttribute('uv');

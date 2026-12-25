@@ -83,8 +83,8 @@ const tableVersion = 2
 // tableRevision counts additions an older table can be served without: it is
 // rebuilt, and kept to fall back on if that fails. 1 added crop growth stages,
 // 2 those of stems, torchflower, pitcher plant, cocoa and chorus flower, 3 those
-// of candles and pointed dripstone.
-const tableRevision = 3
+// of candles and pointed dripstone. 4 the item sheet gained dropped-block cubes.
+const tableRevision = 4
 
 // Table is the serialisable lookup the camera loads alongside the atlas PNG.
 type Table struct {
