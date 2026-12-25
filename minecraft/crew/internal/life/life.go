@@ -185,6 +185,16 @@ type Life struct {
 	retreating int
 	lastAttack uint64
 	endReason  string
+	// ranFrom is the mob this fight backs away from, and breakOffs counts the
+	// times the unit got clear of each shooter.
+	ranFrom   uint64
+	breakOffs map[uint64]int
+	// waited is how long the unit has stood waiting on each shooter.
+	waited map[uint64]uint64
+	// waiting says the fight is over but for a hurt unit staying put, which
+	// it has been since waitBegan.
+	waiting   bool
+	waitBegan uint64
 
 	chase     skill.Skill
 	chaseGoal [3]int32
@@ -250,7 +260,7 @@ func New(cfg Config, world path.Blocks, self func() belief.Snapshot, log skill.L
 	if cfg.Radius < 1 {
 		cfg.Radius = 1
 	}
-	l := &Life{cfg: cfg, world: world, body: path.NewSolid(world), self: self, log: log, rng: rng, ents: belief.NewEntities(), ignore: map[uint64]uint64{}, fightTicks: map[uint64]int{}, moves: &act.MoveCounters{}, home: newHomeState(cfg)}
+	l := &Life{cfg: cfg, world: world, body: path.NewSolid(world), self: self, log: log, rng: rng, ents: belief.NewEntities(), ignore: map[uint64]uint64{}, fightTicks: map[uint64]int{}, breakOffs: map[uint64]int{}, waited: map[uint64]uint64{}, moves: &act.MoveCounters{}, home: newHomeState(cfg)}
 	if role, ok := validRole(cfg.Role); ok {
 		l.warrior = &warriorState{role: role, p: tactics.Defaults()}
 		l.watch = NewDamageWatcher(&l.dealt)
@@ -291,6 +301,10 @@ func (l *Life) Reset() {
 	l.attacker, l.attackerUntil, l.attackerPlayer = 0, 0, false
 	clear(l.ignore)
 	clear(l.fightTicks)
+	clear(l.breakOffs)
+	clear(l.waited)
+	l.endWait("new_life")
+	l.ranFrom = 0
 	l.engaged, l.holdUntil, l.target = false, 0, belief.Entity{}
 	l.retreating, l.endReason = 0, ""
 	l.chase, l.flee = nil, nil

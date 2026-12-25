@@ -74,6 +74,9 @@ func (l *Life) Engaged(p act.Pose, s belief.Snapshot) bool {
 		if l.ignore[e.ID] > l.tick && !meleeExempt {
 			return
 		}
+		if l.standsOff(p, e) {
+			return
+		}
 		if rank := l.threatRank(e, d); rank < bestD {
 			best, bestD = e, rank
 		}
@@ -93,17 +96,22 @@ func (l *Life) Engaged(p act.Pose, s belief.Snapshot) bool {
 		}
 	}
 
-	return l.engage(p, best, m)
+	return l.engage(p, s, best, m)
 }
 
 // engage adopts the target and mode this tick chose, and ends the fight once
 // the target is gone and the grace has run out.
-func (l *Life) engage(p act.Pose, best belief.Entity, m mode) bool {
+func (l *Life) engage(p act.Pose, s belief.Snapshot, best belief.Entity, m mode) bool {
 	if best.ID != 0 {
 		// A new target outranks an earlier giveUp: the fight no longer ends
 		// because of the mob that was dropped.
 		l.endReason = ""
 		l.target, l.mode = best, m
+		l.ranFrom = 0
+		l.endWait("threat")
+		if m == modeRetreat {
+			l.ranFrom = best.ID
+		}
 		l.holdUntil = l.tick + graceTicks
 		if !l.engaged {
 			l.engaged, l.engagedAt, l.retreating = true, l.tick, 0
@@ -131,6 +139,16 @@ func (l *Life) engage(p act.Pose, best belief.Entity, m mode) bool {
 	if l.tick <= l.holdUntil {
 		return true
 	}
+	l.brokeOff()
+	held, why := l.waitsOut(p, s)
+	if held {
+		l.startWait(s.Health)
+		// A wait can span many fights, so each back-off starts its own count,
+		// or their ticks add up to a cornered unit that turns on the next mob.
+		l.retreating = 0
+		return true
+	}
+	l.endWait(why)
 	if l.engaged {
 		l.engaged = false
 		l.chase, l.flee = nil, nil
@@ -176,6 +194,8 @@ func (l *Life) noteHurt(p act.Pose) {
 		return
 	}
 	l.attacker, l.attackerPlayer = e.ID, player
+	delete(l.breakOffs, e.ID)
+	delete(l.waited, e.ID)
 	who := attackerName(e, player)
 	l.logEvent("hurt_by", map[string]any{"entity": who})
 	l.attackerUntil = l.tick + attackerTicks
@@ -251,7 +271,7 @@ func (l *Life) Fight(ctx context.Context, a skill.Actuator, s belief.Snapshot) e
 		}
 		return l.warriorFight(ctx, a, s)
 	}
-	if l.fightMeal(a, s) {
+	if l.fightMeal(a, s) || l.waitMeal(a, s) {
 		l.stopKit(a)
 		l.stopInventory(a)
 		l.stopRecover()

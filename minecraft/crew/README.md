@@ -173,12 +173,33 @@ With `DEFEND` the unit watches the entities the server announces:
 - At 6 health (3 hearts) or less (`COMBAT_FLEE_HEALTH`), and from a creeper within 5 blocks, the unit
   walks away instead. A retreat that cannot shake the threat for 10 s, or has
   nowhere to go, turns into a fight.
+- A shooter (skeleton, pillager, witch, blaze and so on) that has not hit the
+  unit, and that it has got clear of three times, is left standing: otherwise
+  the unit's own walk carries it back into range for ever. It is fought again
+  within a blow, and a hit from it makes it a threat again and starts the count
+  over. Creepers and melee mobs are not treated this way, and nor are drowned:
+  most are melee, and the unit cannot see which hold a trident.
+- A unit low on health waits, eating from its hotbar, when a fight ends with
+  such a shooter within 8 blocks, instead of walking back past it. It waits
+  only then: with the shooter farther off as the fight ends, or a unit that is
+  hurt later with no fight, it walks on past. Nor does it wait while a night
+  visit (bed or shelter) is under way: after a fight it goes back to it.
+- A wait ends when the unit heals or the shooter goes past 8 blocks. It is
+  taken up again while the unit is hurt (still, or again after healing) once
+  the shooter is back within 6 blocks. After 3 minutes in all on that shooter,
+  the unit walks on past it. Logged as `defend_wait_started` and
+  `defend_wait_ended`.
+- Known limits: a hit blamed on a nearer player or mob leaves the shooter
+  ignored; drowned, creepers and melee mobs can still loop; and a waiting unit
+  holds off going to bed or to shelter, fetching food from a chest or moving it
+  to its hotbar, rest, the walk home, recovery, kit visits, inventory upkeep and
+  the next queued task, and the wait does not count toward `TASK_TIMEOUT_S`.
 - A player is never attacked, and neither are passive mobs. A player's blow
   makes the unit face the player and step back.
 - It does this during a task too: the running skill is stopped (closing a
   chest, aborting a break), the unit fights, and the skill then resumes from
-  its start with its progress kept. Fight time does not count toward
-  `TASK_TIMEOUT_S`.
+  its start with its progress kept, planning its walk again from where the
+  unit then stands. Fight time does not count toward `TASK_TIMEOUT_S`.
 
 ### Combat baseline
 
@@ -222,7 +243,7 @@ situation, so every row is a table test.
 Logs carry only events and types (`defend_started`, `hurt_by`,
 `defend_ended`), never positions. `defend_ended` carries `ticks` and a
 `reason`: `gone` (the mob left range or died), `no_stand_cell` (no standable
-cell near it), `no_path` (the chase failed) or `fight_limit`.
+cell near it), `no_path` (the chase failed, or had no way back) or `fight_limit`.
 
 A warrior also logs `hit_landed` (the swung-at target's type and the fight's
 running hit count), `damage_taken` (the attacker's type as the unit could
