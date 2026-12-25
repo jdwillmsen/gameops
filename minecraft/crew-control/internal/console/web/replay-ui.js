@@ -290,8 +290,13 @@ export function initReplay(host) {
     cancelAnimationFrame(raf);
   }
 
-  // A full paint, since the motion setting may have changed since the last one.
-  const onResize = () => paint();
+  // A full paint replaces the text and drops the operator's selection, so it is
+  // kept for a change of shown time, as when the motion setting has changed.
+  const onResize = () => {
+    if (!ui || !data) return;
+    if (shownTime() === onScreen) draw();
+    else paint();
+  };
 
   return {
     mount(into) {
@@ -330,7 +335,7 @@ export function initReplay(host) {
       if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
         time = Math.min(data.until, Math.max(data.since, time + (ev.key === 'ArrowRight' ? 5000 : -5000)));
         played = playing;
-        paint();
+            paint();
         return true;
       }
       return false;
