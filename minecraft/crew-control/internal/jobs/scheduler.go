@@ -224,6 +224,77 @@ func (p *pass) release(st *Step, it work.Item) (bool, error) {
 	return false, nil
 }
 
+// settleMoving closes out the item of a step being moved off a unit where no
+// report will: one the unit finished before the cancel arrived is done, and
+// must not be done twice, and one on a unit since removed is never answered.
+func (p *pass) settleMoving(st *Step) error {
+	if st.State != StepWaiting || st.WorkID == nil {
+		return nil
+	}
+	it, err := p.s.cfg.Work.Get(p.ctx, *st.WorkID)
+	switch {
+	case errors.Is(err, work.ErrNotFound):
+		return nil
+	case err != nil:
+		return err
+	}
+	open := it.State == work.Queued || it.State == work.Delivered || it.State == work.Running
+	if d := p.s.cfg.Declared; open && d != nil && !d(it.Unit) {
+		_, err := p.s.cfg.Work.Apply(p.ctx, it.Unit, it.ID, work.Failed, it.Progress, ReasonUnitRemoved)
+		return err
+	}
+	if it.State == work.Done {
+		p.set(st, StepDone)
+		st.Reason = ""
+		p.s.info("job_step_done", p.j.ID, st.Key)
+	}
+	return nil
+}
+
+// leaveWaiting takes a step off a unit that is held up for want of something,
+// when another unit is free to do it. A step that had started keeps the
+// attempt spent, so units short of the same thing cannot pass it between them
+// for ever: after the last one it stays where it is until the deadline.
+func (p *pass) leaveWaiting(st *Step, it work.Item) (bool, error) {
+	if st.Unit != "" {
+		return false, nil
+	}
+	started := it.State == work.Running
+	if started && st.Attempts >= MaxAttempts {
+		return false, nil
+	}
+	units, err := p.units()
+	if err != nil {
+		return false, err
+	}
+	i := slices.IndexFunc(units, func(u ledger.UnitStatus) bool { return u.ID == it.Unit })
+	if i < 0 || units[i].Task == nil || units[i].Task.Waiting == "" {
+		return false, nil
+	}
+	// A running step moves only if it is the task that waits.
+	if started && units[i].Task.ID != it.ID.String() {
+		return false, nil
+	}
+	if to := p.pick(units, st); to == "" || to == it.Unit {
+		return false, nil
+	}
+	now, cmd, err := p.s.cfg.Work.CancelTask(p.ctx, it.Unit, it.ID, p.j.Operator)
+	if err != nil {
+		return false, err
+	}
+	// Finished before it could be cancelled: the next pass reads how.
+	if cmd == nil && now.State != work.Cancelled {
+		return false, nil
+	}
+	p.s.cfg.NotifyWork(it.Unit)
+	st.State, st.Reason, p.changed = StepWaiting, units[i].Task.Waiting, true
+	if !started {
+		st.Attempts--
+	}
+	p.s.info("job_step_moved", p.j.ID, st.Key)
+	return true, nil
+}
+
 func (p *pass) step(key string) *Step {
 	for i := range p.j.Steps {
 		if p.j.Steps[i].Key == key {
@@ -240,6 +311,10 @@ func (p *pass) run() error {
 	}
 	for i := range j.Steps {
 		st := &j.Steps[i]
+		if err := p.settleMoving(st); err != nil {
+			p.err = err
+			return nil
+		}
 		if st.WorkID == nil || (st.State != StepQueued && st.State != StepRunning) {
 			continue
 		}
@@ -271,12 +346,26 @@ func (p *pass) run() error {
 				return nil
 			}
 			if !moved {
+				if moved, err = p.leaveWaiting(st, it); err != nil {
+					p.err = err
+					return nil
+				}
+			}
+			if !moved {
 				p.set(st, StepQueued)
 			}
-		case work.Delivered:
-			p.set(st, StepQueued)
-		case work.Running:
-			p.set(st, StepRunning)
+		case work.Delivered, work.Running:
+			moved, err := p.leaveWaiting(st, it)
+			switch {
+			case err != nil:
+				p.err = err
+				return nil
+			case moved:
+			case it.State == work.Running:
+				p.set(st, StepRunning)
+			default:
+				p.set(st, StepQueued)
+			}
 		case work.Done:
 			p.set(st, StepDone)
 			st.Reason = ""
@@ -401,6 +490,11 @@ func (p *pass) assign() error {
 		case err != nil:
 			p.err = err
 			return nil
+		}
+		// The unit the step is moving off has not confirmed the cancel yet, so
+		// the store still holds its item open.
+		if st.WorkID != nil && it.ID == *st.WorkID {
+			continue
 		}
 		p.s.cfg.NotifyWork(unit)
 		st.State, st.WorkID, st.Reason = StepQueued, &it.ID, ""
