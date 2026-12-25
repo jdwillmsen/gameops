@@ -18,6 +18,9 @@ func TestJoinedStagesAreErrorsCrewReturns(t *testing.T) {
 	if !strings.Contains(string(src), "func session(") {
 		t.Fatalf("%s no longer holds session; point this test at the file that does", crewSession)
 	}
+	if len(joinedStages) == 0 {
+		t.Fatal("joinedStages is empty, so this checks nothing")
+	}
 	for _, stage := range joinedStages {
 		if !strings.Contains(string(src), `fmt.Errorf("`+stage) {
 			t.Errorf("joinedStages lists %q, which crew does not return", stage)
