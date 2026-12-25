@@ -3,6 +3,7 @@ package skill
 import (
 	"context"
 	"errors"
+	"math"
 	"sort"
 	"strings"
 
@@ -29,6 +30,12 @@ const (
 	// Ticks to wait for the server to confirm a placed block once landed.
 	placeGrace = 6
 	fallWait   = 30
+	// Breaks tried again on a pillar block still there after one.
+	fallRebreaks = 2
+	// Half the width of the unit's box. Further than 0.2 off the middle of a
+	// cell it reaches over the next one, so columnSlack stays inside that.
+	halfBody    = 0.3
+	columnSlack = 0.15
 	// A log breaks high up and falls to the ground while the unit climbs down,
 	// so a pickup can land a second or two after the unit stands there.
 	collectWait = 40
@@ -115,6 +122,7 @@ type Fell struct {
 	dug      bool
 	brk      cellBreak
 	falling  bool
+	rebreaks int
 
 	// Logs the pillars have cut, and the item count the pickups should bring
 	// the unit to. Counted from breaks, not the inventory, because a ground
@@ -644,14 +652,7 @@ func (f *Fell) descend(a Actuator, p act.Pose) outcome {
 	top := f.pillar[len(f.pillar)-1]
 	feet := cellOf(p.Feet)
 	if f.falling {
-		if p.OnGround && feet.Y() <= top.Y() {
-			f.pillar, f.falling, f.brk, f.waited = f.pillar[:len(f.pillar)-1], false, cellBreak{}, 0
-			return next
-		}
-		if f.waited++; f.waited > fallWait {
-			return f.stopBreak(a, errors.New("unit did not come down"))
-		}
-		return f.tick(a, act.Input{Yaw: p.Yaw, Pitch: 90})
+		return f.fall(a, p, top)
 	}
 	onTop := feet.X() == top.X() && feet.Z() == top.Z() && feet.Y() == top.Y()+1
 	if !onTop {
@@ -678,10 +679,14 @@ func (f *Fell) descend(a Actuator, p act.Pose) outcome {
 			}
 			f.dug = true
 		}
-		f.brk = cellBreak{pos: top, name: f.material.Name}
+		f.brk, f.rebreaks = cellBreak{pos: top, name: f.material.Name}, 0
 	}
 	done, err := f.breakCell(a, p)
 	if err != nil {
+		// Walking off ends a wait to come down only if there was one.
+		if f.rebreaks > 0 {
+			f.emitStuck(p, top)
+		}
 		f.Stop(a)
 		return f.walkOff(a)
 	}
@@ -694,6 +699,71 @@ func (f *Fell) descend(a Actuator, p act.Pose) outcome {
 		return next
 	}
 	return outcome{st: Running}
+}
+
+// fall waits for the unit to drop into the cell of the pillar block it broke.
+func (f *Fell) fall(a Actuator, p act.Pose, top protocol.BlockPos) outcome {
+	if p.OnGround && cellOf(p.Feet).Y() <= top.Y() {
+		f.pillar, f.falling, f.brk, f.waited = f.pillar[:len(f.pillar)-1], false, cellBreak{}, 0
+		return next
+	}
+	// A break ends on any change of the block's name, and a server may put a
+	// block back: no wait brings down a unit whose pillar is still there.
+	name, known := f.world.Block(top)
+	if known && f.ownBlock(name) && f.rebreaks < fallRebreaks {
+		f.rebreaks++
+		f.falling, f.brk, f.waited = false, cellBreak{pos: top, name: name}, 0
+		return next
+	}
+	if f.waited++; f.waited > fallWait {
+		f.emitStuck(p, top)
+		return f.stopBreak(a, errors.New("unit did not come down"))
+	}
+	in := act.Input{Yaw: p.Yaw, Pitch: 90}
+	// Feet over the pillar's cell can still leave the box resting on a block
+	// beside it, which only the middle of the column clears.
+	off := centre(top).Sub(p.Feet)
+	x, z := math.Abs(float64(off.X())), math.Abs(float64(off.Z()))
+	c := centre(top)
+	if p.OnGround && max(x, z) > columnSlack && max(x, z) < 1 && !path.Caught(f.world, c.X(), float32(top.Y()), c.Z()) {
+		in.Yaw, _ = lookAt(eyeOf(p.Feet), c)
+		in.Forward = 1
+	}
+	return f.tick(a, in)
+}
+
+// ownBlock says whether a block is the pillar's own, as placed or as the game
+// turns it with nobody touching it. Anything else was put there by someone.
+func (f *Fell) ownBlock(name string) bool {
+	return name == f.material.Name || f.material.Name == "dirt" && (name == "grass_block" || name == "mycelium")
+}
+
+// emitStuck describes a unit that did not come down, by where it is from the
+// pillar rather than in the world.
+func (f *Fell) emitStuck(p act.Pose, top protocol.BlockPos) {
+	name := func(c protocol.BlockPos) string {
+		if n, known := f.world.Block(c); known {
+			return n
+		}
+		return "unknown"
+	}
+	// Every block the body's width stands over, since any of them can hold it.
+	var below []string
+	y := int32(math.Floor(float64(p.Feet.Y()) - 0.01))
+	half := mgl32.Vec3{halfBody - 0.001, 0, halfBody - 0.001}
+	lo, hi := cellOf(p.Feet.Sub(half)), cellOf(p.Feet.Add(half))
+	for x := lo.X(); x <= hi.X(); x++ {
+		for z := lo.Z(); z <= hi.Z(); z++ {
+			below = append(below, name(protocol.BlockPos{x, y, z}))
+		}
+	}
+	off := p.Feet.Sub(centre(top))
+	round := func(v float32) float64 { return math.Round(float64(v)*100) / 100 }
+	f.emit("fell_stuck", map[string]any{
+		"feet_dx": round(off.X()), "feet_dy": round(p.Feet.Y() - float32(top.Y())), "feet_dz": round(off.Z()),
+		"on_ground": p.OnGround, "top": name(top), "below": strings.Join(below, ","),
+		"height": len(f.pillar), "waited": f.waited, "rebreaks": f.rebreaks,
+	})
 }
 
 // walkOff leaves a pillar whose blocks will not break by stepping down, which
