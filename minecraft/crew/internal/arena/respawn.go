@@ -65,16 +65,22 @@ func (t *DragonTest) respawn(ctx context.Context) (err error) {
 		"kill @e[type=ender_crystal]",
 		// A destroyed crystal leaves fire, and no crystal goes into it.
 		inEnd(fmt.Sprintf("fill %d %d %d %d %d %d air replace fire", -rimOut, y+1, -rimOut, rimOut, y+1, rimOut)),
-		fmt.Sprintf("give %q end_crystal %d", unit, len(rimSides)),
+		// A dead dragon's breath stays where it fell, on the portal.
+		"kill @e[type=area_effect_cloud]",
 	} {
 		if _, err := t.d.exec(cmd); err != nil {
 			return err
 		}
 	}
+	// The unit is protected only while it places, so the fight is unchanged.
 	defer func() {
-		_, e := t.d.exec(fmt.Sprintf("clear %q end_crystal", unit))
-		if err == nil {
-			err = e
+		for _, cmd := range []string{
+			fmt.Sprintf("clear %q end_crystal", unit),
+			fmt.Sprintf("effect %q resistance 0", unit),
+		} {
+			if _, e := t.d.exec(cmd); err == nil {
+				err = e
+			}
 		}
 	}()
 	for _, side := range rimSides {
@@ -83,6 +89,16 @@ func (t *DragonTest) respawn(ctx context.Context) (err error) {
 		for range crystalTries {
 			if err := t.d.interrupted(); err != nil {
 				return err
+			}
+			// Both are lost to a death, so each try gets them again.
+			for _, cmd := range []string{
+				fmt.Sprintf("effect %q resistance %d 255 true", unit, int(taskWait.Seconds())),
+				fmt.Sprintf("clear %q end_crystal", unit),
+				fmt.Sprintf("give %q end_crystal 1", unit),
+			} {
+				if _, err := t.d.exec(cmd); err != nil {
+					return err
+				}
 			}
 			if last = t.Tasks.Run(ctx, unit, []byte(body)); last == nil {
 				break
