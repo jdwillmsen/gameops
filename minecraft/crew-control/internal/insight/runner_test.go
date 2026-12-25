@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/auth"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/events"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/unitlog"
 )
 
 func stored(unit string, at time.Time, kind, reason string) events.Event {
@@ -230,5 +231,140 @@ func TestLongTaskOutlivingTheLookbackStaysFlagged(t *testing.T) {
 	r.Once(context.Background())
 	if got := countRules(r.Tracker.List(), StateFiring); got[RuleLongTask] != 0 {
 		t.Fatalf("firing = %v, want R3 resolved by the finish", got)
+	}
+}
+
+// slowTask stores enough history for R3 to judge goto, then a start on unit
+// "slow" whose end is never recorded, followed by after.
+func slowTask(t *testing.T, id uuid.UUID, after ...events.Event) *events.Memory {
+	t.Helper()
+	var evs []events.Event
+	for k := 0; k < DefaultConfig().MinSamples; k++ {
+		done := stored("other", t0.Add(time.Duration(k)*time.Second), "task_done", "")
+		done.Payload = json.RawMessage(`{"template":"goto","duration_ms":10000}`)
+		evs = append(evs, done)
+	}
+	m := events.NewMemory()
+	if err := m.Append(context.Background(), append(append(evs, started("slow", t0, id)), after...)); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func started(unit string, at time.Time, id uuid.UUID) events.Event {
+	e := stored(unit, at, "task_started", "")
+	e.TaskID, e.Payload = &id, json.RawMessage(`{"template":"goto"}`)
+	return e
+}
+
+// slowWarnings is what a controller that has just started says ten minutes
+// after that task began.
+func slowWarnings(m *events.Memory, report map[string]UnitNow) int {
+	r := NewRunner(m, NewTracker())
+	r.Now = func() time.Time { return t0.Add(10 * time.Minute) }
+	if report != nil {
+		r.Activity = func(context.Context) map[string]UnitNow { return report }
+	}
+	r.Once(context.Background())
+	return countRules(r.Tracker.List(), StateFiring)[RuleLongTask]
+}
+
+func TestLaterStartOrOfflineEndsATaskWithNoEndEvent(t *testing.T) {
+	later := t0.Add(9*time.Minute + 55*time.Second)
+	for _, tc := range []struct {
+		name  string
+		after events.Event
+		want  int
+	}{
+		{"same unit starts another", started("slow", later, uuid.New()), 0},
+		{"same unit goes offline", stored("slow", later, "offline", ""), 0},
+		{"another unit starts one", started("other", later, uuid.New()), 1},
+		{"another unit goes offline", stored("other", later, "offline", ""), 1},
+	} {
+		if got := slowWarnings(slowTask(t, uuid.New(), tc.after), nil); got != tc.want {
+			t.Errorf("%s: %d slow-task warnings, want %d", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestUnitsOwnReportSettlesATaskWithNoEndEvent(t *testing.T) {
+	id := uuid.New()
+	for _, tc := range []struct {
+		name string
+		now  UnitNow
+		want int
+	}{
+		{"idle", UnitNow{Online: true}, 0},
+		{"on a task whose start was missed", UnitNow{Online: true, Task: uuid.NewString()}, 0},
+		{"offline", UnitNow{}, 0},
+	} {
+		if got := slowWarnings(slowTask(t, id), map[string]UnitNow{"slow": tc.now}); got != tc.want {
+			t.Errorf("%s: %d slow-task warnings, want %d", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestATaskStillRunningWarnsAfterARestart(t *testing.T) {
+	id := uuid.New()
+	for _, tc := range []struct {
+		name   string
+		report map[string]UnitNow
+	}{
+		{"unit reports it", map[string]UnitNow{"slow": {Online: true, Task: id.String()}}},
+		{"unit has no report", map[string]UnitNow{}},
+	} {
+		if got := slowWarnings(slowTask(t, id), tc.report); got != 1 {
+			t.Errorf("%s: %d slow-task warnings, want 1", tc.name, got)
+		}
+	}
+}
+
+// The poller announces the running task again when a unit reconnects.
+func TestATaskStartedAgainIsOpenOnce(t *testing.T) {
+	start := unitlog.Event{ID: 1, Unit: "u", Task: "a", At: t0, Kind: unitlog.KindTaskStarted}
+	again := start
+	again.ID, again.At = 3, t0.Add(time.Minute)
+	open, _ := Derive([]unitlog.Event{start, {ID: 2, Unit: "u", At: t0, Kind: unitlog.KindOffline}, again})
+	if len(open) != 1 || open[0].StartID != 3 {
+		t.Fatalf("open = %+v, want only the second start", open)
+	}
+}
+
+func TestAReportDoesNotForgetATaskPastTheLookback(t *testing.T) {
+	id := uuid.New()
+	r := NewRunner(slowTask(t, id), NewTracker())
+	now, running := t0, true
+	r.Now = func() time.Time { return now }
+	r.Activity = func(context.Context) map[string]UnitNow {
+		u := UnitNow{Online: running}
+		if running {
+			u.Task = id.String()
+		}
+		return map[string]UnitNow{"slow": u}
+	}
+	warnings := func() int {
+		r.Once(context.Background())
+		return countRules(r.Tracker.List(), StateFiring)[RuleLongTask]
+	}
+	now = t0.Add(10 * time.Minute)
+	warnings()
+	// Past the lookback the history is gone too, so give R3 a fresh one.
+	now = t0.Add(lookback + time.Minute)
+	var evs []events.Event
+	for k := 0; k < r.Cfg.MinSamples; k++ {
+		done := stored("other", now.Add(-time.Duration(k+1)*time.Second), "task_done", "")
+		done.Payload = json.RawMessage(`{"template":"goto","duration_ms":10000}`)
+		evs = append(evs, done)
+	}
+	if err := r.Store.Append(context.Background(), evs); err != nil {
+		t.Fatal(err)
+	}
+	running = false
+	if got := warnings(); got != 0 {
+		t.Fatalf("%d slow-task warnings while the unit denies the task, want 0", got)
+	}
+	running = true
+	if got := warnings(); got != 1 {
+		t.Fatalf("%d slow-task warnings once the unit reports it again, want 1", got)
 	}
 }
