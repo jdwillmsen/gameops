@@ -291,7 +291,9 @@ func (t *DragonTest) Run(ctx context.Context) (done []BossRecord, err error) {
 		return nil, err
 	}
 
-	wounded := false
+	// Restoring the squad forgets the saved places, the only sign that an
+	// earlier run may have left its dragon wounded.
+	wounded := left
 	defer func() {
 		t.d.cleaning = true
 		if wounded {
@@ -590,7 +592,8 @@ poll:
 	if stop := t.d.interrupted(); failed == nil && stop != nil {
 		failed = stop
 	}
-	if failed != nil {
+	// A dragon already read as dead stays a kill, however late the stop came.
+	if failed != nil && outcome != BossKilled {
 		outcome = BossFailed
 	}
 
