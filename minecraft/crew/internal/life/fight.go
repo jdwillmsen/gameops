@@ -42,6 +42,7 @@ func (l *Life) Engaged(p act.Pose, s belief.Snapshot) bool {
 		return l.warriorEngaged(p, s, hurt)
 	}
 	l.baselineNote(s)
+	l.lookAgain(p)
 
 	var (
 		best  belief.Entity
@@ -70,11 +71,11 @@ func (l *Life) Engaged(p act.Pose, s belief.Snapshot) bool {
 		if d > limit {
 			return
 		}
-		meleeExempt := suspect && inMeleeReach(p, e)
+		meleeExempt := (suspect || l.unreachedMob(e) != nil) && inMeleeReach(p, e)
 		if l.ignore[e.ID] > l.tick && !meleeExempt {
 			return
 		}
-		if l.standsOff(p, e) {
+		if l.standsOff(p, e) || l.leftAlone(p, e) {
 			return
 		}
 		if rank := l.threatRank(e, d); rank < bestD {
@@ -189,6 +190,7 @@ func (l *Life) stepBackEnd() uint64 { return l.attackerUntil - attackerTicks + s
 // noteHurt blames what most likely hit the unit. A blow from nothing known
 // (a fall, fire, hunger) leaves the unit's behaviour alone.
 func (l *Life) noteHurt(p act.Pose) {
+	l.reconsider()
 	e, player, ok := l.suspect(p)
 	if !ok {
 		return
@@ -336,6 +338,7 @@ func (l *Life) strike(a skill.Actuator, p act.Pose, e belief.Entity, s belief.Sn
 		// An item the server never listed cannot be quoted; the swing is
 		// skipped rather than failing the whole fight.
 		if a.Attack(e.ID, slot, held) == nil {
+			delete(l.unreached, e.ID)
 			l.noteSwing(e, false)
 		}
 	}
@@ -350,10 +353,12 @@ func (l *Life) approach(ctx context.Context, a skill.Actuator, p act.Pose, e bel
 		goal, ok := l.standNear(cell)
 		if !ok {
 			l.giveUp(e.ID, endNoStandCell)
+			l.noteUnreached(p, e)
 			return l.stillFacing(a, p, e)
 		}
 		if l.warrior == nil && !l.wayBack(cellOf(p.Feet), goal) {
 			l.giveUp(e.ID, endNoPath)
+			l.noteUnreached(p, e)
 			return l.stillFacing(a, p, e)
 		}
 		l.chase = skill.NewNavigate(l.footing(), l.self, goal, chaseWithin)
@@ -364,6 +369,7 @@ func (l *Life) approach(ctx context.Context, a skill.Actuator, p act.Pose, e bel
 		return nil
 	case skill.Failed:
 		l.giveUp(e.ID, endNoPath)
+		l.noteUnreached(p, e)
 	}
 	return l.stillFacing(a, p, e)
 }
