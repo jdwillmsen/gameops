@@ -189,6 +189,8 @@ type Life struct {
 	// times the unit got clear of each shooter.
 	ranFrom   uint64
 	breakOffs map[uint64]int
+	// unreached is the melee mobs the unit could not get to.
+	unreached map[uint64]*unreached
 	// waited is how long the unit has stood waiting on each shooter.
 	waited map[uint64]uint64
 	// waiting says the fight is over but for a hurt unit staying put, which
@@ -260,7 +262,7 @@ func New(cfg Config, world path.Blocks, self func() belief.Snapshot, log skill.L
 	if cfg.Radius < 1 {
 		cfg.Radius = 1
 	}
-	l := &Life{cfg: cfg, world: world, body: path.NewSolid(world), self: self, log: log, rng: rng, ents: belief.NewEntities(), ignore: map[uint64]uint64{}, fightTicks: map[uint64]int{}, breakOffs: map[uint64]int{}, waited: map[uint64]uint64{}, moves: &act.MoveCounters{}, home: newHomeState(cfg)}
+	l := &Life{cfg: cfg, world: world, body: path.NewSolid(world), self: self, log: log, rng: rng, ents: belief.NewEntities(), ignore: map[uint64]uint64{}, fightTicks: map[uint64]int{}, breakOffs: map[uint64]int{}, waited: map[uint64]uint64{}, unreached: map[uint64]*unreached{}, moves: &act.MoveCounters{}, home: newHomeState(cfg)}
 	if role, ok := validRole(cfg.Role); ok {
 		l.warrior = &warriorState{role: role, p: tactics.Defaults()}
 		l.watch = NewDamageWatcher(&l.dealt)
@@ -303,6 +305,7 @@ func (l *Life) Reset() {
 	clear(l.fightTicks)
 	clear(l.breakOffs)
 	clear(l.waited)
+	clear(l.unreached)
 	l.endWait("new_life")
 	l.ranFrom = 0
 	l.engaged, l.holdUntil, l.target = false, 0, belief.Entity{}
