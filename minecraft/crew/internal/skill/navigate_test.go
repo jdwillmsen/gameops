@@ -100,6 +100,59 @@ func TestNavigateFailsWithNoPath(t *testing.T) {
 	}
 }
 
+func TestNavigateSaysAShutInUnitIsStuckWithoutSayingWhere(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		goal protocol.BlockPos
+		want string
+	}{
+		{"goal above", protocol.BlockPos{10, 1, 10}, "walking to the goal: no path (in a hole)"},
+		{"goal level", protocol.BlockPos{10, -2, 10}, "walking to the goal: no path (shut in)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := flatWorld(12)
+			w.fill("stone", 3, -3, 3, 11, -3, 11)
+			w.fill("stone", 3, -2, 3, 11, 0, 11)
+			w.fill("air", 4, -2, 4, 7, 0, 7)
+			w.fill("air", 10, -2, 10, 10, -1, 10)
+			r := newRig(t, w, feetAt(5, -2, 5))
+			st, err := r.run(NewNavigate(w, r.self, tc.goal, 0.8), 50)
+			if st != Failed || !errors.Is(err, path.ErrNoPath) {
+				t.Fatalf("status %v, err %v; want a failure wrapping ErrNoPath", st, err)
+			}
+			if got := err.Error(); got != tc.want {
+				t.Errorf("reason %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// The jump steps of the lab's drop course: pillars two wide and three deep, one
+// cell apart, each a block taller. The field test matches the refusal from the
+// top of the fourth exactly.
+func TestNavigateAddsNothingToARefusalOnTheFieldTestSteps(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		goal protocol.BlockPos
+	}{
+		{"fifth step", protocol.BlockPos{15, 6, 3}},
+		{"sixth step", protocol.BlockPos{18, 7, 3}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := flatWorld(24)
+			w.fill("air", 0, 4, 0, 23, 10, 23)
+			for k := range int32(6) {
+				w.fill("polished_andesite", 3+3*k, 1, 2, 4+3*k, 1+k, 4)
+			}
+			r := newRig(t, w, feetAt(12, 5, 3))
+			st, err := r.run(NewNavigate(w, r.self, tc.goal, 0.8), 50)
+			if st != Failed || err == nil || err.Error() != "walking to the goal: no path" {
+				t.Fatalf("status %v, err %v; want the plain refusal", st, err)
+			}
+		})
+	}
+}
+
 func TestNavigateGivesUpWhenReplansMakeNoProgress(t *testing.T) {
 	w := flatWorld(16)
 	r := newRig(t, w, feetAt(1, 1, 1))
