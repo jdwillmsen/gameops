@@ -3,6 +3,7 @@ package task
 import (
 	"context"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -312,5 +313,30 @@ func TestShaftsKeepTheirPickaxeOnlyWhereAsked(t *testing.T) {
 				t.Errorf("%s: wrapped %v, want %v", tm.Template, got, want)
 			}
 		}
+	}
+}
+
+// The replacement for a worn pickaxe spends sticks the stone tools were
+// planned on, so a bootstrap that starts with one gathers for both.
+func TestBootstrapGathersForTheReplacementToo(t *testing.T) {
+	tm, err := ParseTemplate([]byte(bootstrapBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+	worn := 5
+	fells := func(logs int, opts ...skill.Option) bool {
+		snap := belief.Snapshot{Spawned: true, Inventory: []belief.Item{
+			{Slot: 0, Name: "stone_pickaxe", Count: 1, DurabilityPct: &worn},
+			{Slot: 1, Name: "oak_log", Count: logs},
+		}}
+		return slices.ContainsFunc(expandBootstrap(tm, nil, snap, func() belief.Snapshot { return snap }, opts),
+			func(s skill.Skill) bool { return s.Name() == "fell_tree" })
+	}
+	logs := 0
+	for fells(logs) {
+		logs++
+	}
+	if !fells(logs, skill.WithToolUpkeep()) {
+		t.Errorf("%d logs are enough with a pickaxe to replace on the way", logs)
 	}
 }
