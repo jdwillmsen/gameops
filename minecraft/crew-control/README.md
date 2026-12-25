@@ -371,6 +371,11 @@ empty, so cookies that were signed out work again until they expire; the log
 says so. Removing an operator or a passkey still ends their sessions at the
 next request.
 
+**Slow bodies.** A signed-in operator's POST, and every `POST /auth/*`, has 30
+seconds to deliver its body; after that it is refused (408 `body_timeout` for an
+operator command) and the connection closed. Streams, the camera websocket and
+the units' own routes have no such limit.
+
 **Failures.** Every refusal carries a code (`invite_refused`, `login_refused`,
 `ceremony_expired`, `passkey_limit`, `passkey_refused`, `slow_down`,
 `bad_body`, `bad_request`, `json_required`, `invite_used`, `internal`) and the
