@@ -7,6 +7,7 @@ export const RULE_NAMES = {
   R3: 'Long task',
   R4: 'Fleet-wide',
   R6: 'World diverges',
+  R7: 'No progress',
 };
 
 export function percent(x) {
