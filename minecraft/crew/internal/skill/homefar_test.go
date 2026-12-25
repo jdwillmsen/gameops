@@ -328,3 +328,31 @@ func TestGoHomeSearchesAfreshAfterAFight(t *testing.T) {
 		t.Error("no search after a fight")
 	}
 }
+
+// A unit that dies on the way comes back behind where it last searched from,
+// and may meet the same wall again.
+func TestGoHomeSearchesAgainAfterARespawnFarBack(t *testing.T) {
+	f := newFarTrip(t, wallWorld(190, 180), protocol.BlockPos{190, 1, 100}, protocol.BlockPos{20, 1, 100})
+	hop := func(x int32) { f.g.headway(act.Pose{Feet: feetAt(float32(x), 1, 100)}) }
+	if !f.searchFrom(190) {
+		t.Fatal("no first search")
+	}
+	hop(130)
+	hop(150)
+	if f.searchFrom(190) {
+		t.Fatal("searched again with no respawn and no ground gained")
+	}
+	hop(250)
+	if !f.searchFrom(250) {
+		t.Fatal("no search after a respawn far back")
+	}
+	if f.g.stretches != 2 {
+		t.Errorf("%d searches counted, want both", f.g.stretches)
+	}
+	f.g.stretches = homeMaxStretches
+	hop(130)
+	hop(250)
+	if f.searchFrom(250) {
+		t.Error("a respawn gave the trip searches past its limit")
+	}
+}

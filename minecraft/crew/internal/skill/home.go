@@ -87,7 +87,7 @@ type GoHome struct {
 	routes int
 	// stretches is how many long searches the trip has made with home not
 	// loaded, and stretchFrom how far from home the unit was at the last that
-	// was not a retry.
+	// was not a retry, or no limit since a respawn.
 	stretches   int
 	stretchFrom float64
 }
@@ -137,7 +137,13 @@ func (g *GoHome) headway(p act.Pose) bool {
 	d := math.Hypot(float64(p.Feet.X())-float64(g.home.X())-0.5, float64(p.Feet.Z())-float64(g.home.Z())-0.5)
 	// Further off than two hops is no walk's doing: the unit died and came back
 	// elsewhere, which resumes nothing.
-	if !g.measured || d <= g.nearest-homeStep || d > g.nearest+2*homeHop {
+	back := g.measured && d > g.nearest+2*homeHop
+	if back {
+		// Where it last searched from is no longer a mark to beat before it
+		// searches again. The searches made still count.
+		g.stretchFrom = math.Inf(1)
+	}
+	if !g.measured || back || d <= g.nearest-homeStep {
 		g.nearest, g.measured, g.idleHops = d, true, 0
 		return true
 	}
