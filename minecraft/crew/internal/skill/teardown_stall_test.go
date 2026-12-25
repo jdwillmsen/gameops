@@ -8,6 +8,7 @@ import (
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/scaffold"
 )
 
@@ -34,7 +35,12 @@ func TestARemovalThatStallsFailsAndSaysSo(t *testing.T) {
 			r := newRig(t, w, feetAt(2, 1, 2))
 			j := record(t, far)
 			log := &capture{}
-			td := NewRemoveScaffold(w, r.self, j, false, WithLogger(log))
+			self := func() belief.Snapshot {
+				s := r.self()
+				s.Vehicle = 7
+				return s
+			}
+			td := NewRemoveScaffold(w, self, j, false, WithLogger(log))
 			a := hung{rig: r, at: r.Pose(), onGround: onGround}
 
 			var st Status
@@ -55,7 +61,11 @@ func TestARemovalThatStallsFailsAndSaysSo(t *testing.T) {
 				t.Errorf("%d blocks recorded, want the one left standing", len(j.All(0)))
 			}
 			if len(log.lines) == 0 || log.lines[len(log.lines)-1].event != "scaffold_stalled" {
-				t.Errorf("log = %+v", log.lines)
+				t.Fatalf("log = %+v", log.lines)
+			}
+			fields := log.lines[len(log.lines)-1].fields
+			if fields["riding"] != int64(7) || fields["on_ground"] != onGround || fields["feet_y"] != a.at.Feet.Y() {
+				t.Errorf("fields = %+v", fields)
 			}
 		})
 	}

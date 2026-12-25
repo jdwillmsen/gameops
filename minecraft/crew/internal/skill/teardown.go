@@ -316,7 +316,10 @@ func (t *Teardown) stalled(p act.Pose) error {
 		return nil
 	}
 	if t.log != nil {
-		t.log.Info("scaffold_stalled", map[string]any{"on_ground": p.OnGround, "standing": mark[2], "removed": mark[0], "ticks": t.still})
+		t.log.Info("scaffold_stalled", map[string]any{
+			"on_ground": p.OnGround, "feet_y": p.Feet.Y(), "riding": t.self().Vehicle,
+			"standing": mark[2], "removed": mark[0], "ticks": t.still,
+		})
 	}
 	return fmt.Errorf("%w: nothing came down and the unit did not move for %d ticks, on_ground=%t", errCleanupStalled, t.still, p.OnGround)
 }
