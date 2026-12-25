@@ -90,7 +90,9 @@ func TestWalksGoRoundTheBreath(t *testing.T) {
 			goal: mob.Pos, within: 4,
 		},
 		"regroup": {
-			setup: func(r *rig) { r.setSquad(t, &fakeSquad{leaderID: "crew-18", leader: leader, leaderOK: true}) },
+			setup: func(r *rig) {
+				r.setSquad(t, &fakeSquad{leaderID: "crew-18", leader: leader, leaderOK: true})
+			},
 			walk: func(r *rig) error {
 				return r.l.regroup(context.Background(), r.a, r.a.Pose(), r.tracker.Snapshot())
 			},
@@ -103,9 +105,13 @@ func TestWalksGoRoundTheBreath(t *testing.T) {
 			},
 			walk: func(r *rig) error {
 				_, err := enderLowground{}.Engage(context.Background(), &Fight{
-					Life: r.l, Actuator: r.a, Pose: r.a.Pose(),
+					Life:     r.l,
+					Actuator: r.a,
+					Pose:     r.a.Pose(),
 					Target:   belief.Entity{ID: 50, Type: "minecraft:enderman", Pos: start.Add(mgl32.Vec3{8, 0, 0})},
-					Snapshot: r.tracker.Snapshot(), Params: tactics.Defaults(), Family: tactics.FamilyEnderman,
+					Snapshot: r.tracker.Snapshot(),
+					Params:   tactics.Defaults(),
+					Family:   tactics.FamilyEnderman,
 				})
 				return err
 			},
