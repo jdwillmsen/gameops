@@ -106,19 +106,12 @@ func TestEnsureWaitsForALiveHolderUntilTheContextEnds(t *testing.T) {
 	if err := os.Mkdir(lock, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	stop := make(chan struct{})
-	t.Cleanup(func() { close(stop) })
-	go func() {
-		for {
-			select {
-			case <-stop:
-				return
-			case <-time.After(20 * time.Millisecond):
-				now := time.Now()
-				_ = os.Chtimes(lock, now, now)
-			}
-		}
-	}()
+	// Dated ahead, the lock stays live however long the machine stalls, while
+	// the wait below still outlasts the staleness limit.
+	ahead := time.Now().Add(time.Hour)
+	if err := os.Chtimes(lock, ahead, ahead); err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 700*time.Millisecond)
 	defer cancel()
 	if _, _, err := Ensure(ctx, gh.fetcher(), "1.26.52.3", cache, Options{TileSize: 4}); err == nil {
