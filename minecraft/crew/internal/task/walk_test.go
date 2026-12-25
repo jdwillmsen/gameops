@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
+	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/skill"
@@ -37,3 +38,30 @@ func TestTaskRecordNeverNamesThePlayer(t *testing.T) {
 		t.Fatalf("task record %s, %v", body, err)
 	}
 }
+
+func TestGotoReportsADimensionChange(t *testing.T) {
+	tpl, err := ParseTemplate([]byte(`{"template":"goto","to":{"x":40,"y":64,"z":0}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap := belief.Snapshot{Spawned: true, Dimension: packet.DimensionEnd}
+	self := func() belief.Snapshot { return snap }
+	// A world with nothing loaded: the walk must end before reading it.
+	sk, err := Expand(tpl, unloadedWorld{}, self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sk[0].Ready(snap); err != nil {
+		t.Fatal(err)
+	}
+	snap.Dimension = packet.DimensionOverworld
+	_, err = sk[0].Step(t.Context(), &fakeAct{})
+	if err == nil || ReasonCode(err.Error()) != "dimension_changed" {
+		t.Fatalf("err = %v, want one coded dimension_changed", err)
+	}
+}
+
+type unloadedWorld struct{}
+
+func (unloadedWorld) Block(protocol.BlockPos) (string, bool)     { return "", false }
+func (unloadedWorld) BlockHash(protocol.BlockPos) (uint32, bool) { return 0, false }

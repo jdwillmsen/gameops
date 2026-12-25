@@ -1246,6 +1246,8 @@ loaded server, and diamond-depth dives (lava lakes are common there).
 `goto` walks the unit to within a block and a half of a cell.
 It works in the Overworld and the End; every task that changes the world stays
 Overworld only, and the camera still draws only the Overworld.
+A `goto` whose unit changes dimension on the way fails as `dimension_changed`,
+since `to` names a place in the dimension the walk started in.
 `to` is bounded to the lab's flat square: x and z -500 to 499, y -64 to 320:
 
 ```json
@@ -1521,6 +1523,7 @@ redacted.
 | `no_progress` | an action ran and changed nothing | `block did not break`, `no progress after 5 replans` | mining, climb, shaft |
 | `unit_died` | the unit died with the task running | `unit died` | runner |
 | `unsafe_nearby` | the task stood down for a hostile mob or a stranger, or a mob broke in | `a hostile mob is nearby`, `the shelter was breached` | repair, shelter |
+| `dimension_changed` | the unit left the dimension the walk's goal was in | `the unit changed dimension` | goto, come, follow |
 | `movement_corrected` | the server keeps pulling the unit back | none: never a task's reason | crew-control's `rubberbanding` event, from `movement.corrections` |
 | `declared`, `retired`, `retry` | a unit was declared, retired, or a failed step restarted | none: never a task's reason | crew-control's `lifecycle` events |
 | `pod_unreachable`, `heartbeat_lost` | crew-control never heard the unit, or lost it | none | crew-control's `lifecycle` events |

@@ -432,6 +432,10 @@ func (n *navigator) replan(p act.Pose) (ready bool, err error) {
 type Navigate struct {
 	self func() belief.Snapshot
 	nav  *navigator
+	// dimension is the one the goal is in, held only once Ready has been asked:
+	// a reflex's walk is never asked and is replaced as the fight moves.
+	dimension int32
+	anchored  bool
 }
 
 // NewNavigate is done when the feet are within the given distance of the goal
@@ -452,13 +456,20 @@ func Holds(s Skill, goal protocol.BlockPos) bool {
 // Resume plans again from wherever the unit now stands.
 func (n *Navigate) Resume() { n.nav.resume() }
 
-func (n *Navigate) Ready(s belief.Snapshot) error { return walkable(s) }
+func (n *Navigate) Ready(s belief.Snapshot) error {
+	n.dimension, n.anchored = s.Dimension, true
+	return walkable(s)
+}
 
 func (n *Navigate) Step(ctx context.Context, a Actuator) (Status, error) {
 	if err := ctx.Err(); err != nil {
 		return Failed, err
 	}
-	if err := walkable(n.self()); err != nil {
+	s := n.self()
+	if n.anchored && s.Dimension != n.dimension {
+		return Failed, errDimensionChanged
+	}
+	if err := walkable(s); err != nil {
 		return Failed, err
 	}
 	return n.nav.step(a)

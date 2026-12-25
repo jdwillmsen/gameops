@@ -239,6 +239,8 @@ type Equipper interface {
 var (
 	errOverworld = errors.New("only the overworld is supported")
 	errDimension = errors.New("only the overworld and the End are supported")
+	// errDimensionChanged ends a walk whose goal was in the dimension it left.
+	errDimensionChanged = errors.New("the unit changed dimension")
 )
 
 const (
