@@ -254,3 +254,24 @@ func TestPlaceBlockTakesALateBlockForItsOwn(t *testing.T) {
 		t.Fatalf("status %v, err %v, %d clicks", st, err, r.placeClicks)
 	}
 }
+
+// The only cell to step to is on top of a block beside the target, which takes
+// a walk with a jump in it: heading straight for it would not get there.
+func TestPlaceBlockWalksRoundToStepOutOfTheTarget(t *testing.T) {
+	w := flatWorld(12)
+	// Everything around the target is walled but the low block to its east.
+	for _, c := range []protocol.BlockPos{{7, 1, 5}, {7, 1, 6}, {7, 1, 7}, {8, 1, 5}, {8, 1, 7}, {9, 1, 5}, {9, 1, 7}} {
+		for y := int32(1); y <= 3; y++ {
+			w[protocol.BlockPos{c.X(), y, c.Z()}] = "stone"
+		}
+	}
+	w[protocol.BlockPos{9, 1, 6}] = "stone"
+	r, p := inTargetRig(t, w)
+	st, err := r.run(p, 400)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if f := r.Pose().Feet; f.Y() < 2 || inBody(f[0], f[1], f[2], p.target) || w[p.target] != "cobblestone" {
+		t.Errorf("feet at %v, target holds %q", f, w[p.target])
+	}
+}
