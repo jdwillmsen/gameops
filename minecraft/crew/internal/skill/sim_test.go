@@ -133,6 +133,10 @@ type drop struct {
 // requests, so the skills run against the same packets they would in a
 // session. Its faults are switches the tests set.
 type rig struct {
+	// slideDrops leaves each drop against the far side of its cell, and picks
+	// it up only within the reach the server has.
+	slideDrops bool
+
 	*act.Actuator
 	t       *testing.T
 	world   simWorld
@@ -546,7 +550,13 @@ func (r *rig) onInput(p *packet.PlayerAuthInput) {
 		}
 		if d.age++; d.age >= ready {
 			dx, dz := float64(d.at.X()-pose.Feet.X()), float64(d.at.Z()-pose.Feet.Z())
-			if !r.refusePickups && math.Hypot(dx, dz) <= 1.5 && math.Abs(float64(d.at.Y()-pose.Feet.Y())) <= 1 {
+			within := math.Hypot(dx, dz) <= 1.5
+			if r.slideDrops {
+				// The server takes what overlaps the unit's box grown by
+				// one block, which is measured along each axis.
+				within = max(math.Abs(dx), math.Abs(dz)) <= 1.425
+			}
+			if !r.refusePickups && within && math.Abs(float64(d.at.Y()-pose.Feet.Y())) <= 1 {
 				r.pickUp(d.item)
 				continue
 			}
@@ -585,6 +595,15 @@ func (r *rig) onBroken(pos protocol.BlockPos) {
 			}
 		}
 		at := mgl32.Vec3{float32(pos.X()) + 0.5, float32(y), float32(pos.Z()) + 0.5}
+		if r.slideDrops {
+			// A real drop is thrown and slides to the side of its cell.
+			feet := r.Actuator.Pose().Feet
+			for _, axis := range []int{0, 2} {
+				if d := at[axis] - feet[axis]; math.Abs(float64(d)) > 0.5 {
+					at[axis] += float32(math.Copysign(0.375, float64(d)))
+				}
+			}
+		}
 		r.drops = append(r.drops, drop{at: at, item: item})
 	}
 }

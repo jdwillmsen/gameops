@@ -40,6 +40,13 @@ const (
 	maxCandidate = 64
 	// A drop is collected within 1.5 blocks; stay well inside it.
 	pickupStand = 0.4
+	// A thrown drop slides to the far side of its cell, 0.375 from the middle,
+	// and is collected only within 1.425 of the unit along each axis. Waiting
+	// this close to the middle keeps the whole cell in reach.
+	dropGap = 0.95
+	// Further than this the unit did not get beside the drop, and walking
+	// straight at it could leave the floor.
+	maxLeanGap  = 1.6
 	hotbarSlots = 9
 )
 
@@ -609,10 +616,25 @@ func (m *Mine) pickupStep(a Actuator, have int, p act.Pose) outcome {
 		}
 		m.nav = nil
 	}
-	if err := a.Tick(act.Input{Yaw: p.Yaw, Pitch: p.Pitch}); err != nil {
+	if err := a.Tick(m.lean(a.Pose())); err != nil {
 		return m.failed(a, err)
 	}
 	return outcome{st: Running}
+}
+
+// lean is the input a unit waits for a drop with: a step towards the drop's
+// cell while part of that cell is out of reach. A drop below the unit is left
+// alone, as the step would be off a ledge.
+func (m *Mine) lean(p act.Pose) act.Input {
+	in := act.Input{Yaw: p.Yaw, Pitch: p.Pitch}
+	rest := m.dropRest()
+	c := centre(rest)
+	dx, dz := float64(c.X()-p.Feet.X()), float64(c.Z()-p.Feet.Z())
+	gap := max(math.Abs(dx), math.Abs(dz))
+	if p.OnGround && gap > dropGap && gap <= maxLeanGap && rest.Y() >= cellOf(p.Feet).Y() {
+		in.Forward, in.Yaw = 1, float32(math.Atan2(-dx, dz)*180/math.Pi)
+	}
+	return in
 }
 
 // maxDropFall bounds the search for where a drop lands; a mined area is a few
