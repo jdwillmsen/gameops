@@ -2,6 +2,7 @@ package skill
 
 import (
 	"errors"
+	"math"
 	"testing"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
@@ -214,10 +215,7 @@ func TestGoHomeGivesUpWalledInWithHomeOutOfView(t *testing.T) {
 // one cannot walk back and forth between two places at the edge of its view.
 func TestGoHomeSearchesAgainOnlyAfterGettingCloser(t *testing.T) {
 	f := newFarTrip(t, wallWorld(190, 180), protocol.BlockPos{190, 1, 100}, protocol.BlockPos{20, 1, 100})
-	from := func(x int32) bool {
-		f.g.route = nil
-		return f.g.lookFurther(act.Pose{Feet: feetAt(float32(x), 1, 100)}, errHomeStuck)
-	}
+	from := f.searchFrom
 	if !from(190) {
 		t.Fatal("no first search")
 	}
@@ -232,5 +230,101 @@ func TestGoHomeSearchesAgainOnlyAfterGettingCloser(t *testing.T) {
 	f.g.stretches = homeMaxStretches
 	if from(100) {
 		t.Error("searched past the trip's limit")
+	}
+}
+
+// ringOff shuts off the ground round a cell, so that no search gets to it.
+func ringOff(w simWorld, x, z int32) {
+	w.fill("stone", x-8, 1, z-8, x+8, 3, z-8)
+	w.fill("stone", x-8, 1, z+8, x+8, 3, z+8)
+	w.fill("stone", x-8, 1, z-8, x-8, 3, z+8)
+	w.fill("stone", x+8, 1, z-8, x+8, 3, z+8)
+}
+
+// The ground a unit at the wall searches for, on the line home and 45 degrees
+// to either side of it.
+var (
+	straightGoal = [2]int32{50, 100}
+	lowGoal      = [2]int32{97, 15}
+	highGoal     = [2]int32{94, 188}
+)
+
+// Where there is no way to the ground on the line home, the ground to a side of
+// it is searched for instead.
+func TestGoHomeSearchesToASideWhereTheLineHomeIsShut(t *testing.T) {
+	cases := []struct {
+		name     string
+		shut     [][2]int32
+		searches int
+	}{
+		{"the line", [][2]int32{straightGoal}, 2},
+		{"the line and the high side", [][2]int32{straightGoal, highGoal}, 2},
+		{"the line and the low side", [][2]int32{straightGoal, lowGoal}, 3},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := wallWorld(190, 180)
+			for _, at := range c.shut {
+				ringOff(w, at[0], at[1])
+			}
+			home := protocol.BlockPos{30, 1, 100}
+			f := newFarTrip(t, w, protocol.BlockPos{190, 1, 100}, home)
+			st, err := f.run(t, 6000)
+			if st != Done || err != nil {
+				t.Fatalf("status %v, err %v", st, err)
+			}
+			if f.searches != c.searches {
+				t.Errorf("%d searches, want %d", f.searches, c.searches)
+			}
+			near(t, f.r, home, 3)
+		})
+	}
+}
+
+// A search to a side counts toward the trip's limit like any other.
+func TestGoHomeSearchesToNoSideOnceItsSearchesAreSpent(t *testing.T) {
+	w := wallWorld(190, 180)
+	ringOff(w, straightGoal[0], straightGoal[1])
+	f := newFarTrip(t, w, protocol.BlockPos{190, 1, 100}, protocol.BlockPos{30, 1, 100})
+	f.g.stretches, f.g.stretchFrom = homeMaxStretches-1, math.Inf(1)
+	st, err := f.run(t, 6000)
+	if st != Failed || !errors.Is(err, errHomeStuck) || f.searches != 1 {
+		t.Fatalf("status %v, err %v, %d searches; want it to give up after one", st, err, f.searches)
+	}
+}
+
+// Ground to a side of the line home can be barely any closer than the unit.
+func TestGoHomeSearchesOnlyForGroundWellCloserToHome(t *testing.T) {
+	w := simWorld{}
+	w.platform(146, 218, 64, 136)
+	unit, home := protocol.BlockPos{182, 1, 100}, protocol.BlockPos{30, 1, 100}
+	f := newFarTrip(t, w, unit, home)
+	goals := f.g.frontier(unit)
+	if len(goals) == 0 {
+		t.Fatal("no ground to search for")
+	}
+	for _, c := range goals {
+		if gain := f.g.fromHome(unit) - f.g.fromHome(c); gain < homeStretchGain {
+			t.Errorf("searching for %v, only %.0f closer", c, gain)
+		}
+	}
+}
+
+// searchFrom has the trip look for a long way from a spot on the line z=100.
+func (f *farTrip) searchFrom(x int32) bool {
+	f.g.route = nil
+	return f.g.lookFurther(act.Pose{Feet: feetAt(float32(x), 1, 100)}, errHomeStuck)
+}
+
+// A fight can put the unit anywhere, so the trip counts its searches afresh.
+func TestGoHomeSearchesAfreshAfterAFight(t *testing.T) {
+	f := newFarTrip(t, wallWorld(190, 180), protocol.BlockPos{190, 1, 100}, protocol.BlockPos{20, 1, 100})
+	f.g.stretches, f.g.stretchFrom = homeMaxStretches, 0
+	if f.searchFrom(190) {
+		t.Fatal("searched past the trip's limit")
+	}
+	f.g.Resume()
+	if !f.searchFrom(190) {
+		t.Error("no search after a fight")
 	}
 }

@@ -205,15 +205,14 @@ func (g *GoHome) Step(ctx context.Context, a Actuator) (Status, error) {
 		return Running, nil
 	case Done:
 		g.nav, g.hopFails, g.stalled = nil, 0, 0
-		// A route leads away from home for stretches, which is not being stuck.
-		routed := g.route != nil
-		if routed {
+		if g.route != nil {
 			g.advance()
 		}
 		if g.final {
 			return Done, nil
 		}
-		if !routed && !g.headway(a.Pose()) {
+		// A route leads away from home for stretches, which is not being stuck.
+		if g.route == nil && !g.headway(a.Pose()) {
 			return g.stuck(a, fmt.Errorf("%w: %d walks in a row brought it no closer", errHomeStuck, g.idleHops))
 		}
 		return g.idle(a)
