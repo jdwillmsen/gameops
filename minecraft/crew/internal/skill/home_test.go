@@ -234,3 +234,34 @@ func TestGoHomeGivesUpAtASealedPen(t *testing.T) {
 		}
 	}
 }
+
+// A detour takes the unit further from home for a long stretch. That happens
+// inside a hop, so it must not count against the trip.
+func TestGoHomeFinishesALongDetour(t *testing.T) {
+	cases := []struct {
+		name  string
+		build func(simWorld)
+		home  protocol.BlockPos
+	}{
+		{"a long wall with a gap at its end", func(w simWorld) {
+			w.fill("stone", 80, 1, 60, 80, 3, 140)
+		}, protocol.BlockPos{20, 1, 100}},
+		{"a base open on the far side", func(w simWorld) {
+			w.fill("stone", 60, 1, 80, 60, 3, 120)
+			w.fill("stone", 35, 1, 80, 60, 3, 80)
+			w.fill("stone", 35, 1, 120, 60, 3, 120)
+		}, protocol.BlockPos{45, 1, 100}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := flatWorld(200)
+			c.build(w)
+			r := newRig(t, w, feetAt(190, 1, 100))
+			st, err := r.run(NewGoHome(r.world, r.self, c.home, 2), 4000)
+			if st != Done || err != nil {
+				t.Fatalf("status %v, err %v", st, err)
+			}
+			near(t, r, c.home, 3)
+		})
+	}
+}
