@@ -191,14 +191,8 @@ func TestNoProgressSmelting(t *testing.T) {
 			return u
 		}
 	}
-	chain := func(at time.Time) UnitNow {
-		u := smeltingUnit(at)
-		u.Template = "iron_age"
-		return u
-	}
 	for name, unit := range map[string]func(time.Time) UnitNow{
-		"smelt": smeltingUnit, "smelt step of a chain": chain,
-		"unit too old to name its skill, smelt": old("smelt"), "unit too old to name its skill, iron_age": old("iron_age"),
+		"smelt": smeltingUnit, "unit too old to name its skill": old("smelt"),
 	} {
 		s, fs := watch(nil, t0, 15*time.Minute, unit)
 		if len(fs) != 0 {
@@ -208,8 +202,19 @@ func TestNoProgressSmelting(t *testing.T) {
 			t.Errorf("%s past the unit's own timeout: %+v", name, fs)
 		}
 	}
-	if _, fs := watch(nil, t0, 6*time.Minute, old("craft")); len(fs) != 1 {
-		t.Errorf("an unnamed skill on a task that cannot smelt: %+v", fs)
+	// A chain names itself while it smelts, and its few ingots take under two
+	// minutes, so it has the ordinary threshold.
+	chain := func(at time.Time) UnitNow {
+		u := hungUnit(at)
+		u.Template, u.Skill = "iron_age", "other"
+		return u
+	}
+	for name, unit := range map[string]func(time.Time) UnitNow{
+		"chain": chain, "chain on a unit too old to name its skill": old("iron_age"), "craft": old("craft"),
+	} {
+		if _, fs := watch(nil, t0, 6*time.Minute, unit); len(fs) != 1 {
+			t.Errorf("%s: %+v", name, fs)
+		}
 	}
 }
 
@@ -225,8 +230,7 @@ func TestNoProgressHungSmeltSurvivesNights(t *testing.T) {
 	}
 }
 
-// The counter stays behind through a chain's smelt, so the step after it needs
-// a threshold of its own.
+// Time at the furnace says nothing about the step that follows it.
 func TestNoProgressAfterSmeltingStartsAfresh(t *testing.T) {
 	s, _ := watch(nil, t0, 10*time.Minute, smeltingUnit)
 	next := func(at time.Time) UnitNow {
@@ -457,5 +461,96 @@ func TestNoProgressRetriedWalkClearsByMoving(t *testing.T) {
 	}
 	if _, fs = watch(s, at.Add(Tick), 0, walk("b", at.Add(Tick))); len(fs) != 0 {
 		t.Fatalf("walking again: %+v", fs)
+	}
+}
+
+// Chains count nothing while they mine, so a retried one is only seen to work
+// by moving.
+func TestNoProgressRetriedChainClearsByMoving(t *testing.T) {
+	for _, template := range []string{"bootstrap", "iron_age", "enchanting_table"} {
+		run := func(task string, moving bool) func(time.Time) UnitNow {
+			return func(at time.Time) UnitNow {
+				u := well(at)
+				u.Task, u.Template, u.Skill, u.ProgressAt = task, template, "other", t0
+				if moving {
+					u.ProgressAt = at
+				}
+				return u
+			}
+		}
+		s, _ := watch(nil, t0, time.Minute, run("a", false))
+		if _, fs := watch(s, t0.Add(time.Minute+Tick), 10*time.Minute, run("b", true)); len(fs) != 0 {
+			t.Errorf("%s warned while moving: %+v", template, fs)
+		}
+		s, fs := watch(nil, t0, 6*time.Minute, run("a", false))
+		if len(fs) != 1 {
+			t.Fatalf("%s setup: %+v", template, fs)
+		}
+		if _, fs = watch(s, t0.Add(6*time.Minute+Tick), 2*Tick, run("b", true)); len(fs) != 0 {
+			t.Errorf("%s still warned once moving: %+v", template, fs)
+		}
+	}
+}
+
+func TestNoProgressEventsReachTheRule(t *testing.T) {
+	for _, kind := range []string{"task_done", "task_cancelled"} {
+		m := events.NewMemory()
+		r := NewRunner(m, NewTracker())
+		gone := false
+		r.Activity = func(context.Context) map[string]UnitNow {
+			if gone {
+				return map[string]UnitNow{"u": well(r.Now())}
+			}
+			return map[string]UnitNow{"u": hungUnit(r.Now())}
+		}
+		at := t0
+		step := func() {
+			now := at
+			r.Now = func() time.Time { return now }
+			r.Once(context.Background())
+			at = at.Add(Tick)
+		}
+		for at.Before(t0.Add(6 * time.Minute)) {
+			step()
+		}
+		if got := countRules(r.Tracker.List(), StateFiring); got[RuleNoProgress] != 1 {
+			t.Fatalf("%s setup: %v", kind, got)
+		}
+		// Without the event this would be held for a retry.
+		gone = true
+		ended := stored("u", at, kind, "")
+		ended.Payload = []byte(`{"task":"t1"}`)
+		appendAll(t, m, ended)
+		step()
+		if got := countRules(r.Tracker.List(), StateFiring); got[RuleNoProgress] != 0 {
+			t.Errorf("%s did not clear: %v", kind, got)
+		}
+	}
+}
+
+// A held warning keeps when it began: a completion is measured against that,
+// and one can be read after ticks that held it.
+func TestNoProgressHeldWarningKeepsItsStart(t *testing.T) {
+	s, fs := watch(nil, t0, 6*time.Minute, hungUnit)
+	if len(fs) != 1 {
+		t.Fatalf("setup: %+v", fs)
+	}
+	began := fs[0].Attrs["since"]
+	night := func(at time.Time) UnitNow {
+		u := hungUnit(at)
+		u.DayPhase = "night"
+		return u
+	}
+	s, fs = watch(s, t0.Add(6*time.Minute+Tick), 3*time.Minute, night)
+	if len(fs) != 1 || fs[0].Attrs["since"] != began {
+		t.Fatalf("since = %+v, want %v", fs, began)
+	}
+	late := func(at time.Time) UnitNow {
+		u := night(at)
+		u.DoneAt = t0.Add(7 * time.Minute)
+		return u
+	}
+	if _, fs = watch(s, t0.Add(9*time.Minute+2*Tick), 0, late); len(fs) != 0 {
+		t.Fatalf("a completion during the hold did not clear: %+v", fs)
 	}
 }
