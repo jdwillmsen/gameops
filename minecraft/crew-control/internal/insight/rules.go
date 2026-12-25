@@ -96,7 +96,8 @@ func DefaultConfig() Config {
 		// health a unit waits for before starting a task.
 		StallAfter: 5 * time.Minute, StallHealth: 12, StallPollAge: 30 * time.Second,
 		// A full stack cooks for under 11 minutes with nothing counted, and a
-		// unit fails its own task after 15; past 16 neither explains it.
+		// unit fails its own task after 15; past 16 neither explains it. A night
+		// in the shelter pauses both, unseen here.
 		SmeltAfter: 16 * time.Minute,
 	}
 }

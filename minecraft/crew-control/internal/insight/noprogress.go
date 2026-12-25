@@ -48,8 +48,12 @@ type UnitNow struct {
 // meant to.
 var stillByDesign = map[string]bool{"follow": true, "shelter": true, "use_bed": true}
 
-// walks are the templates with no counter, where moving is the only progress.
-var walks = map[string]bool{"goto": true, "come": true, "return_home": true}
+// uncounted are the templates with no counter, the walks and the chains, where
+// moving is the only progress to see.
+var uncounted = map[string]bool{
+	"goto": true, "come": true, "return_home": true,
+	"bootstrap": true, "iron_age": true, "enchanting_table": true,
+}
 
 const (
 	// stallGap is the longest the rule may go without looking and still call a
@@ -96,7 +100,7 @@ func attempt(s stall, seen bool, now time.Time, u UnitNow, pass bool) stall {
 		s.progress, s.movedAt = u.Progress, u.ProgressAt
 		return s
 	}
-	moved := !u.ProgressAt.Equal(s.movedAt) && (!s.firing || !pass) && (!s.retried || walks[u.Template])
+	moved := !u.ProgressAt.Equal(s.movedAt) && (!s.firing || !pass) && (!s.retried || uncounted[u.Template])
 	if moved || u.Progress > s.progress {
 		return fresh
 	}
@@ -165,12 +169,12 @@ func follow(cfg Config, now time.Time, s stall, seen bool, u UnitNow) (stall, bo
 
 // smelting is a unit that may be waiting on a furnace, which counts nothing
 // until the result is collected. A unit too old to name its skill is taken to
-// be, on a task that can smelt.
+// be, on a smelt task.
 func smelting(u UnitNow) bool {
 	if u.Task == "" {
 		return false
 	}
-	return u.Skill == "smelt" || (u.Skill == "" && (u.Template == "smelt" || u.Template == "iron_age"))
+	return u.Skill == "smelt" || (u.Skill == "" && u.Template == "smelt")
 }
 
 // passing is a reason to expect no progress just now that says nothing about

@@ -1267,10 +1267,12 @@ lifecycle, not only events. It stays quiet for a unit that:
 - already has an R1, R2 or R3 insight, or any unit while R4 fires.
 
 A furnace counts nothing until the unit collects, and a full stack takes
-nearly 11 minutes, so a unit whose step is `smelt` gets 16 minutes, one more
-than its own task timeout, counted through dusk and night. A unit too old to
-name its step is given the same on `smelt` and `iron_age` tasks, and 5 minutes
-otherwise.
+nearly 11 minutes, so a unit on a `smelt` task gets 16 minutes, one more than
+its own task timeout, counted through dusk and night. crew-control cannot see a
+unit in its night shelter, which pauses the smelt and the timeout, so a long
+smelt paused overnight can be warned about while nothing is wrong. A chain such
+as `iron_age` reports its own name while it smelts, and its 8 ingots fit in the
+ordinary 5 minutes.
 
 A hauler waiting more than 5 minutes on an empty source is warned about: no
 work is moving. The sentence says only that there has been no progress, not
@@ -1278,7 +1280,8 @@ that anything is broken.
 
 A warning is one per unit, not one per attempt. A retry of the same template
 keeps it, and clears it only by advancing its counter (by moving, for `goto`,
-`come` and `return_home`, which count nothing). A completed or cancelled task,
+`come`, `return_home`, `bootstrap`, `iron_age` and `enchanting_table`, which
+count nothing). A completed or cancelled task,
 work of another template, or 2 minutes with no retry and nothing queued also
 clear it, as does a queue that reads empty when no task had started. A queue
 that cannot be read holds it.
@@ -1296,7 +1299,10 @@ separate and fires earlier, at 90 s, for a running task only.
 It misses a unit that paces more than 3 blocks without getting anywhere, a
 stall that starts and ends within dusk and night, and queued work behind a
 task that keeps running. A hung unit walked back after a fight or a night
-clears, and is warned about again 5 minutes later.
+clears, and is warned about again 5 minutes later; with a night every 20
+minutes that can happen about three times an hour. If the event store cannot be
+read for over a minute, warnings already raised clear when it returns and take
+5 minutes to come back.
 
 Only completed, non-idle tasks count as throughput. Persisting insights in
 Postgres and a thresholds-from-chart-config path are not built yet.
