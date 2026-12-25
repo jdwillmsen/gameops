@@ -1146,11 +1146,15 @@ a lake, it steps to one side, though not within the last 32 blocks, where a lake
 across the line still fails the walk. A stand-in ignores yard plots, which the
 unit does not know, so it may be on a neighbour's.
 
-When `return_home` can walk no further, as from the bottom of a pit, the unit
-pillars up to 8 blocks with blocks it carries (cobblestone, for one), from its
-own column or one nearby, and walks on; it builds at most two pillars a trip.
-The blocks are recorded, so scaffold cleanup (below) takes them down once the
-task is over. The walk home after a respawn does not climb.
+When `return_home` can walk no further and the unit is shut in a pit, it pillars
+up to 8 blocks with blocks it carries (cobblestone, for one), from its own column
+or one nearby, and walks on; it builds at most two pillars a trip. A pit is a
+hollow the unit cannot get 16 blocks away from, whose sides are all ground (stone,
+dirt, sand and the like) at least two blocks thick, with nothing built on them. It
+never climbs otherwise, so not over a fence or a wall, into or out of a pen or a
+walled base, nor out of a hollow wider than that. The blocks are recorded, and
+left until the unit is near them again (see Scaffold cleanup). The walk home after
+a respawn does not climb.
 
 `build_blueprint` stamps an embedded blueprint (see Crew blueprints) the way a
 builder would: it walks within reach of each cell in build order, breaks a wrong
@@ -1200,10 +1204,16 @@ Submit `{"template": "remove_scaffold"}` to try again, or add `"forget": true`
 to drop the record and leave the blocks. An idle unit never starts a cleanup.
 
 The blocks `mine_shaft` climbed on are cleaned up the same way, with the
-pickaxe in hand, and so are those `return_home` climbed on. The unit breaks what
-it can from the rim of a hole, and never drops somewhere it could not walk back
-from to reach a block. One below the unit's feet that it cannot get to, as at
-the bottom of a hole, is dropped from the record and left there.
+pickaxe in hand. One below the unit's feet that it cannot get to, as at the
+bottom of a hole, is dropped from the record and left there.
+
+A `return_home` pillar is left behind: the unit starts a cleanup for it only when
+it is within 8 blocks, and walks back to where it was afterwards. `remove_scaffold`
+takes it down from anywhere. Blocks of it that cannot be reached from below the
+unit's feet are dropped from the record, whatever they are made of.
+
+A cleanup breaks what it can from the rim of a hole, and goes down to a block
+only where it could get out again, back to where it was or 16 blocks away.
 
 `blueprint` is a file name in `blueprints/` without `.json`. `at` is the
 minimum corner of the footprint after rotation. `rotation` is 0, 90, 180 or 270

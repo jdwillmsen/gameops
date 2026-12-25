@@ -183,3 +183,27 @@ func TestCleanupBreaksAPitPillarFromTheRimAndStaysOut(t *testing.T) {
 		}
 	}
 }
+
+// Ground nobody recorded, as a ledge the unit walked up to, must not stop it
+// going down to scaffolding it can walk away from.
+func TestCleanupDropsFromHighGroundWhenTheWayOnIsOpen(t *testing.T) {
+	for _, height := range []int32{2, 3} {
+		w := flatWorld(40)
+		w.fill("stone", 0, 1, 0, 6, height, 39)
+		j := emptyJournal(t)
+		for y := int32(1); y <= 3; y++ {
+			p := protocol.BlockPos{14, y, 4}
+			w[p] = "netherrack"
+			if err := j.Add(0, [3]int32(p), "netherrack"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r := withPickaxe(newRig(t, w, feetAt(3, float32(height)+1, 4)))
+
+		st, err := r.run(NewTeardown(w, r.self, j), 8000)
+
+		if st != Done || err != nil || w.count("netherrack") != 0 {
+			t.Errorf("height %d: status %v, err %v, %d left", height, st, err, w.count("netherrack"))
+		}
+	}
+}

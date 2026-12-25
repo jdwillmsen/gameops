@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -35,6 +36,18 @@ type Block struct {
 	Dimension int32    `json:"dimension"`
 	Pos       [3]int32 `json:"pos"`
 	Name      string   `json:"block"`
+	// Away marks a pillar the unit left behind on its way somewhere. A cleanup
+	// of its own only takes it down when the unit is close by again.
+	Away bool `json:"away,omitempty"`
+}
+
+// near is how close, over the ground, a unit must be to a block left behind for
+// a cleanup of its own to bother with it.
+const near = 8
+
+// Near says a unit at (x, z) is close enough to take the block down unasked.
+func (b Block) Near(x, z float32) bool {
+	return !b.Away || math.Hypot(float64(b.Pos[0])+0.5-float64(x), float64(b.Pos[2])+0.5-float64(z)) <= near
 }
 
 type contents struct {
@@ -92,12 +105,21 @@ func (j *Journal) SetWorld(world string) {
 // Add records a block about to be placed. It must succeed before the block is
 // sent to the server, so that nothing can stand unrecorded.
 func (j *Journal) Add(dimension int32, pos [3]int32, name string) error {
+	return j.add(Block{Dimension: dimension, Pos: pos, Name: name})
+}
+
+// AddAway is Add for a block of a pillar the unit is leaving behind.
+func (j *Journal) AddAway(dimension int32, pos [3]int32, name string) error {
+	return j.add(Block{Dimension: dimension, Pos: pos, Name: name, Away: true})
+}
+
+func (j *Journal) add(b Block) error {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if j.world == "" {
 		return errors.New("scaffold record: the world is not known yet")
 	}
-	b := Block{World: j.world, Dimension: dimension, Pos: pos, Name: name}
+	b.World = j.world
 	if slices.Contains(j.c.Blocks, b) {
 		return nil
 	}
@@ -147,9 +169,15 @@ func (j *Journal) Remove(b Block) error {
 	return j.save(next)
 }
 
-// Standing is what is recorded in this world and dimension, highest first,
-// which is the order it can be taken down in.
+// Standing is what the unit's work has up in this world and dimension, highest
+// first, which is the order it can be taken down in. Pillars left behind are
+// not among it, so no work is held up by them.
 func (j *Journal) Standing(dimension int32) []Block {
+	return slices.DeleteFunc(j.All(dimension), func(b Block) bool { return b.Away })
+}
+
+// All is Standing with the pillars left behind.
+func (j *Journal) All(dimension int32) []Block {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	var out []Block
@@ -162,9 +190,9 @@ func (j *Journal) Standing(dimension int32) []Block {
 	return out
 }
 
-// Due says a cleanup should start on its own.
-func (j *Journal) Due(dimension int32) bool {
-	if len(j.Standing(dimension)) == 0 {
+// Due says a cleanup should start on its own for a unit at (x, z).
+func (j *Journal) Due(dimension int32, x, z float32) bool {
+	if !slices.ContainsFunc(j.All(dimension), func(b Block) bool { return b.Near(x, z) }) {
 		return false
 	}
 	j.mu.Lock()
@@ -174,7 +202,7 @@ func (j *Journal) Due(dimension int32) bool {
 
 // GaveUp says blocks are standing that the unit has stopped trying to remove.
 func (j *Journal) GaveUp(dimension int32) bool {
-	if len(j.Standing(dimension)) == 0 {
+	if len(j.All(dimension)) == 0 {
 		return false
 	}
 	j.mu.Lock()

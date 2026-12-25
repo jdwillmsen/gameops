@@ -75,8 +75,8 @@ func TestTeardownReportsBlocksItCannotReachAndGivesUpInTime(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if !j.GaveUp(0) || j.Due(0) {
-		t.Errorf("due %v with %d recorded; want given up but remembered", j.Due(0), len(j.Standing(0)))
+	if !j.GaveUp(0) || j.Due(0, 0, 0) {
+		t.Errorf("due %v with %d recorded; want given up but remembered", j.Due(0, 0, 0), len(j.Standing(0)))
 	}
 }
 
