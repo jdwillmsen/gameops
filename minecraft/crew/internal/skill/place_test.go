@@ -229,3 +229,28 @@ func TestPlaceBlockRetriesFromClearOfTheTarget(t *testing.T) {
 		t.Fatalf("status %v after %d clicks", st, r.placeClicks)
 	}
 }
+
+// The first click's block can show only once the retry is already walking back
+// into place. That is the block asked for, not a cell taken by something else.
+func TestPlaceBlockTakesALateBlockForItsOwn(t *testing.T) {
+	w := flatWorld(12)
+	r := newRig(t, w, feetAt(8, 1, 4))
+	// The rig's server never confirms a log; the world is filled in by hand.
+	r.give(3, idOakLog, 8)
+	p := NewPlaceBlock(w, r.self, protocol.BlockPos{8, 1, 6}, "oak_log").(*Place)
+	pushed := false
+	r.onTick = func() {
+		switch {
+		case r.placeClicks != 1:
+		case !pushed:
+			pushed = true
+			r.intoTarget()
+		case p.retried:
+			w[p.target] = "oak_log"
+		}
+	}
+	st, err := r.run(p, 600)
+	if st != Done || err != nil || r.placeClicks != 1 || p.Progress() != 1 {
+		t.Fatalf("status %v, err %v, %d clicks", st, err, r.placeClicks)
+	}
+}
