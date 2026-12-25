@@ -185,7 +185,7 @@ func standLevel(world path.Blocks, t protocol.BlockPos, pose act.Pose) (protocol
 const maxWaits = 2
 
 func (b *Build) pending(at protocol.BlockPos) bool {
-	cells := slices.Concat(b.queue, b.deferred, b.doors)
+	cells := slices.Concat(b.queue, b.deferred, b.last)
 	if b.perch != nil {
 		cells = append(cells, b.perch.held...)
 	}

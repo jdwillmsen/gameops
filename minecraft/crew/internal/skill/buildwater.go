@@ -1,0 +1,137 @@
+package skill
+
+import (
+	"errors"
+	"strings"
+
+	"github.com/sandertv/gophertunnel/minecraft/protocol"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
+)
+
+var errNotSource = errors.New("the water did not settle as a source")
+
+// waterWalls are the names water stays against. Anything else counts as a way
+// out: a block missing here costs a dry cell, a wrong one floods the site.
+var waterWalls = map[string]bool{
+	"stone": true, "cobblestone": true, "mossy_cobblestone": true, "smooth_stone": true,
+	"dirt": true, "coarse_dirt": true, "grass_block": true, "farmland": true, "grass_path": true,
+	"andesite": true, "diorite": true, "granite": true, "tuff": true, "deepslate": true,
+	"netherrack": true, "obsidian": true, "clay": true, "moss_block": true,
+	"glass": true, "brick_block": true, "quartz_block": true, "sandstone": true,
+	"sand": true, "gravel": true, "sea_lantern": true,
+}
+
+var waterWallSuffixes = []string{
+	"_planks", "_log", "_wood", "_bricks", "_concrete", "_terracotta", "_wool",
+	"_stained_glass", "_sandstone", "_deepslate", "_andesite", "_diorite", "_granite",
+}
+
+func holdsWater(name string) bool {
+	if waterWalls[name] {
+		return true
+	}
+	for _, s := range waterWallSuffixes {
+		if strings.HasSuffix(name, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// pours says the cell is water the unit can put there itself. A carried bucket
+// empties on the first pour, so only a creative unit pours.
+func (b *Build) pours(c BuildCell) bool {
+	return c.Block == "water" && len(c.States) == 0 && b.self().Creative
+}
+
+// downAndSides are the ways water leaves a cell.
+var downAndSides = [...][3]int32{{0, -1, 0}, {0, 0, -1}, {0, 0, 1}, {-1, 0, 0}, {1, 0, 0}}
+
+// contained says water poured at at stays inside the plan: every way out of
+// it, and out of the planned water it reaches, ends on a block that is
+// standing. A planned wall that was left out is a way out, and so is
+// scaffolding, which comes down again.
+func (b *Build) contained(at protocol.BlockPos) bool {
+	planned := map[protocol.BlockPos]bool{}
+	for _, c := range b.spec.Cells {
+		if c.Block == "water" {
+			planned[c.Pos] = true
+		}
+	}
+	temporary := map[protocol.BlockPos]bool{}
+	if b.journal != nil {
+		for _, s := range b.journal.All(b.self().Dimension) {
+			temporary[protocol.BlockPos(s.Pos)] = true
+		}
+	}
+	seen, todo := map[protocol.BlockPos]bool{at: true}, []protocol.BlockPos{at}
+	for len(todo) > 0 {
+		p := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		for _, off := range downAndSides {
+			n := protocol.BlockPos{p.X() + off[0], p.Y() + off[1], p.Z() + off[2]}
+			if planned[n] {
+				if !seen[n] {
+					seen[n] = true
+					todo = append(todo, n)
+				}
+				continue
+			}
+			if name, known := b.world.Block(n); !known || temporary[n] || !holdsWater(name) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// walled says a block below or beside at is there to take the bucket's click.
+// Without one the click would go to the block overhead, which may soak it up.
+func (b *Build) walled(at protocol.BlockPos) bool {
+	for _, off := range downAndSides {
+		name, known := b.world.Block(protocol.BlockPos{at.X() + off[0], at.Y() + off[1], at.Z() + off[2]})
+		if known && holdsWater(name) {
+			return true
+		}
+	}
+	return false
+}
+
+// judgeWater takes a water cell with nothing to click off the queue. One in
+// the middle of a pool waits a turn, by which the water round it has usually
+// made it a source.
+func (b *Build) judgeWater(c BuildCell) bool {
+	if !b.pours(c) {
+		return false
+	}
+	switch {
+	case b.walled(c.Pos):
+		return false
+	case b.tried[b.cur]:
+		b.rep.Uncontained++
+	default:
+		b.tried[b.cur] = true
+		b.deferred = append(b.deferred, b.cur)
+	}
+	b.stage = bsPick
+	return true
+}
+
+// confirmSource holds a poured cell until the world shows a source there:
+// water already flowing through it passes for the block the click asked for.
+func (b *Build) confirmSource(a Actuator, c BuildCell) outcome {
+	if b.matches(c) {
+		b.rep.Placed++
+		b.stage = bsPick
+		return next
+	}
+	if b.sourced++; b.sourced >= confirmTicks {
+		return b.giveUp(a, errNotSource)
+	}
+	p := a.Pose()
+	if err := a.Tick(act.Input{Yaw: p.Yaw, Pitch: p.Pitch}); err != nil {
+		return outcome{st: Failed, err: err}
+	}
+	return outcome{st: Running}
+}

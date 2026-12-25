@@ -72,6 +72,9 @@ type BuildReport struct {
 	// SkippedItem counts, by block name, the cells whose block has no item
 	// of the same name to place.
 	SkippedItem map[string]int `json:"skipped_item,omitempty"`
+	// Uncontained counts the water cells left dry because the water would have
+	// run out of the plan.
+	Uncontained int `json:"uncontained,omitempty"`
 	// Unbreakable counts, by block name, what stands in the stamp's cells that
 	// a unit outside creative mode cannot break. A stamp that finds any does
 	// not start.
@@ -130,9 +133,10 @@ type Build struct {
 	queue    []int
 	deferred []int
 	tried    map[int]bool
-	// doors wait for everything else: a house stays open while there may be
-	// scaffolding inside it, or materials still to fetch.
-	doors []int
+	// last holds the doors and water, which wait for everything else: a house
+	// stays open while there may be scaffolding inside it, or materials still
+	// to fetch.
+	last []int
 	// returned says the carried scaffolding has been taken back already, and
 	// after is the stage that trip leads on to.
 	returned bool
@@ -145,7 +149,9 @@ type Build struct {
 	cb     cellBreak
 	clears int
 	// settling counts the ticks waited for the unit to stop beside the cell.
-	settling    int
+	settling int
+	// sourced counts the ticks waited for poured water to show as a source.
+	sourced     int
 	approached  bool
 	skipAfter   bool
 	place       Skill
@@ -309,7 +315,7 @@ func (b *Build) planCells(a Actuator) outcome {
 			b.rep.AlreadyCorrect++
 		case len(c.States) > 0 && !canRead:
 			bump(&b.rep.SkippedState, c.Block)
-		case blueprint.Unplaceable(c.Block) || items[blueprint.Item(c.Block)] == 0:
+		case blueprint.Unplaceable(c.Block) && !b.pours(c) || items[blueprint.Item(c.Block)] == 0:
 			bump(&b.rep.SkippedItem, c.Block)
 		case !blueprint.ClickDerivable(c.States):
 			r, ok := tableRecipe(c)
@@ -347,7 +353,7 @@ func (b *Build) start() outcome {
 		}
 		return outcome{st: Failed, err: err}
 	}
-	b.holdDoors()
+	b.holdLast()
 	b.stage = bsPick
 	// Blocks left from before would be in the way of the stamp, or of the next
 	// pillar.
@@ -405,14 +411,23 @@ func (b *Build) stamps(block string) bool {
 	return false
 }
 
-func (b *Build) holdDoors() {
+// holdLast keeps back what only goes in once the rest stands: a door needs its
+// frame, and water runs off until the blocks around it are there. Doors go
+// first, so none is left open to the water.
+func (b *Build) holdLast() {
+	var water []int
 	b.queue = slices.DeleteFunc(b.queue, func(i int) bool {
-		door := strings.HasSuffix(b.spec.Cells[i].Block, "_door")
-		if door {
-			b.doors = append(b.doors, i)
+		switch block := b.spec.Cells[i].Block; {
+		case strings.HasSuffix(block, "_door"):
+			b.last = append(b.last, i)
+		case block == "water":
+			water = append(water, i)
+		default:
+			return false
 		}
-		return door
+		return true
 	})
+	b.last = append(b.last, water...)
 }
 
 // survival says the blocks must be carried there: the unit has a materials
@@ -463,7 +478,7 @@ func (b *Build) supply(a Actuator) outcome {
 		for _, i := range b.queue {
 			want[blueprint.Item(b.spec.Cells[i].Block)]++
 		}
-		for _, i := range slices.Concat(b.deferred, b.doors) {
+		for _, i := range slices.Concat(b.deferred, b.last) {
 			want[blueprint.Item(b.spec.Cells[i].Block)]++
 		}
 		s := b.self()
@@ -512,17 +527,23 @@ func bump(m *map[string]int, k string) {
 // matches says the world already shows the cell's block, with its states
 // when it asks for any and the world can read them back.
 func (b *Build) matches(c BuildCell) bool {
-	if len(c.States) == 0 {
+	// Flowing water goes by the same name as the source a plan asks for.
+	source := c.Block == "water" && len(c.States) == 0
+	sw, ok := b.world.(StateWorld)
+	if len(c.States) == 0 && !(source && ok) {
 		n, known := b.world.Block(c.Pos)
 		return known && n == c.Block
 	}
-	sw, ok := b.world.(StateWorld)
 	if !ok {
 		return false
 	}
 	n, props, known := sw.State(c.Pos)
 	if !known || n != c.Block || props == nil {
 		return false
+	}
+	if source {
+		depth, has := stateInt(props["liquid_depth"])
+		return has && depth == 0
 	}
 	for k, want := range c.States {
 		if !sameState(props[k], want) {
@@ -607,6 +628,7 @@ func (b *Build) finish() outcome {
 			"total": b.rep.Total, "placed": b.rep.Placed, "already_correct": b.rep.AlreadyCorrect,
 			"cleared": b.rep.Cleared, "skipped_state": sum(b.rep.SkippedState), "skipped_item": sum(b.rep.SkippedItem),
 			"unbreakable": sum(b.rep.Unbreakable),
+			"uncontained": b.rep.Uncontained,
 			"dry_run":     b.rep.DryRun,
 		})
 	}
@@ -632,19 +654,19 @@ func (b *Build) pick() outcome {
 	if len(b.queue) == 0 {
 		b.queue, b.deferred = b.deferred, nil
 	}
-	if len(b.queue) == 0 && len(b.doors) > 0 {
+	if len(b.queue) == 0 && len(b.last) > 0 {
 		// Once the doors are in, the chest may be out of reach.
 		if b.returnScaffolding(bsPick) {
 			return next
 		}
-		b.queue, b.doors = b.doors, nil
+		b.queue, b.last = b.last, nil
 	}
 	if len(b.queue) == 0 {
 		return b.finish()
 	}
 	b.cur, b.queue = b.queue[0], b.queue[1:]
 	b.nav, b.cb, b.place = nil, cellBreak{}, nil
-	b.clears, b.settling, b.approached, b.skipAfter, b.verifyState = 0, 0, false, false, false
+	b.clears, b.settling, b.sourced, b.approached, b.skipAfter, b.verifyState = 0, 0, 0, false, false, false
 	b.click = clickState{}
 	b.stage = bsRead
 	return next
@@ -685,7 +707,15 @@ func (b *Build) read(a Actuator) outcome {
 	case known && b.matches(c):
 		b.rep.AlreadyCorrect++
 		b.stage = bsPick
+	// Judged before anything is broken: a cell that is to stay dry is left as
+	// it is.
+	case known && b.pours(c) && !b.contained(c.Pos):
+		b.rep.Uncontained++
+		b.stage = bsPick
 	case known && (name == "air" || name == "water" || name == "flowing_water"):
+		if b.judgeWater(c) {
+			return next
+		}
 		if b.survival() && count(b.self(), blueprint.Item(c.Block)) == 0 {
 			// Fetching from a pillar would mean walking off it.
 			if b.perched() {
@@ -855,6 +885,9 @@ func (b *Build) placeCell(a Actuator) outcome {
 			return b.giveUp(a, err)
 		}
 		return outcome{st: Failed, err: fmt.Errorf("placing %s: %w", c.Block, err)}
+	}
+	if b.pours(c) {
+		return b.confirmSource(a, c)
 	}
 	return b.verify(c)
 }
