@@ -1,6 +1,7 @@
 package arena
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -156,8 +157,13 @@ func NonCrew(names, crew []string) []string {
 // summoned on a guess.
 func CheckAlone(c Console, crew []string) error {
 	var all string
+	var unanswered error
 	for range listAttempts {
 		out, err := c.Exec("list")
+		if errors.Is(err, ErrNoReply) {
+			unanswered = err
+			continue
+		}
 		if err != nil {
 			return err
 		}
@@ -174,5 +180,9 @@ func CheckAlone(c Console, crew []string) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("arena: could not read the player list from %q", strings.TrimSpace(all))
+	err := fmt.Errorf("arena: could not read the player list from %q", strings.TrimSpace(all))
+	if unanswered != nil {
+		err = fmt.Errorf("%w: %w", err, unanswered)
+	}
+	return err
 }

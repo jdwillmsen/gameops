@@ -110,7 +110,8 @@ func (s Snapshotter) fetchOnce(ctx context.Context, dest string) (snap Snapshot,
 			err = errors.Join(err, fmt.Errorf("%w: %w", errResume, rerr))
 		}
 	}()
-	if holdErr != nil {
+	// An unanswered hold is still queued, and `save query` says whether it took.
+	if holdErr != nil && !errors.Is(holdErr, arena.ErrNoReply) {
 		return Snapshot{}, fmt.Errorf("repair: save hold: %w", holdErr)
 	}
 	var lengths map[string]int64
@@ -119,7 +120,8 @@ func (s Snapshotter) fetchOnce(ctx context.Context, dest string) (snap Snapshot,
 			return Snapshot{}, fmt.Errorf("repair: snapshot cancelled: %w", err)
 		}
 		out, qerr := s.Console.Exec("save query")
-		if qerr != nil {
+		// No answer is asked for again, as "not ready yet" is.
+		if qerr != nil && !errors.Is(qerr, arena.ErrNoReply) {
 			return Snapshot{}, fmt.Errorf("repair: save query: %w", qerr)
 		}
 		// The ready line and the file list can arrive in separate log reads;

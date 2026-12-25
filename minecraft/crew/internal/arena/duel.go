@@ -638,7 +638,7 @@ func (d *Duel) slotInTeam(name string) int {
 // run sends a setup command and refuses a reply that says the target was not
 // there; a silent miss would leave one side unkitted and the duel unfair.
 func (d *Duel) run(cmd, what string) error {
-	out, err := d.Console.Exec(cmd)
+	out, err := ExecPatiently(d.Console, cmd)
 	if err != nil {
 		return err
 	}

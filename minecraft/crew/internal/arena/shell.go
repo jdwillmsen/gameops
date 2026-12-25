@@ -24,6 +24,34 @@ const replyWait = 10 * time.Second
 // nothing about what the answer is.
 var ErrNoReply = errors.New("arena: no reply from the server console")
 
+// unanswered is ErrNoReply for a command the server still has queued, so its
+// reply can be waited for again without sending it twice.
+type unanswered struct {
+	cmd   string
+	again func() (string, error)
+}
+
+func (u *unanswered) Error() string {
+	return fmt.Sprintf("%v to %q within %s", ErrNoReply, u.cmd, replyWait)
+}
+
+func (u *unanswered) Unwrap() error { return ErrNoReply }
+
+// replyTries bounds the waits ExecPatiently gives one send.
+const replyTries = 3
+
+// ExecPatiently runs cmd and waits again for a reply that is late. The command
+// is sent once, because some do their work again each time: a kit drops a
+// second set of items.
+func ExecPatiently(c Console, cmd string) (string, error) {
+	out, err := c.Exec(cmd)
+	var late *unanswered
+	for try := 1; try < replyTries && errors.As(err, &late); try++ {
+		out, err = late.again()
+	}
+	return out, err
+}
+
 // markerCommand removes a ticking area nobody added. That changes nothing, and
 // the server's refusal repeats the name, which makes a line only this process
 // can have caused.
@@ -94,22 +122,26 @@ func (c *shellConsole) Exec(cmd string) (string, error) {
 		return string(out), fmt.Errorf("send %q: %w", cmd, err)
 	}
 	c.last = c.now()
-	deadline := c.last.Add(replyWait)
-	for {
-		c.sleep(settle)
-		// The log is read whole and searched by name, so a restart that
-		// shortens it cannot shift an older line into the reply.
-		out, err := c.run(c.logsArgs[0], c.logsArgs[1:])
-		if err != nil {
-			return "", fmt.Errorf("read server log: %w", err)
-		}
-		if reply, ok := between(splitLog(string(out)), opened, done); ok {
-			return reply, nil
-		}
-		if !c.now().Before(deadline) {
-			return "", fmt.Errorf("%w to %q within %s", ErrNoReply, cmd, replyWait)
+	var await func() (string, error)
+	await = func() (string, error) {
+		deadline := c.now().Add(replyWait)
+		for {
+			c.sleep(settle)
+			// The log is read whole and searched by name, so a restart that
+			// shortens it cannot shift an older line into the reply.
+			out, err := c.run(c.logsArgs[0], c.logsArgs[1:])
+			if err != nil {
+				return "", fmt.Errorf("read server log: %w", err)
+			}
+			if reply, ok := between(splitLog(string(out)), opened, done); ok {
+				return reply, nil
+			}
+			if !c.now().Before(deadline) {
+				return "", &unanswered{cmd: cmd, again: await}
+			}
 		}
 	}
+	return await()
 }
 
 // between returns the lines after the one naming opened and before the one

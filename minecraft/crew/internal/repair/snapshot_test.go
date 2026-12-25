@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -77,6 +78,41 @@ func TestFetchResumesWhenTheCopyFails(t *testing.T) {
 
 func TestFetchGivesUpWhenFilesNeverSettle(t *testing.T) {
 	c := &arena.FakeConsole{}
+	_, err := snapshotter(t, c, nil).Fetch(context.Background(), t.TempDir())
+	if !errors.Is(err, ErrSnapshotNotReady) {
+		t.Fatalf("err = %v", err)
+	}
+	if c.Count("save query") != holdTries || c.Count("save resume") != 1 {
+		t.Errorf("queries %d, resumes %d", c.Count("save query"), c.Count("save resume"))
+	}
+}
+
+// A console that is behind answers late, and the hold it was sent still takes.
+func TestFetchAsksAgainWhenTheConsoleDoesNotAnswer(t *testing.T) {
+	c := readyConsole()
+	ready, asked := c.Respond, 0
+	c.Respond = func(cmd string) (string, error) {
+		if asked++; cmd != "save resume" && asked <= 3 {
+			return "", fmt.Errorf("%w to %q", arena.ErrNoReply, cmd)
+		}
+		return ready(cmd)
+	}
+	_, err := snapshotter(t, c, map[string]string{"db/CURRENT": "MANIFEST-1\n", "db/000001.ldb": "x"}).Fetch(context.Background(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Count("save query") != 3 || c.Count("save resume") != 1 {
+		t.Errorf("sent %q", c.Cmds)
+	}
+}
+
+func TestFetchGivesUpOnAConsoleThatNeverAnswers(t *testing.T) {
+	c := &arena.FakeConsole{Respond: func(cmd string) (string, error) {
+		if cmd == "save resume" {
+			return "Changes to the world are resumed.", nil
+		}
+		return "", fmt.Errorf("%w to %q", arena.ErrNoReply, cmd)
+	}}
 	_, err := snapshotter(t, c, nil).Fetch(context.Background(), t.TempDir())
 	if !errors.Is(err, ErrSnapshotNotReady) {
 		t.Fatalf("err = %v", err)

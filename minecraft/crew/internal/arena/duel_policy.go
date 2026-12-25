@@ -1,6 +1,7 @@
 package arena
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 )
@@ -92,7 +93,7 @@ func (p *ConsolePolicy) tagAll(names []string, verb, tag string) error {
 		if err := validateWarriorName(n); err != nil {
 			return err
 		}
-		if _, err := p.Console.Exec(fmt.Sprintf("tag %q %s %s", n, verb, tag)); err != nil {
+		if _, err := ExecPatiently(p.Console, fmt.Sprintf("tag %q %s %s", n, verb, tag)); err != nil {
 			return err
 		}
 	}
@@ -135,10 +136,16 @@ func (p *ConsolePolicy) Beat() error { return nil }
 // rest marked, and reports the first failure.
 func (p *ConsolePolicy) Disarm() error {
 	var first error
+	send := ExecPatiently
 	for _, n := range p.all() {
 		for _, tag := range []string{duelTagRed, duelTagBlue, duelTagGo, duelTagOut} {
-			if _, err := p.Console.Exec(fmt.Sprintf("tag %q remove %s", n, tag)); err != nil && first == nil {
+			if _, err := send(p.Console, fmt.Sprintf("tag %q remove %s", n, tag)); err != nil && first == nil {
 				first = err
+				// One exhausted wait is enough for a cleanup: the rest
+				// queue behind that command and run when it does.
+				if errors.Is(err, ErrNoReply) {
+					send = Console.Exec
+				}
 			}
 		}
 	}
