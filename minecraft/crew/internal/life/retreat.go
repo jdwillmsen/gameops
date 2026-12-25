@@ -24,7 +24,7 @@ func (l *Life) retreat(ctx context.Context, a skill.Actuator, p act.Pose, e beli
 			l.retreating = retreatLimit
 			return l.stillFacing(a, p, e)
 		}
-		l.flee = skill.NewNavigate(l.footing(), l.self, goal, 1)
+		l.flee = skill.NewNavigate(l.escape(p), l.self, goal, 1)
 		l.fleeAt = l.tick
 	}
 	st, _ := l.flee.Step(ctx, a)
@@ -50,7 +50,7 @@ func away(p act.Pose, e belief.Entity) mgl32.Vec2 {
 func (l *Life) fleeGoal(p act.Pose, e belief.Entity, far float64) (protocol.BlockPos, bool) {
 	dir := away(p, e)
 	from := cellOf(p.Feet)
-	world := l.footing()
+	world := l.escape(p)
 	now := horizontal(p.Feet, e.Pos)
 	for _, turn := range [...]float64{0, 45, -45, 90, -90, 135, -135} {
 		r := turn * math.Pi / 180

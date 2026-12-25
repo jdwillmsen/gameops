@@ -78,6 +78,29 @@ func (w breathWorld) Block(p protocol.BlockPos) (string, bool) {
 	return n, ok
 }
 
+// State keeps the store's shapes: without it stairs, slabs and ladders are
+// planned as their defaults.
+func (w breathWorld) State(p protocol.BlockPos) (string, map[string]any, bool) {
+	if n, ok := w.Block(p); ok && n == "fire" {
+		return n, nil, true
+	}
+	if s, ok := w.Blocks.(path.States); ok {
+		return s.State(p)
+	}
+	n, ok := w.Block(p)
+	return n, nil, ok
+}
+
+// escape is the ground a retreat is planned over. From inside a pool every way
+// out crosses it, so there the pools cannot be walls.
+func (l *Life) escape(p act.Pose) path.Blocks {
+	clouds := l.breath()
+	if inBreath(clouds, p.Feet) {
+		return l.world
+	}
+	return l.ground(clouds)
+}
+
 // footing is the ground clear of whatever breath lies about now.
 func (l *Life) footing() path.Blocks { return l.ground(l.breath()) }
 
