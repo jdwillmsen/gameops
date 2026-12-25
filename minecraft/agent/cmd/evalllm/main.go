@@ -57,10 +57,11 @@ type traceLine struct {
 }
 
 // parseOptions defaults every model setting from the variable the agent
-// itself reads, so a run with no flags measures what production runs.
+// itself reads, falling back to what the live deployment sets rather than the
+// agent's own defaults, so a run with no flags measures what players get.
 func parseOptions(args []string, stderr io.Writer) (options, error) {
 	var o options
-	maxTokens, err := envInt("LLM_MAX_TOKENS", 192)
+	maxTokens, err := envInt("LLM_MAX_TOKENS", 256)
 	if err != nil {
 		return o, err
 	}
@@ -68,11 +69,11 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	if err != nil {
 		return o, err
 	}
-	totalMs, err := envInt("LLM_TOTAL_TIMEOUT_MS", 30000)
+	totalMs, err := envInt("LLM_TOTAL_TIMEOUT_MS", 45000)
 	if err != nil {
 		return o, err
 	}
-	maxToolRounds, err := envInt("MAX_TOOL_ROUNDS", adapters.DefaultMaxToolRounds)
+	maxToolRounds, err := envInt("MAX_TOOL_ROUNDS", 4)
 	if err != nil {
 		return o, err
 	}
