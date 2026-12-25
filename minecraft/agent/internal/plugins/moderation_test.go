@@ -42,6 +42,8 @@ type modStore struct {
 	// block, when set, holds every Record until it is closed or the
 	// caller's context ends -- a database that has stopped answering.
 	block chan struct{}
+	// failOnly, when set, limits recordErr to that player's flags.
+	failOnly string
 }
 
 var _ plugin.ModerationStore = (*modStore)(nil)
@@ -57,7 +59,7 @@ func (s *modStore) Record(ctx context.Context, e moderation.Event) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.attempts++
-	if s.recordErr != nil {
+	if s.recordErr != nil && (s.failOnly == "" || s.failOnly == e.XUID) {
 		return s.recordErr
 	}
 	s.events = append(s.events, e)
@@ -422,15 +424,17 @@ func (r *modRig) waitAttempts(t *testing.T, n int) {
 // both.
 func TestModerationNeitherWarnsNorNotifiesAboutAFlagItCannotRecord(t *testing.T) {
 	r := newModRig(t, "griefer")
+	// Only the first player's write fails: clearing the error between the two
+	// flags would race the worker to the second one.
+	r.store.failOnly = modPlayer
 	r.store.setErr(&pgconn.PgError{Code: "42P01"})
 	r.say(t, modPlayer, "griefer")
-	r.waitAttempts(t, 1)
 	// The notice would follow the failed write on the same worker; this
 	// flag's job is the next thing it does, so once it is written the first
 	// job is wholly finished.
 	r.say(t, modOther, shouting)
-	r.store.setErr(nil)
 	r.waitRecorded(t, 1)
+	r.store.setErr(nil)
 
 	for _, line := range r.voice.told() {
 		if strings.HasPrefix(line, modPlayer) {
