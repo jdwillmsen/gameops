@@ -198,7 +198,7 @@ func TestFromUnitKeepsAMovementClipReasonAndNothingPositional(t *testing.T) {
 }
 
 func TestKnownReasonCodesIncludeTheWiderCatalogue(t *testing.T) {
-	for _, code := range []string{"placement_failed", "no_progress", "unit_died", "unsafe_nearby", "other"} {
+	for _, code := range []string{"placement_failed", "no_progress", "unit_died", "unsafe_nearby", "dimension_changed", "other"} {
 		if !KnownReasonCode(code) {
 			t.Errorf("%q is not a known reason code", code)
 		}
