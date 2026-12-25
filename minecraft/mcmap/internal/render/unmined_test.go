@@ -511,3 +511,18 @@ func TestEnsure_ACallerThatGaveUpSetsNoHold(t *testing.T) {
 		t.Fatalf("the next caller was held off: %v", err)
 	}
 }
+
+func TestEnsure_SaysWhichBuildDraws(t *testing.T) {
+	archive, sha := release(t)
+	u, _ := newUnmined(t, archive, sha)
+	if _, err := u.Ensure(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	u.SHA256 = strings.Repeat("0", 64)
+	if _, err := u.Ensure(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if u.Used() != sha {
+		t.Errorf("standing in: used %q, want the earlier build", u.Used())
+	}
+}

@@ -363,3 +363,20 @@ func TestADayKeepsOnlyTheDefaultMaps(t *testing.T) {
 		t.Error("an extra level was kept")
 	}
 }
+
+// While an earlier build stands in for the pinned one, the days are its work.
+func TestADayIsStampedWithTheBuildThatDrewIt(t *testing.T) {
+	w := newWorld(t)
+	w.draw("overworld", home, "a hut")
+	s := open(t, t.TempDir(), w)
+	s.Renderer.SHA256 = "pinned"
+	drew := "earlier"
+	s.Drawn = func() string { return drew }
+	capture(t, s, day1)
+	drew = "pinned"
+	capture(t, s, day1.Add(24*time.Hour))
+
+	if days := s.Days(); !days[1].RendererChanged {
+		t.Fatalf("days = %+v, want the second marked as drawn by another renderer", days)
+	}
+}

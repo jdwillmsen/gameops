@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -114,6 +115,18 @@ type Unmined struct {
 	// download that hangs does not delay every snapshot.
 	refused      error
 	refusedUntil time.Time
+	// used is the digest of the build last handed out to draw with.
+	used atomic.Value
+}
+
+// Used is the digest of the build that drew last, or empty before any has.
+func (u *Unmined) Used() string {
+	sha, _ := u.used.Load().(string)
+	return sha
+}
+
+func (u *Unmined) handOut(sha string) {
+	u.used.Store(sha)
 }
 
 // refusalHold is how long a refused download is remembered. The pin only
@@ -150,12 +163,14 @@ func (u *Unmined) Ensure(ctx context.Context) (string, error) {
 	home := filepath.Join(u.Dir, u.SHA256)
 	bin := filepath.Join(home, binaryName)
 	if _, err := os.Stat(bin); err == nil {
+		u.handOut(u.SHA256)
 		return bin, nil
 	}
 	err := u.refused
 	if err == nil || !time.Now().Before(u.refusedUntil) {
 		if err = u.install(ctx, home); err == nil {
 			u.refused = nil
+			u.handOut(u.SHA256)
 			return bin, nil
 		}
 		// A refused download has already set a longer hold of its own, and
@@ -168,6 +183,7 @@ func (u *Unmined) Ensure(ctx context.Context) (string, error) {
 	if earlier == "" || ctx.Err() != nil {
 		return "", err
 	}
+	u.handOut(filepath.Base(filepath.Dir(earlier)))
 	return earlier, nil
 }
 
