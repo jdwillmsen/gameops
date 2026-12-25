@@ -733,6 +733,10 @@ func (r *rig) onPlace(u *protocol.UseItemTransactionData) {
 		r.world[u.BlockPosition] == "" || r.world[u.BlockPosition] == "air" || r.world[at] != "air" {
 		return
 	}
+	// A bucket is named for what it leaves behind.
+	if name == "water_bucket" {
+		name = "water"
+	}
 	// The server also refuses a click quoting a stack as it used to be.
 	if u.HeldItem.StackNetworkID != stack.id || int(u.HeldItem.Stack.Count) != stack.count {
 		return

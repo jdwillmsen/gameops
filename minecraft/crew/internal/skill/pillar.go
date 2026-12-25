@@ -508,6 +508,8 @@ func (b *Build) abandonPerch() {
 	}
 	slices.Sort(cells)
 	b.queue, b.deferred, b.perch, b.stage = slices.Compact(cells), nil, nil, bsPick
+	// Sorting put the doors and water back among the rest.
+	b.holdLast()
 }
 
 // takeDown removes the pillar, or whatever scaffolding was found standing.

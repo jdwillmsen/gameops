@@ -1323,7 +1323,16 @@ task record's `build`, by block name, when the table has no click for the state,
 the click needs the unit above or below the cell, the neighbour to click is
 never there, the block is the second half of a two-part one, or the world cannot
 read states back.
-A block with no item of its own name is counted under `skipped_item`. `build`
+A block with no item of its own name is counted under `skipped_item`, as is
+`reeds`. `water` is poured from a bucket after everything else, doors first,
+and only by a creative unit; a unit in survival counts it under
+`skipped_item`. A cell is poured only when the block below it and beside it,
+and below and beside every planned water cell it reaches, stands and keeps
+water in (stone, planks, logs, dirt, farmland, glass and the like), so a
+stamp whose walls were left out stays dry and counts its water under
+`uncontained`, leaving whatever the cell already holds. Scaffolding does not
+count as a wall. It is done once the cell holds a source, not flowing water. A
+`dry_run` counts water under `to_place` without judging its walls. `build`
 also holds `total`, `placed`, `already_correct`, `cleared` and, for a `dry_run`,
 `to_place`; it names blocks and counts, never cells. Outside creative mode,
 `unbreakable` counts what stands in the stamp's cells that cannot be broken
