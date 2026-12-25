@@ -259,3 +259,119 @@ func TestExtractDBRefusesUnsafeEntries(t *testing.T) {
 		}
 	}
 }
+
+const changedUnderTar = "exit status 1: tar: db/735579.ldb: file changed as we read it\ncommand terminated with exit code 1"
+
+// flakyCopy fails the first `failures` copies with msg, leaving a file behind
+// that only a failed copy has.
+func flakyCopy(t *testing.T, failures int, msg string, copies *int) Snapshotter {
+	s := snapshotter(t, readyConsole(), nil)
+	s.Start = func(_ context.Context, _ []string, w io.Writer) error {
+		*copies++
+		files := map[string]string{"db/CURRENT": "12345678901", "db/000001.ldb": "x"}
+		if *copies > failures {
+			tarOf(t, files, w)
+			return nil
+		}
+		files["db/735579.ldb"] = "partial"
+		tarOf(t, files, w)
+		return errors.New(msg)
+	}
+	return s
+}
+
+func pairedSaves(t *testing.T, s Snapshotter, want int) {
+	t.Helper()
+	c := s.Console.(*arena.FakeConsole)
+	var saves []string
+	for _, cmd := range c.Cmds {
+		if cmd != "save query" {
+			saves = append(saves, cmd)
+		}
+	}
+	if got, w := strings.Join(saves, "|"), strings.TrimSuffix(strings.Repeat("save hold|save resume|", want), "|"); got != w {
+		t.Errorf("saves = %v, want %d hold and resume pairs", saves, want)
+	}
+}
+
+func TestFetchRetriesAFileThatChangedUnderTar(t *testing.T) {
+	copies := 0
+	s := flakyCopy(t, 2, changedUnderTar, &copies)
+	snap, err := s.Fetch(context.Background(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if copies != 3 {
+		t.Errorf("copies = %d, want 3", copies)
+	}
+	if _, err := os.Stat(filepath.Join(snap.Dir, "735579.ldb")); err == nil {
+		t.Error("a file of a failed copy survived")
+	}
+	pairedSaves(t, s, 3)
+}
+
+func TestFetchGivesUpOnAFileThatKeepsChanging(t *testing.T) {
+	copies := 0
+	s := flakyCopy(t, 100, changedUnderTar, &copies)
+	dest := t.TempDir()
+	_, err := s.Fetch(context.Background(), dest)
+	if err == nil || !strings.Contains(err.Error(), "gave up copying the world after 3 tries") || !strings.Contains(err.Error(), "735579.ldb") {
+		t.Fatalf("err = %v", err)
+	}
+	if copies != 3 {
+		t.Errorf("copies = %d, want 3", copies)
+	}
+	if _, err := os.Stat(filepath.Join(dest, "db")); err == nil {
+		t.Error("a partial copy was left")
+	}
+	pairedSaves(t, s, 3)
+}
+
+func TestFetchDoesNotRetryOtherTarFailures(t *testing.T) {
+	for _, msg := range []string{
+		"exit status 2: tar: db/735579.ldb: Cannot open: Permission denied",
+		"exit status 1: tar: db/1.ldb: file changed as we read it\ntar: db/2.ldb: File removed before we read it\ncommand terminated with exit code 1",
+		"exit status 2: tar: db/735579.ldb: file changed as we read it",
+		"exit status 1: command terminated with exit code 1",
+		"signal: killed: ",
+	} {
+		copies := 0
+		s := flakyCopy(t, 100, msg, &copies)
+		dest := t.TempDir()
+		if _, err := s.Fetch(context.Background(), dest); err == nil {
+			t.Errorf("%q: want an error", msg)
+		}
+		if copies != 1 {
+			t.Errorf("%q: copied %d times", msg, copies)
+		}
+		if _, err := os.Stat(filepath.Join(dest, "db")); err == nil {
+			t.Errorf("%q: a partial copy was left", msg)
+		}
+		pairedSaves(t, s, 1)
+	}
+}
+
+func TestFetchDoesNotRetryWhenResumeFails(t *testing.T) {
+	copies := 0
+	s := flakyCopy(t, 100, changedUnderTar, &copies)
+	c := s.Console.(*arena.FakeConsole)
+	base := c.Respond
+	c.Respond = func(cmd string) (string, error) {
+		if cmd == "save resume" {
+			return "", errors.New("resume boom")
+		}
+		return base(cmd)
+	}
+	_, err := s.Fetch(context.Background(), t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), "resume boom") || copies != 1 {
+		t.Errorf("copies %d, err %v", copies, err)
+	}
+	pairedSaves(t, s, 1)
+}
+
+func TestOnlyFileChangedIgnoresKubectlNotices(t *testing.T) {
+	msg := "exit status 1: Defaulted container \"server\" out of: server, side\ntar: db: file changed as we read it\ncommand terminated with exit code 1"
+	if !onlyFileChanged(errors.New(msg)) {
+		t.Error("a kubectl notice stopped the retry")
+	}
+}
