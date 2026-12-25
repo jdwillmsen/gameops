@@ -256,16 +256,15 @@ func (t *Tracker) Tick(now time.Time, units []Unit, complete bool, readings map[
 		r.Unit, r.declared = u, true
 		if u.Stopped {
 			if r.stoppedAt.IsZero() {
-				r.stoppedAt = now
+				t.stop(r, now)
 			}
 			// Kept fresh so that one removed while stopped goes the usual way.
 			r.seenAt, r.beatAt, r.budgetFrom = now, now, now
 			continue
 		}
-		// Started again it is a new process, with a new one's time to come up.
-		if !r.stoppedAt.IsZero() {
-			*r = Record{Unit: u, declared: true}
-		}
+		// Only the mark goes: a started unit may have said hello before the
+		// declaration that starts it was read.
+		r.stoppedAt = time.Time{}
 		if r.State == none && !now.Before(t.adoptUntil) {
 			t.move(r, Requested, ReasonDeclared, now)
 		}
@@ -290,6 +289,17 @@ func (t *Tracker) Tick(now time.Time, units []Unit, complete bool, readings map[
 			}
 		}
 		t.move(r, Retired, ReasonRetired, now)
+	}
+}
+
+// stop forgets what the unit's last process did, since the next one is a new
+// unit's in all but name. One with history is left as asked for, which gives it
+// that long to come up and lets it be retired; nothing is recorded.
+func (t *Tracker) stop(r *Record, now time.Time) {
+	was := r.State
+	*r = Record{Unit: r.Unit, declared: true, stoppedAt: now}
+	if was != none {
+		r.State, r.Since = Requested, now
 	}
 }
 
