@@ -7,6 +7,13 @@ no game account for the server or the map.
 Tried from empty volumes on a private Linux test server, with no player
 joined. Read [Known limits](#known-limits) before relying on it.
 
+> **Every folder with this `compose.yaml` works on the same world.** The file
+> fixes the project name, `bedrock-map`, so Docker uses the same containers and
+> volumes from any folder on the host. The world then follows you when you move
+> the folder or update from a new one. It also means that `docker compose down -v`
+> or a restore in a spare folder **deletes your real world**. To try anything
+> beside it, make a [second copy](#run-a-second-copy) with its own name first.
+
 ## What you need
 
 - A Linux x86-64 host with Docker and the Compose plugin (tried with Docker
@@ -94,6 +101,51 @@ only terrain the server has saved. The daily history starts only once the
 overworld, the Nether and the End have all been visited; until then the log
 says `map history not kept`.
 
+## Run a second copy
+
+A second server on the same host needs its own name and its own ports. Set both
+in its folder before you run any `docker compose` command there.
+
+1. Do steps 1 and 2 of [Install](#install) in the new folder, then add this line
+   to its `.env`:
+
+   ```ini
+   COMPOSE_PROJECT_NAME=bedrock-map-2
+   ```
+
+2. In its `compose.yaml`, change the ports. Under `server-net`:
+
+   ```yaml
+       ports:
+         - "19232:19132/tcp"
+         - "19240-19255:19240-19255/udp"
+   ```
+
+   Under `bds`, the same UDP range:
+
+   ```yaml
+         SERVER_UDP_PORTS: "${SERVER_ADDRESS:?set SERVER_ADDRESS to the IP address players connect to}:19240-19255:19240-19255"
+   ```
+
+   Under `map`:
+
+   ```yaml
+       ports:
+         - "127.0.0.1:8081:8080"
+   ```
+
+3. Check the name before you start it:
+
+   ```sh
+   docker compose config | grep '^name:'     # must print: name: bedrock-map-2
+   ```
+
+Then carry on from step 3 of Install. Players add it with port 19232, and its map
+is at `http://127.0.0.1:8081`. The line in `.env` covers every command run in
+that folder, unless your shell exports a `COMPOSE_PROJECT_NAME` of its own, which
+wins over it. `docker compose -p bedrock-map-2 ...` does the same for one command,
+and forgetting it once on `down -v` deletes the first world.
+
 ## Bring a world you already have
 
 Stop your old server first. Point the path below at the world's own folder, the
@@ -155,12 +207,15 @@ the world, the map's history and its data, any login data included. Keep
 `compose.yaml` and `.env` with it.
 
 To restore one, name it in the first line. **This deletes the world and map that
-are there now.** The archive is read through first, so a wrong name or a cut
-file stops before anything is deleted.
+are there now**, under this folder's project name: `bedrock-map`, whichever
+folder you are in, unless its `.env` [names another](#run-a-second-copy). Before
+anything is deleted, the archive is read through and must hold a world, so a
+wrong name, a cut file or some other archive stops there.
 
 ```sh
 file=map-backup-YYYYMMDD-HHMMSS.tar.gz
 tar -tzf "$file" > /dev/null &&
+  tar -tzf "$file" | grep '^world/worlds/' > /dev/null &&
   docker compose down -v &&
   docker compose run --rm --no-deps -T prepare-volumes tar -C / -xzf - < "$file" &&
   docker compose up -d
@@ -196,7 +251,14 @@ tar -tzf "$file" > /dev/null &&
 
   Without `--remove-orphans` the map and the bridge keep running, and the map,
   which has no login, stays open on port 8080.
-- **Delete everything, the world included:** `docker compose down -v`.
+- **Delete everything, the world included:** `docker compose down -v`. It
+  deletes by project name, not by folder: run from a spare folder that has no
+  name of its own, it deletes your real world. Check which one you are about to
+  delete first:
+
+  ```sh
+  docker compose config | grep '^name:'
+  ```
 
 ## Known limits
 
