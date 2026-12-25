@@ -2,6 +2,7 @@ package auth
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"sync"
@@ -49,7 +50,12 @@ func loadRevocations(path string, now func() time.Time, log *logging.Logger) *re
 	// A missing or unreadable file starts empty: refusing to start would lock
 	// every operator out over a list that only ever shortens a session.
 	if raw, err := os.ReadFile(path); err == nil {
-		if err := json.Unmarshal(raw, &r.sids); err != nil {
+		err := json.Unmarshal(raw, &r.sids)
+		// A file holding null unmarshals into no map at all.
+		if err == nil && r.sids == nil {
+			err = errors.New("holds no record")
+		}
+		if err != nil {
 			r.warn("signed_out_unreadable", err)
 			r.sids = map[string]int64{}
 		}
