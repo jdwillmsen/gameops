@@ -333,3 +333,29 @@ func TestAPillarWalkThatArrivesInTheAirKeepsSendingInput(t *testing.T) {
 		})
 	}
 }
+
+// Nothing can be walked to from part way up a ladder, so a unit hanging there
+// comes down before it chooses a pillar.
+func TestAUnitOnALadderSlidesDownBeforeChoosingAPillar(t *testing.T) {
+	w := flatWorld(14)
+	w.fill("air", 0, 7, 0, 13, 20, 13)
+	w.fill("cobblestone", 7, 1, 8, 7, 12, 8)
+	w.fill("ladder", 7, 1, 7, 7, 12, 7)
+	cell := protocol.BlockPos{7, 14, 8}
+	pose := act.Pose{Feet: feetAt(7, 8, 7)}
+	r := newRig(t, w, pose.Feet)
+	r.Actuator = act.New(r, 1, pose, path.NewSolid(w))
+	r.Actuator.ItemNames(itemTable)
+	// The cell on the ground sets how low a pillar may start.
+	cells := []BuildCell{{Pos: cell, Block: "oak_planks"}, {Pos: protocol.BlockPos{7, 1, 8}, Block: "cobblestone"}}
+	b := NewBuild(w, r.self, BuildSpec{Cells: cells}, WithScaffold(record(t)))
+	b.stage, b.cur, b.tried[0] = bsApproach, 0, true
+	for i := 0; b.perch == nil; i++ {
+		if st, err := b.Step(t.Context(), r); st != Running || i > 400 {
+			t.Fatalf("status %v, err %v, feet %v", st, err, r.Pose().Feet)
+		}
+	}
+	if !r.Pose().OnGround {
+		t.Errorf("chose a pillar with the feet at %v", r.Pose().Feet)
+	}
+}
