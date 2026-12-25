@@ -1,0 +1,473 @@
+package arena
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Dimension ids as querytarget reports them.
+const (
+	dimOverworld = 0
+	dimNether    = 1
+	dimEnd       = 2
+)
+
+// dimensionNames are the names execute-in takes, by dimension id.
+var dimensionNames = map[int]string{dimOverworld: "overworld", dimNether: "nether", dimEnd: "the_end"}
+
+const (
+	endDragon = "ender_dragon"
+	// eyeHeight is how far above its feet querytarget reports a player.
+	eyeHeight = 1.62
+	// endGround is the highest a unit placed on the island stands; one above
+	// it is still in the air over it.
+	endGround = 75
+	// endSquadZ puts the squad beside the exit portal, clear of its rim.
+	endSquadZ = 24
+	// endPlaceTries bounds how often a teleport is re-read and re-sent.
+	endPlaceTries = 5
+)
+
+// endAreas keeps the whole of the dragon's flight loaded: a dragon outside
+// every loaded chunk reads exactly like a dead one.
+var endAreas = []Area{
+	{X0: -160, Z0: -160, X1: -1, Z1: -1},
+	{X0: 0, Z0: -160, X1: 159, Z1: -1},
+	{X0: -160, Z0: 0, X1: -1, Z1: 159},
+	{X0: 0, Z0: 0, X1: 159, Z1: 159},
+}
+
+// endPortalClear removes the exit portal a dead dragon leaves lit, which would
+// carry a warrior striking a perched dragon home. The portal's height follows
+// the terrain, so the fill covers every height the island can have.
+const endPortalClear = "execute in the_end run fill -3 40 -3 3 90 3 air replace end_portal"
+
+// UnitPlace is where a unit stood before the test moved it.
+type UnitPlace struct {
+	Dimension int
+	// Position is the unit's feet.
+	Position TargetPosition
+}
+
+// parseUnitPlace reads one player's querytarget reply.
+func parseUnitPlace(out string) (UnitPlace, error) {
+	for i := 0; i < len(out); i++ {
+		if out[i] != '[' {
+			continue
+		}
+		var targets []struct {
+			Dimension *int           `json:"dimension"`
+			Position  TargetPosition `json:"position"`
+		}
+		if err := json.NewDecoder(strings.NewReader(out[i:])).Decode(&targets); err != nil || len(targets) == 0 || targets[0].Dimension == nil {
+			continue
+		}
+		p := targets[0].Position
+		p.Y -= eyeHeight
+		return UnitPlace{Dimension: *targets[0].Dimension, Position: p}, nil
+	}
+	return UnitPlace{}, fmt.Errorf("no querytarget JSON in %q", strings.TrimSpace(out))
+}
+
+// DragonTest fights the End's dragon with the squad Runs times. The dragon is
+// never summoned while one is alive. The squad is moved to the End and put
+// back where it was on every way out.
+type DragonTest struct {
+	Console   Console
+	Warriors  []string
+	CrewNames []string
+	Runs      int
+	Timeout   time.Duration
+	Poll      time.Duration
+	// Settle is how long the End gets to load, and to spawn its own dragon,
+	// before the dragons are counted.
+	Settle time.Duration
+
+	// Units, when set, supplies each warrior's own death count, which sees
+	// deaths quicker than a poll.
+	Units TotalsSource
+
+	Record   func(BossRecord) error
+	Observer FightObserver
+
+	Out   io.Writer
+	Now   func() time.Time
+	Sleep func(time.Duration)
+
+	d *Director
+}
+
+func (t *DragonTest) validate() error {
+	if t.Console == nil {
+		return fmt.Errorf("arena: no console")
+	}
+	if len(t.Warriors) == 0 {
+		return fmt.Errorf("arena: a dragon test needs at least one warrior")
+	}
+	for _, w := range t.Warriors {
+		if err := validateWarriorName(w); err != nil {
+			return err
+		}
+		// Only units may be moved between dimensions.
+		if !slices.Contains(t.CrewNames, w) {
+			return fmt.Errorf("arena: warrior %q is not a crew name", w)
+		}
+	}
+	if t.Timeout <= 0 {
+		return fmt.Errorf("arena: timeout must be positive")
+	}
+	return nil
+}
+
+func (t *DragonTest) logf(format string, args ...any) {
+	if t.Out != nil {
+		fmt.Fprintf(t.Out, format+"\n", args...)
+	}
+}
+
+func inEnd(cmd string) string { return "execute in the_end run " + cmd }
+
+func (t *DragonTest) locate(name string) (UnitPlace, error) {
+	cmd, err := rallyQueryCommand(name)
+	if err != nil {
+		return UnitPlace{}, err
+	}
+	var last error
+	for range countTries {
+		out, err := t.d.exec(cmd)
+		if err != nil {
+			return UnitPlace{}, err
+		}
+		p, err := parseUnitPlace(out)
+		if err == nil {
+			return p, nil
+		}
+		last = err
+	}
+	return UnitPlace{}, fmt.Errorf("arena: locate %s: %w", name, last)
+}
+
+func moveCommand(name string, p UnitPlace) string {
+	return fmt.Sprintf("execute as @a[name=%q] in %s run tp @s %.2f %.2f %.2f",
+		name, dimensionNames[p.Dimension], p.Position.X, p.Position.Y, p.Position.Z)
+}
+
+// place puts one warrior on the island beside the portal and confirms it
+// landed. spreadplayers finds the ground, whose height differs by world.
+func (t *DragonTest) place(name string, i int) error {
+	x := squadOffsets[i%len(squadOffsets)]
+	cmds := []string{
+		// Covers the fall between the two teleports.
+		fmt.Sprintf("effect %q slow_falling 5 0 true", name),
+		moveCommand(name, UnitPlace{Dimension: dimEnd, Position: TargetPosition{X: float64(x), Y: endGround, Z: endSquadZ}}),
+		inEnd(fmt.Sprintf("spreadplayers %d %d 0 2 @a[name=%q]", x, endSquadZ, name)),
+	}
+	for range endPlaceTries {
+		for _, cmd := range cmds {
+			if _, err := t.d.exec(cmd); err != nil {
+				return err
+			}
+		}
+		t.d.sleep(time.Second)
+		p, err := t.locate(name)
+		if err != nil {
+			return err
+		}
+		if p.Dimension == dimEnd && p.Position.Y < endGround {
+			t.logf("arena: placed %s in the End", name)
+			return nil
+		}
+	}
+	return fmt.Errorf("arena: %s did not reach the ground in the End", name)
+}
+
+func (t *DragonTest) dragons() (int, error) {
+	return t.d.countMobs("testfor @e[type="+endDragon+"]", "dragons")
+}
+
+// dragon leaves exactly one living dragon, summoning one only when none is
+// alive. Removing the crystals keeps them from healing it: warriors cannot
+// reach the tops of the pillars.
+func (t *DragonTest) dragon() error {
+	for _, cmd := range []string{"kill @e[type=ender_crystal]", endPortalClear} {
+		if _, err := t.d.exec(cmd); err != nil {
+			return err
+		}
+	}
+	n, err := t.dragons()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		if _, err := t.d.exec(inEnd("summon " + endDragon + " 0 90 20")); err != nil {
+			return err
+		}
+		t.d.sleep(2 * time.Second)
+		if n, err = t.dragons(); err != nil {
+			return err
+		}
+	}
+	if n != 1 {
+		return fmt.Errorf("arena: %d ender dragons are alive, want exactly one", n)
+	}
+	return nil
+}
+
+// Run moves the squad to the End, fights Runs times and puts every unit back.
+// Like BossTest.Run it ends with a NotAloneError when a player outside the
+// crew is or comes online.
+func (t *DragonTest) Run(ctx context.Context) (done []BossRecord, err error) {
+	if err := t.validate(); err != nil {
+		return nil, err
+	}
+	if err := CheckAlone(t.Console, t.CrewNames); err != nil {
+		return nil, err
+	}
+	t.d = &Director{Console: t.Console, Out: t.Out, Now: t.Now, Sleep: t.Sleep, Interrupt: ctx}
+
+	// Read before anything moves, so a unit that is missing stops the test
+	// with nothing to undo.
+	homes := make([]UnitPlace, len(t.Warriors))
+	for i, name := range t.Warriors {
+		if homes[i], err = t.locate(name); err != nil {
+			return nil, err
+		}
+		if _, ok := dimensionNames[homes[i].Dimension]; !ok {
+			return nil, fmt.Errorf("arena: %s is in an unknown dimension", name)
+		}
+	}
+
+	defer func() {
+		t.d.cleaning = true
+		err = errors.Join(err, t.restore(homes))
+		for i := range endAreas {
+			_, _ = t.d.exec(inEnd(tickingRemoveCommand(i)))
+		}
+	}()
+	for i, a := range endAreas {
+		// A run that was killed leaves its areas, and an add would fail.
+		for _, cmd := range []string{tickingRemoveCommand(i), tickingAddCommand(i, a)} {
+			if _, err := t.d.exec(inEnd(cmd)); err != nil {
+				return nil, err
+			}
+		}
+	}
+	// The squad goes first: an End no player has entered has not spawned its
+	// own dragon yet, and summoning then would make two.
+	for i, name := range t.Warriors {
+		if err := t.place(name, i); err != nil {
+			return nil, err
+		}
+	}
+	t.d.sleep(t.Settle)
+
+	killed := true
+	for run := 1; run <= max(t.Runs, 1); run++ {
+		if err := t.d.interrupted(); err != nil {
+			return done, err
+		}
+		if err := CheckAlone(t.Console, t.CrewNames); err != nil {
+			return done, err
+		}
+		// A dragon the squad did not kill keeps its wounds; each run is
+		// measured against a whole one.
+		if !killed {
+			if _, err := t.d.exec("kill @e[type=" + endDragon + "]"); err != nil {
+				return done, err
+			}
+			t.d.sleep(t.Settle)
+		}
+		for i, name := range t.Warriors {
+			if err := t.place(name, i); err != nil {
+				return done, err
+			}
+		}
+		rec, err := t.fight(ctx, run)
+		var busy *NotAloneError
+		if err != nil && !errors.As(err, &busy) {
+			return done, err
+		}
+		killed = rec.Outcome == BossKilled
+		done = append(done, rec)
+		if t.Record != nil {
+			if err := t.Record(rec); err != nil {
+				return done, errors.Join(err, busyErr(busy))
+			}
+		}
+		if busy != nil {
+			return done, busy
+		}
+	}
+	return done, nil
+}
+
+// restore returns every warrior to where it was and reports any it could not.
+func (t *DragonTest) restore(homes []UnitPlace) error {
+	var errs []error
+	for i, name := range t.Warriors {
+		home := homes[i]
+		err := fmt.Errorf("arena: %s is not back where it was", name)
+		for range endPlaceTries {
+			if _, e := t.d.exec(moveCommand(name, home)); e != nil {
+				err = e
+				break
+			}
+			t.d.sleep(time.Second)
+			p, e := t.locate(name)
+			if e == nil && p.Dimension == home.Dimension {
+				t.logf("arena: returned %s", name)
+				err = nil
+				break
+			}
+		}
+		if err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (t *DragonTest) totals() map[string]UnitDamage {
+	if t.Units == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), damageReadTimeout)
+	defer cancel()
+	totals, err := t.Units.Totals(ctx, t.Warriors)
+	if err != nil {
+		t.logf("arena: the units' death counts are unreadable: %v", err)
+	}
+	return totals
+}
+
+// unitDeaths is each warrior's own count of the fight's deaths, or false when
+// any unit was not on one connection throughout.
+func (t *DragonTest) unitDeaths(before map[string]UnitDamage) (map[string]int, bool) {
+	after := t.totals()
+	deaths := map[string]int{"total": 0}
+	for _, name := range t.Warriors {
+		was, had := before[name]
+		now, has := after[name]
+		if !had || !has || was.SessionID == "" || now.SessionID != was.SessionID || now.Deaths < was.Deaths {
+			return nil, false
+		}
+		deaths[name] = int(now.Deaths - was.Deaths)
+		deaths["total"] += deaths[name]
+	}
+	return deaths, true
+}
+
+// fight returns a BossAborted record together with the NotAloneError when a
+// player outside the crew comes online during it.
+func (t *DragonTest) fight(ctx context.Context, run int) (BossRecord, error) {
+	before := t.totals()
+	if err := t.dragon(); err != nil {
+		return BossRecord{}, err
+	}
+	start := t.d.now()
+	if t.Observer != nil {
+		t.Observer.FightStart(start)
+	}
+	deaths := map[string]int{"total": 0}
+	for _, name := range t.Warriors {
+		deaths[name] = 0
+	}
+	away := map[string]bool{}
+	poll := t.Poll
+	if poll <= 0 {
+		poll = 3 * time.Second
+	}
+
+	var busy *NotAloneError
+	outcome, checked := "", start
+	for outcome == "" {
+		if err := t.d.interrupted(); err != nil {
+			return BossRecord{}, err
+		}
+		t.d.sleep(poll)
+		if t.d.now().Sub(checked) >= playerCheckEvery {
+			checked = t.d.now()
+			if err := CheckAlone(t.Console, t.CrewNames); errors.As(err, &busy) {
+				outcome = BossAborted
+				break
+			} else if err != nil {
+				return BossRecord{}, err
+			}
+		}
+		// The dragon is read first: its death lights the exit portal, and a
+		// warrior carried home by it did not die.
+		n, err := t.dragons()
+		if err != nil {
+			return BossRecord{}, err
+		}
+		if n == 0 {
+			outcome = BossKilled
+			if t.Observer != nil {
+				t.Observer.MobsKilled(1)
+			}
+			break
+		}
+		down := 0
+		var back []int
+		for i, name := range t.Warriors {
+			p, err := t.locate(name)
+			// No reply is a unit between death and respawn.
+			if err == nil && p.Dimension == dimEnd {
+				away[name] = false
+				continue
+			}
+			down++
+			if err != nil {
+				continue
+			}
+			if !away[name] {
+				away[name] = true
+				deaths[name]++
+				deaths["total"]++
+				if t.Observer != nil {
+					t.Observer.WarriorDied(name)
+				}
+				t.logf("arena: warrior %s died", name)
+			}
+			back = append(back, i)
+		}
+		switch {
+		case down == len(t.Warriors):
+			outcome = BossWipe
+		case t.d.now().Sub(start) >= t.Timeout:
+			outcome = BossTimeout
+		}
+		if outcome != "" {
+			break
+		}
+		for _, i := range back {
+			if err := t.place(t.Warriors[i], i); err != nil {
+				return BossRecord{}, err
+			}
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return BossRecord{}, err
+	}
+
+	rec := BossRecord{
+		TS:      start.UTC().Format(time.RFC3339),
+		Boss:    endDragon,
+		Effects: []string{},
+		Outcome: outcome,
+		Seconds: roundTenth(t.d.now().Sub(start).Seconds()),
+		Deaths:  deaths,
+		Run:     run,
+	}
+	if own, ok := t.unitDeaths(before); ok {
+		rec.Deaths = own
+	}
+	t.logf("arena: run %d: %s after %.1fs, %d deaths", run, outcome, rec.Seconds, rec.Deaths["total"])
+	return rec, busyErr(busy)
+}

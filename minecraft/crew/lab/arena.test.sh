@@ -35,6 +35,11 @@ grep -Fxq -- "$tmp/runs/log.jsonl" "$tmp/calls" ||
   fail "relative --log was not made absolute against the caller's cwd"
 grep -Fxq -- "boss" "$tmp/calls" || fail "boss never reached the director"
 
+(cd "$tmp" && CALL_LOG="$tmp/calls" PATH="$tmp/bin:$PATH" "$here/arena.sh" dragon k8s:ns/pod --log runs/dragon.jsonl >/dev/null)
+grep -Fxq -- "$tmp/runs/dragon.jsonl" "$tmp/calls" ||
+  fail "relative dragon --log was not made absolute against the caller's cwd"
+grep -Fxq -- "dragon" "$tmp/calls" || fail "dragon never reached the director"
+
 rm -f "$tmp/calls.layout"
 (cd "$tmp" && CALL_LOG="$tmp/calls" PATH="$tmp/bin:$PATH" "$here/arena.sh" run testlab >/dev/null)
 grep -Fxq '{"layout":true}' "$tmp/calls.layout" || fail "without --colosseum the director must get the labcourses layout"

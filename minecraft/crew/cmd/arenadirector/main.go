@@ -9,6 +9,7 @@
 //	arenadirector status --lab <lab> [--warriors names]
 //	arenadirector boss --lab <lab> --layout <file> --mob <id> [options]
 //	arenadirector boss --summary [--log <path>]
+//	arenadirector dragon --lab <lab> [options]
 //	arenadirector duel --lab <lab> --layout <file> --red A,B --blue C,D [options]
 //
 // Every command that touches the server (run, boss, reset, duel) takes only
@@ -39,6 +40,12 @@
 // Bedrock console reports no damage, so scorecards carry zero damage taken
 // unless --status-url gives the units' state endpoint, with {name} for the
 // warrior, and the fight's difference of totals is read from there.
+//
+// dragon fights the End's own dragon, moving the squad there and back to where
+// each unit stood, also when a run fails or is interrupted. It prints and logs
+// the same records as boss. A dragon is summoned only when none is alive, the
+// End crystals are removed so nothing heals it, and the exit portal a dead
+// dragon leaves lit is cleared before the next fight.
 //
 // duel fights two equal sides of crew warriors against each other on the
 // lab's Colosseum floor for --rounds rounds, swapping the spawn lines every
@@ -89,6 +96,8 @@ func main() {
 		boss(os.Args[2:])
 	case "duel":
 		duel(os.Args[2:])
+	case "dragon":
+		dragon(os.Args[2:])
 	default:
 		usage()
 	}
@@ -100,6 +109,7 @@ func usage() {
 		"       arenadirector reset --lab <lab> [--crew-names names]\n"+
 		"       arenadirector status --lab <lab> [--warriors names]\n"+
 		"       arenadirector boss --lab <lab> --layout <file> --mob <id> [--name W] [--effects \"cmd1,cmd2\"] [--runs N] [--timeout 5m] [--warriors names] [--log <path>] [--trace <path>] [--summary] [--scorecards <path> [--profile name] [--run-id id] [--side s] [--seed n] [--status-url url]]\n"+
+		"       arenadirector dragon --lab <lab> [--runs N] [--timeout 5m] [--warriors names] [--log <path>] [--status-url url] [--scorecards <path> ...]\n"+
 		"       arenadirector duel --lab <lab> --layout <file> --red A,B --blue C,D [--kits vanguard/t5,ranger/t5] [--rounds N] [--timeout 2m] [--max-wall 30m] [--red-profile P] [--blue-profile P] [--crew-names names] [--duelists-allow names] [--duelists-roster <file>] [--scores <path>] [--stop-file <path>]")
 	os.Exit(2)
 }
@@ -408,6 +418,77 @@ func boss(args []string) {
 			fmt.Fprintln(os.Stderr, "arenadirector: trace: "+cerr.Error())
 		}
 	}
+	endFight(recs, err)
+}
+
+func dragon(args []string) {
+	fs := flag.NewFlagSet("dragon", flag.ExitOnError)
+	t := common(fs)
+	runs := fs.Int("runs", 1, "number of fights")
+	timeout := fs.Duration("timeout", 10*time.Minute, "limit for one fight")
+	warriors := fs.String("warriors", "Rusty,Slate,Tinder", "comma-separated warrior names")
+	crew := fs.String("crew-names", strings.Join(arena.DefaultCrewNames, ","), "players allowed online during a test")
+	logPath := fs.String("log", "", "run log (default ~/.local/state/arena-runs.jsonl)")
+	poll := fs.Duration("poll", 3*time.Second, "delay between squad and dragon checks")
+	settle := fs.Duration("settle", 25*time.Second, "wait for the End to load and for a killed dragon to clear")
+	sf := addScoreFlags(fs)
+	if err := fs.Parse(args); err != nil {
+		os.Exit(2)
+	}
+	requireLab(*t.lab, *t.compose)
+	if *runs < 1 {
+		fail("arenadirector: --runs must be at least 1")
+	}
+	path := *logPath
+	if path == "" {
+		var err error
+		if path, err = defaultLogPath(); err != nil {
+			fail("arenadirector: " + err.Error())
+		}
+	}
+	console, err := newConsole(*t.lab, *t.compose)
+	if err != nil {
+		fail("arenadirector: " + err.Error())
+	}
+	units, _ := (*sf.damage).(arena.TotalsSource)
+	d := &arena.DragonTest{
+		Console:   console,
+		Units:     units,
+		Warriors:  splitNames(*warriors),
+		CrewNames: splitNames(*crew),
+		Runs:      *runs,
+		Timeout:   *timeout,
+		Poll:      *poll,
+		Settle:    *settle,
+		Out:       os.Stderr,
+	}
+	rec := sf.recorder(tactics.ScenarioBoss, tactics.FamilyBoss, "ender_dragon", d.Warriors, time.Now())
+	baseID := ""
+	if rec != nil {
+		baseID = rec.Meta.RunID
+		rec.Meta.Spawned = 1
+		d.Observer = rec
+	}
+	d.Record = func(r arena.BossRecord) error {
+		if err := arena.AppendBossRecord(path, r); err != nil {
+			return err
+		}
+		if rec != nil {
+			writeScorecard(os.Stderr, *sf.path, bossScorecard(rec, baseID, *runs, r))
+		}
+		return json.NewEncoder(os.Stdout).Encode(r)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	// The first signal brings the squad home; a second one kills.
+	context.AfterFunc(ctx, stop)
+	recs, err := d.Run(ctx)
+	endFight(recs, err)
+}
+
+// endFight reports how a boss or dragon test ended, exiting 2 when a player
+// outside the crew stopped it.
+func endFight(recs []arena.BossRecord, err error) {
 	var busy *arena.NotAloneError
 	switch {
 	case errors.As(err, &busy):
@@ -416,7 +497,7 @@ func boss(args []string) {
 			verb = "aborted"
 		}
 		fmt.Fprintln(os.Stderr, "arenadirector: "+verb+": "+err.Error())
-		os.Exit(2)
+		exit(2)
 	case err != nil:
 		fail("arenadirector: " + err.Error())
 	}
