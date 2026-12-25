@@ -71,6 +71,7 @@ func TestEveryCommandRefusesAnythingButTheCrewLab(t *testing.T) {
 		"reset":  {reset, nil},
 		"status": {status, nil},
 		"boss":   {boss, []string{"--layout", layoutFile, "--mob", "warden"}},
+		"dragon": {dragon, nil},
 	}
 	for name, c := range cmds {
 		for _, lab := range []string{"", "fwb", "minecraft-fwb", "k8s:jdwillmsen-prd/minecraft-fwb-prd-0", "k8s:jdwillmsen-prd/other-0", "Lab Name"} {

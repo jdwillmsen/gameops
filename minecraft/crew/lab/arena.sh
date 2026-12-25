@@ -24,6 +24,8 @@
 #        arena.sh boss <lab> --mob <id> [--name W] [--event <spawn event>] [--effects "cmd1,cmd2"]
 #                            [--runs N] [--timeout <duration>] [--warriors <names>]
 #                            [--log <path>] [--trace <path>] [--summary]
+#        arena.sh dragon <lab> [--runs N] [--timeout <duration>] [--warriors <names>]
+#                            [--log <path>] [--status-url <url>]
 #        arena.sh reset <lab>
 #        arena.sh status <lab> [--warriors <names>]
 #   <lab> is the compose service of the local lab, or k8s:<namespace>/<pod>
@@ -46,6 +48,12 @@
 # player outside the crew is online, which is why a k8s: target needs no
 # --confirm-overwrite here; one who joins mid-fight stops it, exit 2, with the
 # boss killed and the run logged as aborted_player_online.
+#
+# dragon fights the End's own dragon --runs times and logs the same records as
+# boss. It moves the squad to the End and back to where each unit stood, also
+# when a run fails or is interrupted, summons a dragon only when none is alive,
+# removes the End crystals so nothing heals it, and clears the exit portal a
+# dead dragon leaves lit. It refuses like boss while a non-crew player is on.
 #
 # Survivors are rallied (teleported to a ring around the first living warrior)
 # rally_after seconds after a wave's first spawn, then every rally_every while
@@ -74,7 +82,7 @@ confirm=false
 colosseum=false
 prebuilt=
 out=
-usage="usage: arena.sh [--confirm-overwrite] [--colosseum] [--plan <file>] build <lab> | arena.sh layout [--out <file>] | arena.sh run <lab> [--tier N] [--waves <file>] [--warriors <names>] [--timeout <duration>] [--max-live N] [--poll <d>] [--rally-after <d>] [--rally-every <d>] [--place-squad=false] | arena.sh boss <lab> --mob <id> [--name W] [--event <spawn event>] [--effects \"cmd1,cmd2\"] [--runs N] [--timeout <duration>] [--warriors <names>] [--log <path>] [--trace <path>] [--summary] | arena.sh reset <lab> | arena.sh status <lab> [--warriors <names>]"
+usage="usage: arena.sh [--confirm-overwrite] [--colosseum] [--plan <file>] build <lab> | arena.sh layout [--out <file>] | arena.sh run <lab> [--tier N] [--waves <file>] [--warriors <names>] [--timeout <duration>] [--max-live N] [--poll <d>] [--rally-after <d>] [--rally-every <d>] [--place-squad=false] | arena.sh boss <lab> --mob <id> [--name W] [--event <spawn event>] [--effects \"cmd1,cmd2\"] [--runs N] [--timeout <duration>] [--warriors <names>] [--log <path>] [--trace <path>] [--summary] | arena.sh dragon <lab> [--runs N] [--timeout <duration>] [--warriors <names>] [--log <path>] [--status-url <url>] | arena.sh reset <lab> | arena.sh status <lab> [--warriors <names>]"
 while [[ ${1:-} == --* ]]; do
   case $1 in
     --confirm-overwrite) confirm=true ;;
@@ -129,7 +137,7 @@ if [[ $action == layout ]]; then
 fi
 
 case $action in
-  run | boss | reset | status) ;;
+  run | boss | dragon | reset | status) ;;
   build) ;;
   *)
     echo "$usage" >&2
@@ -199,6 +207,26 @@ if [[ $action != build ]]; then
       trap 'rm -f "$layout"' EXIT
       arena_layout >"$layout"
       go_run ./minecraft/crew/cmd/arenadirector boss --lab "$lab" --layout "$layout" --compose "$here/compose.yaml" "${boss_args[@]}"
+      ;;
+    dragon)
+      dragon_args=()
+      while (($#)); do
+        case $1 in
+          --log)
+            dragon_args+=(--log "$(absolutise "${2:?$usage}")")
+            shift 2
+            ;;
+          --log=*)
+            dragon_args+=("--log=$(absolutise "${1#--log=}")")
+            shift
+            ;;
+          *)
+            dragon_args+=("$1")
+            shift
+            ;;
+        esac
+      done
+      go_run ./minecraft/crew/cmd/arenadirector dragon --lab "$lab" --compose "$here/compose.yaml" "${dragon_args[@]}"
       ;;
     reset)
       go_run ./minecraft/crew/cmd/arenadirector reset --lab "$lab" --compose "$here/compose.yaml" "$@"
