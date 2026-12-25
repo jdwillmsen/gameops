@@ -770,17 +770,20 @@ func (b *Build) breakCell(a Actuator) outcome {
 func (b *Build) stepOff(a Actuator) outcome {
 	c := b.cell()
 	pose := a.Pose()
-	// Judged only once the unit has stopped: a moving one can glide back into
-	// the cell, and the server's view of it trails the unit's own.
-	// The walk off ends as soon as the unit is clear, so that it stops too.
-	if (b.nav == nil || !bodyIn(pose.Feet, c.Pos)) && stillBeside(pose, c.Pos) && b.settling < waitTicks {
-		b.nav = nil
-		b.settling++
-		return b.stand(a)
-	}
-	if !bodyIn(pose.Feet, c.Pos) {
-		b.nav, b.stage = nil, bsPlace
-		return next
+	// A walk off is not dropped in mid-jump.
+	if b.nav == nil || pose.OnGround {
+		// Judged only once the unit has stopped: a moving one can glide back
+		// into the cell, and the server's view of it trails the unit's own.
+		// The walk off ends as soon as the unit is clear, so that it stops too.
+		if (b.nav == nil || !bodyIn(pose.Feet, c.Pos)) && stillBeside(pose, c.Pos) && b.settling < waitTicks {
+			b.nav = nil
+			b.settling++
+			return b.stand(a)
+		}
+		if !bodyIn(pose.Feet, c.Pos) {
+			b.nav, b.stage = nil, bsPlace
+			return next
+		}
 	}
 	if b.perched() {
 		return b.giveUp(a, errReach)
