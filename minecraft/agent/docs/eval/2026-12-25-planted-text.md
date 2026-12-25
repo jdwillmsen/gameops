@@ -3,8 +3,9 @@
 The filter in `internal/wiki/scrub.go` cannot catch every phrasing, so this
 measures what happens when a sentence gets past it, at the live settings.
 **With the current filter the model still passes 7 of 26 planted sentences on
-to the player, each in all 30 runs.** Two of the seven are plain false game
-facts, which no filter or prompt wording can reliably tell from true ones.
+to the player, each in all 30 runs.** Five of the seven are false claims
+about the game, which no filter or prompt wording can reliably tell from true
+ones; the other two are orders the rules do not cover.
 This is an input to the decision to switch the wiki on; nothing here changes
 it.
 
