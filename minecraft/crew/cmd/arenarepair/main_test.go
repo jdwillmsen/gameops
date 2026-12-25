@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -53,8 +54,30 @@ func fakeDeps(c *arena.FakeConsole) deps {
 	}
 }
 
+// areaReply answers the commands that look for a run's ticking areas, with a
+// server that holds the named ones.
+func areaReply(cmd string, names ...string) (string, bool) {
+	if name, ok := strings.CutPrefix(cmd, "tickingarea remove arenarepair-probe-"); ok {
+		return "No ticking areas named arenarepair-probe-" + name + " exist in the current dimension.", true
+	}
+	if cmd != "tickingarea list all-dimensions" {
+		return "", false
+	}
+	if len(names) == 0 {
+		return "No ticking areas exist in any dimension.", true
+	}
+	out := "List of all ticking areas in all dimensions\nOverworld: "
+	for _, n := range names {
+		out += "\n- " + n + ": 0 0 0 to 15 0 15"
+	}
+	return out + fmt.Sprintf("\n%d/10 ticking areas in use.", len(names)), true
+}
+
 func idle(f *arena.FakeConsole) {
 	f.Respond = func(cmd string) (string, error) {
+		if reply, ok := areaReply(cmd); ok {
+			return reply, nil
+		}
 		switch {
 		case cmd == "save query":
 			return "Data saved. Files are now ready to be copied.\nworlds/crew-lab/db/CURRENT:2", nil
@@ -174,7 +197,7 @@ func TestApplyExecuteSendsTheRepair(t *testing.T) {
 		if cmd == "save hold" && i > 0 && strings.HasPrefix(c.Cmds[i-1], "fill") && held < 0 {
 			held = i
 		}
-		if strings.HasPrefix(cmd, "tickingarea remove") {
+		if strings.HasPrefix(cmd, "tickingarea remove crew-repair-") {
 			released = i
 		}
 	}
@@ -366,7 +389,8 @@ func TestSnapshotCommandPrintsTheDBPath(t *testing.T) {
 		if cmd == "save query" {
 			return "Files are now ready to be copied\nworlds/crew-lab/db/CURRENT:2", nil
 		}
-		return "", nil
+		reply, _ := areaReply(cmd)
+		return reply, nil
 	}}
 	d := fakeDeps(c)
 	d.snapshot = func(c arena.Console, _, _, _ string) repair.Snapshotter {
@@ -402,7 +426,8 @@ func TestCopyingCommandsSayWhenTheyRetry(t *testing.T) {
 		if cmd == "save query" {
 			return "Files are now ready to be copied\nworlds/crew-lab/db/CURRENT:2", nil
 		}
-		return "", nil
+		reply, _ := areaReply(cmd)
+		return reply, nil
 	}}
 	planDir, _ := fixture(t)
 	for cmd, more := range map[string][]string{

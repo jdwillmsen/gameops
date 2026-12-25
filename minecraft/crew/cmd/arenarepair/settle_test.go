@@ -27,6 +27,8 @@ type lagLab struct {
 	ended   time.Time // when an arena run ended; zero for a quiet arena
 	logErr  error
 	reads   int
+	runs    []string // a director run's ticking areas the server holds
+	listErr error
 	waits   []time.Duration
 	during  func() // runs inside each wait
 }
@@ -47,6 +49,9 @@ func newLagLab(t *testing.T) *lagLab {
 			l.held = true
 		case "save resume":
 			l.held = false
+		}
+		if reply, ok := areaReply(cmd, l.runs...); ok {
+			return reply, l.listErr
 		}
 		return base(cmd)
 	}
@@ -126,7 +131,7 @@ func TestEveryRescanWaitsAfterTheLastRepair(t *testing.T) {
 			switch {
 			case strings.HasPrefix(s.cmd, "fill "), strings.HasPrefix(s.cmd, "setblock "):
 				changed, released = s.at, false
-			case strings.HasPrefix(s.cmd, "tickingarea remove "):
+			case strings.HasPrefix(s.cmd, "tickingarea remove crew-repair-"):
 				released = true
 			case s.cmd != "save hold" || changed.IsZero():
 			case !released:
@@ -198,7 +203,7 @@ func TestInterruptingTheWaitStopsBeforeAnyHold(t *testing.T) {
 		l.during = cancel
 		var out, errb bytes.Buffer
 		code := run(ctx, args, &out, &errb, l.wire(liveDeps(t, l.console, scan)))
-		if code != 1 || len(l.sent) != 0 || out.Len() != 0 || !strings.Contains(errb.String(), "stopped while waiting to copy the world") {
+		if code != 1 || l.console.Count("save") != 0 || out.Len() != 0 || !strings.Contains(errb.String(), "stopped while waiting to copy the world") {
 			t.Errorf("%s: exit %d, commands %v, stdout %q, stderr %q", name, code, l.sent, out.String(), errb.String())
 		}
 	}
@@ -218,6 +223,100 @@ func TestInterruptingTheRescanWaitReportsAPartialRepair(t *testing.T) {
 	// The first scan and the save before release; no rescan.
 	if code != 1 || rep.Status != repair.StatusAborted || l.console.Count("save hold") != 2 || l.held {
 		t.Errorf("exit %d, report %+v, commands %v (%s)", code, rep, l.sent, errb.String())
+	}
+}
+
+// copying is one of each command that copies the lab's world.
+func copying(t *testing.T, planDir string) map[string][]string {
+	common := []string{"--lab", "lab", "--layout", layout, "--plan-dir", planDir}
+	return map[string][]string{
+		"plan":     append([]string{"plan"}, common...),
+		"apply":    append([]string{"apply", "--execute", "--quiet", "1ms", "--load-wait", "1ms"}, common...),
+		"snapshot": {"snapshot", "--lab", "lab", "--out", t.TempDir()},
+	}
+}
+
+func TestNoCopyIsTakenWhileARunsAreasAreThere(t *testing.T) {
+	planDir, scan := fixture(t)
+	for name, args := range copying(t, planDir) {
+		l := newLagLab(t)
+		// A long run: its areas are still listed and the log is quiet.
+		l.runs = []string{"crew-arena-run-0"}
+		var out, errb bytes.Buffer
+		code := run(context.Background(), args, &out, &errb, l.wire(liveDeps(t, l.console, scan)))
+		if code != 2 || out.Len() != 0 || len(l.waits) != 0 || l.console.Count("save") != 0 || l.console.Count("fill") != 0 {
+			t.Errorf("%s: exit %d, waits %v, commands %v, stdout %q", name, code, l.waits, l.sent, out.String())
+		}
+		if got := errb.String(); !strings.Contains(got, "under way, or was killed") || !strings.Contains(got, "(crew-arena-run-0)") {
+			t.Errorf("%s: stderr %q", name, got)
+		}
+	}
+}
+
+func TestARunThatStartsDuringTheWaitStopsTheCopy(t *testing.T) {
+	planDir, scan := fixture(t)
+	for name, args := range copying(t, planDir) {
+		l := newLagLab(t)
+		l.ended = l.clock.Add(-30 * time.Second)
+		l.during = func() { l.runs = []string{"crew-arena-run-1"} }
+		var out, errb bytes.Buffer
+		code := run(context.Background(), args, &out, &errb, l.wire(liveDeps(t, l.console, scan)))
+		if code != 2 || len(l.waits) != 1 || l.console.Count("save") != 0 || !strings.Contains(errb.String(), "(crew-arena-run-1)") {
+			t.Errorf("%s: exit %d, waits %v, commands %v: %s", name, code, l.waits, l.sent, errb.String())
+		}
+	}
+}
+
+func TestNoCopyIsTakenWhenTheAreasCannotBeListed(t *testing.T) {
+	planDir, scan := fixture(t)
+	for name, args := range copying(t, planDir) {
+		l := newLagLab(t)
+		l.listErr = errors.New("exec refused")
+		var out, errb bytes.Buffer
+		code := run(context.Background(), args, &out, &errb, l.wire(liveDeps(t, l.console, scan)))
+		if code != 1 || l.console.Count("save") != 0 || !strings.Contains(errb.String(), "cannot tell whether an arena run is under way") || !strings.Contains(errb.String(), "exec refused") {
+			t.Errorf("%s: exit %d, commands %v: %s", name, code, l.sent, errb.String())
+		}
+	}
+}
+
+func TestSettleZeroDoesNotLookForARun(t *testing.T) {
+	planDir, scan := fixture(t)
+	l := newLagLab(t)
+	l.runs = []string{"crew-arena-run-0"}
+	var out, errb bytes.Buffer
+	code := run(context.Background(), []string{"plan", "--settle", "0", "--lab", "lab", "--layout", layout, "--plan-dir", planDir}, &out, &errb, l.wire(liveDeps(t, l.console, scan)))
+	if code != 0 || l.console.Count("tickingarea") != 0 {
+		t.Errorf("exit %d, commands %v: %s", code, l.sent, errb.String())
+	}
+}
+
+func TestTheHelpSaysSettleZeroSkipsTheRunCheck(t *testing.T) {
+	var errb bytes.Buffer
+	run(context.Background(), []string{"plan", "-h"}, &bytes.Buffer{}, &errb, fakeDeps(&arena.FakeConsole{}))
+	if got := errb.String(); !strings.Contains(got, "0: no wait and no check for a run") {
+		t.Errorf("help: %s", got)
+	}
+}
+
+// The repair is in by then, so it stays, unchecked, and nothing is left held.
+func TestARunThatStartsDuringARepairStopsTheRescan(t *testing.T) {
+	planDir, scan := fixture(t)
+	l := newLagLab(t)
+	l.during = func() { l.runs = []string{"crew-arena-run-0"} }
+	var out, errb bytes.Buffer
+	code := run(context.Background(), []string{"apply", "--execute", "--json", "--quiet", "1ms", "--load-wait", "1ms", "--lab", "lab", "--layout", layout, "--plan-dir", planDir}, &out, &errb, l.wire(healingDeps(t, l.console, planDir, scan, 2)))
+	var rep repair.Report
+	if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
+		t.Fatalf("%v: %s", err, out.String())
+	}
+	if code != 2 || rep.Status != repair.StatusAborted || rep.RepairsRun == 0 || rep.After != nil || !strings.Contains(rep.Error, "(crew-arena-run-0)") {
+		t.Errorf("exit %d, report %+v (%s)", code, rep, errb.String())
+	}
+	added, removed := l.console.Count("tickingarea add"), l.console.Count("tickingarea remove crew-repair-")
+	// The first scan and the save before release; no rescan.
+	if l.console.Count("save hold") != 2 || l.console.Count("save resume") != 2 || l.held || added == 0 || removed < added {
+		t.Errorf("commands %v", l.sent)
 	}
 }
 

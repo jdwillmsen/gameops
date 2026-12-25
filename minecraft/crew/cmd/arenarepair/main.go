@@ -16,7 +16,9 @@
 // <lab> is the compose service of the local lab, or k8s:<namespace>/<pod>.
 // A --lab copy can lag the running world, so every command that takes one first
 // waits until the arena has been idle for --settle, as the server log tells it,
-// and each rescan waits the same after this run's own last block change.
+// and each rescan waits the same after this run's own last block change. It
+// refuses the copy, exiting 2, while the server holds a director run's ticking
+// areas. --settle 0 turns both the wait and that check off.
 // apply --execute scans again after repairing and runs further passes, up to
 // --passes, while cells are still damaged; it exits 1 if any remain. Cells
 // that differ only as the arena's mechanisms make them (repair.ExpectedReasons)
@@ -145,7 +147,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, d deps) i
 	fs.StringVar(&o.crew, "crew-names", strings.Join(arena.DefaultCrewNames, ","), "players allowed online while repairing")
 	fs.DurationVar(&o.quiet, "quiet", repair.DefaultQuiet, "how long no tagged mob must show before repairing")
 	fs.DurationVar(&o.loadWait, "load-wait", repair.DefaultLoadWait, "pause after adding ticking areas, before the first fill")
-	fs.DurationVar(&o.settle, "settle", repair.DefaultSettle, "how long the arena must have been idle before --lab copies the world (0: no wait)")
+	fs.DurationVar(&o.settle, "settle", repair.DefaultSettle, "how long the arena must have been idle before --lab copies the world, which is also refused while a run's ticking areas are there (0: no wait and no check for a run)")
 	fs.BoolVar(&o.execute, "execute", false, "apply: really send the repair (default is a dry run)")
 	fs.IntVar(&o.passes, "passes", 3, "apply --execute: most repair passes, each checked by a fresh scan")
 	fs.BoolVar(&o.commands, "commands", false, "also print the repair commands (text report only)")
@@ -187,14 +189,19 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, d deps) i
 		return 2
 	}
 	if err := execute(ctx, cmd, o, stdout, stderr, d); err != nil {
-		var busy *arena.NotAloneError
 		fmt.Fprintln(stderr, "arenarepair: "+err.Error())
-		if errors.Is(err, repair.ErrFightActive) || errors.As(err, &busy) {
-			return 2
-		}
-		return 1
+		return exitCode(err)
 	}
 	return 0
+}
+
+// exitCode is 2 when the server's state turned the command down, 1 when it failed.
+func exitCode(err error) int {
+	var busy *arena.NotAloneError
+	if errors.Is(err, repair.ErrFightActive) || errors.Is(err, repair.ErrRunAreas) || errors.As(err, &busy) {
+		return 2
+	}
+	return 1
 }
 
 func execute(ctx context.Context, cmd string, o options, stdout, stderr io.Writer, d deps) error {
@@ -234,7 +241,7 @@ func execute(ctx context.Context, cmd string, o options, stdout, stderr io.Write
 	default:
 		dir := o.world
 		if dir == "" {
-			if err := settle(ctx, o, d, time.Time{}, stderr); err != nil {
+			if err := settle(ctx, o, console, d, time.Time{}, stderr); err != nil {
 				return err
 			}
 			snap, err := fetchWorld(ctx, o, console, d, stderr)
@@ -353,7 +360,7 @@ func applyAndCheck(ctx context.Context, o options, console arena.Console, d deps
 
 func scanServer(ctx context.Context, o options, console arena.Console, d deps, plan []repair.Op, layout arena.Layout,
 	changed time.Time, stderr io.Writer) (repair.Plan, repair.Report, error) {
-	if err := settle(ctx, o, d, changed, stderr); err != nil {
+	if err := settle(ctx, o, console, d, changed, stderr); err != nil {
 		return repair.Plan{}, repair.Report{}, err
 	}
 	snap, err := fetchWorld(ctx, o, console, d, stderr)
@@ -440,20 +447,23 @@ const knownLab = arena.KnownLab
 
 func checkLab(o options) error { return arena.CheckLab(o.lab, o.confirmLab) }
 
-// settle waits until a copy of the lab's world can be trusted. It runs before
-// `save hold`, so saving is never held through the wait.
-func settle(ctx context.Context, o options, d deps, changed time.Time, stderr io.Writer) error {
+// settle waits until a copy of the lab's world can be trusted, or refuses it
+// while a director run is in the way. It runs before `save hold`, so saving is
+// never held through the wait.
+func settle(ctx context.Context, o options, c arena.Console, d deps, changed time.Time, stderr io.Writer) error {
 	s := repair.Settler{
 		Window: o.settle,
 		Log:    d.serverLog(o.lab, o.compose),
 		Now:    d.now,
 		Sleep:  d.sleep,
 		Say:    func(line string) { fmt.Fprintln(stderr, "arenarepair: "+line) },
+		Check:  func() error { return repair.CheckNoRun(c) },
 	}
-	if err := s.Wait(ctx, changed); err != nil {
+	err := s.Wait(ctx, changed)
+	if errors.Is(err, context.Canceled) {
 		return fmt.Errorf("stopped while waiting to copy the world: %w", err)
 	}
-	return nil
+	return err
 }
 
 // pause sleeps for d or until ctx ends.
@@ -524,9 +534,9 @@ func snapshotCmd(ctx context.Context, o options, stderr, stdout io.Writer, d dep
 		fmt.Fprintln(stderr, "arenarepair: "+err.Error())
 		return 1
 	}
-	if err := settle(ctx, o, d, time.Time{}, stderr); err != nil {
+	if err := settle(ctx, o, c, d, time.Time{}, stderr); err != nil {
 		fmt.Fprintln(stderr, "arenarepair: "+err.Error())
-		return 1
+		return exitCode(err)
 	}
 	snap, err := copyWorld(ctx, o, c, d, stderr, o.out)
 	if err != nil {
