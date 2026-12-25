@@ -3,7 +3,9 @@ package act
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -236,6 +238,9 @@ func (an *answering) reply(p *packet.ItemStackRequest) {
 	if len(an.statuses) > 0 {
 		status = an.statuses[0]
 		an.statuses = an.statuses[1:]
+	}
+	if status == unanswered {
+		return
 	}
 	resp := protocol.ItemStackResponse{Status: status, RequestID: p.Requests[0].RequestID}
 	if status == StatusOK {
@@ -939,5 +944,87 @@ func TestIngredientsLeftInTheGridAreTakenBackBeforeTheNextCraft(t *testing.T) {
 	take, ok := first.(*protocol.TakeStackRequestAction)
 	if !ok || take.Source.Slot != playerGridBase || take.Source.StackNetworkID != gridStackID+playerGridBase || take.Count != 1 {
 		t.Errorf("first request = %+v, want the stranded log taken back", first)
+	}
+}
+
+// unanswered is a queued status for a request the fake server never replies to.
+const unanswered uint8 = 255
+
+func TestALateAnswerToAGiveBackEmptiesTheCell(t *testing.T) {
+	inv := []belief.Item{{Slot: 3, Name: "oak_log", Count: 12, StackNetworkID: 41}}
+	a, s := newCrafter(inv)
+	defer stopAnswering(startAnswering(a, s, StatusOK, StatusSlotOutOfRange, unanswered))
+
+	if _, err := a.Craft("oak_planks", 1); !errors.Is(err, ErrRejected) {
+		t.Fatalf("err = %v, want ErrRejected", err)
+	}
+	all := stackRequests(s)
+	a.Apply(&packet.ItemStackResponse{Responses: []protocol.ItemStackResponse{{Status: StatusOK, RequestID: all[len(all)-1].Requests[0].RequestID}}})
+
+	if _, err := a.Craft("oak_planks", 1); err != nil {
+		t.Fatal(err)
+	}
+	if back := gridReturns(s); len(back) != 1 {
+		t.Errorf("give-backs = %d, want none after the late answer", len(back))
+	}
+}
+
+func TestAPlacementAnsweredLateIsTakenBack(t *testing.T) {
+	inv := []belief.Item{{Slot: 3, Name: "oak_log", Count: 12, StackNetworkID: 41}}
+	a, s := newCrafter(inv)
+	defer stopAnswering(startAnswering(a, s, unanswered))
+
+	if _, err := a.Craft("oak_planks", 1); err == nil {
+		t.Fatal("craft succeeded with its placement unanswered")
+	}
+	a.Apply(&packet.ItemStackResponse{Responses: []protocol.ItemStackResponse{{
+		Status: StatusOK, RequestID: placements(s)[0].RequestID,
+		ContainerInfo: []protocol.StackResponseContainerInfo{{
+			Container: protocol.FullContainerName{ContainerID: protocol.ContainerCraftingInput},
+			SlotInfo:  []protocol.StackResponseSlotInfo{{Slot: playerGridBase, Count: 1, StackNetworkID: 77}},
+		}},
+	}}})
+
+	if _, err := a.Craft("oak_planks", 1); err != nil {
+		t.Fatal(err)
+	}
+	back := gridReturns(s)
+	if len(back) != 1 || back[0].Source.Slot != playerGridBase || back[0].Source.StackNetworkID != 77 {
+		t.Errorf("give-backs = %+v, want the late log taken back", back)
+	}
+}
+
+func TestIngredientsLeftInTheGridCountTowardTheNextCraft(t *testing.T) {
+	inv := []belief.Item{{Slot: 3, Name: "oak_log", Count: 1, StackNetworkID: 41}}
+	a, s := newAct(flat(), Pose{})
+	a.ItemNames(craftItemEntries)
+	var mu sync.Mutex
+	a.Crafting(craftBook(), func() []belief.Item {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(inv)
+	})
+	a.OnLanded(func(slot int, item int32, count int, stackID int32) {
+		mu.Lock()
+		defer mu.Unlock()
+		if item == craftOakLog {
+			inv = []belief.Item{{Slot: slot, Name: "oak_log", Count: count, StackNetworkID: stackID}}
+		}
+	})
+	refused := []uint8{StatusOK, StatusSlotOutOfRange}
+	for range giveBackTries {
+		refused = append(refused, StatusOccupied)
+	}
+	defer stopAnswering(startAnswering(a, s, refused...))
+
+	if _, err := a.Craft("oak_planks", 1); !errors.Is(err, ErrRejected) {
+		t.Fatalf("err = %v, want ErrRejected", err)
+	}
+	// The only log is in the grid, so belief holds none.
+	mu.Lock()
+	inv = nil
+	mu.Unlock()
+	if _, err := a.Craft("oak_planks", 1); err != nil {
+		t.Fatalf("craft with the only log in the grid: %v", err)
 	}
 }
