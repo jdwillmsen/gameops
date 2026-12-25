@@ -5,6 +5,7 @@ package arena
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -774,39 +775,73 @@ func (d *Director) cleanupRun() {
 	d.removeTickingAreas()
 }
 
-// saveTries bounds the wait for `save query` to report the world flushed.
-const saveTries = 30
+const (
+	// saveTries bounds the wait for `save query` to report the world flushed.
+	saveTries = 30
+	// resumeTries bounds how often an unconfirmed `save resume` is repeated.
+	resumeTries = 10
+
+	saveHeld    = "The command is already running"
+	saveResumed = "Changes to the world are resumed."
+)
+
+var serverPrefix = regexp.MustCompile(`^(?:NO LOG FILE! - )?\[\d{4}-\d{2}-\d{2} [\d:]+ [A-Z]+\] `)
+
+// serverSaid reports whether message is a whole line of out. The console also
+// carries player names and script output, so containing the words is not enough.
+func serverSaid(out, message string) bool {
+	for _, line := range strings.Split(out, "\n") {
+		if serverPrefix.ReplaceAllString(strings.TrimSpace(line), "") == message {
+			return true
+		}
+	}
+	return false
+}
 
 // saveWorld writes the loaded chunks to disk before their areas are released:
 // the closing fills have been seen lost without it, probably because the chunks
 // unloaded unsaved. Best-effort, like the rest of cleanup.
 func (d *Director) saveWorld() {
-	// A hold that errored may still have reached the server, so resume either way.
-	defer func() {
-		out, err := d.exec("save resume")
-		if err == nil && strings.Contains(strings.ToLower(out), "unknown command") {
-			err = fmt.Errorf("server said %q", strings.TrimSpace(out))
-		}
-		if err != nil {
-			d.logf("arena: save resume failed, saving may still be held: %v", err)
-		}
-	}()
-	if _, err := d.exec("save hold"); err != nil {
-		d.logf("arena: the arena was not saved: %v", err)
-		return
-	}
-	for i := 0; i < saveTries; i++ {
-		out, err := d.exec("save query")
-		if err != nil {
-			d.logf("arena: the arena was not saved: %v", err)
+	out, err := d.exec("save hold")
+	// A hold that errored may still have reached the server, so only a refusal
+	// leaves nothing to resume: that pause is another job's, and resuming it
+	// would change the world under its copy.
+	for asked := 0; err == nil; asked++ {
+		if serverSaid(out, saveHeld) {
+			d.logf("arena: the arena was not saved: another job has paused saving")
 			return
 		}
 		if strings.Contains(strings.ToLower(out), "ready to be copied") {
+			d.resumeSaving()
 			return
 		}
-		d.sleep(time.Second)
+		if asked == saveTries {
+			err = errors.New("the server never reported it ready")
+			break
+		}
+		if asked > 0 {
+			d.sleep(time.Second)
+		}
+		out, err = d.exec("save query")
 	}
-	d.logf("arena: the arena was not saved: the server never reported it ready")
+	d.logf("arena: the arena was not saved: %v", err)
+	d.resumeSaving()
+}
+
+// resumeSaving repeats the resume until the server confirms it: while a save is
+// unfinished it answers with a refusal and saving stays off.
+func (d *Director) resumeSaving() {
+	var out string
+	var err error
+	for i := 0; i < resumeTries; i++ {
+		if i > 0 {
+			d.sleep(time.Second)
+		}
+		if out, err = d.exec("save resume"); err == nil && serverSaid(out, saveResumed) {
+			return
+		}
+	}
+	d.logf("arena: save resume was not confirmed, saving may still be held: %q %v", strings.TrimSpace(out), err)
 }
 
 func (d *Director) openStartGate() error {
