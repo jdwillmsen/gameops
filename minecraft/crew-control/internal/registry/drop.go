@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/logging"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/roster"
@@ -15,10 +16,14 @@ import (
 // rollback cannot retire the fleet, in one change or in several close together.
 const MaxDrop = 3
 
+// MoveWindow is how long a unit moved to another world goes on counting. It is
+// about as long as a removed unit takes to be retired.
+const MoveWindow = time.Minute
+
 // leaving is the units whose work declared would fail: those it lacks that are
 // served, were served since start, or that history has as not retired, and
-// those it moves to another world. serving is nil when nothing was served
-// before declared.
+// those it moves to another world or that were moved within MoveWindow.
+// serving is nil when nothing was served before declared.
 func (r *Registry) leaving(declared, serving *Snapshot) []string {
 	worlds := maps.Clone(r.served)
 	if worlds == nil {
@@ -39,9 +44,11 @@ func (r *Registry) leaving(declared, serving *Snapshot) []string {
 		}
 	}
 	var gone []string
+	now := r.clock()
 	for id, world := range worlds {
 		u, ok := declared.Roster.Get(id)
-		if !r.history[id].Retired && (!ok || (world != "" && u.World != world)) {
+		at, moved := r.moved[id]
+		if !r.history[id].Retired && (!ok || (world != "" && u.World != world) || (moved && now.Sub(at) < MoveWindow)) {
 			gone = append(gone, id)
 		}
 	}

@@ -164,8 +164,7 @@ func main() {
 		log.Error("config_invalid", logging.Fields{"error": err.Error()})
 		os.Exit(1)
 	}
-	alertEngine := alerts.NewEngine(alertCfg, time.Now())
-	alertEngine.Declared = func(id string) bool { return stillDeclared(units, id) }
+	alertEngine := alertsFor(units, alertCfg, time.Now())
 	life := lifecycle.New(func(c lifecycle.Change) {
 		units.Record(historyOf(c))
 		recorder.Add(lifecycle.Event(c), events.Hint{})

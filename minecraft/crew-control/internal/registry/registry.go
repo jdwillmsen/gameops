@@ -54,6 +54,9 @@ type Registry struct {
 	// Empty where the world was only implied.
 	served map[string]string
 
+	// moved is when each unit last changed world.
+	moved map[string]time.Time
+
 	// checked is closed once the stored history has been applied.
 	checked     chan struct{}
 	checkedOnce sync.Once
@@ -70,7 +73,7 @@ type Registry struct {
 // refused at start, the CREW_UNITS value stands in, so that a bad declaration
 // cannot take the console down while the older setting is still rendered.
 func Open(path, units string, log *logging.Logger) (*Registry, error) {
-	r := &Registry{path: path, log: log, checked: make(chan struct{}), served: map[string]string{}}
+	r := &Registry{path: path, log: log, checked: make(chan struct{}), served: map[string]string{}, moved: map[string]time.Time{}}
 	r.valid.Store(true)
 	var fileErr error
 	if path != "" {
@@ -223,6 +226,13 @@ func (r *Registry) refuseWith(err error, fields logging.Fields) {
 }
 
 func (r *Registry) adopt(snap *Snapshot) {
+	if cur := r.snap.Load(); cur != nil && !cur.impliedWorld {
+		for _, u := range snap.Roster.Units() {
+			if old, ok := cur.Roster.Get(u.ID); ok && old.World != u.World {
+				r.moved[u.ID] = r.clock()
+			}
+		}
+	}
 	r.snap.Store(snap)
 	if r.served != nil {
 		for _, u := range snap.Roster.Units() {
