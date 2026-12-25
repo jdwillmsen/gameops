@@ -75,8 +75,9 @@ func parseUnitPlace(out string) (UnitPlace, error) {
 	return UnitPlace{}, fmt.Errorf("no querytarget JSON in %q", strings.TrimSpace(out))
 }
 
-// DragonTest fights the End's dragon with the squad Runs times. The dragon is
-// never summoned while one is alive. The squad is moved to the End and put
+// DragonTest fights the End's dragon with the squad Runs times, a unit
+// bringing it back with end crystals in between. No dragon is made while one
+// is alive. The squad is moved to the End and put
 // back where it was on every way out.
 type DragonTest struct {
 	Console   Console
@@ -92,6 +93,11 @@ type DragonTest struct {
 	// Units, when set, supplies each warrior's own death count, which sees
 	// deaths quicker than a poll.
 	Units TotalsSource
+	// Tasks places the crystals that respawn the dragon.
+	Tasks UnitTasks
+	// SummonFallback lets a run whose respawn failed summon a dragon instead,
+	// which its record says. Without it the series stops there.
+	SummonFallback bool
 
 	Record   func(BossRecord) error
 	Observer FightObserver
@@ -100,7 +106,8 @@ type DragonTest struct {
 	Now   func() time.Time
 	Sleep func(time.Duration)
 
-	d *Director
+	d    *Director
+	rimY int
 }
 
 func (t *DragonTest) validate() error {
@@ -191,32 +198,48 @@ func (t *DragonTest) dragons() (int, error) {
 	return t.d.countMobs("testfor @e[type="+endDragon+"]", "dragons")
 }
 
-// dragon leaves exactly one living dragon, summoning one only when none is
-// alive. Removing the crystals keeps them from healing it: warriors cannot
-// reach the tops of the pillars.
-func (t *DragonTest) dragon() error {
-	for _, cmd := range []string{"kill @e[type=ender_crystal]", endPortalClear} {
-		if _, err := t.d.exec(cmd); err != nil {
-			return err
-		}
+// dragon leaves exactly one living dragon, with nothing to heal it, and says
+// how it came to be there.
+func (t *DragonTest) dragon(ctx context.Context) (string, error) {
+	if _, err := t.d.exec(endPortalClear); err != nil {
+		return "", err
 	}
 	n, err := t.dragons()
 	if err != nil {
-		return err
+		return "", err
 	}
+	how := DragonAlive
 	if n == 0 {
-		if _, err := t.d.exec(inEnd("summon " + endDragon + " 0 90 20")); err != nil {
-			return err
+		how = DragonRespawned
+		if err := t.respawn(ctx); err != nil {
+			if i := t.d.interrupted(); i != nil {
+				return "", i
+			}
+			if !t.SummonFallback {
+				return "", fmt.Errorf("arena: the dragon was not respawned: %w", err)
+			}
+			t.logf("arena: SUMMON FALLBACK: the dragon was not respawned: %v", err)
+			how = DragonSummoned
+			if _, err := t.d.exec(inEnd("summon " + endDragon + " 0 90 20")); err != nil {
+				return "", err
+			}
+			t.d.sleep(2 * time.Second)
 		}
-		t.d.sleep(2 * time.Second)
 		if n, err = t.dragons(); err != nil {
-			return err
+			return "", err
 		}
 	}
 	if n != 1 {
-		return fmt.Errorf("arena: %d ender dragons are alive, want exactly one", n)
+		return "", fmt.Errorf("arena: %d ender dragons are alive, want exactly one", n)
 	}
-	return nil
+	// Warriors cannot reach the tops of the pillars, and a respawn restores
+	// every crystal there.
+	for _, cmd := range []string{"kill @e[type=ender_crystal]", endPortalClear} {
+		if _, err := t.d.exec(cmd); err != nil {
+			return "", err
+		}
+	}
+	return how, nil
 }
 
 // Run moves the squad to the End, fights Runs times and puts every unit back.
@@ -366,10 +389,20 @@ func (t *DragonTest) unitDeaths(before map[string]UnitDamage) (map[string]int, b
 // fight returns a BossAborted record together with the NotAloneError when a
 // player outside the crew comes online during it.
 func (t *DragonTest) fight(ctx context.Context, run int) (BossRecord, error) {
-	before := t.totals()
-	if err := t.dragon(); err != nil {
+	how, err := t.dragon(ctx)
+	if err != nil {
 		return BossRecord{}, err
 	}
+	// A respawn leaves a unit at the portal.
+	if how != DragonAlive {
+		for i, name := range t.Warriors {
+			if err := t.place(name, i); err != nil {
+				return BossRecord{}, err
+			}
+		}
+	}
+	// Read after the respawn, so a death during it is not the fight's.
+	before := t.totals()
 	start := t.d.now()
 	if t.Observer != nil {
 		t.Observer.FightStart(start)
@@ -464,6 +497,7 @@ func (t *DragonTest) fight(ctx context.Context, run int) (BossRecord, error) {
 		Seconds: roundTenth(t.d.now().Sub(start).Seconds()),
 		Deaths:  deaths,
 		Run:     run,
+		Dragon:  how,
 	}
 	if own, ok := t.unitDeaths(before); ok {
 		rec.Deaths = own

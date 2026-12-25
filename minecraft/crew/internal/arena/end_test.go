@@ -26,9 +26,14 @@ type endSim struct {
 	aliveFor int
 	counts   int
 	// dieAt kills a warrior on the dragon count of that number.
-	dieAt     map[string][]int
-	stuck     bool
-	onSummon  func()
+	dieAt    map[string][]int
+	stuck    bool
+	onSummon func()
+	// onPlace runs for every crystal a unit is asked to set; an error fails
+	// the task.
+	onPlace   func() error
+	placed    []string
+	crystals  int
 	summoned  int
 	fighting  bool
 	cancelled func()
@@ -86,7 +91,12 @@ func (s *endSim) Exec(cmd string) (string, error) {
 	case cmd == "kill @e[type=ender_dragon]":
 		s.dragons = 0
 	case cmd == "kill @e[type=ender_crystal]":
-		s.fighting, s.counts = true, 0
+		s.fighting, s.counts, s.crystals = true, 0, 0
+	case strings.Contains(cmd, "testforblock 3 "):
+		if strings.Contains(cmd, "testforblock 3 64 0 bedrock") {
+			return "Successfully found the block at 3,64,0.", nil
+		}
+		return "The block at 3,0,0 is Air (expected: Bedrock).", nil
 	case cmd == "testfor @e[type=ender_dragon]":
 		s.counts++
 		for n, at := range s.dieAt {
@@ -108,18 +118,34 @@ func (s *endSim) Exec(cmd string) (string, error) {
 	return "", nil
 }
 
+// Run is the unit task API: the fourth crystal brings the dragon back.
+func (s *endSim) Run(_ context.Context, unit string, body []byte) error {
+	if s.onPlace != nil {
+		if err := s.onPlace(); err != nil {
+			return err
+		}
+	}
+	s.placed = append(s.placed, unit+" "+string(body))
+	if s.crystals++; s.crystals == 4 {
+		s.dragons++
+		s.counts = 0
+	}
+	return nil
+}
+
 func newDragonTest(f *FakeConsole) *DragonTest {
 	clock := newFakeClock()
 	return &DragonTest{
-		Console:   f,
-		Warriors:  []string{"Rusty", "Slate", "Tinder"},
-		CrewNames: DefaultCrewNames,
-		Runs:      1,
-		Timeout:   time.Minute,
-		Poll:      5 * time.Second,
-		Settle:    25 * time.Second,
-		Now:       clock.Now,
-		Sleep:     clock.Sleep,
+		SummonFallback: true,
+		Console:        f,
+		Warriors:       []string{"Rusty", "Slate", "Tinder"},
+		CrewNames:      DefaultCrewNames,
+		Runs:           1,
+		Timeout:        time.Minute,
+		Poll:           5 * time.Second,
+		Settle:         25 * time.Second,
+		Now:            clock.Now,
+		Sleep:          clock.Sleep,
 	}
 }
 
@@ -135,12 +161,12 @@ func assertHome(t *testing.T, s *endSim) {
 	}
 }
 
-func TestDragonRunsKillTheNaturalDragonThenRespawnOne(t *testing.T) {
+func TestDragonRunsKillTheNaturalDragonThenRespawnIt(t *testing.T) {
 	s := newEndSim()
 	s.natural = 1
 	f := &FakeConsole{Respond: s.Exec}
 	d := newDragonTest(f)
-	d.Runs = 3
+	d.Tasks, d.Runs, d.SummonFallback = s, 3, false
 	recs, err := d.Run(context.Background())
 	if err != nil {
 		t.Fatalf("Run: %v", err)
@@ -149,19 +175,53 @@ func TestDragonRunsKillTheNaturalDragonThenRespawnOne(t *testing.T) {
 		t.Fatalf("%d records, want 3", len(recs))
 	}
 	for i, r := range recs {
-		if r.Outcome != BossKilled || r.Boss != "ender_dragon" || r.Run != i+1 || r.Seconds <= 0 {
+		how := DragonRespawned
+		if i == 0 {
+			how = DragonAlive
+		}
+		if r.Outcome != BossKilled || r.Boss != "ender_dragon" || r.Run != i+1 || r.Seconds <= 0 || r.Dragon != how {
 			t.Errorf("record %d = %+v", i, r)
 		}
 	}
 	// The first run fights the End's own; only the two after it need one.
-	if s.summoned != 2 {
-		t.Errorf("summoned %d dragons, want 2", s.summoned)
+	if s.summoned != 0 || len(s.placed) != 8 {
+		t.Fatalf("summoned %d, placed %v", s.summoned, s.placed)
 	}
-	if f.Count("kill @e[type=ender_crystal]") != 3 || f.Count(endPortalClear) != 3 {
-		t.Errorf("crystals and portal were not cleared before every run:\n%s", strings.Join(f.Cmds, "\n"))
+	if want := `Rusty {"template":"place_crystal","block":{"x":3,"y":64,"z":0}}`; s.placed[0] != want {
+		t.Errorf("first placement = %s, want %s", s.placed[0], want)
+	}
+	if f.Count("fill -3 65 -3 3 65 3 air replace fire") != 2 || f.Count(`clear "Rusty" end_crystal`) != 2 {
+		t.Errorf("the rim was not cleared of fire, or crystals were left:\n%s", strings.Join(f.Cmds, "\n"))
 	}
 	if f.Count("tickingarea add") != 4 || f.Count("tickingarea remove") != 8 {
 		t.Errorf("ticking areas not added and removed:\n%s", strings.Join(f.Cmds, "\n"))
+	}
+	assertHome(t, s)
+}
+
+func TestDragonStopsTheSeriesWhenTheRespawnFails(t *testing.T) {
+	s := newEndSim()
+	s.natural = 1
+	s.onPlace = func() error { return errors.New("task failed: no dice") }
+	f := &FakeConsole{Respond: s.Exec}
+	d := newDragonTest(f)
+	d.Tasks, d.Runs, d.SummonFallback = s, 3, false
+	recs, err := d.Run(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "not respawned") || !strings.Contains(err.Error(), "no dice") {
+		t.Fatalf("Run error = %v", err)
+	}
+	if len(recs) != 1 || s.summoned != 0 {
+		t.Errorf("records %v, summoned %d", recs, s.summoned)
+	}
+	assertHome(t, s)
+}
+
+func TestDragonSummonsOnlyWhenAskedToFallBack(t *testing.T) {
+	s := newEndSim()
+	f := &FakeConsole{Respond: s.Exec}
+	recs, err := newDragonTest(f).Run(context.Background())
+	if err != nil || len(recs) != 1 || recs[0].Dragon != DragonSummoned || s.summoned != 1 {
+		t.Fatalf("Run = %+v, %v; summoned %d", recs, err, s.summoned)
 	}
 	assertHome(t, s)
 }

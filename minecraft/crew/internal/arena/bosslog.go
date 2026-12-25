@@ -31,6 +31,8 @@ type BossRecord struct {
 	Seconds float64        `json:"seconds"`
 	Deaths  map[string]int `json:"deaths"`
 	Run     int            `json:"run"`
+	// Dragon says how a dragon run's dragon came to be alive.
+	Dragon string `json:"dragon,omitempty"`
 }
 
 // AppendBossRecord adds the record as one JSON line, creating the log's

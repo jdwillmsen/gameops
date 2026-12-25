@@ -1545,22 +1545,26 @@ A unit's number (`CREW_ID`, `crew-NN`) is fixed and its name (`MC_USERNAME`,
 
 ### Dragon fight
 
-`lab/arena.sh dragon <lab> --runs 10 --status-url <url>` fights the End's own
-dragon and appends one record per run to `~/.local/state/arena-runs.jsonl`,
-the log `boss` writes, so kill times and deaths compare with the other bosses
-(`boss <lab> --summary`).
+`lab/arena.sh dragon <lab> --runs 10 --tasks-url <name=url,...> --status-url <url>`
+fights the End's own dragon and appends one record per run to
+`~/.local/state/arena-runs.jsonl`, the log `boss` writes, so kill times and
+deaths compare with the other bosses (`boss <lab> --summary`). `--tasks-url`
+names each unit's task API, its token taken from `TASKS_TOKEN`.
 
 - The warriors must be online. Each one's dimension and position are read
   first, and it is put back there on every way out, an interrupt included.
 - The squad enters the End before anything is counted, so an End nobody has
   visited spawns its own dragon rather than getting a second one.
 - Before each fight exactly one dragon must be alive. None alive gets one
-  `summon`ed: Bedrock does not start a respawn for crystals the console places,
-  and a summoned dragon perches and flies like the first. A dragon the squad
-  did not kill is replaced, so every run starts against a whole one.
+  respawned the way a player does it: the first warrior sets an end crystal on
+  each side of the exit portal (the `place_crystal` task). A console cannot do
+  it, as crystals it places start no respawn. A respawn that fails stops the
+  series; `--summon-fallback` summons a dragon instead. Each record's `dragon`
+  says `alive`, `respawned` or `summoned`. A dragon the squad did not kill is
+  replaced, so every run starts against a whole one.
 - **End crystals are removed** before each fight, or they would heal the dragon
-  and the warriors cannot reach them. They are not restored: only a real
-  respawn rebuilds them.
+  and the warriors cannot reach them. A respawn puts the pillar crystals back,
+  and the next fight removes them again.
 - The exit portal lit by the last kill is cleared before the next fight, or it
   would carry a warrior under the perch home.
 - A warrior that dies respawns in the Overworld and is sent back.
