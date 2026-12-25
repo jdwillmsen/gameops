@@ -150,22 +150,26 @@ run_check() {
   local c result=
   # A circuit the last check moved may still be moving back.
   local settle=$((SECONDS + timeout))
-  while holds "$expect" && ((SECONDS < settle)); do sleep 1; done
-  if ((SECONDS >= settle)); then
-    result="FAIL already in the expected state before the check"
-  else
+  while holds "$expect"; do
+    if ((SECONDS >= settle)); then
+      result="FAIL already in the expected state before the check"
+      break
+    fi
+    sleep 1
+  done
+  if [[ -z $result ]]; then
     for c in "${loads[@]}"; do
       # shellcheck disable=SC2086
       cmd $c
     done
     local deadline=$((SECONDS + timeout))
-    while ((SECONDS < deadline)); do
-      if holds "$expect"; then
-        result=PASS
+    result=PASS
+    until holds "$expect"; do
+      if ((SECONDS >= deadline)); then
+        result="FAIL never reached the expected state"
         break
       fi
     done
-    : "${result:=FAIL never reached the expected state}"
   fi
   for c in "${resets[@]}"; do
     # shellcheck disable=SC2086
