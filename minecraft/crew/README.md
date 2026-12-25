@@ -1319,6 +1319,16 @@ field. `session_id` (random per connection) is on `task_finished`,
 controller without the route is not retried), so the history can link a later
 failed task to them. `/v1/state` carries `session_id` for the same reason.
 
+**A missed drop.** When a broken block brings nothing, the unit writes
+`pickup_missed`: `block`, `target` (the block broken), `started` (false when the
+block went before the unit began on it), `feet`, `rest` (the cell the drop was
+expected in), `miss` (1 to 3), `free_slots` and `drops`, the item entities
+within 6 blocks: `id` (the entity, the same in every unit's log), `item` (the
+server's network id), `count`, `pos`, `new` (not lying there before the break,
+left out when `started` is false) and `gone` (seen, then taken or removed). An empty
+`drops` means the server reported no item there. Sapling gathering, where most
+breaks bring nothing, writes none.
+
 **Why a session dropped.** A read that fails writes `session_closed`: `cause`
 (why the connection closed), `disconnect_received` and `disconnect_reason`,
 `ms_since_last_packet`, `packets_read`, `sub_chunk_requests` and

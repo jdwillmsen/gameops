@@ -134,6 +134,7 @@ type options struct {
 	upkeep bool
 	memory *UpkeepMemory
 	log    Logger
+	drops  DropSource
 	groups []group
 	hotbar bool
 	guard  *Guard

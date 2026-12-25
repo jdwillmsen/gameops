@@ -8,6 +8,8 @@ import (
 
 	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 )
 
 // quarry is a dirt platform with 18 stone in a 3x3x2 block.
@@ -277,5 +279,102 @@ func TestChancyMineGivesUpAtItsOwnLimit(t *testing.T) {
 	}
 	if r.breaks != 5 {
 		t.Errorf("broke %d leaves, want 5", r.breaks)
+	}
+}
+
+// lyingDrops reports fixed item entities, one of them only once asked for the
+// second time, as a drop the server announces after a break would be.
+type lyingDrops struct {
+	calls      int
+	old, fresh belief.Dropped
+}
+
+func (d *lyingDrops) DroppedNear(mgl32.Vec3, float64) []belief.Dropped {
+	if d.calls++; d.calls == 1 {
+		return []belief.Dropped{d.old}
+	}
+	return []belief.Dropped{d.old, d.fresh}
+}
+
+func TestMineBlockLogsWhatItKnowsOfEachMissedDrop(t *testing.T) {
+	w := quarry()
+	r := withPickaxe(newRig(t, w, feetAt(2, 1, 2)))
+	r.refusePickups = true
+	drops := &lyingDrops{
+		old:   belief.Dropped{ID: 7, Item: 1, Count: 1, Pos: mgl32.Vec3{1.5, 1, 1.5}},
+		fresh: belief.Dropped{ID: 8, Item: 4, Count: 1, Pos: mgl32.Vec3{3.5, 1, 2.5}},
+	}
+	out := &capture{}
+	m := NewMineBlockWith(w, r.self, "stone", "cobblestone", "pickaxe", 16, 0, Reporting(WithLogger(out), WithDrops(drops)))
+	if st, _ := r.run(m, 1500); st != Failed {
+		t.Fatalf("status %v, want Failed", st)
+	}
+	var misses []map[string]any
+	for _, l := range out.lines {
+		if l.event == "pickup_missed" {
+			misses = append(misses, l.fields)
+		}
+	}
+	if len(misses) != 3 {
+		t.Fatalf("%d pickup_missed lines, want one for each of the 3 breaks", len(misses))
+	}
+	f := misses[0]
+	if f["block"] != "stone" || f["miss"] != 1 {
+		t.Errorf("block %v miss %v, want stone 1", f["block"], f["miss"])
+	}
+	if f["started"] != true || f["free_slots"] != inventorySlots-1 {
+		t.Errorf("started %v free_slots %v, want true with only the pickaxe held", f["started"], f["free_slots"])
+	}
+	for _, key := range []string{"target", "feet", "rest"} {
+		if _, ok := f[key]; !ok {
+			t.Errorf("no %q in %v", key, f)
+		}
+	}
+	items, _ := f["drops"].([]map[string]any)
+	if len(items) != 2 || items[0]["id"] != uint64(7) || items[0]["new"] != false || items[1]["new"] != true {
+		t.Errorf("drops = %v, want the one lying before the break and the one that appeared after", f["drops"])
+	}
+}
+
+func TestMineBlockWithoutADropSourceStillLogsAMiss(t *testing.T) {
+	w := quarry()
+	r := withPickaxe(newRig(t, w, feetAt(2, 1, 2)))
+	r.refusePickups = true
+	out := &capture{}
+	m := NewMineBlockWith(w, r.self, "stone", "cobblestone", "pickaxe", 16, 0, Reporting(WithLogger(out)))
+	r.run(m, 1500)
+	if len(out.lines) != 3 || out.lines[0].fields["drops"] != nil {
+		t.Errorf("lines = %v, want 3 misses that say nothing of drops", out.lines)
+	}
+}
+
+func TestMineBlockDoesNotReuseAnEarlierWatchForABlockItNeverBroke(t *testing.T) {
+	w := flatWorld(20)
+	w.fill("stone", 10, 1, 2, 10, 1, 2)
+	r := withPickaxe(newRig(t, w, feetAt(2, 1, 2)))
+	drops := &lyingDrops{old: belief.Dropped{ID: 7, Item: 1, Count: 1, Pos: mgl32.Vec3{10.5, 1, 2.5}}}
+	out := &capture{}
+	m := NewMineBlockWith(w, r.self, "stone", "cobblestone", "pickaxe", 1, 0, Reporting(WithLogger(out), WithDrops(drops))).(*Mine)
+	m.watch = dropWatch{before: map[uint64]bool{7: true}, appeared: []belief.Dropped{{ID: 3}}}
+	// Another hand takes the block while the unit is still walking to it.
+	for range 3 {
+		if st, err := m.Step(context.Background(), r); st != Running {
+			t.Fatalf("status %v (%v) before the block was taken", st, err)
+		}
+	}
+	w[protocol.BlockPos{10, 1, 2}] = "air"
+	r.run(m, 600)
+	if len(out.lines) == 0 {
+		t.Fatal("no miss logged")
+	}
+	f := out.lines[0].fields
+	if f["started"] != false {
+		t.Errorf("started = %v, want false", f["started"])
+	}
+	items, _ := f["drops"].([]map[string]any)
+	for _, it := range items {
+		if _, ok := it["new"]; ok || it["id"] == uint64(3) {
+			t.Errorf("drops = %v, want nothing carried over from an earlier break", items)
+		}
 	}
 }

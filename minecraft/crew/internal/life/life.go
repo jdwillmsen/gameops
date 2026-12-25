@@ -292,6 +292,11 @@ func (l *Life) Reset() {
 // and without calling back into Life.
 func (l *Life) EachEntity(f func(belief.Entity)) { l.ents.Each(f) }
 
+// DroppedNear lists the item entities lying near a point.
+func (l *Life) DroppedNear(pos mgl32.Vec3, radius float64) []belief.Dropped {
+	return l.ents.DroppedNear(pos, radius)
+}
+
 // End drops the session's entities. Like Spawn it is for the read loop.
 func (l *Life) End() {
 	l.ents.Reset()

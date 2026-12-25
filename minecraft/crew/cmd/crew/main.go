@@ -149,7 +149,7 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 	}
 	skillOptions := unitSkillOptions(cfg, logAdapter{log}, guard, journal)
 	runner := newUnitRunner(func(t task.Template) ([]skill.Skill, error) {
-		return task.Expand(t, world, tracker.Snapshot, skillOptions()...)
+		return task.Expand(t, world, tracker.Snapshot, append(skillOptions(), skill.WithDrops(lf))...)
 	}, tracker.Snapshot, time.Duration(cfg.TaskTimeoutS)*time.Second, logAdapter{log}, lf)
 	runner.SetRole(string(cfg.Role))
 	// An idle unit never breaks a block, whatever an earlier mode left on disk.
