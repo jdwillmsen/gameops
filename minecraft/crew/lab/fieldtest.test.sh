@@ -275,7 +275,7 @@ grep -q -- '--confirm-overwrite k8s:x/x-crew-lab-prd-minecraft-bedrock-0 fixture
 given_back ok
 
 borrow failing
-grep -q '^fell-oak-1 crew-98 fail task_failed:no_path ' <<<"$out" || fail "failing case: $out"
+grep -q '^fell-oak-1 crew-98 fail task_failed:no_path,collected=4 ' <<<"$out" || fail "failing case: $out"
 ((code == 1)) || fail "a failing borrowed run exits $code"
 given_back failing
 
