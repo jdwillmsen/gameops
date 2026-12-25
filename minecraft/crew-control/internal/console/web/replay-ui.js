@@ -45,9 +45,15 @@ export function initReplay(host) {
   let playing = false;
   let speed = 1;
   let time = 0;
+  // Set while the position came from playback rather than the scrubber or keys.
+  let played = false;
   let colors = new Map();
 
   const nameOf = id => (host.statuses.get(id) || {}).name || host.names?.of(id) || id;
+
+  // Reduced motion snaps only what is shown: writing the sample back into the
+  // clock would discard each frame's progress and playback would never move.
+  const shownTime = () => (played && matchMedia('(prefers-reduced-motion: reduce)').matches ? snapTime(steps, time) : time);
 
   function showState(...kids) {
     stop();
@@ -87,6 +93,7 @@ export function initReplay(host) {
     // An events failure leaves the map usable; the list says why it is empty.
     data = { tracks, events, marks: phaseMarks(events), since, until, truncated: pos.truncated || evs.truncated, eventsError: evs.error || '' };
     time = since;
+    played = false;
     colors = new Map([...tracks.keys()].sort().map((id, i) => [id, i]));
     playing = false;
     build();
@@ -130,7 +137,7 @@ export function initReplay(host) {
     });
     const scrub = h('input', { type: 'range', className: 'rp-scrub', min: 0, max: data.until - data.since, step: 100, value: 0 });
     scrub.setAttribute('aria-label', 'Replay position');
-    scrub.addEventListener('input', () => { time = data.since + Number(scrub.value); paint(); });
+    scrub.addEventListener('input', () => { time = data.since + Number(scrub.value); played = false; paint(); });
     ui = {
       windowSel, unitSel, end, play, speeds, scrub,
       title: h('h2', { textContent: 'Replay' }), sum: h('p', { className: 'rp-sum' }),
@@ -162,21 +169,22 @@ export function initReplay(host) {
     if (data.truncated) notes.push('This range is larger than the view reads; the end of it is missing. Pick a shorter window.');
     if (data.eventsError) notes.push(`Events could not be read: ${data.eventsError}`);
     ui.warn.textContent = notes.join(' ');
+    const at = shownTime();
     // The name beside the tint keeps the phase readable without the colour.
-    const phase = phaseAt(data.marks, time);
-    ui.clock.textContent = `${clock(time)} (${((time - data.since) / 1000).toFixed(0)}s of ${((data.until - data.since) / 1000).toFixed(0)}s)${phase ? ` · ${phase}` : ''}`;
-    ui.scrub.value = String(time - data.since);
-    ui.scrub.setAttribute('aria-valuetext', clock(time));
+    const phase = phaseAt(data.marks, at);
+    ui.clock.textContent = `${clock(at)} (${((at - data.since) / 1000).toFixed(0)}s of ${((data.until - data.since) / 1000).toFixed(0)}s)${phase ? ` · ${phase}` : ''}`;
+    ui.scrub.value = String(at - data.since);
+    ui.scrub.setAttribute('aria-valuetext', clock(at));
     paintControls();
-    const shown = eventsUpTo(data.events, time, 14, sel.unit);
+    const shown = eventsUpTo(data.events, at, 14, sel.unit);
     ui.events.replaceChildren(...(shown.length
       ? shown.map(e => h('li', { className: `sev-${e.severity}` },
         h('time', { textContent: clock(e.ms) }), ' ', h('b', { textContent: nameOf(e.unit) }), ` ${e.kind}`,
         e.pos ? ` at ${Math.round(e.pos.x)}, ${Math.round(e.pos.z)}` : ''))
       : [h('li', { className: 'rp-none', textContent: data.eventsError ? 'Unavailable.' : 'No events yet at this moment.' })]));
-    ui.where.replaceChildren(...frameAt(data.tracks, time).filter(p => !sel.unit || p.unit === sel.unit)
+    ui.where.replaceChildren(...frameAt(data.tracks, at).filter(p => !sel.unit || p.unit === sel.unit)
       .map(p => h('li', { textContent: `${nameOf(p.unit)}: x ${Math.round(p.x)}, z ${Math.round(p.z)}` })));
-    ui.canvas.setAttribute('aria-label', `Replay map at ${clock(time)}${phase ? `, ${phase}` : ''}. ${summary(data.tracks, data.events, data.since, data.until)}`);
+    ui.canvas.setAttribute('aria-label', `Replay map at ${clock(at)}${phase ? `, ${phase}` : ''}. ${summary(data.tracks, data.events, data.since, data.until)}`);
     draw();
   }
 
@@ -189,7 +197,8 @@ export function initReplay(host) {
     proj = fit(b, w, h);
     ctx.fillStyle = cs.getPropertyValue('--rp-bg').trim() || themeColor('--map-bg', '#0b100c');
     ctx.fillRect(0, 0, w, h);
-    const phase = phaseAt(data.marks, time);
+    const at = shownTime();
+    const phase = phaseAt(data.marks, at);
     if (phase) {
       ctx.fillStyle = PHASE_TINT[phase];
       ctx.fillRect(0, 0, w, h);
@@ -215,12 +224,12 @@ export function initReplay(host) {
     }
     const hues = Math.max(1, colors.size);
     const color = id => `hsl(${Math.round(((colors.get(id) || 0) / hues) * 360)} 70% ${isLight() ? 32 : 62}%)`;
-    for (const f of frameAt(data.tracks, time)) {
+    for (const f of frameAt(data.tracks, at)) {
       const picked = sel.unit === f.unit;
       const dim = sel.unit && !picked;
       ctx.globalAlpha = dim ? 0.35 : 1;
       if (picked || !sel.unit) {
-        const trail = trailOf(data.tracks.get(f.unit), time, picked ? TRAIL_MS * 3 : TRAIL_MS);
+        const trail = trailOf(data.tracks.get(f.unit), at, picked ? TRAIL_MS * 3 : TRAIL_MS);
         ctx.strokeStyle = color(f.unit);
         ctx.lineWidth = picked ? 2 : 1;
         ctx.beginPath();
@@ -244,7 +253,7 @@ export function initReplay(host) {
     const px = ((ev.clientX - r.left) / r.width) * ui.canvas.width;
     const py = ((ev.clientY - r.top) / r.height) * ui.canvas.height;
     let best = null, bestD = (DOT + 6) ** 2;
-    for (const f of frameAt(data.tracks, time)) {
+    for (const f of frameAt(data.tracks, shownTime())) {
       const d = (proj.x(f.x) - px) ** 2 + (proj.y(f.z) - py) ** 2;
       if (d < bestD) { best = f.unit; bestD = d; }
     }
@@ -255,7 +264,8 @@ export function initReplay(host) {
     if (!playing) return;
     const step = advance(time, now - lastFrame, speed, data.until);
     lastFrame = now;
-    time = matchMedia('(prefers-reduced-motion: reduce)').matches ? snapTime(steps, step.time) : step.time;
+    time = step.time;
+    played = true;
     if (step.ended) playing = false;
     paint();
     if (playing) raf = requestAnimationFrame(tick);
@@ -314,7 +324,8 @@ export function initReplay(host) {
       if (ev.target && /^(BUTTON|INPUT|SELECT|TEXTAREA|A)$/.test(ev.target.tagName)) return false;
       if (ev.key === ' ') { toggle(); return true; }
       if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
-        time = Math.min(data.until, Math.max(data.since, time + (ev.key === 'ArrowRight' ? 5000 : -5000)));
+        time = Math.min(data.until, Math.max(data.since, shownTime() + (ev.key === 'ArrowRight' ? 5000 : -5000)));
+        played = false;
         paint();
         return true;
       }
