@@ -61,7 +61,7 @@ standing rules: `docs/specs/2026-10-14-crew-design.md`.
 | `NIGHT_SHELTER` | `false` | From dusk the unit spends the night safely and carries on at dawn: in its bed when it has one, else walled in where it stands (see Nights and home) |
 | `HOME_POS` | unset | `x,y,z` of the unit's base. After a join or a death puts it at the world spawn it walks there on its own before it resumes its work (see Nights and home); unset leaves it where it is |
 | `SCAFFOLD_FILE` | `/data/scaffold/<CREW_ID>.json` | Record of the temporary blocks the unit has placed. Keep it on a disk that outlives the process |
-| `WORK_PLAN` | unset | Standing work: a JSON array of 1 to 8 task bodies, as the Task API takes them, run in rotation whenever the unit has nothing queued or running. A failed step is skipped and the next one waits 30 s. Work from the Task API or crew-control cancels a running plan task and goes first. Stopping a plan task (a crew-control stop or a Task API cancel) pauses the plan for 10 minutes |
+| `WORK_PLAN` | unset | Standing work: a JSON array of 1 to 8 task bodies, as the Task API takes them, run in rotation whenever the unit has nothing queued or running. A step with a `hold` is a goal instead, run only while the unit is short of an item (see Standing goals). A failed step is skipped and the next one waits 30 s. Work from the Task API or crew-control cancels a running plan task and goes first. Stopping a plan task (a crew-control stop or a Task API cancel) pauses the plan for 10 minutes |
 | `JOIN_DELAY_S` | `0` | Seconds to wait before the first connect (0 to 600), so a rollout of many units staggers its logins |
 | `FACING` | unset | Idle mode only: the yaw held every tick, `north`, `south`, `east`, `west` or degrees in [0, 360) (0 south, 90 west). Unset keeps the rotation the server gave the unit |
 | `STOW` | `false` | Idle mode only: select an empty hotbar slot, never moving an item, and again whenever the server puts something in hand |
@@ -885,6 +885,34 @@ then fell what has grown, searching when no tree is loaded, and craft:
 
 A step that fails is skipped and the plan goes on to the next, so a full grove
 or an empty forest costs one turn, not the loop.
+
+#### Standing goals
+
+A step may add `"hold": {"item": "bread", "count": 4}`, which makes it a goal:
+it runs only while the unit carries fewer than `count` of `item` (1 to 256).
+Before each task the first unmet goal in the plan's order goes first; with
+every goal met, the steps without a `hold` rotate as usual, and a plan of goals
+alone leaves the unit idle.
+
+```json
+[
+ {"template": "withdraw", "chest": {"x": 0, "y": 64, "z": 0}, "items": {"bread": 8},
+  "hold": {"item": "bread", "count": 4}},
+ {"template": "craft", "item": "torch", "count": 16, "hold": {"item": "torch", "count": 8}},
+ {"template": "farm", "chest": {"x": 0, "y": 64, "z": 0},
+  "area": {"min": {"x": 10, "y": 63, "z": 10}, "max": {"x": 18, "y": 65, "z": 18}}}
+]
+```
+
+`hold` counts what the unit carries, not what a chest holds, so it suits a step
+that leaves the item in the unit's inventory, such as `withdraw` or `craft`.
+Worn armor and the offhand are not counted, and no goal is judged until the unit
+is in the world and its inventory has arrived. A goal whose task fails, or
+finishes without the count going up, is left alone for 5 minutes and the steps
+after it get their turn. A goal does not interrupt a task already running.
+
+An image from before goals refuses a `WORK_PLAN` with a `hold`, so revert the
+plan and the image together.
 
 `bootstrap` takes a unit that holds nothing, or only logs, to a table, a chest,
 wooden and stone tools and a furnace, in one task:
