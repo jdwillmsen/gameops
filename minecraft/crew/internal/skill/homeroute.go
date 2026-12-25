@@ -23,6 +23,9 @@ const (
 	homeRouteStride = 24
 	// homeMaxRoutes is how many long searches a trip gets.
 	homeMaxRoutes = 2
+	// homeRouteHopTries is how often one hop of a route is walked before the
+	// route is taken to be wrong. A knock or a missed jump fails one walk.
+	homeRouteHopTries = 3
 )
 
 // homeRoute is the long way home, while it is being searched for or walked.
@@ -51,7 +54,7 @@ func (g *GoHome) lookFurther(p act.Pose, reason error) bool {
 		return false
 	}
 	g.routes++
-	g.nav = nil
+	g.nav, g.hopFails = nil, 0
 	g.route = &homeRoute{search: path.NewRoute(g.world, p.Feet.X(), p.Feet.Y(), p.Feet.Z(), goal, homeRouteNodes), reason: reason}
 	return true
 }
@@ -71,6 +74,10 @@ func (g *GoHome) routeHop(p act.Pose) (goal protocol.BlockPos, final, ok bool, e
 		g.Resume()
 		return goal, false, false, nil
 	}
-	r.at = min(r.at+homeRouteStride, len(r.plan)-1)
-	return r.plan[r.at], r.at == len(r.plan)-1, true, nil
+	// at moves on only when a hop is finished, so a failed one is tried again.
+	next := r.next()
+	return r.plan[next], next == len(r.plan)-1, true, nil
 }
+
+// next is where the hop under way, or about to start, ends.
+func (r *homeRoute) next() int { return min(r.at+homeRouteStride, len(r.plan)-1) }

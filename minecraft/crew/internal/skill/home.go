@@ -199,6 +199,9 @@ func (g *GoHome) Step(ctx context.Context, a Actuator) (Status, error) {
 		return Running, nil
 	case Done:
 		g.nav, g.hopFails, g.stalled = nil, 0, 0
+		if g.route != nil {
+			g.route.at = g.route.next()
+		}
 		if g.final {
 			return Done, nil
 		}
@@ -210,6 +213,9 @@ func (g *GoHome) Step(ctx context.Context, a Actuator) (Status, error) {
 	}
 	g.nav = nil
 	if g.route != nil {
+		if g.hopFails++; g.hopFails < homeRouteHopTries {
+			return g.idle(a)
+		}
 		// The world no longer matches the route.
 		reason := g.route.reason
 		g.route = nil
