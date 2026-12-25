@@ -11,7 +11,9 @@ export function panelToClose(panels, target, insideOnly = false, id = '') {
 }
 
 export function closePanel(ev, panels, active, insideOnly = false, id = '') {
-  if (ev.defaultPrevented) return false;
+  // Escape that cancels an IME composition belongs to the field; some engines
+  // report it only as keyCode 229.
+  if (ev.defaultPrevented || ev.isComposing || ev.keyCode === 229) return false;
   const panel = panelToClose(panels, ev.target, insideOnly, id);
   if (!panel) return false;
   const held = panel.el.contains(active);

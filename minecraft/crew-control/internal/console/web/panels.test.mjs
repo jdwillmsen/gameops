@@ -42,6 +42,14 @@ test('a prevented Escape is left for native field popups', () => {
   assert.equal(closed, 0);
 });
 
+test('Escape that cancels an IME composition leaves the panel open', () => {
+  let closed = 0;
+  const jobs = { el: { hidden: false, contains: () => true }, toggle: { focus() {} }, close: () => closed++ };
+  assert.equal(closePanel({ target: 'inside', isComposing: true }, [jobs], 'inside', true), false);
+  assert.equal(closePanel({ target: 'inside', keyCode: 229 }, [jobs], 'inside', true), false);
+  assert.equal(closed, 0);
+});
+
 test('the console gives Escape to a panel', () => {
   const src = readFileSync(new URL('./console.js', import.meta.url), 'utf8');
   assert.ok(src.indexOf("ev.key === 'Escape' && !ev.ctrlKey && !ev.metaKey && !ev.altKey && closePanel(ev, true)") < src.indexOf('if (isTyping(ev.target)) return;'));
