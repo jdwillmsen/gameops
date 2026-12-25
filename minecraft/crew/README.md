@@ -1204,7 +1204,9 @@ small is passed over, never mixed), closes the window so it cooks, idles for
 200 ticks per item plus slack, and opens it again to take the result. A result
 slot still empty gets two more waits before the task fails with
 `the furnace made no <item>`; one that holds fewer than were asked for is
-taken and the unit waits for the rest. The server answers every furnace request
+taken and the unit waits for the rest. A result slot holding another item is
+left alone and the task fails with `the furnace's result slot holds something
+else`; results are told apart by item type only. The server answers every furnace request
 with the new counts and stack IDs and sends no slot update, so the actuator
 folds each answer into its copy of the open window; a second take then quotes
 the stack the first one left. A run resumed after a fight adds only what is

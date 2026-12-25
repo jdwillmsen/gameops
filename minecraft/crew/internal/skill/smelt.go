@@ -151,6 +151,10 @@ const (
 	smDrain
 )
 
+// errFurnaceResult is a result slot holding what this run did not make, which
+// taking it would steal and cooking over it cannot replace.
+var errFurnaceResult = errors.New("the furnace's result slot holds something else")
+
 // load is one thing to put in the furnace. It can take several requests: a
 // request moves from one stack, and the unit may hold the item in several.
 type load struct {
@@ -477,6 +481,9 @@ func (s *Smelt) prepare(a Actuator, snap belief.Snapshot) error {
 		}
 		return ""
 	}
+	if held(act.FurnaceResult) > 0 && holds(act.FurnaceResult) != s.output {
+		return errFurnaceResult
+	}
 	if in := holds(act.FurnaceIngredient); in != "" && in != s.input {
 		return errors.New("the furnace slot holds something else")
 	}
@@ -484,10 +491,7 @@ func (s *Smelt) prepare(a Actuator, snap belief.Snapshot) error {
 		return errors.New("the furnace slot holds something else")
 	}
 	// What is already cooked and waiting in the result slot is not cooked again.
-	total := s.qty - s.smelted(snap)
-	if holds(act.FurnaceResult) == s.output {
-		total -= held(act.FurnaceResult)
-	}
+	total := s.qty - s.smelted(snap) - held(act.FurnaceResult)
 	s.loads = nil
 	fueled := 0
 	if s.planned > 0 {
@@ -656,6 +660,10 @@ func (s *Smelt) collectStep(a Actuator, fa Furnacer, snap belief.Snapshot) outco
 		res = content[act.FurnaceResult]
 	}
 	if res.Stack.Count > 0 {
+		// The furnace cooked unattended, and anyone may have used it since.
+		if itemNames(a.ItemTable())[res.Stack.NetworkID] != s.output {
+			return s.failed(a, errFurnaceResult)
+		}
 		to, room, ok := slotFor(snap, s.output)
 		if !ok {
 			return s.failed(a, errors.New("no room in the inventory for the result"))
