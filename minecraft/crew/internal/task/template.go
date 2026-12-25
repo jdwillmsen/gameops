@@ -36,6 +36,7 @@ const (
 	plantTemplate    = "plant_trees"
 	farmTemplate     = "farm"
 	bedTemplate      = "use_bed"
+	crystalTemplate  = "place_crystal"
 	craftTemplate    = "craft"
 	shelterTemplate  = "shelter"
 	// removeScaffoldTemplate is the cleanup a unit starts itself; submitting
@@ -298,7 +299,7 @@ func ParseTemplate(body []byte) (Template, error) {
 		return parsePlant(body)
 	case farmTemplate:
 		return parseFarm(body)
-	case bedTemplate:
+	case bedTemplate, crystalTemplate:
 		return parseBed(body)
 	case shelterTemplate:
 		return parseShelter(body)
@@ -712,7 +713,8 @@ func parsePlace(body []byte) (Template, error) {
 	return Template{Template: raw.Template, Block: raw.Block, Item: raw.Item}, nil
 }
 
-// parseBed reads {"template":"use_bed","block":{x,y,z}}.
+// parseBed reads a template naming one block: use_bed and place_crystal,
+// {"template":"use_bed","block":{x,y,z}}.
 func parseBed(body []byte) (Template, error) {
 	var raw struct {
 		Template string `json:"template"`
@@ -948,6 +950,9 @@ func Expand(t Template, world skill.ChestWorld, self func() belief.Snapshot, opt
 	if t.Template == placeTemplate && t.Block != nil {
 		goal := protocol.BlockPos{t.Block.X, t.Block.Y, t.Block.Z}
 		return []skill.Skill{skill.NewPlaceBlock(world, self, goal, t.Item, opts...)}, nil
+	}
+	if t.Template == crystalTemplate && t.Block != nil {
+		return []skill.Skill{skill.NewPlaceCrystal(world, self, protocol.BlockPos{t.Block.X, t.Block.Y, t.Block.Z})}, nil
 	}
 	if t.Template == bedTemplate && t.Block != nil {
 		return []skill.Skill{skill.NewUseBed(world, self, protocol.BlockPos{t.Block.X, t.Block.Y, t.Block.Z}, opts...)}, nil
