@@ -1548,7 +1548,8 @@ names each unit's task API, its token taken from `TASKS_TOKEN`.
   visited spawns its own dragon rather than getting a second one.
 - Before each fight exactly one dragon must be alive. None alive gets one
   respawned the way a player does it: the first warrior sets an end crystal on
-  each side of the exit portal (the `place_crystal` task). A console cannot do
+  each side of the exit portal (the `place_crystal` task), protected by
+  resistance for as long as it is placing. A console cannot do
   it, as crystals it places start no respawn. A respawn that fails stops the
   series; `--summon-fallback` summons a dragon instead. Each record's `dragon`
   says `alive`, `respawned` or `summoned`. A dragon the squad did not kill is

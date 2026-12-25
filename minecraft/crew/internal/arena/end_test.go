@@ -190,7 +190,7 @@ func TestDragonRunsKillTheNaturalDragonThenRespawnIt(t *testing.T) {
 	if want := `Rusty {"template":"place_crystal","block":{"x":3,"y":64,"z":0}}`; s.placed[0] != want {
 		t.Errorf("first placement = %s, want %s", s.placed[0], want)
 	}
-	if f.Count("fill -3 65 -3 3 65 3 air replace fire") != 2 || f.Count(`clear "Rusty" end_crystal`) != 2 {
+	if f.Count("fill -3 65 -3 3 65 3 air replace fire") != 2 || f.Count(`effect "Rusty" resistance 0`) != 2 {
 		t.Errorf("the rim was not cleared of fire, or crystals were left:\n%s", strings.Join(f.Cmds, "\n"))
 	}
 	if f.Count("tickingarea add") != 4 || f.Count("tickingarea remove") != 8 {
