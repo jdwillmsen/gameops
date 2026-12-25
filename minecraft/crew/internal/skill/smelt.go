@@ -194,6 +194,12 @@ type Smelt struct {
 	planned int
 	hadFuel int
 	loaded  bool
+	// covered says the furnace already held all the fuel this run needs, which
+	// its slot no longer shows once the fire is lit.
+	covered bool
+	// refusal is why a run cannot go on, held while it takes the result an
+	// earlier one left.
+	refusal error
 	waited  int
 	until   int
 	clicks  int
@@ -238,7 +244,9 @@ func (s *Smelt) Ready(sn belief.Snapshot) error {
 	if err := overworld(sn); err != nil {
 		return err
 	}
-	if s.loaded {
+	// What a standing furnace already holds only its window shows, so what is
+	// missing is judged there.
+	if s.loaded || s.hasFurnace() {
 		return nil
 	}
 	if count(sn, s.input) < s.qty {
@@ -247,7 +255,7 @@ func (s *Smelt) Ready(sn belief.Snapshot) error {
 	if _, _, ok := FuelForKeeping(sn, s.input, s.qty, s.keep); !ok {
 		return errors.New("no fuel in inventory")
 	}
-	if !s.hasFurnace() && count(sn, "furnace") == 0 {
+	if count(sn, "furnace") == 0 {
 		return errors.New("no furnace in inventory")
 	}
 	return nil
@@ -268,7 +276,7 @@ func (s *Smelt) emit(event string, fields map[string]any) {
 // loaded goes on cooking while the unit is away, so it only has to wait and
 // collect; one half loaded is loaded again from what the inventory still holds.
 func (s *Smelt) Resume() {
-	s.nav, s.sub, s.opened, s.clicks, s.pending, s.settling, s.drainErr = nil, nil, false, 0, false, false, nil
+	s.nav, s.sub, s.opened, s.clicks, s.pending, s.settling, s.drainErr, s.refusal = nil, nil, false, 0, false, false, nil, nil
 	switch {
 	case s.phase == smCook:
 		// The furnace kept cooking while the unit was away; the wait goes on.
@@ -433,7 +441,10 @@ func (s *Smelt) click(a Actuator, fa Furnacer, snap belief.Snapshot) outcome {
 		if s.collect {
 			s.phase = smCollect
 		} else if err := s.prepare(a, snap); err != nil {
-			return s.failed(a, err)
+			if !s.holdsResult(a) {
+				return s.failed(a, err)
+			}
+			s.refusal, s.phase = err, smCollect
 		} else {
 			s.phase = smLoad
 		}
@@ -497,7 +508,9 @@ func (s *Smelt) prepare(a Actuator, snap belief.Snapshot) error {
 	if s.planned > 0 {
 		fueled = max(s.hadFuel-count(snap, s.fuel), 0)
 	}
+	block, _ := s.world.Block(s.furnace)
 	switch fuel := holds(act.FurnaceFuel); {
+	case s.covered && block == "lit_furnace":
 	case fueled > 0:
 		if fueled < s.planned && total > 0 && (fuel == "" || fuel == s.fuel) {
 			s.loads = append(s.loads, load{item: s.fuel, n: s.planned - fueled, slot: act.FurnaceFuel})
@@ -509,6 +522,15 @@ func (s *Smelt) prepare(a Actuator, snap belief.Snapshot) error {
 		}
 		s.fuel, s.planned, s.hadFuel = name, n, count(snap, name)
 		s.loads = append(s.loads, load{item: name, n: n, slot: act.FurnaceFuel})
+	case total > 0 && fuelValue(fuel) > 0:
+		n, err := s.topUp(snap, fuel, held(act.FurnaceFuel), total)
+		if err != nil {
+			return err
+		}
+		s.fuel, s.planned, s.hadFuel, s.covered = fuel, n, count(snap, fuel), n == 0
+		if n > 0 {
+			s.loads = append(s.loads, load{item: fuel, n: n, slot: act.FurnaceFuel})
+		}
 	}
 	// Fuel goes in first: once both are in the furnace lights and burns the
 	// fuel stack, and the server refuses a second move onto the stack it burnt.
@@ -519,6 +541,59 @@ func (s *Smelt) prepare(a Actuator, snap belief.Snapshot) error {
 		s.loads = append(s.loads, load{item: s.input, n: need, slot: act.FurnaceIngredient})
 	}
 	return nil
+}
+
+// holdsResult says the result slot holds what this run makes.
+func (s *Smelt) holdsResult(a Actuator) bool {
+	c := a.ContainerContent()
+	return int(act.FurnaceResult) < len(c) && c[act.FurnaceResult].Stack.Count > 0 &&
+		itemNames(a.ItemTable())[c[act.FurnaceResult].Stack.NetworkID] == s.output
+}
+
+// burntOut says the fire went out with the ingredient still in: what was in the
+// furnace when the unit counted on it had less left to burn than it seemed.
+func (s *Smelt) burntOut(a Actuator) bool {
+	c := a.ContainerContent()
+	block, _ := s.world.Block(s.furnace)
+	return block == "furnace" && int(act.FurnaceFuel) < len(c) &&
+		c[act.FurnaceIngredient].Stack.Count > 0 && c[act.FurnaceFuel].Stack.Count == 0
+}
+
+// relight works out the fuel to light a burnt out furnace with again.
+func (s *Smelt) relight(a Actuator, snap belief.Snapshot) error {
+	s.planned, s.covered = 0, false
+	if err := s.prepare(a, snap); err != nil {
+		return err
+	}
+	// The fire takes the first fuel at once and the server then refuses a
+	// second move onto that slot, so one stack goes in at a time.
+	if len(s.loads) > 0 && s.loads[0].slot == act.FurnaceFuel {
+		from, _ := stackOf(snap, s.fuel)
+		s.planned = min(s.planned, from.Count)
+		s.loads[0].n = s.planned
+	}
+	return nil
+}
+
+// topUp is how many more of the fuel already in the furnace must join the in
+// that are there to smelt total items. A slot takes one kind, so a run that
+// cannot make up the difference loads nothing. Whatever is already burning
+// counts for nothing, since the window does not say how long it has left.
+func (s *Smelt) topUp(snap belief.Snapshot, fuel string, in, total int) (int, error) {
+	v := fuelValue(fuel)
+	want := (total*halfPerSmelt + v - 1) / v
+	n := want - in
+	if n <= 0 {
+		return 0, nil
+	}
+	spare := count(snap, fuel) - s.keep[fuel]
+	if fuel == s.input {
+		spare = 0
+	}
+	if want > fullStack || spare < n {
+		return 0, fmt.Errorf("the furnace's fuel slot holds %d %s, too few for this smelt, and %d more cannot be added", in, fuel, n)
+	}
+	return n, nil
 }
 
 // smelted is how much of the output the unit has gained since it began.
@@ -676,9 +751,20 @@ func (s *Smelt) collectStep(a Actuator, fa Furnacer, snap belief.Snapshot) outco
 		s.pending, s.reqID, s.before, s.waited = true, id, count(snap, s.output), 0
 		return s.idle(a)
 	}
+	if s.refusal != nil {
+		return s.failed(a, s.refusal)
+	}
 	// Nothing to take yet: come back after another wait, up to a few times.
 	if s.rounds++; s.rounds >= collectRounds {
 		return s.failed(a, fmt.Errorf("the furnace made no %s", s.output))
+	}
+	if s.burntOut(a) {
+		if err := s.relight(a, snap); err != nil {
+			return s.failed(a, err)
+		}
+		s.collect, s.phase, s.waited = false, smLoad, 0
+		s.emit("smelt_fire_out", map[string]any{"round": s.rounds})
+		return next
 	}
 	if err := a.CloseContainer(); err != nil {
 		return s.failed(a, err)

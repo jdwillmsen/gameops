@@ -1198,21 +1198,26 @@ controller walking the ladder does not resubmit a `done` that gained nothing.
 `clay_ball`, `oak_log` (charcoal), the raw meats, `potato`, `cod`, `salmon` and
 `kelp`; `qty` is 1 to 64. A furnace standing at `block` is used; an empty cell
 gets the furnace the unit carries, set down with `place_block`. The unit then
-opens the furnace, loads the ingredient and the cheapest fuel that covers the
-run on its own (charcoal, then coal, then planks, logs or sticks; a stack too
+opens the furnace, loads the ingredient and the cheapest fuel that covers what
+is left to smelt (charcoal, then coal, then planks, logs or sticks; a stack too
 small is passed over, never mixed), closes the window so it cooks, idles for
-200 ticks per item plus slack, and opens it again to take the result. A result
-slot still empty gets two more waits before the task fails with
+200 ticks per item plus slack, and opens it again to take the result. Fuel
+already in the slot is topped up with more of the same kind, and a fuel that
+cannot be topped up far enough fails the task before anything is loaded. A fire
+that goes out with the ingredient still in is lit again from the unit's fuel. A
+result slot still empty gets two more waits before the task fails with
 `the furnace made no <item>`; one that holds fewer than were asked for is
 taken and the unit waits for the rest. A result slot holding another item is
 left alone and the task fails with `the furnace's result slot holds something
-else`; results are told apart by item type only. The server answers every furnace request
-with the new counts and stack IDs and sends no slot update, so the actuator
-folds each answer into its copy of the open window; a second take then quotes
-the stack the first one left. A run resumed after a fight adds only what is
-missing from the furnace. Fuel and furnace are the unit's own: a missing one
-fails before anything moves with `no fuel in inventory` or `no furnace in
-inventory`.
+else`; results are told apart by item type only. The server answers every
+furnace request with the new counts and stack IDs and sends no slot update, so
+the actuator folds each answer into its copy of the open window; a second take
+then quotes the stack the first one left. A run resumed after a fight adds only
+what is missing from the furnace. Fuel and furnace are the unit's own. Where
+the furnace has still to be placed, a missing item fails before anything moves
+with `no <item> in inventory`, `no fuel in inventory` or `no furnace in
+inventory`. A standing furnace shows what it holds only once open, so a
+shortfall is reported there, after the unit has taken any result of its own.
 
 **The iron age.** `iron_age` chains the whole way from a stone pickaxe and a
 carried furnace to an iron pickaxe, axe and sword:
