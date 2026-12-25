@@ -1842,6 +1842,10 @@ gather and haul cases deplete stocked chests, fell oaks and fell the grove).
   checks the table (unique names, valid JSON, coordinates inside a field, area
   spans) and the argument handling without a cluster.
 
+CI runs every `lab/**/*.test.sh` on a crew change, and the tests of the
+nightly rebuild's scripts again in its `alpine/k8s` image, whose BusyBox tools
+differ from GNU's.
+
 ### Crew blueprints
 
 Blueprint JSON lives in `blueprints/<name>.json`. Each file has a `name`, a

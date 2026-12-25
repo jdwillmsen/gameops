@@ -155,18 +155,65 @@ jobs:
             exit 1
           fi
 
+  # The lab scripts are bash, which the component's go test does not run.
+  crew-lab-scripts:
+    needs: plan
+    if: contains(needs.plan.outputs.matrix, '"name":"crew"')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.15'
+      - run: python3 -m pip install numpy
+      # The nightly field rebuild runs these two in this image, where BusyBox
+      # tools stand in for GNU ones and differ in ways the runner cannot show.
+      - name: scripts the nightly rebuild runs, with BusyBox tools
+        run: |
+          set -euo pipefail
+          for t in courses nightly; do
+            echo "== $t"
+            docker run --rm --network none --user 1000:1000 --read-only \
+              --tmpfs /tmp:exec,mode=1777 -e HOME=/tmp \
+              -v "$PWD:/src:ro" -w /src alpine/k8s:1.37.4 \
+              bash "minecraft/crew/lab/$t.test.sh"
+          done
+      - name: every lab script
+        if: ${{ !cancelled() }}
+        run: |
+          set -uo pipefail
+          failed=() ran=0
+          while read -r t; do
+            echo "== $t"
+            ran=$((ran + 1))
+            bash "$t" </dev/null 2>&1 | tee "$RUNNER_TEMP/out" || failed+=("$t")
+            # A test that skips itself exits 0, so it would read as a pass.
+            if grep -q '^skip:' "$RUNNER_TEMP/out"; then failed+=("$t (skipped)"); fi
+          done < <(find minecraft/crew/lab -name '*.test.sh' | sort)
+          ((ran > 0)) || failed+=("no tests found")
+          if ((${#failed[@]})); then
+            printf '::error::failed: %s\n' "${failed[@]}"
+            exit 1
+          fi
+
   # The one required check. Its name never changes, however many component
   # jobs a change fans out to; a change touching no component skips them and
   # still passes here.
   ci-ok:
     if: always()
-    needs: [plan, component, crew-control-db]
+    needs: [plan, component, crew-control-db, crew-lab-scripts]
     runs-on: ubuntu-latest
     steps:
       - env:
           PLAN: ${{ needs.plan.result }}
           COMPONENTS: ${{ needs.component.result }}
           DB: ${{ needs.crew-control-db.result }}
+          LAB: ${{ needs.crew-lab-scripts.result }}
         run: |
-          echo "plan=$PLAN components=$COMPONENTS db=$DB"
-          [[ "$PLAN" == success ]] && [[ "$COMPONENTS" == success || "$COMPONENTS" == skipped ]] && [[ "$DB" == success || "$DB" == skipped ]]
+          echo "plan=$PLAN components=$COMPONENTS db=$DB lab=$LAB"
+          [[ "$PLAN" == success ]] && [[ "$COMPONENTS" == success || "$COMPONENTS" == skipped ]] && [[ "$DB" == success || "$DB" == skipped ]] && [[ "$LAB" == success || "$LAB" == skipped ]]
