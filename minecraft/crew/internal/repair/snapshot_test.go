@@ -83,7 +83,12 @@ func TestFetchResumesWhenTheCopyFails(t *testing.T) {
 }
 
 func TestFetchGivesUpWhenFilesNeverSettle(t *testing.T) {
-	c := &arena.FakeConsole{}
+	c := &arena.FakeConsole{Respond: func(cmd string) (string, error) {
+		if cmd == "save resume" {
+			return serverResumed, nil
+		}
+		return "", nil
+	}}
 	_, err := snapshotter(t, c, nil).Fetch(context.Background(), t.TempDir())
 	if !errors.Is(err, ErrSnapshotNotReady) {
 		t.Fatalf("err = %v", err)
@@ -354,9 +359,36 @@ func TestFetchFailsWhenTheResumeIsNotConfirmed(t *testing.T) {
 		if !errors.Is(err, errResume) || !strings.Contains(err.Error(), fmt.Sprintf("%q", reply)) {
 			t.Errorf("%s: err = %v, want a failed resume quoting the server", name, err)
 		}
-		if c.Count("save resume") != 1 {
-			t.Errorf("%s: sent %q", name, c.Cmds)
+		if c.Count("save resume") != 10 {
+			t.Errorf("%s: resume sent %d times, want it repeated to the limit", name, c.Count("save resume"))
 		}
+	}
+}
+
+// A save still being written is answered with a refusal that leaves saving off
+// until the resume is sent again.
+func TestFetchSendsARefusedResumeAgain(t *testing.T) {
+	c := readyConsole()
+	ready, refused := c.Respond, false
+	c.Respond = func(cmd string) (string, error) {
+		if cmd == "save resume" && !refused {
+			refused = true
+			return "A previous save has not been completed.", nil
+		}
+		return ready(cmd)
+	}
+	s := snapshotter(t, c, wholeCopy)
+	var waited []time.Duration
+	s.Sleep = func(d time.Duration) { waited = append(waited, d) }
+	snap, err := s.Fetch(context.Background(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(snap.Dir, "CURRENT")); string(got) != "MANIFEST-1\n" {
+		t.Errorf("CURRENT = %q, want the copy kept", got)
+	}
+	if c.Count("save resume") != 2 || len(waited) != 1 || waited[0] != time.Second {
+		t.Errorf("sent %q, waited %v", c.Cmds, waited)
 	}
 }
 
