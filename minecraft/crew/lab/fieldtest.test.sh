@@ -240,6 +240,8 @@ case "$*" in
         read -r _ _ _ _ max <<<"$line"
         if [[ $MODE == stuck ]]; then
           :
+        elif [[ $MODE == dirtstuck && $b == dirt ]]; then
+          :
         elif [[ -n $max ]]; then
           awk -v n="$b" -v m="$max" '$1 == n { take = $2 < m ? $2 : m; $2 -= take; m -= take } $2 > 0' \
             "$STUB/items" >"$STUB/items.left"
@@ -394,6 +396,16 @@ grep -q '^give U98 dirt 13' "$stub/console" || fail "not topped up: $(<"$stub/co
 grep -q '^dirt 3$' "$stub/items" || fail "its own dirt was taken: $(<"$stub/items")"
 borrow_with 'dirt 3' uses
 ((code == 0)) || fail "using up its dirt read as a failed restore: $out"
+
+borrow dirtstuck
+grep -q 'COULD NOT RESTORE crew-98 (U98): still holds the given dirt' <<<"$out" || fail "given dirt left behind went unsaid: $out"
+((code == 4)) || fail "leaving the given dirt exits $code, want 4"
+
+# A restore that keeps retrying takes a counted clear once, or it eats into the
+# unit's own dirt.
+borrow_with 'dirt 3' stuck
+((code == 4)) || fail "a stuck restore with its own dirt exits $code, want 4"
+(($(grep -c '^clear U98 dirt -1 13' "$stub/console") == 1)) || fail "the counted clear was sent again: $(<"$stub/console")"
 
 world
 code=0; out=$("${lending[@]}" MODE=taken "$script" --borrow --confirm-overwrite k8s:x 'fell-oak-[12]' 5 2>&1) || code=$?

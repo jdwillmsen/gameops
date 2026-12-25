@@ -1589,7 +1589,8 @@ two storage chests. In the tree field they fell fixed oaks 1, 2 and 3 (each
 confined to one trunk's box) and the dense wood, depositing into a lumber-yard
 chest; in the works field they cross the 3-, 2- and 1-wide bridges, climb to
 the landing at y 77 and pass through a gates-cell iron door. `--list` prints
-the names; `--units crew-04,crew-05` limits the units; `--reset
+the names; `--units crew-04,crew-05` limits the units (a unit whose `MC_HOST` is
+an IP address, as on NetherNet, does not count as joining the lab); `--reset
 grounds|courses|trees|works --confirm-overwrite` rebuilds a field first (the
 gather and haul cases deplete stocked chests, fell oaks and fell the grove).
 
