@@ -58,6 +58,10 @@ type shop struct {
 	seen    int
 	crafted []string
 	log     capture
+	// failCrafts is how many crafts the server refuses first.
+	failCrafts int
+	// mute keeps a slot change from being told yet.
+	mute bool
 }
 
 func newShop(r *rig) *shop {
@@ -74,6 +78,9 @@ func (s *shop) tool(slot int, item int32, uses int) {
 }
 
 func (s *shop) tell(slot int) {
+	if s.mute {
+		return
+	}
 	in := instance(s.inv[slot])
 	if d, ok := s.damage[s.inv[slot].id]; ok && s.inv[slot].count > 0 {
 		in.Stack.NBTData = map[string]any{"Damage": int32(d)}
@@ -125,6 +132,10 @@ func (s *shop) CloseContainer() error {
 }
 
 func (s *shop) Craft(item string, times int) (int, error) {
+	if s.failCrafts > 0 {
+		s.failCrafts--
+		return 0, act.ErrRejected
+	}
 	r, ok := simRecipes[item]
 	if !ok {
 		return 0, fmt.Errorf("no recipe for %s", item)
@@ -433,5 +444,178 @@ func TestAnAxeBreakingWithoutUpkeepLeavesTheUnitFellingByHand(t *testing.T) {
 	st, err := s.run(t, NewMineBlock(w, s.self, "oak_log", "oak_log", "axe", 6, 0), 6000, nil)
 	if st != Done || err != nil {
 		t.Fatalf("status %v, err %v", st, err)
+	}
+}
+
+// put places a stack in a slot; uses is the wear left when it is a tool.
+func (s *shop) put(slot int, item int32, uses int) {
+	if _, isTool := toolUses[item]; isTool {
+		s.tool(slot, item, uses)
+		return
+	}
+	s.nextID++
+	s.inv[slot] = slotStack{item, uses, s.nextID}
+	s.tell(slot)
+}
+
+func (s *shop) fillSlots(from, to int) {
+	for i := from; i < to; i++ {
+		s.put(i, idStick, 1)
+	}
+}
+
+func TestUpkeepMovesACraftedPickaxeOffAFullHotbar(t *testing.T) {
+	w := toolWorld()
+	w.fill("crafting_table", 7, 1, 5, 7, 1, 5)
+	s := newShop(newRig(t, w, feetAt(2, 1, 2)))
+	s.put(0, idStonePick, 6)
+	// Nothing the recipe uses, so crafting frees no slot.
+	for i := 1; i < hotbarSlots; i++ {
+		s.put(i, idOakPlanks, 1)
+	}
+	s.put(20, idCobblestone, 3)
+	s.put(21, idStick, 2)
+
+	st, err := s.run(t, s.miner(16), 8000, nil)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v: %s", st, err, s.events())
+	}
+	if len(s.crafted) != 1 {
+		t.Errorf("crafted %v, want one pickaxe: %s", s.crafted, s.events())
+	}
+}
+
+func TestUpkeepBringsUpAStowedPickaxeEvenAWornOne(t *testing.T) {
+	for name, uses := range map[string]int{"good": stonePickUses, "worn": 9} {
+		s := newShop(newRig(t, toolWorld(), feetAt(2, 1, 2)))
+		s.put(20, idStonePick, uses)
+
+		st, err := s.run(t, s.miner(4), 4000, nil)
+		if st != Done || err != nil {
+			t.Errorf("%s: status %v, err %v: %s", name, st, err, s.events())
+		}
+	}
+}
+
+func TestUpkeepSaysSoWhenAPickaxeCannotReachTheHotbar(t *testing.T) {
+	s := newShop(newRig(t, toolWorld(), feetAt(2, 1, 2)))
+	s.fillSlots(0, len(s.inv))
+	s.put(20, idStonePick, stonePickUses)
+	up := s.miner(4)
+
+	ticks := 0
+	s.run(t, up, 4000, func() bool { ticks++; return ticks > 300 })
+	if reason, waiting := up.(Waiter).Waiting(); !waiting || !strings.HasPrefix(reason, "needs a tool") {
+		t.Errorf("waiting %v %q: %s", waiting, reason, s.events())
+	}
+}
+
+// lagged delays what the server says of a worn tool, as a slot update that
+// arrives after the block has gone.
+func (s *shop) lagged(ticks int) {
+	var due []int
+	s.onTick = func() {
+		for len(due) > 0 && due[0] <= s.ticks {
+			due = due[1:]
+			s.tell(max(s.held, 0))
+		}
+		before := s.seen
+		s.mute = true
+		s.wear()
+		s.mute = false
+		if s.seen > before {
+			due = append(due, s.ticks+ticks)
+		}
+	}
+}
+
+func TestUpkeepLetsAPickupFinishWhenThePickaxeGoesLate(t *testing.T) {
+	s := newShop(newRig(t, toolWorld(), feetAt(2, 1, 2)))
+	s.put(0, idStonePick, 1)
+	s.lagged(3)
+	up := s.miner(4)
+
+	ticks := 0
+	st, err := s.run(t, up, 4000, func() bool { ticks++; return ticks > 600 })
+	if st == Failed {
+		t.Fatalf("status %v, err %v: %s", st, err, s.events())
+	}
+}
+
+func TestUpkeepCollectsTheLastBlockBeforeReplacing(t *testing.T) {
+	s := newShop(newRig(t, toolWorld(), feetAt(2, 1, 2)))
+	s.put(0, idStonePick, 17)
+	s.stockChest(3, idStonePick, 1)
+	inner := NewMineBlock(s.world, s.self, "stone", "cobblestone", "pickaxe", 8, 0)
+	up := NewToolUpkeep(s.world, s.self, chestPos, "pickaxe", "cobblestone", inner, WithLogger(&s.log))
+
+	s.run(t, up, 4000, func() bool { return strings.Contains(s.events(), "tool_replacing") })
+	if cut := len(inner.(Cutter).Cut()); s.breaks == 0 || cut != s.breaks {
+		t.Errorf("recorded %d of %d blocks broken", cut, s.breaks)
+	}
+}
+
+func TestUpkeepStopsWaitingOnceGivenAWornPickaxe(t *testing.T) {
+	s := newShop(newRig(t, toolWorld(), feetAt(2, 1, 2)))
+	up := s.miner(4)
+	w := up.(Waiter)
+	s.run(t, up, 4000, func() bool { _, waiting := w.Waiting(); return waiting })
+
+	s.put(0, idStonePick, 9)
+	s.run(t, up, 2000, func() bool { return s.breaks > 0 })
+	if reason, waiting := w.Waiting(); waiting {
+		t.Errorf("digging while waiting: %q", reason)
+	}
+}
+
+func TestUpkeepNeverReportsMoreThanWasDug(t *testing.T) {
+	s := newShop(newRig(t, toolWorld(), feetAt(2, 1, 2)))
+	s.put(0, idStonePick, 15)
+	s.stockChest(3, idCobblestone, 3)
+	s.stockChest(26, idOakLog, 8)
+	up := s.miner(8)
+
+	over := 0
+	st, err := s.run(t, up, 6000, func() bool {
+		over = max(over, up.(Progresser).Progress()-s.breaks)
+		return false
+	})
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v: %s", st, err, s.events())
+	}
+	if over > 0 {
+		t.Errorf("reported %d more than was dug", over)
+	}
+}
+
+func TestUpkeepDoesNotCryWantOverALostRace(t *testing.T) {
+	s := newShop(newRig(t, toolWorld(), feetAt(2, 1, 2)))
+	s.put(9, idCobblestone, 3)
+	s.put(10, idStick, 2)
+	s.put(11, idTable, 1)
+	s.failCrafts = 1
+	up := s.miner(4)
+
+	said := ""
+	st, err := s.run(t, up, 8000, func() bool {
+		if reason, waiting := up.(Waiter).Waiting(); waiting {
+			said = reason
+		}
+		return false
+	})
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v: %s", st, err, s.events())
+	}
+	if said != "" {
+		t.Errorf("said %q with a pickaxe there to be had", said)
+	}
+}
+
+func TestEachTryPutsTheTableSomewhereElse(t *testing.T) {
+	w := toolWorld()
+	first, ok := freeCellBeside(w, chestPos, 0)
+	second, ok2 := freeCellBeside(w, chestPos, 1)
+	if !ok || !ok2 || first == second {
+		t.Errorf("cells %v and %v", first, second)
 	}
 }
