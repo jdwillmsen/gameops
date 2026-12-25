@@ -1,13 +1,27 @@
-# DRAFT, never started. A standalone map beside a customer's own server.
-# Tags are the ones in use when written; pin what you have tested together.
+# DRAFT. A standalone map beside a private Bedrock server. Read
+# install-guide.draft.md first: a new world needs three commands, not one `up`.
+# The image tags are the set that was run together.
 name: bedrock-map
 
 services:
-  # The world volume must exist with the level in it before the pack can be
-  # installed, so on a new world run `up` once more after the first start.
+  # A new volume is owned by root. The server runs as uid 1000 and the map as
+  # 65532, and neither can write until this has run.
+  prepare-volumes:
+    image: busybox:1.37
+    command: ["sh", "-c", "chown 1000:1000 /world && chown -R 65532:65532 /data /history"]
+    volumes:
+      - world:/world
+      - map-data:/data
+      - map-history:/history
+
+  # Skips, and still exits 0, while the world does not exist yet. The server
+  # reads the pack list only as it starts.
   install-pack:
-    image: ghcr.io/jdwillmsen/minecraft-map:1.53.0
+    image: ghcr.io/jdwillmsen/minecraft-map:1.59.2
     command: ["install-pack"]
+    depends_on:
+      prepare-volumes:
+        condition: service_completed_successfully
     user: "1000:1000"
     environment:
       DATA_DIR: /data
@@ -15,11 +29,26 @@ services:
     volumes:
       - world:/data
 
+  # Holds the network the server and the bridge share. If the bridge borrowed
+  # the server's own, every server restart would leave it cut off.
+  server-net:
+    image: busybox:1.37
+    command: ["sleep", "infinity"]
+    init: true
+    restart: unless-stopped
+    # The server signals over TCP, then gives each player a UDP port from the
+    # range below. Change the two together.
+    ports:
+      - "19132:19132/tcp"
+      - "19140-19155:19140-19155/udp"
+
   bds:
-    image: itzg/minecraft-bedrock-server:2026.10.2
+    image: itzg/minecraft-bedrock-server:2026.12.2
     depends_on:
       install-pack:
         condition: service_completed_successfully
+    network_mode: "service:server-net"
+    restart: unless-stopped
     environment:
       # Accepting Mojang's EULA is the operator's act, so it has no default.
       EULA: ${EULA:?set EULA=TRUE to accept the Minecraft EULA}
@@ -27,23 +56,25 @@ services:
       UID: "1000"
       GID: "1000"
       CONTENT_LOG_CONSOLE_OUTPUT_ENABLED: "true"
+      # Without the address the server offers players its container's, which
+      # they cannot reach.
+      SERVER_UDP_PORTS: "${SERVER_ADDRESS:?set SERVER_ADDRESS to the IP address players connect to}:19140-19155:19140-19155"
       # Loopback only: the console runs any command.
       WEBSOCKET_CONSOLE: "true"
       WEBSOCKET_ADDRESS: "127.0.0.1:8765"
       WEBSOCKET_ALLOWED_ORIGINS: "mc-console-bridge://sidecar"
       WEBSOCKET_PASSWORD: ${CONSOLE_PASSWORD:?}
-    ports:
-      - "19132:19132/udp"
     volumes:
       - world:/data
     stdin_open: true
     tty: true
 
   bridge:
-    image: ghcr.io/jdwillmsen/mc-console-bridge:0.12.6
-    # Shares the server's network so the console never leaves loopback.
-    network_mode: "service:bds"
+    image: ghcr.io/jdwillmsen/mc-console-bridge:0.12.11
+    # Same network as the server, so the console never leaves loopback.
+    network_mode: "service:server-net"
     depends_on: [bds]
+    restart: unless-stopped
     environment:
       CONSOLE_PASSWORD: ${CONSOLE_PASSWORD:?}
       BRIDGE_TOKEN: ${BRIDGE_TOKEN:?}
@@ -52,25 +83,22 @@ services:
     volumes:
       - world:/data:ro
 
-  # The map runs as uid 65532 and a new volume is owned by root.
-  map-volumes:
-    image: busybox:1.37
-    command: ["chown", "-R", "65532:65532", "/data", "/history"]
-    volumes:
-      - map-data:/data
-      - map-history:/history
-
   map:
-    image: ghcr.io/jdwillmsen/minecraft-map:1.53.0
+    image: ghcr.io/jdwillmsen/minecraft-map:1.59.2
     depends_on:
       bridge:
         condition: service_started
-      map-volumes:
+      prepare-volumes:
         condition: service_completed_successfully
+    restart: unless-stopped
     environment:
-      BRIDGE_URL: http://bds:8766
+      BRIDGE_URL: http://server-net:8766
       BRIDGE_TOKEN: ${BRIDGE_TOKEN:?}
       LEVEL_NAME: ${LEVEL_NAME:-world}
+      # The default renderer is a download checked against a fixed digest, and
+      # that download has since changed, so a new install cannot use it. This
+      # one is built in. Its colours and shading are simpler.
+      RENDERER: native
       HISTORY_ENABLED: "true"
       HISTORY_DIR: /history
       LAYERS_ENABLED: "true"
