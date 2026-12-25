@@ -35,6 +35,8 @@ type BossRecord struct {
 	Run     int            `json:"run"`
 	// Perches counts each warrior's dragon perches in the fight.
 	Perches map[string]PerchCount `json:"perches,omitempty"`
+	// SquadPerches is absent unless every warrior's perches were read.
+	SquadPerches *SquadPerches `json:"squad_perches,omitempty"`
 	// Dragon says how a dragon run's dragon came to be alive.
 	Dragon string `json:"dragon,omitempty"`
 }
