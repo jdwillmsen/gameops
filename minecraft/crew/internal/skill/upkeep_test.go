@@ -247,6 +247,7 @@ func (s *shop) miner(qty int) Skill {
 }
 
 func TestUpkeepReplacesAPickaxeThatWearsOutMidTask(t *testing.T) {
+	t.Parallel()
 	s := newShop(newRig(t, toolWorld(), feetAt(2, 1, 2)))
 	s.tool(0, idStonePick, 6)
 	s.stockChest(26, idOakLog, 8)
@@ -284,6 +285,7 @@ func TestUpkeepTakesAReadyPickaxeFromTheChest(t *testing.T) {
 }
 
 func TestUpkeepWaitsWithoutMaterialsAndCarriesOnWhenGivenATool(t *testing.T) {
+	t.Parallel()
 	s := newShop(newRig(t, toolWorld(), feetAt(2, 1, 2)))
 	up := s.miner(4)
 	w := up.(Waiter)
@@ -329,6 +331,7 @@ func TestUpkeepTriesAgainAfterLosingAStackToAnotherUnit(t *testing.T) {
 }
 
 func TestUpkeepFellsByHandUntilItCanMakeAnAxe(t *testing.T) {
+	t.Parallel()
 	w := flatWorld(20)
 	w.fill("oak_log", 9, 1, 9, 11, 2, 11)
 	w.fill("chest", 8, 1, 5, 8, 1, 5)
@@ -401,6 +404,7 @@ func (s *shop) Hold(item string, n int) error {
 }
 
 func TestUpkeepBringsANewPickaxeUpToAFullHotbar(t *testing.T) {
+	t.Parallel()
 	s := newShop(newRig(t, toolWorld(), feetAt(2, 1, 2)))
 	s.tool(0, idStonePick, 6)
 	for i := 1; i < hotbarSlots; i++ {
@@ -477,6 +481,7 @@ func (s *shop) fillSlots(from, to int) {
 }
 
 func TestUpkeepMovesACraftedPickaxeOffAFullHotbar(t *testing.T) {
+	t.Parallel()
 	w := toolWorld()
 	w.fill("crafting_table", 7, 1, 5, 7, 1, 5)
 	s := newShop(newRig(t, w, feetAt(2, 1, 2)))
@@ -542,6 +547,7 @@ func (s *shop) lagged(ticks int) {
 }
 
 func TestUpkeepLetsAPickupFinishWhenThePickaxeGoesLate(t *testing.T) {
+	t.Parallel()
 	s := newShop(newRig(t, toolWorld(), feetAt(2, 1, 2)))
 	s.put(0, idStonePick, 1)
 	s.lagged(3)
@@ -601,6 +607,7 @@ func TestUpkeepNeverReportsMoreThanWasDug(t *testing.T) {
 }
 
 func TestUpkeepDoesNotCryWantOverALostRace(t *testing.T) {
+	t.Parallel()
 	s := newShop(newRig(t, toolWorld(), feetAt(2, 1, 2)))
 	s.put(9, idCobblestone, 3)
 	s.put(10, idStick, 2)
@@ -633,6 +640,7 @@ func TestEachTryPutsTheTableSomewhereElse(t *testing.T) {
 }
 
 func TestUpkeepBacksOffAcrossTasks(t *testing.T) {
+	t.Parallel()
 	s := newShop(newRig(t, toolWorld(), feetAt(2, 1, 2)))
 	s.put(9, idCobblestone, 3)
 	s.put(10, idStick, 2)

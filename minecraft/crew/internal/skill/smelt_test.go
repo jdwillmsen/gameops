@@ -814,6 +814,7 @@ func TestSmeltCollectsItsOwnResultLeftByAnEarlierRun(t *testing.T) {
 }
 
 func TestSmeltTopsUpFuelAlreadyInTheFurnace(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name           string
 		slot           int32
@@ -1069,6 +1070,7 @@ func TestSmeltTakesItsOwnResultBeforeRefusing(t *testing.T) {
 // What is left of a fire cannot be read from the window, so a furnace counted
 // on can go out early.
 func TestSmeltLightsTheFurnaceAgainWhenTheFireRunsOut(t *testing.T) {
+	t.Parallel()
 	const burn = 1600
 	for _, c := range []struct {
 		name string
@@ -1130,6 +1132,7 @@ func (f *furnaceSim) snuff() {
 // The server refuses a second move onto a slot the fire has just emptied, so a
 // furnace with its ore already in takes one stack each time it is lit.
 func TestSmeltLightsAFurnaceAgainOneStackAtATime(t *testing.T) {
+	t.Parallel()
 	r, w, f := smeltRig(t)
 	r.give(0, idRawIron, 16)
 	for slot := 1; slot <= 4; slot++ {
@@ -1154,6 +1157,7 @@ func TestSmeltLightsAFurnaceAgainOneStackAtATime(t *testing.T) {
 }
 
 func TestSmeltStopsLightingAFurnaceThatKeepsGoingOut(t *testing.T) {
+	t.Parallel()
 	r, w, f := smeltRig(t)
 	r.give(0, idRawIron, 8)
 	r.give(1, idCoal, 8)
@@ -1178,6 +1182,7 @@ func TestSmeltStopsLightingAFurnaceThatKeepsGoingOut(t *testing.T) {
 // A run that could go on after all must not fail for what stopped it before,
 // and a furnace that is slow to start still has its fuel.
 func TestSmeltResumedWithFuelInHandDropsItsRefusal(t *testing.T) {
+	t.Parallel()
 	r, w, f := smeltRig(t)
 	f.stock(2, idIronIngot, 4)
 	r.give(0, idRawIron, 12)

@@ -133,6 +133,7 @@ func TestAFightPausesTheWalkHomeAndItResumes(t *testing.T) {
 }
 
 func TestAWalkThatNeverArrivesIsEndedAtItsLimit(t *testing.T) {
+	t.Parallel()
 	r := homeRig(t, &homeCell)
 	r.l.makeHome = func() skill.Skill { return &fakeVisit{name: "go_home", doneAfter: 1 << 30} }
 	r.run(homeLimit + 50)
@@ -192,6 +193,7 @@ func TestAWalkHomeEndsWhenTheUnitGoesCreative(t *testing.T) {
 // A plan that keeps failing restarts idle wandering on every attempt, which
 // must not let the unit walk off a little further each time.
 func TestIdleDoesNotDriftAcrossTaskAttempts(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, defaults, start)
 	for attempt := 0; attempt < 12; attempt++ {
 		r.run(600)
@@ -252,6 +254,7 @@ func TestFailuresBesideHomeDoNotSendAUnitAnywhere(t *testing.T) {
 }
 
 func TestAUnitStopsWalkingHomeWhenThatNeverHelps(t *testing.T) {
+	t.Parallel()
 	r := strandedRig(t)
 	r.l.makeHome = func() skill.Skill {
 		return &fakeVisit{name: "go_home", doneAfter: 1, err: errors.New("no route")}

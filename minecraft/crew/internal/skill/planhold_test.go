@@ -32,6 +32,7 @@ func put(r *rig, x, y, z float32) {
 // A plan is walked in a straight line to its first cell, so one searched from
 // where the unit no longer is would cross whatever lies between.
 func TestAUnitMovedWhilePlanningPlansFromWhereItIs(t *testing.T) {
+	t.Parallel()
 	for name, hazard := range map[string]func(simWorld){
 		"lava": func(w simWorld) { w.fill("lava", 14, 0, 30, 15, 0, 50) },
 		"pit": func(w simWorld) {
@@ -67,6 +68,7 @@ func TestAUnitMovedWhilePlanningPlansFromWhereItIs(t *testing.T) {
 }
 
 func TestAUnitThatKeepsMovingStillGetsAPlan(t *testing.T) {
+	t.Parallel()
 	w := behindAWall()
 	r := newRig(t, w, feetAt(20, 1, 40))
 	n := newNavigator(w, eastOfWall, 0.8)
@@ -111,6 +113,7 @@ func endsIn(t *testing.T, step func(tick int) bool) {
 }
 
 func TestEntityApproachHearsThatThereIsNoWay(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, penned(), offCentre())
 	u := &EntityUse{world: r.world}
 	endsIn(t, func(i int) bool {
@@ -121,6 +124,7 @@ func TestEntityApproachHearsThatThereIsNoWay(t *testing.T) {
 }
 
 func TestTendReachHearsThatThereIsNoWay(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, penned(), offCentre())
 	tend := &Tend{world: r.world}
 	endsIn(t, func(i int) bool {
@@ -134,6 +138,7 @@ func TestTendReachHearsThatThereIsNoWay(t *testing.T) {
 }
 
 func TestPlayerWalkHearsThatThereIsNoWay(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, penned(), offCentre())
 	tick := 0
 	self := func() belief.Snapshot {
@@ -184,6 +189,7 @@ func TestAWalkIsNotHeldAgainstAGoalFarAway(t *testing.T) {
 // A caller keeps a walk that ended, so one still held would leave the unit
 // where it stopped while its target went elsewhere.
 func TestAWalkThatEndedIsNotHeld(t *testing.T) {
+	t.Parallel()
 	near := protocol.BlockPos{40, 1, 45}
 	finish := func(t *testing.T, n *navigator, r *rig, want Status) {
 		t.Helper()

@@ -242,6 +242,7 @@ func TestBuildReadyNeedsCreativeUnlessItIsADryRun(t *testing.T) {
 // torches carry states the unit cannot choose or read back here, so they are
 // reported and the rest stands.
 func TestBuildStampsTheSmallHouse(t *testing.T) {
+	t.Parallel()
 	bp, err := blueprint.Load("../../blueprints/small_house.json")
 	if err != nil {
 		t.Fatal(err)

@@ -23,6 +23,7 @@ func readBack(r *rig, cw clickWorld, w simWorld, cells []BuildCell, placed func(
 // A sideways piston placed from well above turns upward, so the unit walks
 // down to its level first.
 func TestBuildStepsDownBeforePlacingAPiston(t *testing.T) {
+	t.Parallel()
 	w := flatWorld(14)
 	w[protocol.BlockPos{3, 1, 5}] = "stone"
 	w[protocol.BlockPos{3, 2, 5}] = "stone"
@@ -86,6 +87,7 @@ func hopperRow(from, n int32) []BuildCell {
 // Each cell of a row waits for the next to stand, at most twice after its one
 // retry: a row of four builds whole, and in a row of five the first gives up.
 func TestBuildWaitsTwiceForASupportThatIsStillComing(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		length          int32
 		placed, skipped int

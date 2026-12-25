@@ -257,6 +257,7 @@ func craftRequests(reqs []protocol.ItemStackRequest) []protocol.ItemStackRequest
 }
 
 func TestCraftMakesPlanksUntilTheCount(t *testing.T) {
+	t.Parallel()
 	w := simWorld{}
 	w.platform(-4, 4, -4, 4)
 	s, tr := newCraftRig(t, w, mgl32.Vec3{0.5, 0, 0.5}, protocol.BlockPos{})
@@ -296,6 +297,7 @@ func TestCraftMakesPlanksUntilTheCount(t *testing.T) {
 }
 
 func TestCraftUsesACraftingTableWithinReach(t *testing.T) {
+	t.Parallel()
 	w := simWorld{}
 	w.platform(-4, 4, -4, 4)
 	table := protocol.BlockPos{1, 0, 2}

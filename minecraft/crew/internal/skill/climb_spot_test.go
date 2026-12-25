@@ -20,6 +20,7 @@ func roofed(open bool) simWorld {
 }
 
 func TestClimbUnderARoofWalksToWhereAPillarGetsOut(t *testing.T) {
+	t.Parallel()
 	w := roofed(true)
 	r := newRig(t, w, feetAt(5, 1, 5))
 	r.give(1, idCobblestone, 16)
@@ -86,6 +87,7 @@ func TestClimbDoesNotSpendItsTriesOnColumnsItCannotReach(t *testing.T) {
 
 // A pillar cannot start in a cell that already holds a block.
 func TestClimbPicksNoColumnWithABlockInItsFirstCell(t *testing.T) {
+	t.Parallel()
 	w := roofed(true)
 	w.fill("stone_slab", 10, 1, 4, 10, 1, 6)
 	climbOut(t, w, protocol.BlockPos{5, 6, 5})
@@ -94,6 +96,7 @@ func TestClimbPicksNoColumnWithABlockInItsFirstCell(t *testing.T) {
 // A trapped unit's goal can be a ledge out in the middle of a walled room,
 // where the columns along the walls outnumber the ones it may try.
 func TestTrappedClimbFindsALedgeOutInTheOpenOfAWalledRoom(t *testing.T) {
+	t.Parallel()
 	w := flatWorld(20)
 	w.fill("air", 0, 1, 0, 19, 14, 19)
 	w.fill("stone", 0, 1, 0, 15, 12, 0)

@@ -50,6 +50,7 @@ func blocksOf(w simWorld, name string) int {
 }
 
 func TestBuildStandsOnScaffoldingToPlaceHighCellsAndTakesItDown(t *testing.T) {
+	t.Parallel()
 	r, w, b := towerBuild(t, 16, 9)
 	if st, err := r.run(b, 8000); st != Done || err != nil {
 		t.Fatalf("status %v, err %v, report %+v", st, err, b.Report())
@@ -63,6 +64,7 @@ func TestBuildStandsOnScaffoldingToPlaceHighCellsAndTakesItDown(t *testing.T) {
 }
 
 func TestBuildSaysWhenThereIsNothingToScaffoldWith(t *testing.T) {
+	t.Parallel()
 	r, _, b := towerBuild(t, 0, 9)
 	st, err := r.run(b, 8000)
 	if st != Failed || err == nil || !strings.Contains(err.Error(), "netherrack") {
@@ -71,6 +73,7 @@ func TestBuildSaysWhenThereIsNothingToScaffoldWith(t *testing.T) {
 }
 
 func TestBuildTakesDownAnInterruptedPillarBeforeCarryingOn(t *testing.T) {
+	t.Parallel()
 	r, w, b := towerBuild(t, 32, 9)
 	for i := 0; blocksOf(w, "netherrack") < 2; i++ {
 		if st, err := b.Step(t.Context(), r); st != Running || i > 4000 {
@@ -88,6 +91,7 @@ func TestBuildTakesDownAnInterruptedPillarBeforeCarryingOn(t *testing.T) {
 }
 
 func TestBuildReturnsScaffoldingThatWouldCrowdTheInventoryOut(t *testing.T) {
+	t.Parallel()
 	r, _, b := survivalBuild(t, 10, 10)
 	b.journal = record(t)
 	r.give(0, idNetherrack, 4)
@@ -104,6 +108,7 @@ func TestBuildReturnsScaffoldingThatWouldCrowdTheInventoryOut(t *testing.T) {
 }
 
 func TestBuildCarriesOnAroundAScaffoldBlockThatCannotBeHad(t *testing.T) {
+	t.Parallel()
 	r, w, b := towerBuild(t, 16, 9)
 	stuck := protocol.BlockPos{2, 15, 2}
 	w[stuck] = "netherrack"
@@ -137,6 +142,7 @@ func TestBuildKeepsARecordedBlockTheStampAsksFor(t *testing.T) {
 // Only the hotbar can be placed from mid-jump, so a pillar's blocks are all
 // brought up before the first one.
 func TestBuildClimbsAPillarFromASplitStack(t *testing.T) {
+	t.Parallel()
 	r, w, b := towerBuild(t, 0, 9)
 	b.journal = record(t)
 	r.give(0, idNetherrack, 1)
@@ -197,6 +203,7 @@ func TestBuildTakesDownATallPillar(t *testing.T) {
 // The middle of a wide roof is too far from any pillar outside it, so the unit
 // steps off its pillar onto the roof, and back to take the pillar down.
 func TestBuildWalksOnTheStructureToAMiddleNoPillarReaches(t *testing.T) {
+	t.Parallel()
 	const off, side = 8, 11
 	w := flatWorld(off*2 + side)
 	for x := int32(0); x < off*2+side; x++ {

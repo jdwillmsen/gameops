@@ -557,6 +557,7 @@ func interruptInPlace(t *testing.T, r *rig, s Skill, n int) {
 }
 
 func TestShaftResumesAfterAFightAtAnyPoint(t *testing.T) {
+	t.Parallel()
 	for _, n := range []int{5, 40, 90, 150, 220, 300, 380, 460, 540, 620, 700, 800} {
 		w := mineWorld()
 		r := shaftRig(t, w)
@@ -728,6 +729,7 @@ func openCave(w simWorld, deepest int32) {
 }
 
 func TestShaftWillNotBuildOutOverADropItCannotTrust(t *testing.T) {
+	t.Parallel()
 	cases := map[string]struct {
 		carve func(simWorld)
 		// want is the hazard the stair is given up for, "" for a stair built

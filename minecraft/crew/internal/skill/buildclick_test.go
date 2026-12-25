@@ -36,6 +36,7 @@ func clickRig(t *testing.T, w simWorld) (*rig, clickWorld) {
 }
 
 func TestBuildPlacesStatefulBlocksByTheirRecipes(t *testing.T) {
+	t.Parallel()
 	w := flatWorld(14)
 	w[protocol.BlockPos{5, 1, 5}] = "stone"
 	r, cw := clickRig(t, w)

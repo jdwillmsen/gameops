@@ -35,6 +35,7 @@ func finishesClean(t *testing.T, w simWorld, r *rig, f *Fell) {
 }
 
 func TestFellBreaksAPillarBlockThatTurnedIntoAnother(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, into string
 		phase      fellPhase
@@ -54,6 +55,7 @@ func TestFellBreaksAPillarBlockThatTurnedIntoAnother(t *testing.T) {
 }
 
 func TestFellBreaksAPillarBlockThatComesBack(t *testing.T) {
+	t.Parallel()
 	w, r, f, _, top := onPillar(t, fDescend)
 	gone := 0
 	r.onTick = func() {
@@ -74,6 +76,7 @@ func TestFellBreaksAPillarBlockThatComesBack(t *testing.T) {
 // Water running into the broken cell holds nothing up, so there is nothing to
 // break again.
 func TestFellDropsThroughWaterThatRanIntoThePillarsCell(t *testing.T) {
+	t.Parallel()
 	w, r, f, _, top := onPillar(t, fDescend)
 	before, gone := r.breaks, 0
 	r.onTick = func() {
@@ -144,6 +147,7 @@ func staysUp(t *testing.T, r *rig, f *Fell) {
 }
 
 func TestFellStepsOffANeighbourItCaughtOn(t *testing.T) {
+	t.Parallel()
 	// The box reaches past its cell from 0.2 off the middle.
 	for _, by := range []float32{0.23, 0.35} {
 		w, r, f, _, top := onPillar(t, fDescend)
@@ -158,6 +162,7 @@ func TestFellStepsOffANeighbourItCaughtOn(t *testing.T) {
 }
 
 func TestFellDoesNotPushAUnitThatIsFalling(t *testing.T) {
+	t.Parallel()
 	w, r, f, _, top := onPillar(t, fDescend)
 	_, d := besideTrunk(top)
 	shift(r, top, d.Mul(0.35))
@@ -169,6 +174,7 @@ func TestFellDoesNotPushAUnitThatIsFalling(t *testing.T) {
 }
 
 func TestFellDoesNotWalkBackFromFarOffWhileWaitingToComeDown(t *testing.T) {
+	t.Parallel()
 	w, r, f, _, top := onPillar(t, fDescend)
 	_, d := besideTrunk(top)
 	far := d.Mul(3)
@@ -190,6 +196,7 @@ func TestFellDoesNotWalkBackFromFarOffWhileWaitingToComeDown(t *testing.T) {
 }
 
 func TestFellDoesNotStepOverAHazardInThePillarsCell(t *testing.T) {
+	t.Parallel()
 	for _, hazard := range []string{"lava", "fire"} {
 		t.Run(hazard, func(t *testing.T) {
 			w, r, f, _, top := onPillar(t, fDescend)
@@ -209,6 +216,7 @@ func TestFellDoesNotStepOverAHazardInThePillarsCell(t *testing.T) {
 // What someone else put in the cell is theirs, and a unit held in the middle of
 // it has nowhere to be pushed.
 func TestFellLeavesABlockThatIsNotItsOwn(t *testing.T) {
+	t.Parallel()
 	for _, block := range []string{"chest", "oak_planks", "oak_log", "sand"} {
 		t.Run(block, func(t *testing.T) {
 			w, r, f, _, top := onPillar(t, fDescend)
@@ -232,6 +240,7 @@ func TestFellLeavesABlockThatIsNotItsOwn(t *testing.T) {
 }
 
 func TestFellLeavesGrassWhereItsPillarIsCobblestone(t *testing.T) {
+	t.Parallel()
 	w := oak(7)
 	r := newRig(t, w, feetAt(3, 1, 3))
 	r.give(0, idAxe, 1)
@@ -249,6 +258,7 @@ func TestFellLeavesGrassWhereItsPillarIsCobblestone(t *testing.T) {
 
 // Each block of a pillar has its own tries, however many the one above took.
 func TestFellTriesEachPillarBlockAfresh(t *testing.T) {
+	t.Parallel()
 	w := oak(8)
 	r := fellRig(t, w, 2)
 	f := newFell(w, r, 8).(*Fell)
@@ -288,6 +298,7 @@ func logged(log *capture, name string) (n int) {
 // A break that cannot finish ends in walking off, which says where the unit was
 // stuck only if it had been waiting to come down.
 func TestFellSaysWhereItStuckWhenABlockWillNotBreakAgain(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		again bool
@@ -319,6 +330,7 @@ func TestFellSaysWhereItStuckWhenABlockWillNotBreakAgain(t *testing.T) {
 }
 
 func TestFellSaysWhereItStuck(t *testing.T) {
+	t.Parallel()
 	w, r, f, log, top := onPillar(t, fDescend)
 	gone := 0
 	r.onTick = func() {

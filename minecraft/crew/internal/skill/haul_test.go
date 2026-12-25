@@ -563,6 +563,7 @@ func TestWithdrawWithoutWearOnlyCarriesThePiece(t *testing.T) {
 }
 
 func TestWithdrawRetriesPiecesSkippedForRoomOnceWearingFreesSlots(t *testing.T) {
+	t.Parallel()
 	w := haulWorld()
 	r := haulRig(t, w)
 	gearChest(r)

@@ -326,6 +326,7 @@ func TestEssentialsAreNeverStored(t *testing.T) {
 }
 
 func TestAFailedTripBacksOffAndKeepsTheCause(t *testing.T) {
+	t.Parallel()
 	r, stubs := invRig(t, chestAt())
 	r.l.makeDeposit = func(m inventory.Move) skill.Skill {
 		d := &depositStub{r: r, move: m, ticks: 2, failure: errors.New("chest is full")}

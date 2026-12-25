@@ -44,6 +44,7 @@ func interrupt(t *testing.T, r *rig, s Skill, n int) (done bool) {
 }
 
 func TestMineResumesAfterBeingInterruptedAtAnyPoint(t *testing.T) {
+	t.Parallel()
 	for _, n := range []int{1, 15, 40, 90, 140, 200} {
 		w := quarry()
 		r := withPickaxe(newRig(t, w, feetAt(2, 1, 2)))

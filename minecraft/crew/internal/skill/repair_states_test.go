@@ -13,6 +13,7 @@ import (
 const stairPlan = `fill 6 1 5 6 1 5 oak_stairs ["upside_down_bit"=false,"weirdo_direction"=1]`
 
 func TestRepairPutsAStairBackInItsPlannedStates(t *testing.T) {
+	t.Parallel()
 	at := protocol.BlockPos{6, 1, 5}
 	for _, standing := range []string{"", "oak_stairs"} {
 		w := flatWorld(14)
@@ -50,6 +51,7 @@ func TestRepairLeavesAContainerFacingTheWrongWay(t *testing.T) {
 
 // Colosseum stairs hang over air, so only a neighbour can be clicked.
 func TestRepairClicksANeighbourWhenNothingIsUnderAStair(t *testing.T) {
+	t.Parallel()
 	w := flatWorld(14)
 	w[protocol.BlockPos{7, 3, 5}] = "stone"
 	r, cw := clickRig(t, w)
@@ -95,6 +97,7 @@ func colosseumSlice(t *testing.T, ops []repair.Op, box repair.Box) (simWorld, ma
 }
 
 func TestRepairBreaksNothingOnAnUndamagedColosseum(t *testing.T) {
+	t.Parallel()
 	ops, err := colosseum.Plan()
 	if err != nil {
 		t.Fatal(err)
@@ -121,6 +124,7 @@ func TestRepairBreaksNothingOnAnUndamagedColosseum(t *testing.T) {
 
 // The server picks a door's hinge, so a plan cannot hold a door to it.
 func TestRepairNeverBreaksADoorForItsHinge(t *testing.T) {
+	t.Parallel()
 	at := protocol.BlockPos{6, 1, 5}
 	plan := `fill 6 1 5 6 1 5 iron_door ["door_hinge_bit"=true,"open_bit"=false,"upper_block_bit"=false,"minecraft:cardinal_direction"="east"]`
 	for _, standing := range []bool{true, false} {
@@ -227,6 +231,7 @@ func TestRepairLeavesAStairThatDiffersOnlyInItsCorner(t *testing.T) {
 }
 
 func TestRepairReplacesADoorFacingAsPlanned(t *testing.T) {
+	t.Parallel()
 	at := protocol.BlockPos{6, 1, 5}
 	w := flatWorld(14)
 	r, cw := clickRig(t, w)

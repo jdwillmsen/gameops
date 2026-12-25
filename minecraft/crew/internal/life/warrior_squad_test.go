@@ -60,6 +60,7 @@ func e2eSource(r *rig) squadclient.Source {
 }
 
 func TestThreeWarriorsAgreeThroughCrewControlAndHearCallouts(t *testing.T) {
+	t.Parallel()
 	store := squad.NewStore()
 	mux := http.NewServeMux()
 	squad.Routes(mux, store, e2eUnits{"crew-18": true, "crew-19": true, "crew-20": true}, e2eToken)

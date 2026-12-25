@@ -346,6 +346,7 @@ func TestAFailedBedVisitFallsBackToTheShelterSoon(t *testing.T) {
 }
 
 func TestANightVisitDoesNotUseUpTheWalkHomesTime(t *testing.T) {
+	t.Parallel()
 	nr := newNightRig(t)
 	home := protocol.BlockPos{5, 1, 5}
 	nr.l.cfg.Home = &home

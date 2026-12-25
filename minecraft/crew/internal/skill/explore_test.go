@@ -35,6 +35,7 @@ func fromTree(r *rig, tree protocol.BlockPos) float64 {
 }
 
 func TestExploreFindsATreeBeyondTheLoadedChunks(t *testing.T) {
+	t.Parallel()
 	w := simWorld{}
 	w.platform(0, 170, 0, 41)
 	w.fill("oak_log", 110, 1, 20, 110, 5, 20)
@@ -54,6 +55,7 @@ func TestExploreFindsATreeBeyondTheLoadedChunks(t *testing.T) {
 }
 
 func TestExploreSkipsWaypointsWithNoLoadedGround(t *testing.T) {
+	t.Parallel()
 	w := simWorld{}
 	// Nothing south of z=20: those waypoints have no ground to stand on.
 	for x := int32(0); x <= 170; x++ {
@@ -162,6 +164,7 @@ func TestExploreRetriesAWaypointItWasPulledAwayFrom(t *testing.T) {
 }
 
 func TestExploreTravelsToABoxFarAway(t *testing.T) {
+	t.Parallel()
 	w := simWorld{}
 	w.platform(-320, 10, 0, 41)
 	w.fill("oak_log", -250, 1, 20, -250, 5, 20)

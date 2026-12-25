@@ -11,6 +11,7 @@ import (
 )
 
 func TestNavigateGetsOutOfAWideHazard(t *testing.T) {
+	t.Parallel()
 	// Lava and magma make the floor; the rest stand on it.
 	for name, y := range map[string]int32{"lava": 0, "magma": 0, "fire": 1, "soul_fire": 1, "sweet_berry_bush": 1, "powder_snow": 1, "wither_rose": 1} {
 		for _, r := range []int32{1, 3, 5, 7} {
@@ -52,6 +53,7 @@ func TestNavigateStaysOutOfAHazardItStartsBeside(t *testing.T) {
 }
 
 func TestNavigateGetsOutOfAHazardWithNoWayOn(t *testing.T) {
+	t.Parallel()
 	for name, y := range map[string]int32{"lava": 0, "fire": 1, "web": 1} {
 		w := flatWorld(24)
 		w.fill(name, 9, y, 9, 11, y, 11)
@@ -71,6 +73,7 @@ func TestNavigateGetsOutOfAHazardWithNoWayOn(t *testing.T) {
 // Nothing beside a walled-off block can be walked to, but from in a hazard the
 // choice of where to stand still has to be what gets the unit out.
 func TestAStandCellIsStillChosenToGetOutOfAHazard(t *testing.T) {
+	t.Parallel()
 	w := flatWorld(24)
 	w.fill("lava", 9, 0, 9, 11, 0, 11)
 	w.fill("stone", 0, 1, 15, 23, 3, 15)
@@ -91,6 +94,7 @@ func TestAStandCellIsStillChosenToGetOutOfAHazard(t *testing.T) {
 }
 
 func TestAChestVisitAndAClimbStillWalkOutOfAHazard(t *testing.T) {
+	t.Parallel()
 	w := flatWorld(24)
 	w.fill("lava", 9, 0, 9, 11, 0, 11)
 	w.fill("stone", 0, 1, 15, 23, 3, 15)

@@ -141,6 +141,7 @@ func TestWithoutAKitTheUnitNeverLooksForOne(t *testing.T) {
 }
 
 func TestAnEmptyKitIsReportedAndBackedOffFor(t *testing.T) {
+	t.Parallel()
 	r, visits := kitRig(t)
 	r.l.makeKit = func(bool, int) skill.Skill {
 		v := &visit{r: r, ticks: 3}
@@ -387,6 +388,7 @@ func TestAUnitFarFromTheKitChestDoesNotSetOutForIt(t *testing.T) {
 // A chest that keeps failing is asked less and less often, so a unit that can
 // never get its kit does not spend its time on visits that cannot end well.
 func TestAKitThatKeepsFailingIsTriedLessOften(t *testing.T) {
+	t.Parallel()
 	r, visits := kitRig(t)
 	r.l.makeKit = func(bool, int) skill.Skill {
 		v := &visit{r: r, ticks: 2, failure: errors.New("getting to the chest: no path")}
@@ -410,6 +412,7 @@ func TestAKitThatKeepsFailingIsTriedLessOften(t *testing.T) {
 // A successful visit forgets the failures before it, so one bad stretch does
 // not leave the unit on the longest back-off for good.
 func TestASuccessfulVisitResetsTheKitBackoff(t *testing.T) {
+	t.Parallel()
 	r, visits := kitRig(t)
 	fail := 2
 	r.l.makeKit = func(weapon bool, food int) skill.Skill {
@@ -519,6 +522,7 @@ func TestTheKitIsSettledOnceNothingMoreIsToBeHad(t *testing.T) {
 }
 
 func TestAFailedVisitIsNamedUntilOneSucceeds(t *testing.T) {
+	t.Parallel()
 	r, _ := kitRig(t)
 	broken := true
 	r.l.makeKit = func(bool, int) skill.Skill {

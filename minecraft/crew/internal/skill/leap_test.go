@@ -30,6 +30,7 @@ func columns(heights ...int32) simWorld {
 }
 
 func TestNavigateLeapsGapsBetweenColumns(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		heights []int32
@@ -85,6 +86,7 @@ func platforms(width int32) simWorld {
 }
 
 func TestANavigatorInterruptedInALeapFliesOn(t *testing.T) {
+	t.Parallel()
 	for n := 1; n < 60; n++ {
 		w := platforms(3)
 		r := newRig(t, w, feetAt(10, 4, 3))
@@ -103,6 +105,7 @@ func TestANavigatorInterruptedInALeapFliesOn(t *testing.T) {
 }
 
 func TestNavigateLeapsAlongANarrowLedgeFromAnywhereOnIt(t *testing.T) {
+	t.Parallel()
 	for x := float32(10.05); x <= 10.96; x += 0.15 {
 		for z := float32(4.5); z <= 7.25; z += 0.25 {
 			w := platforms(1)
@@ -200,6 +203,7 @@ func TestANavigatorGivesUpAJumpItKeepsMissing(t *testing.T) {
 // A skill that drops its navigator when it resumes, or swaps it as its goal
 // moves, must not drop the unit with it.
 func TestASkillResumedInALeapStillLandsIt(t *testing.T) {
+	t.Parallel()
 	for n := 1; n < 60; n++ {
 		w := platforms(3)
 		r := newRig(t, w, feetAt(10, 4, 3))
@@ -219,6 +223,7 @@ func TestASkillResumedInALeapStillLandsIt(t *testing.T) {
 
 // A skill may act in place when it resumes, so the jump is finished for it.
 func TestFlyOnLandsALeapForASkillThatStandsStill(t *testing.T) {
+	t.Parallel()
 	flown := 0
 	for n := 1; n < 60; n++ {
 		w := platforms(3)
@@ -252,6 +257,7 @@ func TestFlyOnLandsALeapForASkillThatStandsStill(t *testing.T) {
 // Following swaps the navigator every few ticks, which must not reset the
 // count of a jump that keeps being missed.
 func TestAMissedLeapIsCountedAcrossNewNavigators(t *testing.T) {
+	t.Parallel()
 	w := stepCourse()
 	body := stepCourse()
 	body.fill("stone", 8, 5, 10, 8, 5, 12)
@@ -276,6 +282,7 @@ func TestAMissedLeapIsCountedAcrossNewNavigators(t *testing.T) {
 
 // A skill may step its walk through a wrapper, which must not hide the jump.
 func TestALeapWalkedThroughAWrapperSurvivesANewNavigator(t *testing.T) {
+	t.Parallel()
 	for n := 1; n < 60; n++ {
 		w := platforms(3)
 		r := newRig(t, w, feetAt(10, 4, 3))

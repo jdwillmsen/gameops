@@ -40,6 +40,7 @@ func damagedRow(t *testing.T) (simWorld, RepairSpec) {
 }
 
 func TestRepairFixesAMissingBlockAndAnIntruder(t *testing.T) {
+	t.Parallel()
 	w, spec := damagedRow(t)
 	r := newRig(t, w, feetAt(1, 1, 2))
 	r.goCreative()
@@ -160,6 +161,7 @@ func TestRepairPlacesMoreBlockTypesThanTheHotbarHolds(t *testing.T) {
 // A block with no item, or the right block in another state, is left and
 // counted rather than attempted.
 func TestRepairCountsWhatItCannotPlace(t *testing.T) {
+	t.Parallel()
 	w := flatWorld(12)
 	w[protocol.BlockPos{5, 1, 5}] = "cobblestone"
 	r := newRig(t, w, feetAt(1, 1, 2))
@@ -183,6 +185,7 @@ func TestRepairCountsWhatItCannotPlace(t *testing.T) {
 
 // One cell nothing supports fails on its own and the rest is repaired.
 func TestRepairSkipsACellItCannotReach(t *testing.T) {
+	t.Parallel()
 	w, spec := damagedRow(t)
 	spec.Plan = append(spec.Plan, planOf(t, "setblock 5 5 8 cobblestone")...)
 	spec.Area = areaOf(4, 1, 4, 6, 5, 8)
@@ -241,6 +244,7 @@ func TestRepairStopsForAHostileMobOrAVisitor(t *testing.T) {
 // A fight in the middle leaves the cell as it was; the repair reads it again
 // and still finishes.
 func TestRepairResumesAfterTheUnitIsPulledAway(t *testing.T) {
+	t.Parallel()
 	w, spec := damagedRow(t)
 	r := newRig(t, w, feetAt(1, 1, 2))
 	r.goCreative()
