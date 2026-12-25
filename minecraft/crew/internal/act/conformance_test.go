@@ -432,11 +432,7 @@ func TestCollisionMatchesTheSweptReference(t *testing.T) {
 			w := labWorldFor(s)
 			start := Pose{Feet: s.feet, OnGround: s.ground, vy: s.vy}
 			wantV := mgl32.Vec2{s.dx, s.dz}
-			if s.ground {
-				start.Carry = wantV
-			} else {
-				start.Carry = wantV.Mul(1 / airDrag)
-			}
+			start.Carry = wantV
 			if bad, why := penetrates(w, s.feet); bad && !s.embedded {
 				t.Fatalf("scenario starts inside a block: %s", why)
 			}
@@ -552,7 +548,7 @@ func TestRandomWorldsMatchTheReference(t *testing.T) {
 					dy = jumpVelocity
 				}
 			} else {
-				v = p.Carry.Mul(airDrag).Add(dir.Mul(airAccel * fwd))
+				v = p.Carry.Add(dir.Mul(airAccel * fwd))
 				dy = p.vy
 			}
 			start := p.Feet

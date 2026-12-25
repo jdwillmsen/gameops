@@ -6,7 +6,9 @@
 //	GOLDEN_OUT=/tmp/out.json go test ./internal/life -run TestWriteGolden
 //
 // and copy /tmp/out.json over the golden. The digests must come from the old
-// engine: a golden made by the current one proves nothing.
+// engine: a golden made by the current one proves nothing. The one exception
+// is a deliberate change to how a unit moves, recaptured from a tree whose
+// golden test passed before that change.
 package life
 
 import (

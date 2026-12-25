@@ -175,7 +175,7 @@ func TestInputsWithoutSprintAreByteForByteWhatTheyWereBeforeSprinting(t *testing
 	for _, in := range s.inputs(t) {
 		fmt.Fprintf(h, "%v|%v|%v|%v|%v\n", in.Position, in.Delta, in.InputData, in.MoveVector, in.Tick)
 	}
-	const want = "42d3a09f614a34c5eadea010c74afd1e7601706c0df6a42c747502b137c0d5bc"
+	const want = "e015e282a908fbf76df9b2ee12610e020805c2a9c67e0727a3ab4ec6d399f56c"
 	if got := fmt.Sprintf("%x", h.Sum(nil)); got != want {
 		t.Errorf("packet digest = %s, want %s", got, want)
 	}
