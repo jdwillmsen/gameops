@@ -103,6 +103,47 @@ func TestDuelDoesNotTimeOutARoundWhoseSignalLapsed(t *testing.T) {
 	}
 }
 
+// Nobody dies and the round has minutes left, so only the lapse can end it.
+func TestDuelStopsALapsedRoundAtThePollThatSawIt(t *testing.T) {
+	r, _ := newSquadDuelRig(t)
+	r.d.RoundTimeout = 5 * time.Minute
+	r.slowOnce("Rusty", 55*time.Second)
+	rounds, err := r.d.Run(context.Background())
+	requireLapsed(t, r, rounds, err)
+	// One 5s poll and the reading that outlasted the signal.
+	if len(rounds) == 1 && rounds[0].Seconds != 60 {
+		t.Errorf("the round ran %vs, want it stopped at 60s", rounds[0].Seconds)
+	}
+}
+
+// A squad that missed a renewal lets its signal lapse on the last one it took,
+// whatever the other squad heard.
+func TestSquadPolicyDoesNotCountARenewalOneSquadMissed(t *testing.T) {
+	for _, missed := range []string{"lab-red", "lab-blue"} {
+		f, base := newFakeSquads(t)
+		p := newSquadPolicy(t, base, nil)
+		clock := newFakeClock()
+		p.lease.now = clock.Now
+		if err := p.Arm(Roster{Red: []string{"Rusty", "Slate"}, Blue: []string{"Tinder", "Agate"}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.Go(); err != nil {
+			t.Fatal(err)
+		}
+		clock.Sleep(30 * time.Second)
+		f.mu.Lock()
+		f.status[missed] = http.StatusServiceUnavailable
+		f.mu.Unlock()
+		if err := p.Beat(); err == nil {
+			t.Fatalf("%s: a refused beat reported success", missed)
+		}
+		clock.Sleep(20 * time.Second)
+		if got := p.lease.longest(); got != 50*time.Second {
+			t.Errorf("%s missed a beat: unrenewed for %s, want 50s", missed, got)
+		}
+	}
+}
+
 // Every command answers in time or is asked again, so a signal renewed between
 // them never lapses however long one poll's reading takes.
 func TestDuelRenewsTheSignalBetweenConsoleCommands(t *testing.T) {
