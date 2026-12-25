@@ -61,6 +61,7 @@ standing rules: `docs/specs/2026-10-14-crew-design.md`.
 | `NIGHT_SHELTER` | `false` | From dusk the unit spends the night safely and carries on at dawn: in its bed when it has one, else walled in where it stands (see Nights and home) |
 | `HOME_POS` | unset | `x,y,z` of the unit's base. After a join or a death puts it at the world spawn it walks there on its own before it resumes its work (see Nights and home); unset leaves it where it is |
 | `SCAFFOLD_FILE` | `/data/scaffold/<CREW_ID>.json` | Record of the temporary blocks the unit has placed. Keep it on a disk that outlives the process |
+| `MEMORY_FILE` | unset | Record of where the unit last died and the bed it respawns at (see Memory). Unset keeps nothing across a restart. Keep it on a disk that outlives the process, and give every unit its own file, even on a shared volume. Refused in idle mode |
 | `WORK_PLAN` | unset | Standing work: a JSON array of 1 to 8 task bodies, as the Task API takes them, run in rotation whenever the unit has nothing queued or running. A step with a `hold` is a goal instead, run only while the unit is short of an item (see Standing goals). A failed step is skipped and the next one waits 30 s. Work from the Task API or crew-control cancels a running plan task and goes first. Stopping a plan task (a crew-control stop or a Task API cancel) pauses the plan for 10 minutes |
 | `JOIN_DELAY_S` | `0` | Seconds to wait before the first connect (0 to 600), so a rollout of many units staggers its logins |
 | `FACING` | unset | Idle mode only: the yaw held every tick, `north`, `south`, `east`, `west` or degrees in [0, 360) (0 south, 90 west). Unset keeps the rotation the server gave the unit |
@@ -1041,6 +1042,27 @@ submitted. A cell is left closed when lava, water, magma, an unloaded block or
 no floor is next to it: the heading is dropped, logged as `mine_hazard`, and the
 unit carries on with the next. A shaft blocked at its first step fails the
 task. `mine_shaft` does not light its tunnels; `mine_ore` does.
+
+### Memory
+
+With `MEMORY_FILE` set, a unit keeps two facts across restarts, apart for each
+world it has been in:
+
+- Where it last died. A unit restarted within five minutes of the death still
+  makes the trip back for its drops (needs `RECOVER_DROPS`). The death is
+  forgotten once a trip ends, so a restart mid-walk sets out again.
+- The bed it respawns at, seen when the server sets the respawn point beside it.
+  With `HOME_POS` unset that bed is the unit's home, so it walks back to it as
+  in Nights and home. A bed seen to be gone is forgotten. `HOME_POS` always
+  outranks it, and tasks that need a home still read only `HOME_POS`.
+
+Each unit needs its own `MEMORY_FILE`: units that share a volume and a path
+overwrite each other's record.
+
+A record that does not parse, or is empty, is moved to `<MEMORY_FILE>.corrupt`
+and started afresh (`memory_set_aside`). One that cannot be read is left as it
+is and the unit runs without it (`memory_unreadable`). A write that fails is
+tried again at the next change.
 
 ### Safe mining and progression
 

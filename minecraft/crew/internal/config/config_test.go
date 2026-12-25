@@ -837,3 +837,15 @@ func TestSkinThemeRejectsAnUnknownTheme(t *testing.T) {
 		t.Fatalf("err = %v, want one naming SKIN_THEME", err)
 	}
 }
+
+func TestMemoryIsOffUnlessAFileIsNamed(t *testing.T) {
+	setRequired(t)
+	cfg, err := Load()
+	if err != nil || cfg.MemoryFile != "" {
+		t.Fatalf("default = %q, err %v", cfg.MemoryFile, err)
+	}
+	t.Setenv("MEMORY_FILE", " /data/memory/crew-01.json ")
+	if cfg, err = Load(); err != nil || cfg.MemoryFile != "/data/memory/crew-01.json" {
+		t.Fatalf("set = %q, err %v", cfg.MemoryFile, err)
+	}
+}

@@ -16,6 +16,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/inventory"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/memory"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/skill"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/tactics"
@@ -100,6 +101,10 @@ type Config struct {
 	// Home, when set, is where a unit goes on its own after a join or a death
 	// has put it at the world spawn, before it resumes its work.
 	Home *protocol.BlockPos
+	// Memory, when set, keeps what a restart would otherwise forget: a death
+	// still worth walking back to, and the bed the unit respawns at, which is
+	// its home when Home is unset.
+	Memory Memory
 }
 
 type mode uint8
@@ -148,8 +153,17 @@ type Life struct {
 	carried int
 	dim     int32
 
+	// recalled is false until this session's record has been read, under mu
+	// because Spawn clears it from the read loop.
+	recalled bool
+
 	// The rest belongs to the stepping goroutine.
 	tick uint64
+	// learned says cfg.Home is a remembered bed, not a configured home, and
+	// spawnSets is the last respawn point looked at for one.
+	learned   bool
+	bed       memory.Bed
+	spawnSets int
 
 	attacker       uint64
 	attackerUntil  uint64
@@ -255,6 +269,7 @@ func (l *Life) Spawn(runtimeID uint64) {
 	l.selfID, l.hurt, l.healthSeen, l.dead, l.feetKnown = runtimeID, false, false, false, false
 	// The drops of an earlier session are gone with its world.
 	l.death = lastDeath{}
+	l.recalled = false
 	l.mu.Unlock()
 }
 

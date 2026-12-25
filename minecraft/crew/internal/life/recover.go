@@ -15,8 +15,8 @@ import (
 const recoverWindow = 6000
 
 // lastDeath is where the unit last died. It is written by the read loop when
-// the death is announced and read by the stepping goroutine, under Life.mu;
-// it is kept in memory only, so a restart forgets it.
+// the death is announced and read by the stepping goroutine, under Life.mu.
+// Config.Memory keeps it across a restart.
 type lastDeath struct {
 	pos mgl32.Vec3
 	dim int32
@@ -53,8 +53,8 @@ func (l *Life) noteDeathLocked() {
 // a death the unit has just come back from.
 func (l *Life) noteLife(s belief.Snapshot) {
 	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.death.fresh {
+	stamped := l.death.fresh
+	if stamped {
 		l.death.fresh, l.death.at = false, l.tick
 		// A walk begun for the earlier death means nothing for this one.
 		l.rec.visit = nil
@@ -62,6 +62,12 @@ func (l *Life) noteLife(s belief.Snapshot) {
 	if s.Spawned && !s.Dead {
 		l.dim, l.carried = s.Dimension, held(s)
 	}
+	d := l.death
+	l.mu.Unlock()
+	if stamped {
+		l.keepDeath(d)
+	}
+	l.consultMemory(s)
 }
 
 // held counts every item the unit carries or wears.
@@ -98,6 +104,7 @@ func (l *Life) wantsRecovery(s belief.Snapshot) bool {
 		// own clock stops while it does.
 		if l.tick-l.rec.since > recoverWindow {
 			l.rec.visit = nil
+			l.forgetDeath()
 			l.logEvent("recover_failed", map[string]any{"error": skill.ErrRecoverGaveUp.Error()})
 			return false
 		}
@@ -112,6 +119,7 @@ func (l *Life) wantsRecovery(s belief.Snapshot) bool {
 	}
 	skip := func(reason string) bool {
 		l.markAttempted()
+		l.forgetDeath()
 		l.logEvent("recover_skipped", map[string]any{"reason": reason})
 		return false
 	}
@@ -166,6 +174,7 @@ func (l *Life) tendRecover(ctx context.Context, a skill.Actuator) error {
 		return nil
 	}
 	r.visit = nil
+	l.forgetDeath()
 	if st == skill.Failed && err == nil {
 		err = errors.New("recovery failed")
 	}

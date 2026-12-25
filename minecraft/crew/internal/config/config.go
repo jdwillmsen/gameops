@@ -57,7 +57,10 @@ type Config struct {
 	// ScaffoldFile records the temporary blocks the unit has placed, so it
 	// can take them down after a restart. It belongs on a disk that outlives
 	// the process.
-	ScaffoldFile   string
+	ScaffoldFile string
+	// MemoryFile keeps what the unit should still know after a restart; empty
+	// keeps nothing.
+	MemoryFile     string
 	ReconnectMinMs int
 	ReconnectMaxMs int
 
@@ -431,6 +434,7 @@ func Load() (Config, error) {
 		ViewDistance:   viewDistance,
 		AuthCacheDir:   stringDefault("AUTH_CACHE_DIR", "/data/auth"),
 		ScaffoldFile:   stringDefault("SCAFFOLD_FILE", "/data/scaffold/"+unitID+".json"),
+		MemoryFile:     strings.TrimSpace(os.Getenv("MEMORY_FILE")),
 		ReconnectMinMs: reconnectMin,
 		ReconnectMaxMs: reconnectMax,
 		StatusAddr:     statusAddr,

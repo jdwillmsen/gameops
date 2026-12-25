@@ -76,7 +76,7 @@ func TestIdleModeRefusesWorkSettings(t *testing.T) {
 	values := map[string]string{
 		"TASKS_TOKEN": "t", "WORK_PLAN": "[]", "CONTROL_URL": "http://control", "CREW_ROLE": "vanguard",
 		"CREW_SQUAD": "alpha", "CREW_HARNESS": "false", "CREW_LAB": "false", "KIT_CHEST": "1,2,3",
-		"INV_CHEST": "1,2,3", "HOME_POS": "1,2,3",
+		"INV_CHEST": "1,2,3", "HOME_POS": "1,2,3", "MEMORY_FILE": "/data/memory.json",
 	}
 	for _, name := range idleRefused {
 		t.Run(name, func(t *testing.T) {
