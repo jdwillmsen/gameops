@@ -1171,11 +1171,15 @@ When `return_home` can walk no further and the unit is shut in a pit, it pillars
 up to 8 blocks with blocks it carries (cobblestone, for one), from its own column
 or one nearby, and walks on; it builds at most two pillars a trip. A pit is a
 hollow the unit cannot get 16 blocks away from, whose sides are all ground (stone,
-dirt, sand and the like) at least two blocks thick, with nothing built on them. It
-never climbs otherwise, so not over a fence or a wall, into or out of a pen or a
-walled base, nor out of a hollow wider than that. The blocks are recorded, and
-left until the unit is near them again (see Scaffold cleanup). The walk home after
-a respawn does not climb.
+dirt, sand and the like) with nothing built on them, and where the land carries on
+for 4 blocks beyond each side, dropping no faster than one block a block. So it
+does not climb over a fence, over a wall of anything else, or over a wall of
+ground up to 4 blocks thick on flat land. It can be fooled by a wall of ground
+blocks 5 or more thick, or one banked or stepped down on the far side, which look
+like land. A hollow wider than that, or a pit within 4 blocks of a sheer drop, is
+refused too. The blocks are recorded, and left until the unit is near them again
+(see Scaffold cleanup). With fewer than 8 places left for them it does not climb.
+The walk home after a respawn does not climb.
 
 `build_blueprint` stamps an embedded blueprint (see Crew blueprints) the way a
 builder would: it walks within reach of each cell in build order, breaks a wrong
@@ -1230,7 +1234,8 @@ bottom of a hole, is dropped from the record and left there.
 
 A `return_home` pillar is left behind: the unit starts a cleanup for it only when
 it is within 8 blocks, and walks back to where it was afterwards. `remove_scaffold`
-takes it down from anywhere. Blocks of it that cannot be reached from below the
+takes it down from anywhere. At most 32 such blocks are kept,
+apart from the 32 above, and none is forgotten to make room. Blocks of it that cannot be reached from below the
 unit's feet are dropped from the record, whatever they are made of.
 
 A cleanup breaks what it can from the rim of a hole, and goes down to a block

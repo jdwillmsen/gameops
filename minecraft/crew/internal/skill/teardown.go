@@ -25,7 +25,9 @@ const (
 	standBelow = 6
 	// standAbove lets a block down a hole be broken from the rim.
 	standAbove = 3
-	standAside = 4
+	// leavesTicks is how long a blocked cleanup trusts what it judged.
+	leavesTicks = 20
+	standAside  = 4
 	// tripBeyond is how near, over the ground, a hop-wise walk brings the unit
 	// before an ordinary path takes over.
 	tripBeyond = 8
@@ -282,6 +284,10 @@ func (t *Teardown) holdPickaxe(a Actuator, name string) {
 // its way to a unit that has just joined or respawned.
 func (t *Teardown) blocked(a Actuator, idle act.Input) (Status, error) {
 	t.nav = nil
+	// A cell judged while the ground round it was loading is judged again.
+	if t.stuck%leavesTicks == 0 {
+		clear(t.leaves)
+	}
 	if t.stuck++; t.stuck > waitTicks {
 		// What a climb left down a hole only makes the hole shallower, and
 		// held on to it would fill the record until nothing more could be
