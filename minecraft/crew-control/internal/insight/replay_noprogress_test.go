@@ -51,6 +51,10 @@ func fleetAt(at time.Time) map[string]UnitNow {
 		n, start := cycle(d, period)
 		u.Task, u.Template = template+strconv.Itoa(n), template
 		u.ProgressAt = t0.Add(start + (d-start)/step*step)
+		// A walk has movement only; the rest count something.
+		if template != "goto" {
+			u.Progress = int((d - start) / step)
+		}
 		return u
 	}
 	out := map[string]UnitNow{
@@ -93,8 +97,15 @@ func fleetAt(at time.Time) map[string]UnitNow {
 		flaky.Dead = true
 	}
 	out["flaky"] = flaky
-	// Smelts until it hangs on a craft, a kind nobody has ten runs of.
-	smith := run("smelt", 8*time.Minute, 10*time.Second)
+	// Smelts full stacks, standing still with nothing counted until it
+	// collects, then hangs on a craft, a kind nobody has ten runs of.
+	smith := run("smelt", 12*time.Minute, 10*time.Second)
+	smith.Skill = "smelt"
+	if _, start := cycle(d, 12*time.Minute); d-start < 64*10*time.Second+5*time.Second {
+		smith.ProgressAt, smith.Progress = t0.Add(start), 0
+	} else {
+		smith.Progress = 64
+	}
 	if d >= hangAt && d < recoverAt {
 		smith = base()
 		smith.Task, smith.Template, smith.ProgressAt = "hung", "craft", t0.Add(hangAt)
@@ -155,7 +166,7 @@ func TestReplayNoProgress(t *testing.T) {
 			continue
 		}
 		want[unit] = true
-		if at < hangAt || at > recoverAt || resolved[k] != recoverAt {
+		if at < hangAt || at > recoverAt || resolved[k] < recoverAt || resolved[k] > recoverAt+time.Minute {
 			t.Errorf("%s fired at %s and resolved at %s", k, at, resolved[k])
 		}
 	}

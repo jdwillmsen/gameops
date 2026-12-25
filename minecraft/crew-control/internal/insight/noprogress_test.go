@@ -57,6 +57,7 @@ func TestNoProgress(t *testing.T) {
 		{"offline", with(waitingUnit, func(u *UnitNow, _ time.Time) { u.Online = false }), false},
 		{"dead or respawning", with(hungUnit, func(u *UnitNow, _ time.Time) { u.Dead = true }), false},
 		{"working without its kit", with(waitingUnit, func(u *UnitNow, _ time.Time) { u.Degraded = true }), false},
+		{"task says what it is waiting for", with(hungUnit, func(u *UnitNow, _ time.Time) { u.Blocked = true }), false},
 		{"under attack", with(hungUnit, func(u *UnitNow, _ time.Time) { u.UnderAttack = true }), false},
 		{"resting to heal", with(waitingUnit, func(u *UnitNow, _ time.Time) { u.Health = health(8) }), false},
 		{"health not reported", with(waitingUnit, func(u *UnitNow, _ time.Time) { u.Health = nil }), false},
@@ -75,6 +76,7 @@ func TestNoProgress(t *testing.T) {
 		}), false},
 		{"short tasks queued back to back", with(waitingUnit, func(u *UnitNow, at time.Time) {
 			u.Waiting = strconv.Itoa(int(at.Sub(t0) / time.Minute))
+			u.DoneAt = t0.Add(at.Sub(t0).Truncate(time.Minute))
 		}), false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -170,5 +172,290 @@ func TestNoProgressStaysOutOfOtherRulesWay(t *testing.T) {
 	got := countRules(r.Tracker.List(), StateFiring)
 	if len(got) != 1 || got[RuleZeroSuccess] != 1 {
 		t.Fatalf("firing = %v, want R1 alone", got)
+	}
+}
+
+// smeltingUnit is a furnace wait as the unit reports it: no counter and no
+// movement until the result is collected.
+func smeltingUnit(at time.Time) UnitNow {
+	u := hungUnit(at)
+	u.Template, u.Skill = "smelt", "smelt"
+	return u
+}
+
+func TestNoProgressSmelting(t *testing.T) {
+	old := func(template string) func(time.Time) UnitNow {
+		return func(at time.Time) UnitNow {
+			u := hungUnit(at)
+			u.Template = template
+			return u
+		}
+	}
+	chain := func(at time.Time) UnitNow {
+		u := smeltingUnit(at)
+		u.Template = "iron_age"
+		return u
+	}
+	for name, unit := range map[string]func(time.Time) UnitNow{
+		"smelt": smeltingUnit, "smelt step of a chain": chain,
+		"unit too old to name its skill, smelt": old("smelt"), "unit too old to name its skill, iron_age": old("iron_age"),
+	} {
+		s, fs := watch(nil, t0, 15*time.Minute, unit)
+		if len(fs) != 0 {
+			t.Errorf("%s within a furnace's time: %+v", name, fs)
+		}
+		if _, fs = watch(s, t0.Add(15*time.Minute+Tick), 2*time.Minute, unit); len(fs) != 1 {
+			t.Errorf("%s past the unit's own timeout: %+v", name, fs)
+		}
+	}
+	if _, fs := watch(nil, t0, 6*time.Minute, old("craft")); len(fs) != 1 {
+		t.Errorf("an unnamed skill on a task that cannot smelt: %+v", fs)
+	}
+}
+
+// Dusk comes round more often than a smelt's limit, so it must not restart it.
+func TestNoProgressHungSmeltSurvivesNights(t *testing.T) {
+	unit := func(at time.Time) UnitNow {
+		u := smeltingUnit(at)
+		u.DayPhase = phaseAt(at.Sub(t0))
+		return u
+	}
+	if _, fs := watch(nil, t0, 21*time.Minute, unit); len(fs) != 1 {
+		t.Fatalf("findings = %+v", fs)
+	}
+}
+
+// The counter stays behind through a chain's smelt, so the step after it needs
+// a threshold of its own.
+func TestNoProgressAfterSmeltingStartsAfresh(t *testing.T) {
+	s, _ := watch(nil, t0, 10*time.Minute, smeltingUnit)
+	next := func(at time.Time) UnitNow {
+		u := smeltingUnit(at)
+		u.Skill = "other"
+		return u
+	}
+	if _, fs := watch(s, t0.Add(10*time.Minute+Tick), 4*time.Minute, next); len(fs) != 0 {
+		t.Fatalf("findings = %+v", fs)
+	}
+}
+
+func TestNoProgressPassingRestartsTheClock(t *testing.T) {
+	night := func(at time.Time) UnitNow {
+		u := hungUnit(at)
+		u.DayPhase = "night"
+		return u
+	}
+	s, _ := watch(nil, t0, 4*time.Minute, hungUnit)
+	s, _ = watch(s, t0.Add(4*time.Minute+Tick), 2*time.Minute, night)
+	s, fs := watch(s, t0.Add(6*time.Minute+2*Tick), 4*time.Minute, hungUnit)
+	if len(fs) != 0 {
+		t.Fatalf("minutes before the night counted: %+v", fs)
+	}
+	if _, fs = watch(s, t0.Add(10*time.Minute+3*Tick), time.Minute, hungUnit); len(fs) != 1 {
+		t.Fatalf("after a whole threshold of day: %+v", fs)
+	}
+}
+
+func TestNoProgressHoldsAMovedUnitWhileItCouldNotProgress(t *testing.T) {
+	// The unit is walked about by a fight or by going to shelter.
+	moving := func(edit func(*UnitNow)) func(time.Time) UnitNow {
+		return func(at time.Time) UnitNow {
+			u := hungUnit(at)
+			u.ProgressAt = at
+			edit(&u)
+			return u
+		}
+	}
+	attack := func(u *UnitNow) { u.UnderAttack = true }
+	for name, edit := range map[string]func(*UnitNow){
+		"attack": attack, "dusk": func(u *UnitNow) { u.DayPhase = "dusk" },
+	} {
+		s, _ := watch(nil, t0, 6*time.Minute, hungUnit)
+		at := t0.Add(6*time.Minute + Tick)
+		s, fs := watch(s, at, time.Minute, moving(edit))
+		if len(fs) != 1 {
+			t.Errorf("%s: moved while passing: %+v", name, fs)
+		}
+		still := func(now time.Time) UnitNow {
+			u := hungUnit(now)
+			u.ProgressAt = at.Add(time.Minute)
+			return u
+		}
+		if _, fs = watch(s, at.Add(time.Minute+Tick), time.Minute, still); len(fs) != 1 {
+			t.Errorf("%s: still where it was left: %+v", name, fs)
+		}
+	}
+	for name, unit := range map[string]func(time.Time) UnitNow{
+		"counter": moving(func(u *UnitNow) { attack(u); u.Progress = 1 }),
+		"finished": func(at time.Time) UnitNow {
+			u := well(at)
+			u.UnderAttack, u.DoneAt = true, at
+			return u
+		},
+		"cancelled": func(at time.Time) UnitNow {
+			u := well(at)
+			u.UnderAttack, u.Cancelled = true, "t1"
+			return u
+		},
+		"other kind of work": moving(func(u *UnitNow) { attack(u); u.Task, u.Template = "t2", "mine_shaft" }),
+		"parked":             moving(func(u *UnitNow) { attack(u); u.Held = true }),
+	} {
+		s, _ := watch(nil, t0, 6*time.Minute, hungUnit)
+		if _, fs := watch(s, t0.Add(6*time.Minute+Tick), 0, unit); len(fs) != 0 {
+			t.Errorf("%s must clear at once: %+v", name, fs)
+		}
+	}
+}
+
+func TestNoProgressHoldsWhenTheQueueCannotBeRead(t *testing.T) {
+	unread := func(at time.Time) UnitNow {
+		u := well(at)
+		u.QueueUnknown = true
+		return u
+	}
+	s, _ := watch(nil, t0, 6*time.Minute, waitingUnit)
+	at := t0.Add(6*time.Minute + Tick)
+	s, fs := watch(s, at, time.Minute, unread)
+	if len(fs) != 1 {
+		t.Fatalf("unread queue: %+v", fs)
+	}
+	if _, fs = watch(s, at.Add(time.Minute+Tick), 0, well); len(fs) != 0 {
+		t.Fatalf("empty queue: %+v", fs)
+	}
+	s, _ = watch(nil, t0, 4*time.Minute, waitingUnit)
+	if _, fs = watch(s, t0.Add(4*time.Minute+Tick), 3*time.Minute, unread); len(fs) != 0 {
+		t.Fatalf("an unread queue raised a warning: %+v", fs)
+	}
+}
+
+func TestNoProgressGivesWayToCommonMode(t *testing.T) {
+	r := NewRunner(replayHour(t), NewTracker())
+	r.Activity = func(context.Context) map[string]UnitNow {
+		return map[string]UnitNow{"spare": waitingUnit(r.Now())}
+	}
+	alone := false
+	for at := t0.Add(20 * time.Minute); !at.After(t0.Add(31 * time.Minute)); at = at.Add(Tick) {
+		r.Now = func() time.Time { return at }
+		r.Once(context.Background())
+		got := countRules(r.Tracker.List(), StateFiring)
+		alone = alone || got[RuleNoProgress] == 1
+		if got[RuleCommonMode] == 1 {
+			if !alone || got[RuleNoProgress] != 0 {
+				t.Fatalf("firing = %v, warned before = %v", got, alone)
+			}
+			return
+		}
+	}
+	t.Fatal("R4 never fired")
+}
+
+// attempts is a haul that fails and is tried again every three minutes, never
+// moving an item: half a minute with nothing, then a new task id that walks to
+// the empty source and waits there.
+func attempts(at time.Time) UnitNow {
+	u := well(at)
+	d := at.Sub(t0)
+	n, into := int(d/(3*time.Minute)), d%(3*time.Minute)
+	if into < 30*time.Second {
+		if n%2 == 1 {
+			u.Waiting = "w" + strconv.Itoa(n)
+		}
+		return u
+	}
+	u.Task, u.Template = "haul"+strconv.Itoa(n), "haul"
+	u.ProgressAt = t0.Add(time.Duration(n)*3*time.Minute + min(into, 50*time.Second))
+	return u
+}
+
+func TestReplayRetriesWarnOnce(t *testing.T) {
+	m := events.NewMemory()
+	r := NewRunner(m, NewTracker())
+	r.Activity = func(context.Context) map[string]UnitNow { return map[string]UnitNow{"u": attempts(r.Now())} }
+	ids := map[int64]bool{}
+	last := ""
+	reasons := []string{"no_path", "chunk_not_loaded"}
+	for d := time.Duration(0); d <= 30*time.Minute; d += Tick {
+		at := t0.Add(d)
+		if task := attempts(at).Task; task != last {
+			if last != "" {
+				appendAll(t, m, stored("u", at, "task_failed", reasons[len(ids)%2]), stored("u", at, "task_failed", reasons[(len(ids)+1)%2]))
+			}
+			last = task
+		}
+		r.Now = func() time.Time { return at }
+		r.Once(context.Background())
+		for _, in := range r.Tracker.List() {
+			if in.Rule == RuleNoProgress {
+				ids[in.ID] = true
+				if in.State != StateFiring {
+					t.Fatalf("resolved at %s with nothing hauled", d)
+				}
+			}
+		}
+	}
+	if len(ids) != 1 {
+		t.Fatalf("warnings = %d, want 1", len(ids))
+	}
+}
+
+func TestNoProgressAfterARetry(t *testing.T) {
+	// 7m30s is half a minute into the third attempt's walk.
+	const end = 7*time.Minute + 30*time.Second
+	retry := func(edit func(*UnitNow, time.Time)) func(time.Time) UnitNow {
+		return func(at time.Time) UnitNow {
+			u := attempts(at)
+			edit(&u, at)
+			return u
+		}
+	}
+	for name, c := range map[string]struct {
+		unit  func(time.Time) UnitNow
+		clear bool
+	}{
+		"the retry walks":         {retry(func(u *UnitNow, at time.Time) { u.ProgressAt = at }), false},
+		"the retry moves an item": {retry(func(u *UnitNow, _ time.Time) { u.Progress = 1 }), true},
+		"a completion":            {retry(func(u *UnitNow, at time.Time) { u.DoneAt = at }), true},
+		"other work":              {retry(func(u *UnitNow, _ time.Time) { u.Template = "mine_shaft" }), true},
+		"parked":                  {retry(func(u *UnitNow, _ time.Time) { u.Held = true }), true},
+	} {
+		s, fs := watch(nil, t0, end, attempts)
+		if len(fs) != 1 {
+			t.Fatalf("setup: %+v", fs)
+		}
+		if _, fs = watch(s, t0.Add(end+Tick), Tick, c.unit); (len(fs) == 0) != c.clear {
+			t.Errorf("%s: %+v, want clear %v", name, fs, c.clear)
+		}
+	}
+	// With no retry and nothing queued, the warning goes after the wait for one.
+	s, _ := watch(nil, t0, end, attempts)
+	s, fs := watch(s, t0.Add(end+Tick), time.Minute, well)
+	if len(fs) != 1 {
+		t.Fatalf("between attempts: %+v", fs)
+	}
+	if _, fs = watch(s, t0.Add(end+time.Minute+2*Tick), 2*time.Minute, well); len(fs) != 0 {
+		t.Fatalf("never retried: %+v", fs)
+	}
+}
+
+// A new walk has no counter, so moving is how it progresses.
+func TestNoProgressRetriedWalkClearsByMoving(t *testing.T) {
+	walk := func(task string, movedAt time.Time) func(time.Time) UnitNow {
+		return func(at time.Time) UnitNow {
+			u := well(at)
+			u.Task, u.Template, u.ProgressAt = task, "goto", movedAt
+			return u
+		}
+	}
+	s, fs := watch(nil, t0, 6*time.Minute, walk("a", t0))
+	if len(fs) != 1 {
+		t.Fatalf("setup: %+v", fs)
+	}
+	at := t0.Add(6*time.Minute + Tick)
+	s, fs = watch(s, at, 0, walk("b", at))
+	if len(fs) != 1 {
+		t.Fatalf("just retried: %+v", fs)
+	}
+	if _, fs = watch(s, at.Add(Tick), 0, walk("b", at.Add(Tick))); len(fs) != 0 {
+		t.Fatalf("walking again: %+v", fs)
 	}
 }

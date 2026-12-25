@@ -1249,7 +1249,7 @@ are in `insight.DefaultConfig`.
 | R2 throughput drop | An EWMA chart (lambda 0.2, k 3) on useful completions per minute falls below the unit's own median of the 20 minutes before the last 5, counting in both windows only the minutes the unit began and ended on its latest task's template (an empty minute belongs to the task before it). Sigma is 1.4826 x MAD, at least 0.5 and 10% of the median; fewer than 10 such minutes of history gives no verdict | Catches a working unit slowing against itself. Baselines are per unit: a fleet-wide baseline flagged the haulers for being fast. They are per template too: a unit moving from hauls to a slow job has not slowed |
 | R3 long task | A running task has outlasted its template's `median + 3.5 x sigma`, sigma being MAD / 0.6745 floored at 5% of the median and at 1 s; needs 10 finished runs. A task older than the 75 minutes stays watched until it ends, its unit starts another or disconnects | The floor matters: a 0.2 s haul with zero MAD would otherwise flag a third of hauls |
 | R4 common mode | At least half the working units, and at least 2, raised R2 within 2 minutes and at least 5 `session_error` events from working units fell in that window | A server restart slows everyone at once. It raises one fleet insight and suppresses the per-unit R2s it explains |
-| R7 no progress | A unit has a running task whose counter and position have not changed, or has a queued or delivered task it has not started while it has none running, for 5 minutes of watching. See [No progress](#no-progress-r7) | A unit that simply stops fails nothing, has no throughput baseline on a new job, and a rare task never gets the 10 finished runs R3 needs |
+| R7 no progress | A unit has a running task whose counter and position have not changed, or has a queued or delivered task it has not started while it has none running, for 5 minutes of watching (16 at a furnace). See [No progress](#no-progress-r7) | A unit that simply stops fails nothing, has no throughput baseline on a new job, and a rare task never gets the 10 finished runs R3 needs |
 | R6 world diverges | Over the last hour, per task type: a world's completions per connected unit-hour sit outside the median of the other worlds by more than half of it and by at least 1 per unit-hour. Needs 1 unit-hour in the world and in each other world, at least 5 completions of that task type in each other world, and at least two other worlds, else it stays silent | Worlds differ in task mix, so a rate over every task type would flag the mix; one task type at a time compares like with like, and a median of at least two others cannot be moved by one odd world. Connected time comes from `online` and `offline` events, a unit with none counting as it is now for the whole window. The sentence names the task types and the direction and carries no number; the rates, the median and the unit-hours are in the signed-in `attrs` |
 
 #### No progress (R7)
@@ -1260,24 +1260,43 @@ lifecycle, not only events. It stays quiet for a unit that:
 - is offline or dead, is failed, not yet ready, draining or retiring, or is
   working without its kit;
 - has no task running or waiting;
+- runs a task that reports what it is `waiting` for, such as a tool, which the
+  console already shows as stuck;
 - runs `follow`, `shelter` or `use_bed`, which stand still by design, or a
   template this build does not know;
 - already has an R1, R2 or R3 insight, or any unit while R4 fires.
 
+A furnace counts nothing until the unit collects, and a full stack takes
+nearly 11 minutes, so a unit whose step is `smelt` gets 16 minutes, one more
+than its own task timeout, counted through dusk and night. A unit too old to
+name its step is given the same on `smelt` and `iron_age` tasks, and 5 minutes
+otherwise.
+
+A hauler waiting more than 5 minutes on an empty source is warned about: no
+work is moving. The sentence says only that there has been no progress, not
+that anything is broken.
+
+A warning is one per unit, not one per attempt. A retry of the same template
+keeps it, and clears it only by advancing its counter (by moving, for `goto`,
+`come` and `return_home`, which count nothing). A completed or cancelled task,
+work of another template, or 2 minutes with no retry and nothing queued also
+clear it, as does a queue that reads empty when no task had started. A queue
+that cannot be read holds it.
+
 A fight, health under 12 (resting), dusk and night (sheltering), a poll more
 than 30 s old, or health or day phase not reported restart the 5 minutes. They
-do not resolve an insight already firing; progress, a move of more than 3
-blocks, a new task, or one of the states above does. A restart of crew-control
-starts the 5 minutes again.
+do not resolve a warning already raised, even if the unit is moved by them. A
+restart of crew-control starts the 5 minutes again.
 
-Units report no "waiting for a tool or materials" status, so a task that waits
-like that with its counter and position still is warned about. crew-control
+A task that waits for materials without reporting `waiting`, with its counter
+and position still, is warned about. crew-control
 has no notion of a leased or manually driven unit. The `unit_stuck` alert is
 separate and fires earlier, at 90 s, for a running task only.
 
 It misses a unit that paces more than 3 blocks without getting anywhere, a
-running task or idle unit at night, a stall the unit's own 15 minute task
-timeout ends inside a night, and queued work behind a task that keeps running.
+stall that starts and ends within dusk and night, and queued work behind a
+task that keeps running. A hung unit walked back after a fight or a night
+clears, and is warned about again 5 minutes later.
 
 Only completed, non-idle tasks count as throughput. Persisting insights in
 Postgres and a thresholds-from-chart-config path are not built yet.

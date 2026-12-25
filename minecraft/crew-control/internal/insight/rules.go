@@ -78,6 +78,8 @@ type Config struct {
 	StallAfter   time.Duration
 	StallHealth  float32
 	StallPollAge time.Duration
+	// SmeltAfter is StallAfter for a unit at a furnace.
+	SmeltAfter time.Duration
 }
 
 func DefaultConfig() Config {
@@ -93,6 +95,9 @@ func DefaultConfig() Config {
 		// ten-minute Minecraft day, since dusk restarts the clock. 12 is the
 		// health a unit waits for before starting a task.
 		StallAfter: 5 * time.Minute, StallHealth: 12, StallPollAge: 30 * time.Second,
+		// A full stack cooks for under 11 minutes with nothing counted, and a
+		// unit fails its own task after 15; past 16 neither explains it.
+		SmeltAfter: 16 * time.Minute,
 	}
 }
 

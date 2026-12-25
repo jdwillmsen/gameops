@@ -81,6 +81,7 @@ func (r *Runner) Once(ctx context.Context) {
 	fs := Evaluate(r.Cfg, in, history)
 	if r.Activity != nil {
 		activity := r.Activity(ctx)
+		settle(activity, evs)
 		var stalled []Finding
 		r.stalls, stalled = NoProgress(r.Cfg, now, r.stalls, activity)
 		for _, f := range uncovered(stalled, fs) {
@@ -158,4 +159,23 @@ func Derive(evs []unitlog.Event) ([]OpenTask, map[string][]time.Duration) {
 		}
 	}
 	return open, history
+}
+
+// settle tells each unit's activity what the events say has ended for it.
+func settle(activity map[string]UnitNow, evs []unitlog.Event) {
+	for _, e := range evs {
+		u, ok := activity[e.Unit]
+		if !ok {
+			continue
+		}
+		switch {
+		case e.Useful() && e.At.After(u.DoneAt):
+			u.DoneAt = e.At
+		case e.Kind == "task_cancelled":
+			u.Cancelled = e.Task
+		default:
+			continue
+		}
+		activity[e.Unit] = u
+	}
 }
