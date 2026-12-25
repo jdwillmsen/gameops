@@ -98,7 +98,8 @@ jobs:
       contents: read
     services:
       postgres:
-        image: postgres:19
+        # The major version production runs.
+        image: postgres:16
         env:
           POSTGRES_PASSWORD: ci
         ports:
