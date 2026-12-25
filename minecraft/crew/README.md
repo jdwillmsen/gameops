@@ -1723,6 +1723,15 @@ once, bottom-up — and is validated the same way. `materials` is checked
 against the blocks (air is omitted and a two-part door counts once). Sizes
 are limited to 48 blocks per axis and the compact palette to 64 entries.
 
+`internal/blueprint/library_test.go` holds every file in `blueprints/` to more
+than that, so a new one is checked without being listed: nothing a survival
+player cannot place or carry and, in every rotation, a torch, door or other
+attached block has its support when its turn comes, and every other block ends
+up with something to be clicked against. Cells a unit leaves out are declared
+there by name and count: poured water, tilled soil, crops and cane, and a few
+dispensers and pistons in the circuits that have nothing to be clicked against.
+A blueprint with no entry has to build whole.
+
 The library:
 
 | Kind | Blueprints |
