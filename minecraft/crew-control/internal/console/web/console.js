@@ -783,12 +783,12 @@ function setSquadOpen(open) {
 $('squad-toggle').addEventListener('click', () => setSquadOpen(!squadOpen));
 
 // An open overlay keeps Escape for itself.
-function closePanel(ev, insideOnly) {
+function closePanel(ev, insideOnly, id) {
   if (document.getElementById('overlay')) return false;
   return closeOpenPanel(ev, [
     { id: 'jobs', el: $('jobs'), toggle: $('jobs-toggle'), close: () => setJobsOpen(false) },
     { id: 'squads', el: $('squad'), toggle: $('squad-toggle'), close: () => setSquadOpen(false) },
-  ], document.activeElement, insideOnly);
+  ], document.activeElement, insideOnly, id);
 }
 
 // ---- jobs and places ----

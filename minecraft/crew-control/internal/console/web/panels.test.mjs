@@ -57,3 +57,16 @@ test('the console gives Escape to a panel', () => {
   assert.match(src, /if \(jobsOpen\) closePanel\(ev, false, 'jobs'\)/);
   assert.match(src, /if \(squadOpen\) closePanel\(ev, false, 'squads'\)/);
 });
+
+test('the Jobs and Squads shortcuts each close their own panel when both are open', () => {
+  const src = readFileSync(new URL('./console.js', import.meta.url), 'utf8');
+  const wrapper = src.match(/^function closePanel\([\s\S]*?^}/m)[0];
+  const closed = [];
+  const nodes = { jobs: { hidden: false, contains: () => false }, squad: { hidden: false, contains: () => false } };
+  const close = new Function('document', '$', 'closeOpenPanel', 'setJobsOpen', 'setSquadOpen', `${wrapper}; return closePanel;`)(
+    { getElementById: () => null, activeElement: 'stage' }, id => nodes[id], closePanel,
+    () => closed.push('jobs'), () => closed.push('squads'));
+  close({ target: 'stage' }, false, 'jobs');
+  close({ target: 'stage' }, false, 'squads');
+  assert.deepEqual(closed, ['jobs', 'squads']);
+});
