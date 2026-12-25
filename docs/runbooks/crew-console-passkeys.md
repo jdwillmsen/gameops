@@ -77,6 +77,10 @@ Act at once: whoever holds the other passkey can do anything an operator can.
    by nobody, so removing the thief's cannot take it along.
 2. Open **Passkeys** and remove the thief's. The log line `passkeys_removed`
    names the passkey they used (`key`). Check the rest of the list too.
+3. Sign in with each of your own passkeys and sign out. A thief who also held a
+   copy of your sign-in could have made an invite with your passkey, for
+   someone who had none, and removing the thief's passkeys does not cancel it.
+   Signing out cancels unused invites made with the passkey you used.
 
 If enrolling answers that the operator has the maximum number of passkeys, or
 the page will not remove, or the thief keeps removing yours, empty the file

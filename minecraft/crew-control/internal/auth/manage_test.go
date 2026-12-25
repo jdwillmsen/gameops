@@ -691,3 +691,26 @@ func TestRemovalDoesNotReviveAnOlderInvite(t *testing.T) {
 	rec := e.client().enrol(newSoftKey(t), "josh", early)
 	refusedWith(t, http.StatusForbidden, codeInviteRefused, rec.Code, rec.Body.String())
 }
+
+// A copy of the owner's sign-in can invite someone who has no passkey. Removing
+// what the thief enrolled leaves that invite; the owner signing out ends it.
+func TestSigningOutCancelsAnInviteMadeWithACopiedSession(t *testing.T) {
+	e := newEnv(t)
+	owner := seeded(t, e, "owner", "owner-code-0001")
+	thief := &client{e: e, cookies: maps.Clone(owner.c.cookies)}
+	planted := seeded(t, e, "owner", makeInvite(t, thief, "owner"))
+	invite := makeInvite(t, thief, "josh")
+	usable := func() int {
+		return e.client().post("/auth/register/options", map[string]string{"operator": "josh", "invite": invite}).Code
+	}
+
+	mustOK(t, owner.c.login(owner.k, owner.c.handle()), "the owner's own sign-in")
+	mustOK(t, owner.remove(t, planted.name, planted.name), "remove the thief's")
+	if got := usable(); got != http.StatusOK {
+		t.Fatalf("after the removal: %d; if it no longer stands, say so in the runbook", got)
+	}
+	mustOK(t, owner.c.post("/auth/logout", map[string]string{}), "sign out")
+	if got := usable(); got != http.StatusForbidden {
+		t.Fatalf("after signing out: %d", got)
+	}
+}

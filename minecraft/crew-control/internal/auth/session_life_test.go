@@ -3,7 +3,9 @@ package auth
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -140,5 +142,23 @@ func TestManySignOutsNeverReviveTheFirst(t *testing.T) {
 	r.add("late", now.Add(sessionMax).Unix())
 	if len(r.sids) != 1 {
 		t.Fatalf("%d entries kept, want only the live one", len(r.sids))
+	}
+}
+
+func TestASignedOutFileHoldingNullStillRecordsSignOuts(t *testing.T) {
+	e := newEnv(t)
+	owner, k := enrolled(t, e, "owner", "owner-code-0001")
+	if err := os.WriteFile(filepath.Join(e.data, "signed-out.json"), []byte("null"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.build(opJSON)
+	mustOK(t, owner.login(k, owner.handle()), "login")
+	copied := &client{e: e, cookies: maps.Clone(owner.cookies)}
+	mustOK(t, owner.post("/auth/logout", map[string]string{}), "sign out")
+	for _, when := range []string{"now", "after a restart"} {
+		if rec := copied.me(); rec.Code != http.StatusUnauthorized {
+			t.Fatalf("%s: a copied cookie still works: %d %s", when, rec.Code, rec.Body)
+		}
+		e.build(opJSON)
 	}
 }
