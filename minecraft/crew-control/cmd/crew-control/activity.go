@@ -10,11 +10,17 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/work"
 )
 
+// queuePass bounds all of one tick's queue reads together. Past it the rule
+// would take the next tick to follow a gap and drop what it had raised.
+var queuePass = 20 * time.Second
+
 // unitActivity is what the no-progress rule reads about each unit. The queue
 // is read only for a connected unit with nothing running, and a queue that
 // cannot be read is marked unknown.
 func unitActivity(ctx context.Context, snap []telemetry.Status, progress map[string]time.Time,
 	record func(string) (lifecycle.Record, bool), open func(context.Context, string) ([]work.Item, error)) map[string]insight.UnitNow {
+	ctx, cancel := context.WithTimeout(ctx, queuePass)
+	defer cancel()
 	out := make(map[string]insight.UnitNow, len(snap))
 	for _, s := range snap {
 		u := insight.UnitNow{Online: s.Online, Dead: s.Dead, UnderAttack: s.UnderAttack, Health: s.Health, DayPhase: s.DayPhase, Seen: s.Seen}

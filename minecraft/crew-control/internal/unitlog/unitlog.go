@@ -62,8 +62,10 @@ type Event struct {
 	Task string
 	// Duration is how long the task ran; zero when unknown.
 	Duration time.Duration
-	// Count is how many tasks a roll-up stands for.
+	// Count is how many tasks a roll-up stands for, and Last when the latest of
+	// them finished, zero on other events.
 	Count int
+	Last  time.Time
 	// Anchor is a coarse, coordinate-free position fingerprint that is equal
 	// when a unit has not moved; empty when unknown.
 	Anchor string
@@ -135,9 +137,10 @@ type payload struct {
 	Template   string `json:"template"`
 	DurationMS int64  `json:"duration_ms"`
 	// TotalMS is a roll-up's run time, read when the store has no duration column.
-	TotalMS int64  `json:"total_ms"`
-	Count   int    `json:"count"`
-	Anchor  string `json:"anchor"`
+	TotalMS int64     `json:"total_ms"`
+	Count   int       `json:"count"`
+	Last    time.Time `json:"last"`
+	Anchor  string    `json:"anchor"`
 	// Task holds an id that is not a UUID, which the row's task_id cannot.
 	Task  string `json:"task"`
 	World string `json:"world"`
@@ -178,6 +181,7 @@ func From(e events.Event) Event {
 		Duration: time.Duration(ms) * time.Millisecond,
 		Anchor:   p.Anchor,
 		Count:    p.Count,
+		Last:     p.Last,
 		World:    safeWorld(p.World), Dim: safeDim(p.Dim),
 	}
 }

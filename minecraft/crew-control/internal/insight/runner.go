@@ -168,11 +168,16 @@ func settle(activity map[string]UnitNow, evs []unitlog.Event) {
 		if !ok {
 			continue
 		}
+		// A roll-up is dated by its first finish.
+		done := e.At
+		if e.Last.After(done) {
+			done = e.Last
+		}
 		switch {
-		case e.Useful() && e.At.After(u.DoneAt):
-			u.DoneAt = e.At
+		case e.Useful() && done.After(u.DoneAt):
+			u.DoneAt = done
 		case e.Kind == "task_cancelled":
-			u.Cancelled = e.Task
+			u.Cancelled = append(u.Cancelled, e.Task)
 		default:
 			continue
 		}
