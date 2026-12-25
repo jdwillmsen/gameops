@@ -23,6 +23,8 @@ const (
 	// rimOut is how far the rim is from the portal's centre.
 	rimOut = 3
 
+	// orbRadius covers the rim and the orbs that would drift onto it.
+	orbRadius    = 12
 	crystalTries = 3
 	// respawnWait bounds the ritual, which runs from the fourth crystal
 	// until the dragon appears.
@@ -99,6 +101,9 @@ func (t *DragonTest) respawn(ctx context.Context) (err error) {
 				fmt.Sprintf("effect %q resistance %d 255 true", unit, int(taskWait.Seconds())),
 				fmt.Sprintf("clear %q end_crystal", unit),
 				fmt.Sprintf("give %q end_crystal 1", unit),
+				// A killed dragon's experience lies round the portal, and a
+				// crystal is refused where anything overlaps it.
+				inEnd(fmt.Sprintf("kill @e[type=xp_orb,x=0,y=%d,z=0,r=%d]", y, orbRadius)),
 			} {
 				if _, err := t.d.exec(cmd); err != nil {
 					return err
