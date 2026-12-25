@@ -491,6 +491,14 @@ func (p *pass) assign() error {
 			p.err = err
 			return nil
 		}
+		// Finished already, so there is nothing to try and nothing to load the
+		// unit with.
+		if it.State == work.Done {
+			p.set(st, StepDone)
+			st.WorkID, st.Reason = &it.ID, ""
+			p.s.info("job_step_done", p.j.ID, st.Key)
+			continue
+		}
 		// The unit the step is moving off has not confirmed the cancel yet, so
 		// the store still holds its item open.
 		if st.WorkID != nil && it.ID == *st.WorkID {

@@ -220,3 +220,30 @@ func TestAStepAlreadyHeldUpSpendsTheTry(t *testing.T) {
 		t.Fatalf("%s attempts %d", r.states(got), byKey(got, "a").Attempts)
 	}
 }
+
+// The work can be finished by the time the store hands it back, when the pass
+// that queued it was never saved.
+func TestAStepWhoseWorkIsAlreadyDoneIsNotQueued(t *testing.T) {
+	r := newRig(t, "crew-01")
+	j := r.job(step("a"))
+	it, err := r.work.EnqueueStep(ctx, "crew-01", j.Steps[0].Template, j.Operator, j.ID, j.Steps[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.run(it, work.Done, "")
+	var woken []string
+	r.s.cfg.NotifyWork = func(unit string) { woken = append(woken, unit) }
+	r.tick()
+
+	got := r.get(j.ID)
+	if s := byKey(got, "a"); s.State != StepDone || s.Attempts != 0 || r.item(got, "a").ID != it.ID {
+		t.Fatalf("step = %+v", s)
+	}
+	if len(r.notes) == 0 || len(woken) != 0 {
+		t.Errorf("job notes %d, unit woken %v", len(r.notes), woken)
+	}
+	r.tick()
+	if got := r.get(j.ID); got.State != JobDone {
+		t.Errorf("job %s: %s", got.State, r.states(got))
+	}
+}
