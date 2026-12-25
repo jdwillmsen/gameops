@@ -1,6 +1,9 @@
 package blueprint
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // Rotate maps a cell of a w by d footprint through r degrees clockwise, so
 // a rotated footprint stays anchored at the same minimum corner.
@@ -30,7 +33,7 @@ func RotateStates(in map[string]any, r int) map[string]any {
 	for k, v := range out {
 		baseKey := strings.TrimPrefix(k, "minecraft:")
 		switch baseKey {
-		case "facing_direction", "direction", "weirdo_direction", "cardinal_direction", "lever_direction", "rail_direction", "pillar_axis":
+		case "facing_direction", "torch_facing_direction", "direction", "weirdo_direction", "cardinal_direction", "lever_direction", "rail_direction", "pillar_axis":
 			out[k] = rotateState(baseKey, v, turns)
 		}
 	}
@@ -40,6 +43,13 @@ func RotateStates(in map[string]any, r int) map[string]any {
 func rotateState(key string, v any, n int) any {
 	if s, ok := v.(string); ok {
 		switch key {
+		case "facing_direction", "torch_facing_direction":
+			// "up", "down" and "top" stay as they are through a turn.
+			compass := []string{"north", "east", "south", "west"}
+			if i := slices.Index(compass, s); i >= 0 {
+				return compass[(i+n)%4]
+			}
+			return s
 		case "pillar_axis":
 			if n%2 == 1 && (s == "x" || s == "z") {
 				if s == "x" {

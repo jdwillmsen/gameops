@@ -22,6 +22,30 @@ func TestRotateStates(t *testing.T) {
 			expected: map[string]any{"facing_direction": 5}, // east
 		},
 		{
+			name:     "torch on a wall",
+			input:    map[string]any{"torch_facing_direction": "south"},
+			rot:      180,
+			expected: map[string]any{"torch_facing_direction": "north"},
+		},
+		{
+			name:     "torch on the floor",
+			input:    map[string]any{"torch_facing_direction": "top"},
+			rot:      90,
+			expected: map[string]any{"torch_facing_direction": "top"},
+		},
+		{
+			name:     "named facing direction",
+			input:    map[string]any{"minecraft:facing_direction": "east"},
+			rot:      90,
+			expected: map[string]any{"minecraft:facing_direction": "south"},
+		},
+		{
+			name:     "named facing direction upward",
+			input:    map[string]any{"minecraft:facing_direction": "up"},
+			rot:      90,
+			expected: map[string]any{"minecraft:facing_direction": "up"},
+		},
+		{
 			name:     "weirdo direction",
 			input:    map[string]any{"weirdo_direction": 0}, // east
 			rot:      90,
@@ -125,7 +149,8 @@ func TestRotateStatesFourTurnsIdentity(t *testing.T) {
 			"north_south", "east_west",
 			"ascending_north", "ascending_east", "ascending_south", "ascending_west",
 			"south_east", "south_west", "north_west", "north_east"},
-		"pillar_axis": {"x", "y", "z"},
+		"pillar_axis":            {"x", "y", "z"},
+		"torch_facing_direction": {"top", "north", "east", "south", "west"},
 	}
 	for key, vals := range values {
 		for _, v := range vals {
