@@ -16,6 +16,11 @@ case " $* " in
     args="$*"
     read -r x y z block _ <<<"${args##*testforblock }"
     echo "testforblock $x $y $z $block" >>"$COMMANDS"
+    # A probe of $SILENT gets no answer, and of $SILENT_ONCE none the first time.
+    if [[ $block == "${SILENT:-}" ]] ||
+      { [[ $block == "${SILENT_ONCE:-}" ]] && [[ $(grep -c " $block\$" "$COMMANDS") == 1 ]]; }; then
+      exit 0
+    fi
     if [[ ${SILENT_FIRST_LOOK:-} == true && $block == lit_redstone_lamp && $(grep -c lit_redstone_lamp "$COMMANDS") == 1 ]]; then
       exit 0
     fi
@@ -138,6 +143,18 @@ grep -F 'the gallery is missing or was built by another version (testforblock 15
   fail 'no clear refusal for another marker'
 grep -F 'build it again with courses.sh from the same version' "$work/out" >/dev/null || fail 'the refusal does not say what to do'
 grep -Fx 'tickingarea remove crew-redstone-0' "$work/commands" >/dev/null || fail 'ticking area left behind on refusal'
+
+# One probe of the gallery going unanswered is asked again.
+SILENT_ONCE=lime_concrete WAIT_S=600 run "$lab" || fail 'one missing reply refused a standing gallery'
+grep -Fx 'sample#1 PASS' "$work/out" >/dev/null || fail 'no PASS after one missing reply to a probe'
+
+# No answer at all says nothing about the gallery, so it is not blamed.
+if SILENT=lime_concrete run "$lab"; then fail 'ran with a probe unanswered'; fi
+grep -F 'the server gave no answer for testforblock 151 63 -835 lime_concrete' "$work/out" >/dev/null ||
+  fail 'no clear message for an unanswered probe'
+if grep -F 'built by another version' "$work/out" >/dev/null; then fail 'blamed the gallery for an unanswered probe'; fi
+if grep -E '^(setblock|replaceitem|fill|summon|kill)' "$work/commands" >/dev/null; then fail 'wrote with a probe unanswered'; fi
+grep -Fx 'tickingarea remove crew-redstone-0' "$work/commands" >/dev/null || fail 'ticking area left behind on an unanswered probe'
 
 # The gallery target is the crew lab's alone.
 printf '# area 16 -800 31 -785\nfill 16 0 -800 31 0 -785 stone\n' >"$work/gallery.plan"

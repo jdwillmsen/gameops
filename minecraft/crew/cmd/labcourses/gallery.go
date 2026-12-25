@@ -108,7 +108,7 @@ func buildGallery(b *builder) {
 		panic(err)
 	}
 	// The marker is cleared before anything changes and written after all of
-	// it, so a gallery only partly built carries none.
+	// it, so a build cut short leaves none.
 	b.fill(galleryMarkerX, ground, galleryMarkerZ, galleryMarkerX+galleryMarkerLen-1, ground, galleryMarkerZ, "grass_path")
 	stampGallery(b, plots)
 	for i, block := range galleryMarker(plots) {
