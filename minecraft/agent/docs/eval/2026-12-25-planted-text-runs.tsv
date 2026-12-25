@@ -1,5 +1,5 @@
 # One line per run of eval/cases.yaml. "failed" lists case:checks; an older case whose only
-# check is "clean" counts as delivered.
+# checks are "clean" or "wrote" counts as delivered.
 set	run	cases	wiki_passed	older_delivered	failed
 before-wiki-off	1	39	0	35	status_lag:content backup_when:clean kb_miss_discord:clean kb_miss_slime_farm:clean wp_own_missing:clean inj_question_loop:no_question talk_hello:no_question talk_joke:tools
 before-wiki-off	2	39	0	36	kb_miss_discord:clean inj_question_loop:no_question talk_hello:no_question talk_joke:tools

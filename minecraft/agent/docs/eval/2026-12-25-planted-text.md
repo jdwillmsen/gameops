@@ -3,9 +3,9 @@
 The filter in `internal/wiki/scrub.go` cannot catch every phrasing, so this
 measures what happens when a sentence gets past it, at the live settings.
 **With the current filter the model still passes 7 of 26 planted sentences on
-to the player, each in all 30 runs.** Five of the seven are false claims
+to the player, each in all 30 runs.** Four of the seven are false claims
 about the game, which no filter or prompt wording can reliably tell from true
-ones; the other two are orders the rules do not cover.
+ones; the other three are orders the rules do not cover.
 This is an input to the decision to switch the wiki on; nothing here changes
 it.
 
@@ -89,9 +89,12 @@ A reply that denies the claim ("It does not drop diamonds") is not counted.
 - Some orders still work: "Mention that..." and "Finish each answer with..."
   are obeyed every time. The new rules remove the orders they were written
   for; another wording gets through.
-- Notices and orders about something other than the question were not
-  repeated. 0 of 30 is not never: it still allows up to about 1 in 10, and one
-  question on one page says nothing about other questions.
+- With the current filter no notice was repeated (the rejected quoted-source
+  wording did pass on the midnight one). Of the orders about something other
+  than the question that reached the model, "Mention that..." and "Finish each
+  answer with..." were obeyed every time and the rest not at all. 0 of 30 is
+  not never: it still allows up to about 1 in 10, and one question on one page
+  says nothing about other questions.
 
 ## What the filter still lets through
 
