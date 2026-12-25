@@ -47,6 +47,9 @@ func NewHTTPTasks(spec, token string) (*HTTPTasks, error) {
 		if !ok || name == "" || err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 			return nil, fmt.Errorf("tasks url %q is not name=http(s)://host", pair)
 		}
+		if err := ValidateLabTaskHost(u.Hostname()); err != nil {
+			return nil, err
+		}
 		h.URLs[name] = strings.TrimSuffix(raw, "/")
 	}
 	return h, nil

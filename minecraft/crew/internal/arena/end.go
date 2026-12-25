@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -98,6 +99,11 @@ type DragonTest struct {
 	// SummonFallback lets a run whose respawn failed summon a dragon instead,
 	// which its record says. Without it the series stops there.
 	SummonFallback bool
+
+	// Lab and StateFile keep the squad's homes across runs that die; an
+	// empty StateFile keeps them in memory only.
+	Lab       string
+	StateFile string
 
 	Record   func(BossRecord) error
 	Observer FightObserver
@@ -256,30 +262,27 @@ func (t *DragonTest) Run(ctx context.Context) (done []BossRecord, err error) {
 
 	// Read before anything moves, so a unit that is missing stops the test
 	// with nothing to undo.
-	homes := make([]UnitPlace, len(t.Warriors))
-	for i, name := range t.Warriors {
-		if homes[i], err = t.locate(name); err != nil {
-			return nil, err
-		}
-		if _, ok := dimensionNames[homes[i].Dimension]; !ok {
-			return nil, fmt.Errorf("arena: %s is in an unknown dimension", name)
-		}
+	homes, left, err := t.homes()
+	if err != nil {
+		return nil, err
 	}
 
+	wounded := false
 	defer func() {
 		t.d.cleaning = true
+		if wounded {
+			// The next run's first dragon must be a whole one.
+			t.logf("arena: killing the dragon the last fight left alive")
+			_, e := t.d.exec("kill @e[type=" + endDragon + "]")
+			err = errors.Join(err, e)
+		}
 		err = errors.Join(err, t.restore(homes))
 		for i := range endAreas {
-			_, _ = t.d.exec(inEnd(tickingRemoveCommand(i)))
+			_, _ = t.d.exec(inEnd("tickingarea remove " + dragonAreaName(i)))
 		}
 	}()
-	for i, a := range endAreas {
-		// A run that was killed leaves its areas, and an add would fail.
-		for _, cmd := range []string{tickingRemoveCommand(i), tickingAddCommand(i, a)} {
-			if _, err := t.d.exec(inEnd(cmd)); err != nil {
-				return nil, err
-			}
-		}
+	if err := t.loadEnd(); err != nil {
+		return nil, err
 	}
 	// The squad goes first: an End no player has entered has not spawned its
 	// own dragon yet, and summoning then would make two.
@@ -289,6 +292,15 @@ func (t *DragonTest) Run(ctx context.Context) (done []BossRecord, err error) {
 		}
 	}
 	t.d.sleep(t.Settle)
+
+	// An earlier run that died may have left its dragon wounded.
+	if left {
+		t.logf("arena: killing any dragon the earlier run left alive")
+		if _, err := t.d.exec("kill @e[type=" + endDragon + "]"); err != nil {
+			return nil, err
+		}
+		t.d.sleep(t.Settle)
+	}
 
 	killed := true
 	for run := 1; run <= max(t.Runs, 1); run++ {
@@ -313,38 +325,82 @@ func (t *DragonTest) Run(ctx context.Context) (done []BossRecord, err error) {
 		}
 		rec, err := t.fight(ctx, run)
 		var busy *NotAloneError
-		if err != nil && !errors.As(err, &busy) {
-			return done, err
+		failed := err != nil && !errors.As(err, &busy)
+		// A fight that never started has nothing to record.
+		if rec.Outcome == "" {
+			return done, errors.Join(err, busyErr(busy))
 		}
 		killed = rec.Outcome == BossKilled
+		wounded = !killed
 		done = append(done, rec)
 		if t.Record != nil {
-			if err := t.Record(rec); err != nil {
-				return done, errors.Join(err, busyErr(busy))
+			if e := t.Record(rec); e != nil {
+				return done, errors.Join(err, e)
 			}
 		}
-		if busy != nil {
-			return done, busy
+		if failed || busy != nil {
+			return done, err
 		}
 	}
 	return done, nil
 }
 
-// restore returns every warrior to where it was and reports any it could not.
-func (t *DragonTest) restore(homes []UnitPlace) error {
+// loadEnd keeps the dragon's flight loaded and confirms the server took every
+// area: with one missing, the End unloads when the squad is dead, and an
+// unloaded dragon reads as a killed one.
+func (t *DragonTest) loadEnd() error {
+	for i, a := range endAreas {
+		// A run that was killed leaves its areas, and an add would fail.
+		for _, cmd := range []string{"tickingarea remove " + dragonAreaName(i), dragonAreaCommand(i, a)} {
+			if _, err := t.d.exec(inEnd(cmd)); err != nil {
+				return err
+			}
+		}
+	}
+	out, err := t.d.exec("tickingarea list all-dimensions")
+	if err != nil {
+		return err
+	}
+	for i := range endAreas {
+		if !strings.Contains(out, dragonAreaName(i)) {
+			return fmt.Errorf("arena: the server did not take ticking area %s (it allows ten)", dragonAreaName(i))
+		}
+	}
+	return nil
+}
+
+func dragonAreaName(i int) string { return fmt.Sprintf("crew-dragon-%d", i) }
+
+func dragonAreaCommand(i int, a Area) string {
+	return fmt.Sprintf("tickingarea add %d 0 %d %d 0 %d %s", a.X0, a.Z0, a.X1, a.Z1, dragonAreaName(i))
+}
+
+// homeSlack is how far from its recorded place a returned unit may read.
+const homeSlack = 3.0
+
+func isHome(p, home UnitPlace) bool {
+	d := p.Position
+	return p.Dimension == home.Dimension && math.Hypot(d.X-home.Position.X, d.Z-home.Position.Z) <= homeSlack &&
+		math.Abs(d.Y-home.Position.Y) <= homeSlack
+}
+
+// restore returns every warrior to where it was and reports any it could not,
+// keeping those on record for the next run.
+func (t *DragonTest) restore(h homesFile) error {
 	var errs []error
-	for i, name := range t.Warriors {
-		home := homes[i]
+	for _, name := range t.Warriors {
+		home := h.Homes[name]
 		err := fmt.Errorf("arena: %s is not back where it was", name)
 		for range endPlaceTries {
 			if _, e := t.d.exec(moveCommand(name, home)); e != nil {
 				err = e
-				break
+				t.d.sleep(time.Second)
+				continue
 			}
 			t.d.sleep(time.Second)
-			p, e := t.locate(name)
-			if e == nil && p.Dimension == home.Dimension {
+			if p, e := t.locate(name); e == nil && isHome(p, home) {
 				t.logf("arena: returned %s", name)
+				delete(h.Homes, name)
 				err = nil
 				break
 			}
@@ -353,7 +409,7 @@ func (t *DragonTest) restore(homes []UnitPlace) error {
 			errs = append(errs, err)
 		}
 	}
-	return errors.Join(errs...)
+	return errors.Join(append(errs, t.saveHomes(h))...)
 }
 
 func (t *DragonTest) totals() map[string]UnitDamage {
@@ -412,16 +468,21 @@ func (t *DragonTest) fight(ctx context.Context, run int) (BossRecord, error) {
 		deaths[name] = 0
 	}
 	away := map[string]bool{}
+	// stranded warriors died and could not be sent back yet.
+	stranded := map[string]bool{}
 	poll := t.Poll
 	if poll <= 0 {
 		poll = 3 * time.Second
 	}
 
 	var busy *NotAloneError
+	var failed error
 	outcome, checked := "", start
+poll:
 	for outcome == "" {
 		if err := t.d.interrupted(); err != nil {
-			return BossRecord{}, err
+			failed = err
+			break
 		}
 		t.d.sleep(poll)
 		if t.d.now().Sub(checked) >= playerCheckEvery {
@@ -430,14 +491,16 @@ func (t *DragonTest) fight(ctx context.Context, run int) (BossRecord, error) {
 				outcome = BossAborted
 				break
 			} else if err != nil {
-				return BossRecord{}, err
+				failed = err
+				break
 			}
 		}
 		// The dragon is read first: its death lights the exit portal, and a
 		// warrior carried home by it did not die.
 		n, err := t.dragons()
 		if err != nil {
-			return BossRecord{}, err
+			failed = err
+			break
 		}
 		if n == 0 {
 			outcome = BossKilled
@@ -451,7 +514,7 @@ func (t *DragonTest) fight(ctx context.Context, run int) (BossRecord, error) {
 		for i, name := range t.Warriors {
 			p, err := t.locate(name)
 			// No reply is a unit between death and respawn.
-			if err == nil && p.Dimension == dimEnd {
+			if err == nil && p.Dimension == dimEnd && !stranded[name] {
 				away[name] = false
 				continue
 			}
@@ -480,13 +543,24 @@ func (t *DragonTest) fight(ctx context.Context, run int) (BossRecord, error) {
 			break
 		}
 		for _, i := range back {
-			if err := t.place(t.Warriors[i], i); err != nil {
-				return BossRecord{}, err
+			name := t.Warriors[i]
+			err := t.place(name, i)
+			if stop := t.d.interrupted(); stop != nil {
+				failed = stop
+				break poll
+			}
+			// It stays counted as down, and is sent again on the next poll.
+			stranded[name] = err != nil
+			if err != nil {
+				t.logf("arena: %v", err)
 			}
 		}
 	}
-	if err := ctx.Err(); err != nil {
-		return BossRecord{}, err
+	if stop := t.d.interrupted(); failed == nil && stop != nil {
+		failed = stop
+	}
+	if failed != nil {
+		outcome = BossAborted
 	}
 
 	rec := BossRecord{
@@ -503,5 +577,5 @@ func (t *DragonTest) fight(ctx context.Context, run int) (BossRecord, error) {
 		rec.Deaths = own
 	}
 	t.logf("arena: run %d: %s after %.1fs, %d deaths", run, outcome, rec.Seconds, rec.Deaths["total"])
-	return rec, busyErr(busy)
+	return rec, errors.Join(failed, busyErr(busy))
 }

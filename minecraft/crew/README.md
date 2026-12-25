@@ -1544,6 +1544,9 @@ names each unit's task API, its token taken from `TASKS_TOKEN`.
 
 - The warriors must be online. Each one's dimension and position are read
   first, and it is put back there on every way out, an interrupt included.
+- The places are also kept on disk (`--state`, beside the run log) until every
+  unit is back, so a run after a killed one still returns them home, and
+  replaces the dragon it left.
 - The squad enters the End before anything is counted, so an End nobody has
   visited spawns its own dragon rather than getting a second one.
 - Before each fight exactly one dragon must be alive. None alive gets one
@@ -1561,7 +1564,13 @@ names each unit's task API, its token taken from `TASKS_TOKEN`.
   would carry a warrior under the perch home.
 - A warrior that dies respawns in the Overworld and is sent back.
 - The dragon flies far from the island, so 320 by 320 blocks around it are kept
-  loaded for the test.
+  loaded by four ticking areas, `crew-dragon-0` to `3`. A server that does not
+  take all four stops the test.
+- A dragon the last fight left alive is killed on the way out. A fight that
+  fails partway is logged as `aborted`; a warrior that cannot be sent back
+  counts as down and is sent again.
+- A `k8s:` lab needs kubectl on the lab's context, and `--tasks-url` takes only
+  this host or a lab unit's service.
 
 ### Creative for menders and builders
 

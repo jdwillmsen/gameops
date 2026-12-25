@@ -26,7 +26,7 @@
 #                            [--log <path>] [--trace <path>] [--summary]
 #        arena.sh dragon <lab> [--runs N] [--timeout <duration>] [--warriors <names>]
 #                            [--tasks-url <name=url,...>] [--summon-fallback]
-#                            [--log <path>] [--status-url <url>]
+#                            [--state <path>] [--log <path>] [--status-url <url>]
 #        arena.sh reset <lab>
 #        arena.sh status <lab> [--warriors <names>]
 #   <lab> is the compose service of the local lab, or k8s:<namespace>/<pod>
@@ -52,7 +52,8 @@
 #
 # dragon fights the End's own dragon --runs times and logs the same records as
 # boss. It moves the squad to the End and back to where each unit stood, also
-# when a run fails or is interrupted. When no dragon is alive the first warrior
+# when a run fails or is interrupted; the places are kept in --state until
+# then, so the next run returns a squad a killed one left behind. When no dragon is alive the first warrior
 # respawns it with end crystals through --tasks-url (token in TASKS_TOKEN); a
 # failed respawn stops the series unless --summon-fallback. It removes the End
 # crystals so nothing heals it, and clears the exit portal a
@@ -85,7 +86,7 @@ confirm=false
 colosseum=false
 prebuilt=
 out=
-usage="usage: arena.sh [--confirm-overwrite] [--colosseum] [--plan <file>] build <lab> | arena.sh layout [--out <file>] | arena.sh run <lab> [--tier N] [--waves <file>] [--warriors <names>] [--timeout <duration>] [--max-live N] [--poll <d>] [--rally-after <d>] [--rally-every <d>] [--place-squad=false] | arena.sh boss <lab> --mob <id> [--name W] [--event <spawn event>] [--effects \"cmd1,cmd2\"] [--runs N] [--timeout <duration>] [--warriors <names>] [--log <path>] [--trace <path>] [--summary] | arena.sh dragon <lab> [--runs N] [--timeout <duration>] [--warriors <names>] [--tasks-url <name=url,...>] [--summon-fallback] [--log <path>] [--status-url <url>] | arena.sh reset <lab> | arena.sh status <lab> [--warriors <names>]"
+usage="usage: arena.sh [--confirm-overwrite] [--colosseum] [--plan <file>] build <lab> | arena.sh layout [--out <file>] | arena.sh run <lab> [--tier N] [--waves <file>] [--warriors <names>] [--timeout <duration>] [--max-live N] [--poll <d>] [--rally-after <d>] [--rally-every <d>] [--place-squad=false] | arena.sh boss <lab> --mob <id> [--name W] [--event <spawn event>] [--effects \"cmd1,cmd2\"] [--runs N] [--timeout <duration>] [--warriors <names>] [--log <path>] [--trace <path>] [--summary] | arena.sh dragon <lab> [--runs N] [--timeout <duration>] [--warriors <names>] [--tasks-url <name=url,...>] [--summon-fallback] [--state <path>] [--log <path>] [--status-url <url>] | arena.sh reset <lab> | arena.sh status <lab> [--warriors <names>]"
 while [[ ${1:-} == --* ]]; do
   case $1 in
     --confirm-overwrite) confirm=true ;;
@@ -218,6 +219,14 @@ if [[ $action != build ]]; then
           --log)
             dragon_args+=(--log "$(absolutise "${2:?$usage}")")
             shift 2
+            ;;
+          --state)
+            dragon_args+=(--state "$(absolutise "${2:?$usage}")")
+            shift 2
+            ;;
+          --state=*)
+            dragon_args+=("--state=$(absolutise "${1#--state=}")")
+            shift
             ;;
           --log=*)
             dragon_args+=("--log=$(absolutise "${1#--log=}")")

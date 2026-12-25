@@ -46,12 +46,12 @@ func TestHTTPTasksWaitsForTheTaskToEnd(t *testing.T) {
 }
 
 func TestNewHTTPTasksRejectsWhatItCannotUse(t *testing.T) {
-	for _, spec := range []string{"", "Rusty", "Rusty=ftp://x", "=http://x"} {
+	for _, spec := range []string{"", "Rusty", "Rusty=ftp://localhost", "=http://localhost", "Rusty=http://units.example.com", "Rusty=http://10.0.0.7:8080"} {
 		if _, err := NewHTTPTasks(spec, "t"); err == nil {
 			t.Errorf("%q was accepted", spec)
 		}
 	}
-	if _, err := NewHTTPTasks("Rusty=http://x", ""); err == nil {
+	if _, err := NewHTTPTasks("Rusty=http://localhost", ""); err == nil {
 		t.Error("an empty token was accepted")
 	}
 }
