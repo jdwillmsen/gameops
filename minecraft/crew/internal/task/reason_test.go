@@ -52,6 +52,7 @@ func TestReasonCode(t *testing.T) {
 		{"block did not break", ReasonNoProgress},
 		{"no progress after 5 replans", ReasonNoProgress},
 		{"jump did not land", ReasonNoProgress},
+		{"cleanup stalled: nothing came down and the unit did not move for 1200 ticks, on_ground=false", ReasonNoProgress},
 		{"never settled on the ground", ReasonNoProgress},
 		{"unit did not come down", ReasonNoProgress},
 		{"not enough blocks to shelter (need 10)", ReasonMissingTool},

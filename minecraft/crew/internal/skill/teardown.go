@@ -35,6 +35,9 @@ const (
 	// stallTicks is a minute, well past the longest a cleanup stands still for
 	// a slow break, a chest visit or a late chunk.
 	stallTicks = 1200
+	// stallMove is further than a jump rises, so a unit hopping in place has
+	// not moved.
+	stallMove = 1.5
 )
 
 var errCleanupStalled = errors.New("cleanup stalled")
@@ -158,6 +161,11 @@ func (t *Teardown) Step(ctx context.Context, a Actuator) (Status, error) {
 	idle := act.Input{Yaw: pose.Yaw, Pitch: pose.Pitch}
 	if err := t.stalled(pose); err != nil {
 		t.Stop(a)
+		// With nothing left to take down only the walk back is stuck, and the
+		// cleanup is done.
+		if !t.busy && len(t.standing()) == 0 {
+			return Done, nil
+		}
 		return Failed, err
 	}
 	if t.from == nil {
@@ -176,10 +184,7 @@ func (t *Teardown) Step(ctx context.Context, a Actuator) (Status, error) {
 		return Running, a.Tick(idle)
 	}
 	if !t.busy {
-		start := centre(*t.from)
-		standing := slices.DeleteFunc(t.journal.All(t.self().Dimension), func(b scaffold.Block) bool {
-			return t.ignore[b] || !t.every && !b.Near(start.X(), start.Z())
-		})
+		standing := t.standing()
 		found := false
 		for _, b := range standing {
 			if !t.left[b] {
@@ -290,12 +295,20 @@ func (t *Teardown) Step(ctx context.Context, a Actuator) (Status, error) {
 	return t.blocked(a, idle)
 }
 
+// standing lists the recorded blocks this run is to take down.
+func (t *Teardown) standing() []scaffold.Block {
+	start := centre(*t.from)
+	return slices.DeleteFunc(t.journal.All(t.self().Dimension), func(b scaffold.Block) bool {
+		return t.ignore[b] || !t.every && !b.Near(start.X(), start.Z())
+	})
+}
+
 // stalled fails a cleanup that is getting nowhere, whatever holds it: a walk
 // that never ends, or a unit that never comes to rest, would otherwise idle
 // until the task's time ran out with nothing to show why.
 func (t *Teardown) stalled(p act.Pose) error {
 	mark := [3]int{t.removed, len(t.left), len(t.journal.All(t.self().Dimension))}
-	if mark != t.mark || p.Feet.Sub(t.anchor).Len() > 1 {
+	if mark != t.mark || p.Feet.Sub(t.anchor).Len() > stallMove {
 		t.still, t.mark, t.anchor = 0, mark, p.Feet
 		return nil
 	}
