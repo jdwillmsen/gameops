@@ -204,3 +204,28 @@ func TestPlaceBlockFromAPillarDoesNotStepAside(t *testing.T) {
 		t.Errorf("moved from %v to %v, clicked %d times", before, after, r.placeClicks)
 	}
 }
+
+func TestPlaceBlockRetriesFromClearOfTheTarget(t *testing.T) {
+	w := flatWorld(12)
+	r := newRig(t, w, feetAt(8, 1, 4))
+	// The rig's server never confirms a log, so there is a second click.
+	r.give(3, idOakLog, 8)
+	p := NewPlaceBlock(w, r.self, protocol.BlockPos{8, 1, 6}, "oak_log").(*Place)
+	pushed, seen := false, 0
+	r.onTick = func() {
+		f := r.Pose().Feet
+		if r.placeClicks > seen {
+			seen = r.placeClicks
+			if inBody(f[0], f[1], f[2], p.target) {
+				t.Errorf("click %d with the body in the target, feet at %v", seen, f)
+			}
+		}
+		if seen == 1 && !pushed {
+			pushed = true
+			r.intoTarget()
+		}
+	}
+	if st, _ := r.run(p, 600); st != Failed || r.placeClicks != 2 {
+		t.Fatalf("status %v after %d clicks", st, r.placeClicks)
+	}
+}
