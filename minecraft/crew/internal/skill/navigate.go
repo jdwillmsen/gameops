@@ -411,7 +411,7 @@ func (n *navigator) replan(p act.Pose) (ready bool, err error) {
 	// With no way on, the unit still walks out; the next plan, made from safety,
 	// says there is none.
 	if err != nil && !errors.Is(err, path.ErrOnlyOut) {
-		return false, fmt.Errorf("walking to the goal: %w", err)
+		return false, fmt.Errorf("walking to the goal: %w%s", err, n.where(p))
 	}
 	if len(plan) == 0 {
 		plan = []protocol.BlockPos{n.goal}
@@ -426,6 +426,18 @@ func (n *navigator) replan(p act.Pose) (ready bool, err error) {
 	n.from, n.fromY, n.fromX, n.fromZ, n.jumpsFor = cellOf(feet), feet.Y(), feet.X(), feet.Z(), 0
 	n.segStart = mgl32.Vec2{p.Feet.X(), p.Feet.Z()}
 	return true, nil
+}
+
+// where says in general terms what keeps a unit with no path where it is, as a
+// failure never says where that is.
+func (n *navigator) where(p act.Pose) string {
+	switch {
+	case !path.ShutIn(n.world, p.Feet.X(), p.Feet.Y(), p.Feet.Z()):
+		return ""
+	case n.level(n.goal) > float64(p.Feet.Y())+1:
+		return " (in a hole)"
+	}
+	return " (shut in)"
 }
 
 // Navigate walks to within a distance of a goal cell.

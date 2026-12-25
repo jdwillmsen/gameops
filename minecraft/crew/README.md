@@ -1529,6 +1529,10 @@ redacted.
 | `operator_drain`, `declared_retire`, `drain_timeout`, `unit_draining`, `return_incomplete`, `release_incomplete` | a unit is being taken out of service | none | crew-control's `lifecycle` events |
 | `other` | anything not listed | `something nobody wrote a rule for` | the fallback |
 
+A walk with no path from a space walled in on every side ends `no path (in a
+hole)` when the goal is more than one block higher up, and `no path (shut in)`
+otherwise. A pit with a stretch of water on its floor gets neither.
+
 A reason that matches no rule is `other`; the rules are one table in
 `internal/task/reason.go`, checked by a test.
 
