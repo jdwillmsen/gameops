@@ -371,6 +371,29 @@ func TestGoHomeDropsTheLongWayAfterAFight(t *testing.T) {
 	}
 }
 
+// One walk failing, as after a knock or a missed jump, keeps the route.
+func TestGoHomeKeepsTheLongWayAfterOneFailedHop(t *testing.T) {
+	r, g := longWay(t)
+	for g.nav == nil {
+		if st, err := g.Step(t.Context(), r); st != Running {
+			t.Fatalf("status %v, err %v before a hop started", st, err)
+		}
+	}
+	route, at := g.route, g.route.at
+	// A walk to ground nothing is known about fails at once.
+	g.nav = newNavigator(g.world, protocol.BlockPos{500, 1, 500}, arriveSlack)
+	if st, err := g.Step(t.Context(), r); st != Running {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if g.route != route || g.route.at != at || g.routes != 1 {
+		t.Fatalf("route %p at %d, %d searches; want the same route and hop", g.route, g.route.at, g.routes)
+	}
+	st, err := r.run(g, 4000)
+	if st != Done || err != nil || g.routes != 1 {
+		t.Fatalf("status %v, err %v, %d searches", st, err, g.routes)
+	}
+}
+
 // The stretch of route being walked is shut off after it was found.
 func TestGoHomeLooksAgainWhenTheLongWayIsShut(t *testing.T) {
 	r, g := longWay(t)
