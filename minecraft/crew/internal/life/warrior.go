@@ -670,7 +670,7 @@ func (l *Life) regroup(ctx context.Context, a skill.Actuator, p act.Pose, s beli
 		if !ok {
 			return l.still(a)
 		}
-		w.walk = skill.NewNavigate(l.world, l.self, goal, w.p.RegroupWithin)
+		w.walk = skill.NewNavigate(l.footing(), l.self, goal, w.p.RegroupWithin)
 		w.walkGoal, w.walkAt = cell, l.tick
 	}
 	st, _ := w.walk.Step(ctx, a)

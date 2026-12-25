@@ -24,7 +24,7 @@ func (l *Life) retreat(ctx context.Context, a skill.Actuator, p act.Pose, e beli
 			l.retreating = retreatLimit
 			return l.stillFacing(a, p, e)
 		}
-		l.flee = skill.NewNavigate(l.world, l.self, goal, 1)
+		l.flee = skill.NewNavigate(l.footing(), l.self, goal, 1)
 		l.fleeAt = l.tick
 	}
 	st, _ := l.flee.Step(ctx, a)
@@ -50,6 +50,7 @@ func away(p act.Pose, e belief.Entity) mgl32.Vec2 {
 func (l *Life) fleeGoal(p act.Pose, e belief.Entity, far float64) (protocol.BlockPos, bool) {
 	dir := away(p, e)
 	from := cellOf(p.Feet)
+	world := l.footing()
 	now := horizontal(p.Feet, e.Pos)
 	for _, turn := range [...]float64{0, 45, -45, 90, -90, 135, -135} {
 		r := turn * math.Pi / 180
@@ -58,7 +59,7 @@ func (l *Life) fleeGoal(p act.Pose, e belief.Entity, far float64) (protocol.Bloc
 		for _, dist := range [...]float64{far, far * 0.6} {
 			x := int32(math.Floor(float64(p.Feet.X()) + float64(d.X())*dist))
 			z := int32(math.Floor(float64(p.Feet.Z()) + float64(d.Y())*dist))
-			goal, ok := cellAt(l.world, x, z, from.Y())
+			goal, ok := cellAt(world, x, z, from.Y())
 			if !ok {
 				continue
 			}
@@ -66,8 +67,8 @@ func (l *Life) fleeGoal(p act.Pose, e belief.Entity, far float64) (protocol.Bloc
 			if horizontal(gp, e.Pos) < now+1 {
 				continue
 			}
-			plan, err := path.Find(l.world, from, goal, fleeNodes)
-			if err != nil || !safePath(l.world, plan, from.Y()-maxDrop, from.Y()+1) {
+			plan, err := path.Find(world, from, goal, fleeNodes)
+			if err != nil || !safePath(world, plan, from.Y()-maxDrop, from.Y()+1) {
 				continue
 			}
 			return goal, true

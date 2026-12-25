@@ -112,7 +112,7 @@ func (enderLowground) Engage(ctx context.Context, f *Fight) (bool, error) {
 	walking := l.chase != nil && l.chaseGoal != cell && enderLowCeiling(l.world, l.chaseGoal)
 	if !walking && l.tick%enderCoverEvery == 0 {
 		if goal, ok := enderCover(f, hold); ok && !skill.Holds(l.chase, goal) {
-			l.chase = skill.NewNavigate(l.world, l.self, goal, 0.5)
+			l.chase = skill.NewNavigate(l.footing(), l.self, goal, 0.5)
 			l.chaseGoal, l.chaseAt = goal, l.tick
 			walking = true
 		}
@@ -124,7 +124,7 @@ func (enderLowground) Engage(ctx context.Context, f *Fight) (bool, error) {
 		if !ok {
 			return false, nil
 		}
-		l.chase = skill.NewNavigate(l.world, l.self, goal, chaseWithin)
+		l.chase = skill.NewNavigate(l.footing(), l.self, goal, chaseWithin)
 		l.chaseGoal, l.chaseAt = cell, l.tick
 	}
 
@@ -298,6 +298,7 @@ func enderCover(f *Fight, hold float64) (protocol.BlockPos, bool) {
 	l, p, e := f.Life, f.Pose, f.Target
 	anchor, leashed := l.warrior.leader(p)
 	here := cellOf(p.Feet)
+	clouds := l.breath()
 	var (
 		best  protocol.BlockPos
 		bestD = math.MaxFloat64
@@ -317,7 +318,7 @@ func enderCover(f *Fight, hold float64) (protocol.BlockPos, bool) {
 				if d > enderCoverReach || d >= bestD {
 					break
 				}
-				if horizontal(centre, e.Pos) > hold || (leashed && horizontal(centre, anchor) > f.Params.FocusRange) {
+				if inBreath(clouds, centre) || horizontal(centre, e.Pos) > hold || (leashed && horizontal(centre, anchor) > f.Params.FocusRange) {
 					break
 				}
 				best, bestD = c, d
