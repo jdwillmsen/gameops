@@ -148,8 +148,10 @@ type Build struct {
 	nav    *navigator
 	cb     cellBreak
 	clears int
-	// settling counts the ticks waited for the unit to stop beside the cell.
+	// settling counts the ticks waited for the unit to stop beside the cell,
+	// and sliding those spent coming down a ladder before choosing a pillar.
 	settling int
+	sliding  int
 	// sourced counts the ticks waited for poured water to show as a source.
 	sourced     int
 	approached  bool
@@ -666,7 +668,7 @@ func (b *Build) pick() outcome {
 	}
 	b.cur, b.queue = b.queue[0], b.queue[1:]
 	b.nav, b.cb, b.place = nil, cellBreak{}, nil
-	b.clears, b.settling, b.sourced, b.approached, b.skipAfter, b.verifyState = 0, 0, 0, false, false, false
+	b.clears, b.settling, b.sliding, b.sourced, b.approached, b.skipAfter, b.verifyState = 0, 0, 0, 0, false, false, false
 	b.click = clickState{}
 	b.stage = bsRead
 	return next
@@ -685,8 +687,21 @@ func (b *Build) giveUp(a Actuator, err error) outcome {
 		return next
 	}
 	if b.tried[b.cur] {
-		if errors.Is(err, errReach) && b.planPerch(a, err) {
-			return next
+		if errors.Is(err, errReach) {
+			// A pillar is chosen by what can be walked to, and from part way up
+			// a ladder nothing can.
+			pose := a.Pose()
+			if col, ok := (&navigator{world: b.world}).ladderNear(pose); ok && !pose.OnGround && b.sliding < holdTicks {
+				b.sliding++
+				b.nav, b.place = nil, nil
+				if err := a.Tick(slide(pose, col)); err != nil {
+					return outcome{st: Failed, err: tickError{err}}
+				}
+				return outcome{st: Running}
+			}
+			if b.planPerch(a, err) {
+				return next
+			}
 		}
 		return outcome{st: Failed, err: fmt.Errorf("placing %s: %w", b.cell().Block, err)}
 	}
