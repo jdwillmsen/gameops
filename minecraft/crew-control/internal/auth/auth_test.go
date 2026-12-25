@@ -419,10 +419,16 @@ func TestSessionTamperingAndExpiry(t *testing.T) {
 	mustOK(t, c.enrol(newSoftKey(t), "owner", "owner-code-0001"), "enrol")
 	val := sessionOf(t, c)
 	body, sig, _ := strings.Cut(val, ".")
+	// The first character, because the last carries padding bits that decode
+	// to the same signature, and a fixed replacement can match what is there.
+	flipped := "A" + sig[1:]
+	if flipped == sig {
+		flipped = "B" + sig[1:]
+	}
 
 	forged, _ := json.Marshal(map[string]any{"op": "josh", "key": "x", "iat": e.clk.now().Unix(), "exp": e.clk.now().Add(time.Hour).Unix()})
 	for name, v := range map[string]string{
-		"flipped signature": body + "." + sig[:len(sig)-2] + "AA",
+		"flipped signature": body + "." + flipped,
 		"swapped body":      b64.EncodeToString(forged) + "." + sig,
 		"no signature":      body,
 		"empty":             "",
