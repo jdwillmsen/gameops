@@ -64,6 +64,9 @@ const (
 	herdPickupTicks = 40
 	// herdAttempts caps the feeds tried for each pair asked for.
 	herdAttempts = 4
+	// herdAirborne is how far over the box an animal still counts: a hit
+	// throws one a little more than a block up.
+	herdAirborne = 2
 	// herdFar is how far from its pen a unit may be when the task starts; a
 	// longer trek is goto's job.
 	herdFar = 64
@@ -187,7 +190,7 @@ func (t *Tend) inPen(p mgl32.Vec3) bool {
 	x, z := float64(p.X()), float64(p.Z())
 	return outside(x, float64(a.Min.X()), float64(a.Max.X())+1) == 0 &&
 		outside(z, float64(a.Min.Z()), float64(a.Max.Z())+1) == 0 &&
-		outside(float64(p.Y()), float64(a.Min.Y())-1, float64(a.Max.Y())+1) == 0
+		outside(float64(p.Y()), float64(a.Min.Y())-1, float64(a.Max.Y())+herdAirborne) == 0
 }
 
 // adults lists the grown, living animals of the herd's kind in the pen. One

@@ -348,3 +348,13 @@ func TestHerdStoreDepositsOnlyWhatWasGained(t *testing.T) {
 		t.Fatalf("report %q", msg)
 	}
 }
+
+// A hit throws an animal a block into the air, which is not leaving the pen.
+func TestTendFinishesAnAnimalKnockedIntoTheAir(t *testing.T) {
+	r, h := tendRig(t, cow(1, 6.5, 6.5), cow(2, 8.5, 8.5), cow(3, 10.5, 10.5))
+	h.onHit = func(id uint64) { h.get(id).Pos[1] = 2.1 }
+	sk, st, err := runTend(t, r, h, Herd{Cull: 1, Keep: 2})
+	if st != Done || err != nil || sk.Progress() != 1 || len(h.ents) != 2 {
+		t.Fatalf("status %v, err %v, progress %d, %d left", st, err, sk.Progress(), len(h.ents))
+	}
+}
