@@ -273,3 +273,15 @@ func TestEntitiesShowADeathBeforeTheBodyGoes(t *testing.T) {
 		t.Fatalf("after its death: %+v", got)
 	}
 }
+
+// The server sends a respawned player's health again on the same entity, so a
+// death does not leave them reading as dead.
+func TestEntitiesTakeARespawnedPlayersHealthAgain(t *testing.T) {
+	e := NewEntities()
+	e.Apply(&packet.AddPlayer{EntityRuntimeID: 8, AbilityData: protocol.AbilityData{EntityUniqueID: 8}, Username: "p"})
+	e.Apply(&packet.ActorEvent{EntityRuntimeID: 8, EventType: packet.ActorEventDeath})
+	e.Apply(&packet.UpdateAttributes{EntityRuntimeID: 8, Attributes: []protocol.Attribute{healthAttr(20)}})
+	if got, _ := e.Get(8); !got.HealthKnown || got.Health != 20 {
+		t.Fatalf("after respawning: %+v", got)
+	}
+}
