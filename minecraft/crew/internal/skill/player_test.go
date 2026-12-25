@@ -92,7 +92,7 @@ func TestPlayerWalkStops(t *testing.T) {
 	}{
 		"out of sight": {func(v *[]belief.Entity, _ *int32) { *v = nil }, errPlayerGone},
 		"too far":      {func(v *[]belief.Entity, _ *int32) { (*v)[0] = playerAt("Alex", 39.5, 0.5) }, errPlayerFar},
-		"dimension":    {func(_ *[]belief.Entity, d *int32) { *d = 1 }, errPlayerDim},
+		"dimension":    {func(_ *[]belief.Entity, d *int32) { *d = 1 }, errDimensionChanged},
 	} {
 		r, sk, view, dim := walkRig(t, true, 60)
 		if st, err := drive(r, sk, 20); st != Running {

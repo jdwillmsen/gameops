@@ -31,6 +31,7 @@ const (
 	ReasonNoProgress        = "no_progress"
 	ReasonUnitDied          = "unit_died"
 	ReasonUnsafeNearby      = "unsafe_nearby"
+	ReasonDimensionChanged  = "dimension_changed"
 	// ReasonMovementCorrected is never the reason of a failed task: it is the
 	// code crew-control puts on its rubberbanding event, listed here because
 	// the catalogue is one closed set on both sides.
@@ -69,7 +70,7 @@ var ReasonCodes = []string{
 	ReasonKitVisitTimeout, ReasonSessionLost, ReasonDepositRejected, ReasonNoPickup,
 	ReasonNoReachableTarget, ReasonTrapClimbFailed, ReasonInventoryDesync,
 	ReasonChunkNotLoaded, ReasonNoPath, ReasonPlacementFailed, ReasonNoProgress,
-	ReasonUnitDied, ReasonUnsafeNearby, ReasonMovementCorrected, ReasonOther,
+	ReasonUnitDied, ReasonUnsafeNearby, ReasonDimensionChanged, ReasonMovementCorrected, ReasonOther,
 	ReasonDeclared, ReasonPodUnreachable, ReasonTokenRejected, ReasonWorldMismatch,
 	ReasonDeclarationMismatch, ReasonAuthFailed, ReasonProtocolMismatch, ReasonSpawnTimeout,
 	ReasonJoinFailed, ReasonNameCollision, ReasonHeartbeatLost, ReasonOperatorDrain,
@@ -97,6 +98,7 @@ var reasonRules = []reasonRule{
 	{regexp.MustCompile(`no standing spot|cannot reach|the entrance is outside|the plan reaches outside|^no reachable .+ (in the area|within \d+ blocks)$|^target not found$|^no [a-z_]+ found in search area$|^no bed at the target$|^no furnace at the target$`), ReasonNoReachableTarget},
 	{regexp.MustCompile(`no solid neighbour to place against|did not place the block|the target is not air or replaceable|the target is out of reach|blocks that cannot be broken`), ReasonPlacementFailed},
 	{regexp.MustCompile(`^unit died$`), ReasonUnitDied},
+	{regexp.MustCompile(`^the unit changed dimension$`), ReasonDimensionChanged},
 	{regexp.MustCompile(`^a (hostile mob|player who is not crew) is nearby$`), ReasonUnsafeNearby},
 	{regexp.MustCompile(`block did not break|^no progress after \d+ replans$|jump did not land|the server did not set the respawn point|never settled on the ground|unit did not come down|drifted off the pillar|^the furnace made no [a-z_]+$|^the dive found \d+ of \d+ [a-z_]+$|^cleanup stalled`), ReasonNoProgress},
 	{regexp.MustCompile(`(chest|furnace) did not open within \d+ ticks`), ReasonKitChestTimeout},

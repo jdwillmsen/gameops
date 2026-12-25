@@ -32,7 +32,6 @@ var (
 	errPlayerFar  = errors.New("the player is farther than max_distance")
 	errPlayerTime = errors.New("did not reach the player in max_seconds")
 	errPlayerPath = errors.New("cannot find a way to the player")
-	errPlayerDim  = errors.New("the unit changed dimension")
 )
 
 // PlayerWalk goes to a player the unit can see, once (come) or for a while
@@ -106,7 +105,7 @@ func (w *PlayerWalk) Step(ctx context.Context, a Actuator) (Status, error) {
 	}
 	s := w.self()
 	if s.Dimension != w.dimension {
-		return Failed, errPlayerDim
+		return Failed, errDimensionChanged
 	}
 	e, ok := w.target()
 	if !ok {
