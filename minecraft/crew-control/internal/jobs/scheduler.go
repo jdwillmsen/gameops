@@ -259,10 +259,6 @@ func (p *pass) leaveWaiting(st *Step, it work.Item) (bool, error) {
 	if st.Unit != "" {
 		return false, nil
 	}
-	started := it.State == work.Running
-	if started && st.Attempts >= MaxAttempts {
-		return false, nil
-	}
 	units, err := p.units()
 	if err != nil {
 		return false, err
@@ -271,8 +267,12 @@ func (p *pass) leaveWaiting(st *Step, it work.Item) (bool, error) {
 	if i < 0 || units[i].Task == nil || units[i].Task.Waiting == "" {
 		return false, nil
 	}
+	// The unit's report that it took the step can trail its own word that it
+	// waits on it.
+	held := units[i].Task.ID == it.ID.String()
+	started := held || it.State == work.Running
 	// A running step moves only if it is the task that waits.
-	if started && units[i].Task.ID != it.ID.String() {
+	if started && (!held || st.Attempts >= MaxAttempts) {
 		return false, nil
 	}
 	if to := p.pick(units, st); to == "" || to == it.Unit {
@@ -526,7 +526,9 @@ func (p *pass) pick(units []ledger.UnitStatus, st *Step) string {
 	avoid := p.lastUnit(st)
 	best, bestLoad, fallback := "", 0, ""
 	for _, u := range units {
-		if !u.Free() {
+		// A unit held up on a task queued on it by hand has nothing of the
+		// queue's, so it reads as free though it can start nothing.
+		if !u.Free() || (u.Task != nil && u.Task.Waiting != "") {
 			continue
 		}
 		if u.ID == avoid {

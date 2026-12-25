@@ -173,3 +173,50 @@ func TestAStepMovingOffARemovedUnitIsStillHandedOn(t *testing.T) {
 		t.Fatalf("still on %s: %s", first.Unit, r.states(got))
 	}
 }
+
+// A task queued on the unit by hand is not in the job's queue, so the unit
+// looks free although it cannot start anything.
+func TestAStepIsNeverMovedToAnotherWaitingUnit(t *testing.T) {
+	r, waiting := waitingRig(t, "crew-01", "crew-02")
+	j := r.job(step("a"))
+	r.tick()
+	first := r.item(r.get(j.ID), "a")
+	waiting["crew-01"], waiting["crew-02"] = "0000000000000001", "0000000000000002"
+	for range 4 {
+		r.tick()
+		if got := r.item(r.get(j.ID), "a"); got.ID != first.ID {
+			t.Fatalf("moved from %s to %s", first.Unit, got.Unit)
+		}
+	}
+}
+
+func TestAWaitingUnitIsGivenNoNewStep(t *testing.T) {
+	r, waiting := waitingRig(t, "crew-01", "crew-02")
+	waiting["crew-01"] = "0000000000000001"
+	j := r.job(step("a"), step("b"))
+	r.tick()
+	got := r.get(j.ID)
+	for _, key := range []string{"a", "b"} {
+		if unit := r.item(got, key).Unit; unit != "crew-02" {
+			t.Errorf("step %s went to %s", key, unit)
+		}
+	}
+}
+
+// The unit's report that it took the step can trail its report that it waits.
+func TestAStepAlreadyHeldUpSpendsTheTry(t *testing.T) {
+	r, waiting := waitingRig(t, "crew-01", "crew-02")
+	j := r.job(step("a"))
+	r.tick()
+	first := r.item(r.get(j.ID), "a")
+	if _, ok, _, _ := r.work.Next(ctx, first.Unit, "", r.clock.Now()); !ok {
+		t.Fatal("not delivered")
+	}
+	waiting[first.Unit] = first.ID.String()
+	r.tick()
+	r.ack(first.Unit)
+	r.tick()
+	if got := r.get(j.ID); byKey(got, "a").Attempts != 2 || r.item(got, "a").Unit == first.Unit {
+		t.Fatalf("%s attempts %d", r.states(got), byKey(got, "a").Attempts)
+	}
+}

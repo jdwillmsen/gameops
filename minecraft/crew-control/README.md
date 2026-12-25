@@ -683,8 +683,9 @@ days are pruned at start and daily. With Postgres unset or down, the work
 routes answer 503 and the view-only console keeps working.
 
 A job step on a unit that is waiting for something, such as a tool, is cancelled
-there and given to a free unit once the first one confirms, if there is a free
-unit and the step is not pinned. A step that had started keeps that try spent, so
+there and given to another once the first one confirms, if there is a free unit
+that is not itself waiting and the step is not pinned. A step that had started
+keeps that try spent, so
 it moves this way at most twice and then stays until the job's deadline.
 
 ## Chest browser
