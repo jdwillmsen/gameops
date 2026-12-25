@@ -46,6 +46,9 @@ const (
 	// The crafted result has to land in one stack, and the item table
 	// carries no stack limit, so 64 is assumed as Deposit does.
 	maxCraftOutput = 64
+	// giveBackTries is how many slots a grid cell is offered before it is
+	// left for the next craft.
+	giveBackTries = 3
 	// Craft blocks the tick that would keep the unit alive on the server,
 	// so its wait for an answer stays well under the no-input timeout. A
 	// loaded lab server answers item requests in milliseconds.
@@ -108,6 +111,9 @@ func (a *Actuator) Craft(item string, times int) (int, error) {
 			defer a.CloseContainer()
 		}
 	}
+	// What an earlier craft could not return still sits in the grid, and the
+	// server refuses a placement onto it.
+	a.returnGrid(plan.grid, plan.inv, nil)
 	filled, err := a.fillGrid(plan, deadline)
 	if err != nil {
 		// Whatever went into the grid before the refusal goes back, so
@@ -117,6 +123,7 @@ func (a *Actuator) Craft(item string, times int) (int, error) {
 	}
 	made, err := a.sendCraft(plan, filled, deadline)
 	if err != nil {
+		a.giveBack(plan, filled)
 		return 0, fmt.Errorf("crafting from the grid: %w", err)
 	}
 	// Only an item the server's recipe book holds gets this far.
@@ -428,59 +435,97 @@ func (a *Actuator) sendCraft(p craftPlan, filled gridFill, deadline time.Time) (
 	}
 	a.mu.Unlock()
 	if err := a.await(id, deadline); err != nil {
-		// A refused craft leaves its ingredients in the grid, so they go
-		// back to the inventory.
-		a.giveBack(p, filled)
 		return 0, err
 	}
+	a.mu.Lock()
+	for _, slot := range filled.slots {
+		delete(a.crafts.stranded, slot)
+	}
+	a.mu.Unlock()
 	return p.made, nil
 }
 
-// giveBack takes the grid's contents back into the inventory, so a refused
-// craft strands nothing. It is best effort: the craft has already failed and
-// the answer is not waited for.
+// giveBack takes the grid's contents back into the inventory, so a craft that
+// failed strands nothing.
 func (a *Actuator) giveBack(p craftPlan, filled gridFill) {
-	free := freeSlots(p.inv, filled.taken)
-	lands := map[byte]int32{}
-	var actions []protocol.StackRequestAction
+	a.mu.Lock()
 	for _, slot := range filled.slots {
-		if len(actions) >= len(free) {
-			// Nowhere to put the rest of the grid's contents.
-			break
-		}
-		take := &protocol.TakeStackRequestAction{}
-		take.Count = byte(filled.counts[slot])
-		take.Source = protocol.StackRequestSlotInfo{
-			Container:      protocol.FullContainerName{ContainerID: protocol.ContainerCraftingInput},
-			Slot:           slot,
-			StackNetworkID: filled.ids[slot],
-		}
-		take.Destination = protocol.StackRequestSlotInfo{
-			Container:      protocol.FullContainerName{ContainerID: protocol.ContainerCombinedHotBarAndInventory},
-			Slot:           byte(free[len(actions)]),
-			StackNetworkID: 0,
-		}
-		if src, ok := filled.from[slot]; ok {
-			lands[take.Destination.Slot] = a.itemIDs[src]
-		}
-		actions = append(actions, take)
+		a.crafts.stranded[slot] = strandedCell{id: filled.ids[slot], count: filled.counts[slot], item: a.itemIDs[filled.from[slot]]}
 	}
-	if len(actions) == 0 {
-		return
+	a.mu.Unlock()
+	a.returnGrid(p.grid, p.inv, filled.taken)
+}
+
+// returnGrid moves what is stranded in this grid into free inventory slots,
+// one request per cell so that one refused slot does not hold back the rest.
+// A cell the server will not give up stays noted for the next craft.
+func (a *Actuator) returnGrid(g grid, inv []belief.Item, taken map[int]int) {
+	deadline := time.Now().Add(craftAnswerIn)
+	free := freeSlots(inv, taken)
+	used := map[int]bool{}
+	for n := 0; n < g.width*g.width; n++ {
+		cell := byte(g.base + n)
+		tried := 0
+		for _, dest := range free {
+			if tried == giveBackTries {
+				break
+			}
+			id, sent := a.takeFromGrid(cell, dest, used)
+			if !sent {
+				continue
+			}
+			tried++
+			status, err := a.awaitStatus(id, deadline)
+			if err != nil {
+				a.mu.Lock()
+				a.abandoned[id] = true
+				a.mu.Unlock()
+				return
+			}
+			if status == StatusOK {
+				a.mu.Lock()
+				delete(a.crafts.stranded, cell)
+				a.mu.Unlock()
+				used[dest] = true
+				break
+			}
+		}
 	}
+}
+
+// takeFromGrid asks for a stranded cell's contents to be put in dest, and says
+// whether it asked: not for a cell with nothing noted, nor into a taken slot.
+func (a *Actuator) takeFromGrid(cell byte, dest int, used map[int]bool) (id int32, sent bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	id := a.nextRequest
+	held, ok := a.crafts.stranded[cell]
+	if !ok || used[dest] || a.inv[dest].Stack.Count > 0 {
+		return 0, false
+	}
+	take := &protocol.TakeStackRequestAction{}
+	take.Count = byte(held.count)
+	take.Source = protocol.StackRequestSlotInfo{
+		Container:      protocol.FullContainerName{ContainerID: protocol.ContainerCraftingInput},
+		Slot:           cell,
+		StackNetworkID: held.id,
+	}
+	take.Destination = protocol.StackRequestSlotInfo{
+		Container: protocol.FullContainerName{ContainerID: protocol.ContainerCombinedHotBarAndInventory},
+		Slot:      byte(dest),
+	}
+	id = a.nextRequest
 	if err := a.w.WritePacket(&packet.ItemStackRequest{Requests: []protocol.ItemStackRequest{{
 		RequestID: id,
-		Actions:   actions,
+		Actions:   []protocol.StackRequestAction{take},
 	}}}); err != nil {
-		return
+		return 0, false
 	}
 	a.nextRequest -= 2
-	// Nobody waits for the answer, so it is dropped when it lands.
-	a.abandoned[id] = true
-	a.crafts.lands[id] = lands
+	if held.item != 0 {
+		a.reqItem[id] = held.item
+		a.crafts.lands[id] = map[byte]int32{byte(dest): held.item}
+	}
+	return id, true
 }
 
 // freeSlots are the inventory slots a give-back may use: the empty ones, and
@@ -524,7 +569,9 @@ func (a *Actuator) destLocked(item string, inv []belief.Item, made int) (protoco
 		return protocol.StackRequestSlotInfo{Container: own, Slot: byte(p.slot), StackNetworkID: p.stackID}, nil
 	}
 	for slot := 0; slot < 36; slot++ {
-		if occupied[slot] || a.crafts.rejects(item, slot) {
+		// The window-0 record is checked too: belief can miss a stack the
+		// server has put in a slot, and aiming there is refused.
+		if occupied[slot] || a.inv[slot].Stack.Count > 0 || a.crafts.rejects(item, slot) {
 			continue
 		}
 		return protocol.StackRequestSlotInfo{Container: own, Slot: byte(slot)}, nil
@@ -636,6 +683,13 @@ type gridFill struct {
 	slots []byte
 }
 
+// strandedCell is what a grid cell still holds after a craft that failed.
+type strandedCell struct {
+	id    int32
+	count int
+	item  int32
+}
+
 // pendingCraft is a request in flight, so its answer can be folded back
 // into where the craft landed.
 type pendingCraft struct {
@@ -669,6 +723,9 @@ type craftState struct {
 	// gridReqs are the requests that filled the grid, whose answers name
 	// the cells the ingredients went to.
 	gridReqs map[int32]bool
+	// stranded holds the grid cells whose ingredients are not confirmed back
+	// in the inventory.
+	stranded map[byte]strandedCell
 	// lateInventory says a craft stopped waiting for the inventory screen
 	// it asked for, so the screen is closed if it opens after all.
 	lateInventory bool
@@ -705,6 +762,7 @@ func newCraftState() craftState {
 		rejected: map[string]map[int]bool{},
 		slots:    map[int32]answerSlots{},
 		gridReqs: map[int32]bool{},
+		stranded: map[byte]strandedCell{},
 	}
 }
 

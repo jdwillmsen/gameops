@@ -865,3 +865,79 @@ func TestACraftedToolNeverAimsAtAToolAlreadyHeld(t *testing.T) {
 		t.Errorf("destination = %+v, want the first empty slot", dest)
 	}
 }
+
+// held tells the actuator a slot is taken that the unit's belief calls empty.
+func held(a *Actuator, slot uint32, stackID int32) {
+	a.Apply(&packet.InventorySlot{WindowID: 0, Slot: slot, NewItem: protocol.ItemInstance{
+		StackNetworkID: stackID,
+		Stack:          protocol.ItemStack{ItemType: protocol.ItemType{NetworkID: craftWoodenHoe}, Count: 1},
+	}})
+}
+
+// gridReturns are the requests that take ingredients back out of the grid.
+func gridReturns(s *sink) []*protocol.TakeStackRequestAction {
+	var out []*protocol.TakeStackRequestAction
+	for _, r := range stackRequests(s) {
+		if take, ok := r.Requests[0].Actions[0].(*protocol.TakeStackRequestAction); ok {
+			out = append(out, take)
+		}
+	}
+	return out
+}
+
+func TestACraftNeverAimsAtASlotTheServerFilled(t *testing.T) {
+	inv := []belief.Item{{Slot: 3, Name: "oak_log", Count: 12, StackNetworkID: 41}}
+	a, s := newCrafter(inv)
+	held(a, 0, 90)
+	defer stopAnswering(startAnswering(a, s, StatusOK, StatusSlotOutOfRange))
+
+	if _, err := a.Craft("oak_planks", 1); !errors.Is(err, ErrRejected) {
+		t.Fatalf("err = %v, want ErrRejected", err)
+	}
+	cr := crafts(s)[0]
+	if take := cr.Actions[len(cr.Actions)-1].(*protocol.TakeStackRequestAction); take.Destination.Slot != 1 {
+		t.Errorf("craft destination = %+v, want slot 1", take.Destination)
+	}
+	back := gridReturns(s)
+	if len(back) != 1 || back[0].Destination.Slot != 1 {
+		t.Errorf("give-back = %+v, want one into slot 1", back)
+	}
+}
+
+func TestARefusedGiveBackTriesAnotherSlot(t *testing.T) {
+	inv := []belief.Item{{Slot: 3, Name: "oak_log", Count: 12, StackNetworkID: 41}}
+	a, s := newCrafter(inv)
+	defer stopAnswering(startAnswering(a, s, StatusOK, StatusSlotOutOfRange, StatusOccupied))
+
+	if _, err := a.Craft("oak_planks", 1); !errors.Is(err, ErrRejected) {
+		t.Fatalf("err = %v, want ErrRejected", err)
+	}
+	back := gridReturns(s)
+	if len(back) != 2 || back[0].Destination.Slot != 0 || back[1].Destination.Slot != 1 {
+		t.Errorf("give-backs = %+v, want slot 0 then slot 1", back)
+	}
+}
+
+func TestIngredientsLeftInTheGridAreTakenBackBeforeTheNextCraft(t *testing.T) {
+	inv := []belief.Item{{Slot: 3, Name: "oak_log", Count: 12, StackNetworkID: 41}}
+	a, s := newCrafter(inv)
+	// The craft and every attempt to return its ingredients are refused.
+	refused := []uint8{StatusOK, StatusSlotOutOfRange}
+	for range giveBackTries {
+		refused = append(refused, StatusOccupied)
+	}
+	defer stopAnswering(startAnswering(a, s, refused...))
+
+	if _, err := a.Craft("oak_planks", 1); !errors.Is(err, ErrRejected) {
+		t.Fatalf("err = %v, want ErrRejected", err)
+	}
+	before := len(stackRequests(s))
+	if _, err := a.Craft("oak_planks", 1); err != nil {
+		t.Fatalf("craft after a stranded grid: %v", err)
+	}
+	first := stackRequests(s)[before].Requests[0].Actions[0]
+	take, ok := first.(*protocol.TakeStackRequestAction)
+	if !ok || take.Source.Slot != playerGridBase || take.Source.StackNetworkID != gridStackID+playerGridBase || take.Count != 1 {
+		t.Errorf("first request = %+v, want the stranded log taken back", first)
+	}
+}
