@@ -88,15 +88,17 @@ shapes-snow||goto -187 64 -460|done
 pad-01||goto -277 64 -437|done
 pad-07||goto -231 64 -419|done
 pad-13||goto -268 64 -382|done
-# grounds: work yards
-gather-cobble-quarry|221 64 -460|{"template":"gather_and_deposit","item":"cobblestone","qty":16,"area":{"min":{"x":210,"y":64,"z":-486},"max":{"x":233,"y":79,"z":-463}},"chest":{"x":160,"y":64,"z":-440}}|done
+# grounds: work yards. The quarry's lower layers are deepslate, so its stone is
+# out of reach from the ground: the case starts on the steps up its north face.
+gather-cobble-quarry|214 69 -487|{"template":"gather_and_deposit","item":"cobblestone","qty":16,"area":{"min":{"x":210,"y":64,"z":-486},"max":{"x":233,"y":79,"z":-463}},"chest":{"x":160,"y":64,"z":-440}}|done
 gather-oak-grove|153 64 -470|{"template":"gather_and_deposit","item":"oak_log","qty":12,"area":{"min":{"x":156,"y":64,"z":-494},"max":{"x":195,"y":76,"z":-455}},"chest":{"x":164,"y":64,"z":-440}}|done
 haul-storage|158 64 -446|{"template":"haul","items":{"cobblestone":8,"oak_log":8},"from":[{"x":162,"y":64,"z":-444}],"to":{"x":168,"y":64,"z":-440}}|done
 # trees: fixed oaks 1-3 in cell (0,0), each confined to its own trunk, into
-# the lumber yard's first chest; then the dense wood in cell (0,1)
-fell-oak-1|-430 64 -498|{"template":"gather_and_deposit","item":"oak_log","qty":4,"area":{"min":{"x":-435,"y":64,"z":-491},"max":{"x":-425,"y":70,"z":-481}},"chest":{"x":-388,"y":64,"z":-398}}|done
-fell-oak-2|-418 64 -498|{"template":"gather_and_deposit","item":"oak_log","qty":6,"area":{"min":{"x":-423,"y":64,"z":-491},"max":{"x":-413,"y":72,"z":-481}},"chest":{"x":-388,"y":64,"z":-398}}|done
-fell-oak-3|-406 64 -498|{"template":"gather_and_deposit","item":"oak_log","qty":12,"area":{"min":{"x":-411,"y":64,"z":-491},"max":{"x":-401,"y":80,"z":-481}},"chest":{"x":-388,"y":64,"z":-398}}|done
+# the lumber yard's first chest; then the dense wood in cell (0,1). Each oak is
+# asked for one log fewer than its trunk holds: a drop can lodge in the canopy.
+fell-oak-1|-430 64 -498|{"template":"gather_and_deposit","item":"oak_log","qty":3,"area":{"min":{"x":-435,"y":64,"z":-491},"max":{"x":-425,"y":70,"z":-481}},"chest":{"x":-388,"y":64,"z":-398}}|done
+fell-oak-2|-418 64 -498|{"template":"gather_and_deposit","item":"oak_log","qty":5,"area":{"min":{"x":-423,"y":64,"z":-491},"max":{"x":-413,"y":72,"z":-481}},"chest":{"x":-388,"y":64,"z":-398}}|done
+fell-oak-3|-406 64 -498|{"template":"gather_and_deposit","item":"oak_log","qty":11,"area":{"min":{"x":-411,"y":64,"z":-491},"max":{"x":-401,"y":80,"z":-481}},"chest":{"x":-388,"y":64,"z":-398}}|done
 fell-dense-wood|-420 64 -452|{"template":"gather_and_deposit","item":"oak_log","qty":8,"area":{"min":{"x":-438,"y":64,"z":-448},"max":{"x":-399,"y":76,"z":-409}},"chest":{"x":-388,"y":64,"z":-398}}|done
 # works: bridges cell (2,1), north to south over the 3-, 2- and 1-wide decks
 bridge-3-wide|253 64 -140|goto 253 64 -117|done
@@ -905,7 +907,10 @@ run_case() {
   res=$(await_task "$port" "$id")
   state=${res%% *}
   reason=${res#* }
+  got=$(api "$port" /v1/tasks 2>/dev/null | jq -r --arg id "$id" '.[] | select(.id == $id and .item != null) | .progress')
   if [[ $state != "$want" ]]; then
+    # How far a gather got tells a lost drop from a unit that collected nothing.
+    ((${got:-0} == 0)) || reason+=",collected=$got"
     finish fail "task_$state:$reason"
     return 0
   fi
@@ -920,7 +925,6 @@ run_case() {
     fi
     return 0
   fi
-  got=$(api "$port" /v1/tasks 2>/dev/null | jq -r --arg id "$id" '.[] | select(.id == $id and .item != null) | .progress')
   finish pass "$state${got:+,collected=$got}"
 }
 
