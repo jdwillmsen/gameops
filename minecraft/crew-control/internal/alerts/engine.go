@@ -267,6 +267,13 @@ func (e *Engine) setLocked(rule string, s telemetry.Status, bad bool, sev, text 
 		}
 		e.alerts[id] = na
 		return true
+	case bad && a.Severity != sev:
+		// An acknowledged warning that becomes critical asks again.
+		if sev == SevCrit {
+			a.Acked = false
+		}
+		a.Severity, a.Text = sev, text
+		return true
 	case !bad && a != nil && a.State == StateFiring:
 		a.State, a.ResolvedAt = StateResolved, &now
 		return true

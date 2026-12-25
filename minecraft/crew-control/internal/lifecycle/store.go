@@ -84,7 +84,15 @@ func Latest(ctx context.Context, query func(context.Context, events.Query) (even
 		// been in service.
 		if len(out) > before {
 			for _, e := range page.Events {
-				if c, ok := changeOf(e); ok && (c.From.InService() || c.To.InService()) {
+				c, ok := changeOf(e)
+				if !ok {
+					continue
+				}
+				// What came before a retirement was another unit of this name.
+				if c.To == Retired {
+					break
+				}
+				if c.From.InService() || c.To.InService() {
 					out[before].EverReady = true
 					break
 				}

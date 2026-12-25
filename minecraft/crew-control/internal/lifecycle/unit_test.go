@@ -305,13 +305,17 @@ func TestHistoryFromBeforeTheFlagStillSaysAUnitHasWorked(t *testing.T) {
 		{Unit: "crew-01", From: Provisioning, To: Ready},
 		{Unit: "crew-01", From: Failed, To: Provisioning},
 		{Unit: "crew-02", From: Requested, To: Provisioning},
+		// Retired and declared again, never yet ready.
+		{Unit: "crew-03", From: Provisioning, To: Ready},
+		{Unit: "crew-03", From: Offboarding, To: Retired},
+		{Unit: "crew-03", From: Retired, To: Requested},
 	} {
 		c.At = at.Add(time.Duration(i) * time.Second)
 		if err := store.Append(context.Background(), []events.Event{Event(c)}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	got, err := Latest(context.Background(), store.Query, []string{"crew-01", "crew-02"})
+	got, err := Latest(context.Background(), store.Query, []string{"crew-01", "crew-02", "crew-03"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,7 +323,7 @@ func TestHistoryFromBeforeTheFlagStillSaysAUnitHasWorked(t *testing.T) {
 	for _, c := range got {
 		ever[c.Unit] = c.EverReady
 	}
-	if !ever["crew-01"] || ever["crew-02"] {
+	if !ever["crew-01"] || ever["crew-02"] || ever["crew-03"] {
 		t.Errorf("ever ready = %v", ever)
 	}
 }
