@@ -28,7 +28,8 @@ func TestParseAnimals(t *testing.T) {
 		"pairs negative": `"animal":"cow","pairs":-1,"cull":1`,
 		"wide pen":       `"animal":"cow","cull":1,"area":{"min":{"x":0,"y":64,"z":0},"max":{"x":32,"y":64,"z":8}}`,
 		"pen outside":    `"animal":"cow","cull":1,"area":{"min":{"x":498,"y":64,"z":0},"max":{"x":500,"y":64,"z":8}}`,
-		"extra field":    `"animal":"cow","cull":1,"qty":3`,
+		"extra field":    `"animal":"cow","cull":1,"qty":3,` + penJSON,
+		"cull no pen":    `"animal":"cow","cull":1`,
 	} {
 		if _, err := ParseTemplate([]byte(`{"template":"tend_animals",` + body + `}`)); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -39,7 +40,7 @@ func TestParseAnimals(t *testing.T) {
 // Nothing but a task that names it tends animals, and one with no pen uses the
 // ground around home, or is refused by a unit that has none.
 func TestExpandAnimals(t *testing.T) {
-	tpl, err := ParseTemplate([]byte(`{"template":"tend_animals","animal":"sheep","cull":1,"chest":{"x":1,"y":64,"z":1}}`))
+	tpl, err := ParseTemplate([]byte(`{"template":"tend_animals","animal":"sheep","pairs":1,"chest":{"x":1,"y":64,"z":1}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,5 +54,10 @@ func TestExpandAnimals(t *testing.T) {
 	}
 	if len(got) != 2 || got[0].Name() != "tend_animals" || got[1].Name() != "herd_store" {
 		t.Fatalf("skills %v", got)
+	}
+	for _, edge := range []protocol.BlockPos{{499, 64, 0}, {-500, 64, 0}, {0, 64, 499}, {0, 320, 0}} {
+		if _, err := Expand(tpl, nil, self, skill.WithHome(edge)); err == nil {
+			t.Errorf("home %v: pen reaches outside the allowed area", edge)
+		}
 	}
 }
