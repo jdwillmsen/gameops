@@ -45,7 +45,13 @@ func withContainers(t *testing.T) (*Server, *fakeContainers, *bytes.Buffer) {
 	held := &fakeContainers{}
 	s.Containers = held
 	var log bytes.Buffer
-	s.Log = slog.New(slog.NewJSONHandler(&log, nil))
+	// Without the time, whose digits can spell a coordinate the tests look for.
+	s.Log = slog.New(slog.NewJSONHandler(&log, &slog.HandlerOptions{ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
+		if len(groups) == 0 && a.Key == slog.TimeKey {
+			return slog.Attr{}
+		}
+		return a
+	}}))
 	return s, held, &log
 }
 
