@@ -72,6 +72,7 @@ type Seen struct {
 type Store interface {
 	Enqueue(ctx context.Context, unit, kind string, body json.RawMessage, operator string) (Item, error)
 	// EnqueueStep queues a task for a job's step and validates it like Enqueue.
+	// A step whose item is open or done gets that item back instead.
 	EnqueueStep(ctx context.Context, unit string, body json.RawMessage, operator string, job, step uuid.UUID) (Item, error)
 	// CancelTask ends one task without touching the rest of the unit's work.
 	// A queued task is cancelled in place and cmd is nil. A task the unit has

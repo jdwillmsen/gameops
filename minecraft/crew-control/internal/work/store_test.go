@@ -316,6 +316,22 @@ func suite(t *testing.T, mk func(*testing.T) Store, age func(*testing.T, Store, 
 				t.Fatalf("after terminal = %+v %v", next, err)
 			}
 		},
+		// A step whose item finished between a scheduler's read and its queueing
+		// must not be run again.
+		"EnqueueStep hands back a finished step rather than queueing it twice": func(t *testing.T, s Store) {
+			job, step := uuid.New(), uuid.New()
+			first, err := s.EnqueueStep(ctx, "crew-01", tpl, "op", job, step)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.Apply(ctx, "crew-01", first.ID, Done, 100, ""); err != nil {
+				t.Fatal(err)
+			}
+			again, err := s.EnqueueStep(ctx, "crew-02", tpl, "op", job, step)
+			if err != nil || again.ID != first.ID || again.State != Done {
+				t.Fatalf("after done = %+v %v", again, err)
+			}
+		},
 		"cancel_task commands validate": func(t *testing.T, s Store) {
 			good := json.RawMessage(`{"name":"cancel_task","task":"` + uuid.NewString() + `"}`)
 			if _, err := s.Enqueue(ctx, "crew-01", KindCommand, good, "op"); err != nil {
