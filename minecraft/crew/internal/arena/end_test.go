@@ -452,7 +452,7 @@ func TestDragonRecordsAFightThatFailsAndKillsTheWoundedDragon(t *testing.T) {
 	var logged []BossRecord
 	d.Record = func(r BossRecord) error { logged = append(logged, r); return nil }
 	recs, err := d.Run(context.Background())
-	if err == nil || len(recs) != 1 || recs[0].Outcome != BossAborted || len(logged) != 1 {
+	if err == nil || len(recs) != 1 || recs[0].Outcome != BossFailed || len(logged) != 1 {
 		t.Fatalf("Run = %+v, %v, logged %d", recs, err, len(logged))
 	}
 	if f.Count("kill @e[type=ender_dragon]") != 1 {
