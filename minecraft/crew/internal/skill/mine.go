@@ -46,7 +46,11 @@ const (
 	dropGap = 0.95
 	// Further than this the unit did not get beside the drop, and walking
 	// straight at it could leave the floor.
-	maxLeanGap  = 1.6
+	maxLeanGap = 1.6
+	// How often the way of that step is checked, and how far past its end, which
+	// momentum carries the unit.
+	leanSample  = 0.1
+	leanSlide   = 0.25
 	hotbarSlots = 9
 )
 
@@ -623,18 +627,37 @@ func (m *Mine) pickupStep(a Actuator, have int, p act.Pose) outcome {
 }
 
 // lean is the input a unit waits for a drop with: a step towards the drop's
-// cell while part of that cell is out of reach. A drop below the unit is left
-// alone, as the step would be off a ledge.
+// cell while part of that cell is out of reach, taken only over floor at the
+// unit's own level.
 func (m *Mine) lean(p act.Pose) act.Input {
 	in := act.Input{Yaw: p.Yaw, Pitch: p.Pitch}
 	rest := m.dropRest()
 	c := centre(rest)
 	dx, dz := float64(c.X()-p.Feet.X()), float64(c.Z()-p.Feet.Z())
 	gap := max(math.Abs(dx), math.Abs(dz))
-	if p.OnGround && gap > dropGap && gap <= maxLeanGap && rest.Y() >= cellOf(p.Feet).Y() {
+	if p.OnGround && gap > dropGap && gap <= maxLeanGap && m.floorTowards(p.Feet, c, 1-dropGap/gap) {
 		in.Forward, in.Yaw = 1, float32(math.Atan2(-dx, dz)*180/math.Pi)
 	}
 	return in
+}
+
+// floorTowards says the unit can walk the fraction t of the way to a point,
+// and slide on a little, with floor under it at its own level all the way and
+// nothing harmful in its body.
+func (m *Mine) floorTowards(feet, to mgl32.Vec3, t float64) bool {
+	way := mgl32.Vec3{to.X() - feet.X(), 0, to.Z() - feet.Z()}
+	length := float64(way.Len())
+	end := t*length + leanSlide
+	for d := 0.0; ; d += leanSample {
+		at := feet.Add(way.Mul(float32(min(d, end) / length)))
+		y, ok := path.Footing(m.world, cellOf(at))
+		if !ok || math.Abs(float64(y-feet.Y())) > levelSlack || path.Caught(m.world, at.X(), at.Y(), at.Z()) {
+			return false
+		}
+		if d >= end {
+			return true
+		}
+	}
 }
 
 // maxDropFall bounds the search for where a drop lands; a mined area is a few
