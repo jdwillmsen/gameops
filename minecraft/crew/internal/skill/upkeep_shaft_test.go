@@ -1,8 +1,11 @@
 package skill
 
 import (
+	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 )
 
 // shaftShop is the shaft's rock with a shop's tool wear and crafting.
@@ -57,6 +60,53 @@ func TestUpkeepWaitsForAPickaxeDownAShaft(t *testing.T) {
 	s.tool(0, idStonePick, stonePickUses)
 	if st, err := s.run(t, up, 20000, nil); st != Done || err != nil {
 		t.Fatalf("status %v, err %v: %s", st, err, s.events())
+	}
+}
+
+func TestUpkeepForgetsAStuckPickaxeThatIsGone(t *testing.T) {
+	s := newShop(newRig(t, toolWorld(), feetAt(2, 1, 2)))
+	s.fillSlots(0, len(s.inv))
+	s.put(20, idStonePick, stonePickUses)
+	up := s.miner(4)
+	w := up.(Waiter)
+	s.run(t, up, 4000, func() bool { reason, _ := w.Waiting(); return reason == stuckPickaxe })
+
+	// The stowed pickaxe leaves, and there is now room and something to make
+	// another from.
+	s.inv = [36]slotStack{}
+	for i := range s.inv {
+		s.tell(i)
+	}
+	s.stockChest(3, idStonePick, 1)
+	if st, err := s.run(t, up, 6000, nil); st != Done || err != nil {
+		t.Fatalf("status %v, err %v: %s", st, err, s.events())
+	}
+}
+
+func TestEachRefusedPlacementMovesTheCraftingTable(t *testing.T) {
+	s := newShop(newRig(t, toolWorld(), feetAt(2, 1, 2)))
+	s.put(9, idCobblestone, 3)
+	s.put(10, idStick, 2)
+	s.put(11, idTable, 1)
+	u := s.miner(4).(*ToolUpkeep)
+
+	cell := func() string {
+		steps, err := u.craftSteps(s.self())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, sk := range steps {
+			if p, ok := sk.(*Place); ok {
+				return fmt.Sprint(p.target)
+			}
+		}
+		t.Fatal("no table is placed")
+		return ""
+	}
+	first := cell()
+	u.endChain(Failed, act.ErrRejected)
+	if again := cell(); again == first {
+		t.Errorf("tried %s again", first)
 	}
 }
 

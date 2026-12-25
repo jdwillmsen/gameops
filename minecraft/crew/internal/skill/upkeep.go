@@ -416,7 +416,12 @@ func (u *ToolUpkeep) Step(ctx context.Context, a Actuator) (Status, error) {
 	// A worn tool on the hotbar still digs, so the unit is not waiting.
 	onBar := carries(s, u.kind)
 	if onBar {
-		u.waiting, u.holdFailed = "", false
+		u.waiting = ""
+	}
+	// A pickaxe that could not be moved and has since gone leaves nothing to
+	// be stuck on, and another is to be made or fetched.
+	if onBar || state == toolNone {
+		u.holdFailed = false
 	}
 	if h, ok := a.(holder); ok && state != toolNone && (u.bringing || u.holdWait == 0 && u.inner.atRest()) {
 		if name, n, ok := u.stowed(s); ok {
