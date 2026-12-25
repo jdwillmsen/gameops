@@ -120,6 +120,11 @@ type Pose struct {
 	// pushed says the unit walked into something on its last tick, which on
 	// a ladder is what makes it climb.
 	pushed bool
+	// inWater says the last tick ran by the water's rules.
+	inWater bool
+	// launched says the unit was thrown off the ground and has not stepped
+	// since: the server runs that step with the ground's control and drag.
+	launched bool
 	// sprinting is what the server has been told: set while the unit sprints,
 	// and dropped by the model when the sprint ends.
 	sprinting bool
@@ -196,6 +201,11 @@ func (p Pose) advance(forward float32, jump, sprint bool, w Solid) (Pose, stepIn
 	var v mgl32.Vec2
 	dy := float32(0)
 	switch {
+	case p.launched:
+		info.grounded, p.launched = true, false
+		v = p.Carry.Add(dir.Mul(walk * ground.walk * forward))
+		dy = p.vy
+		p.vy = (dy - gravity) * verticalDrag
 	case p.OnGround:
 		info.grounded = true
 		v = p.Carry.Add(dir.Mul(walk * ground.walk * forward))
@@ -318,6 +328,7 @@ func clamp(x, limit float32) float32 {
 // sink, and a kick onto any block edge the unit pushes against.
 func (p Pose) swim(depth, forward float32, jump bool, w Solid) (Pose, stepInfo) {
 	var info stepInfo
+	p.launched = false
 	dir := forwardDir(p.Yaw)
 	v := p.Carry.Add(dir.Mul(waterAccel * forward))
 
@@ -405,6 +416,7 @@ func canClimb(w Solid, x, y, z float32) bool {
 func (p *Pose) knock(v mgl32.Vec3) {
 	p.Carry = mgl32.Vec2{v.X(), v.Z()}
 	if v.Y() > 0 || !p.OnGround {
+		p.launched = p.launched || p.OnGround
 		p.OnGround, p.jumped = false, false
 		p.vy = v.Y()
 	}

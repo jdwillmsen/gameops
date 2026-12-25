@@ -5,6 +5,7 @@ import (
 
 	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
+	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 )
 
 // The server drags a step by the footing it started on, so the step after a
@@ -48,4 +49,38 @@ func TestAStepIsDraggedByTheFootingItStartedOn(t *testing.T) {
 			t.Fatal("never turned")
 		})
 	}
+}
+
+// A unit thrown off the ground takes that first step as a ground step: the
+// ground's acceleration, then the ground's drag.
+func TestKnockbackFromTheGroundIsDraggedAsGround(t *testing.T) {
+	for name, forward := range map[string]float32{"standing": 0, "walking": 1} {
+		t.Run(name, func(t *testing.T) {
+			a, s := newAct(flat(), Pose{OnGround: true})
+			a.Apply(&packet.SetActorMotion{EntityRuntimeID: 7, Velocity: mgl32.Vec3{0, 0.4, 0.4}})
+			_ = a.Tick(Input{Forward: forward})
+			_ = a.Tick(Input{Forward: forward})
+			sent := s.inputs(t)
+			first := 0.4 + float64(walkAccel*forward)
+			near(t, "first step", float64(sent[0].Delta.Z()), first, 1e-5)
+			near(t, "first rise", float64(sent[0].Delta.Y()), 0.4, 1e-5)
+			near(t, "second step", float64(sent[1].Delta.Z()), first*groundCarry+float64(airAccel*forward), 1e-5)
+		})
+	}
+}
+
+// The server's correction carries the velocity of the next step, with drag and
+// gravity already in it.
+func TestACorrectionInTheAirTakesTheServersDeltaAsTheNextStep(t *testing.T) {
+	a, s := newAct(flat(), Pose{OnGround: true})
+	_ = a.Tick(Input{Jump: true})
+	a.Apply(&packet.CorrectPlayerMovePrediction{
+		Position: mgl32.Vec3{0, 0.42 + eyeHeight, 0.3},
+		Delta:    mgl32.Vec3{0, 0.3332, 0.2624},
+		Tick:     s.inputs(t)[0].Tick,
+	})
+	_ = a.Tick(Input{})
+	d := s.inputs(t)[1].Delta
+	near(t, "next step z", float64(d.Z()), 0.2624, 1e-5)
+	near(t, "next rise", float64(d.Y()), 0.3332, 1e-5)
 }
