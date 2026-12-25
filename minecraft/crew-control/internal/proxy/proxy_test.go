@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -62,6 +63,19 @@ func newProxy(t *testing.T, unitURL string) *httptest.Server {
 	s := httptest.NewServer(Handler(rosterFor(t, unitURL), logging.New("error")))
 	t.Cleanup(s.Close)
 	return s
+}
+
+// What the public may reach is written out again here, so adding a route to the
+// shared list takes a second, deliberate edit.
+func TestPublishedCameraRoutes(t *testing.T) {
+	want := []string{
+		"atlas.json", "atlas.png", "blockent.js", "entities.js", "entities.json", "entities.png",
+		"equip.js", "items.json", "items.png", "mesher.js", "molang.js", "pack.json", "pack.png",
+		"quality.js", "sky.js", "stats", "ws",
+	}
+	if got := slices.Sorted(slices.Values(cameraroutes.Files)); !slices.Equal(got, want) {
+		t.Errorf("published routes = %q\nwant %q", got, want)
+	}
 }
 
 func TestProxyAllowList(t *testing.T) {
