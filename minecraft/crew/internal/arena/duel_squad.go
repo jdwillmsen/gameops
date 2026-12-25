@@ -85,6 +85,7 @@ type SquadPolicy struct {
 	round   string
 	gone    bool
 	out     []string
+	lease   signalLease
 }
 
 // NewSquadPolicy checks the target before anything is sent: an http(s) base,
@@ -170,8 +171,15 @@ func (p *SquadPolicy) bodies(state string) (red, blue squadDuel) {
 
 func (p *SquadPolicy) putBoth(ctx context.Context, state string) error {
 	red, blue := p.bodies(state)
-	return errors.Join(p.put(ctx, p.RedSquad, red), p.put(ctx, p.BlueSquad, blue))
+	began := p.lease.clock()
+	err := errors.Join(p.put(ctx, p.RedSquad, red), p.put(ctx, p.BlueSquad, blue))
+	if err == nil && state == "go" {
+		p.lease.renewed(began)
+	}
+	return err
 }
+
+func (p *SquadPolicy) startSignal() *signalLease { return &p.lease }
 
 // Arm tells both squads who is in the duel and that nobody fires yet.
 func (p *SquadPolicy) Arm(r Roster) error {
@@ -186,6 +194,7 @@ func (p *SquadPolicy) Arm(r Roster) error {
 	}
 	p.armed, p.members = Roster{Red: slices.Clone(r.Red), Blue: slices.Clone(r.Blue)}, members
 	p.round, p.out, p.gone = p.nextRound(), nil, false
+	p.lease.reset()
 	if p.Tags != nil {
 		if err := p.Tags.Arm(r); err != nil {
 			return err

@@ -137,7 +137,8 @@ type Duel struct {
 	Now   func() time.Time
 	Sleep func(time.Duration)
 
-	hold *kitHold
+	hold   *kitHold
+	signal *signalKeeper
 }
 
 func (d *Duel) now() time.Time {
@@ -320,7 +321,12 @@ func (d *Duel) Run(ctx context.Context) ([]DuelRound, error) {
 	}
 	start := d.now()
 	console := d.Console
-	d.hold = &kitHold{Console: console, logf: d.logf, now: d.now}
+	d.signal = &signalKeeper{Console: console, logf: d.logf}
+	if p, ok := d.Policy.(lapsingPolicy); ok {
+		d.signal.lease = p.startSignal()
+		d.signal.lease.now = d.now
+	}
+	d.hold = &kitHold{Console: d.signal, logf: d.logf, now: d.now}
 	d.Console = d.hold
 	defer func() { d.Console = console }()
 	defer d.hold.watch(d.Policy)()
@@ -429,6 +435,10 @@ func (d *Duel) round(ctx context.Context, h *Director, round int, runStart time.
 		return DuelRound{}, err
 	}
 	startTS := d.now()
+	if d.signal.lease != nil {
+		d.signal.beat = d.Policy.Beat
+		defer func() { d.signal.beat = nil }()
+	}
 	d.logf("arena: duel round %d: %v (red) against %v (blue)", round, red.names, blue.names)
 
 	units := map[string]*duelUnit{}
@@ -436,6 +446,9 @@ func (d *Duel) round(ctx context.Context, h *Director, round int, runStart time.
 		units[n] = &duelUnit{}
 	}
 	finish := func(outcome, winner string, err error) (DuelRound, error) {
+		if lapse := d.signal.lapsed(); lapse != nil {
+			outcome, winner, err = DuelAborted, "", errors.Join(lapse, err)
+		}
 		secs := roundTenth(d.now().Sub(startTS).Seconds())
 		// A draw and a timeout both have no winner, and the trainer's
 		// outcome set has no draw, so both score as a timeout.
@@ -503,6 +516,8 @@ func (d *Duel) round(ctx context.Context, h *Director, round int, runStart time.
 		}
 		redN, blueN := red.alive(), blue.alive()
 		switch {
+		case d.signal.lapsed() != nil:
+			return finish(DuelAborted, "", nil)
 		case redN == 0 && blueN == 0:
 			return finish(DuelDraw, "", nil)
 		case blueN == 0:
