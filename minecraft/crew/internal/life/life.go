@@ -140,8 +140,11 @@ type Life struct {
 	// mu guards what the read loop writes: the hurt marker and the health the
 	// last attribute update reported, and the feet the last tick stood on,
 	// where the read loop looks for what dealt a lethal blow.
-	mu         sync.Mutex
-	selfID     uint64
+	mu     sync.Mutex
+	selfID uint64
+	// moved says the server has put the unit somewhere else since it was last
+	// asked whether it is swimming.
+	moved      bool
 	hurt       bool
 	health     float32
 	healthSeen bool
@@ -363,6 +366,10 @@ func (l *Life) Apply(pk packet.Packet) {
 		l.noteActorFlags(pk)
 	}
 	switch p := pk.(type) {
+	case *packet.MovePlayer:
+		if p.EntityRuntimeID == l.selfID {
+			l.moved = true
+		}
 	case *packet.ActorEvent:
 		if p.EntityRuntimeID != l.selfID {
 			return
