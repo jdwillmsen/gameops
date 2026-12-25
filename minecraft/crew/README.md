@@ -572,6 +572,11 @@ blocks at the feet, never positions; one line per reason per 10 s with a
 | `corrected_inside_block` | the server corrected a tick whose predicted body was inside a block: the prediction ran through something solid |
 | `corrected_in_free_space` | the server corrected a tick whose body was clear of every block: a shape, speed or entity mismatch, not a clip |
 
+The two reasons that put the body inside a block are also posted to
+crew-control, so the console shows them. `corrected_in_free_space` is not: it
+is nearly every correction, and a climbing count already raises
+`rubberbanding`.
+
 `internal/act/conformance_test.go` holds the collision table, a swept-box
 reference written independently of the sweep, and seeded random worlds; a
 change to the collision code runs against all three.
