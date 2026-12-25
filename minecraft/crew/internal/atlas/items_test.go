@@ -198,6 +198,10 @@ func TestOnlyWholeBlocksDropAsCubes(t *testing.T) {
 		"minecraft:stone_button": block(ModelCube, face(0)),
 		"minecraft:zombie_head":  block(ModelCube, face(0)),
 		"minecraft:frame":        block(ModelCube, face(0)),
+		"minecraft:oak_shelf":    block(ModelCube, face(0)),
+		"minecraft:lectern":      block(ModelCube, face(0)),
+		"minecraft:pumpkin":      sides,
+		"minecraft:barrel":       {Up: face(0), Side: face(0), Down: face(0), North: face(2), East: face(0), South: face(3), Model: ModelCube},
 	}}
 	encoded, items, err := buildItems(t.TempDir(), tile, tbl, sheet)
 	if err != nil {
@@ -205,7 +209,7 @@ func TestOnlyWholeBlocksDropAsCubes(t *testing.T) {
 	}
 	for name, want := range map[string]bool{
 		"stone": true, "glass": true, "poppy": false, "web": false,
-		"stone_button": false, "zombie_head": false, "frame": false,
+		"stone_button": false, "zombie_head": false, "frame": false, "oak_shelf": false, "lectern": false,
 	} {
 		if _, got := items.Cubes["minecraft:"+name]; got != want {
 			t.Errorf("%s drops as a cube: %v, want %v", name, got, want)
@@ -215,10 +219,20 @@ func TestOnlyWholeBlocksDropAsCubes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var got [4]color.NRGBA
-	for i, r := range items.Cubes["minecraft:sided"] {
-		x, y := int(r[0]*float32(items.Width)), int(r[1]*float32(items.Height))
-		got[i] = color.NRGBAModel.Convert(img.At(x, y)).(color.NRGBA)
+	corners := func(name string) (got [4]color.NRGBA) {
+		for i, r := range items.Cubes["minecraft:"+name] {
+			x, y := int(r[0]*float32(items.Width)), int(r[1]*float32(items.Height))
+			got[i] = color.NRGBAModel.Convert(img.At(x, y)).(color.NRGBA)
+		}
+		return got
+	}
+	got := corners("sided")
+	red, blue, plain := color.NRGBA{200, 0, 0, 255}, color.NRGBA{0, 0, 200, 255}, color.NRGBA{200, 200, 200, 255}
+	if barrel, want := corners("barrel"), [4]color.NRGBA{red, plain, blue, plain}; barrel != want {
+		t.Errorf("barrel: %v, want %v", barrel, want)
+	}
+	if front := corners("pumpkin")[3]; front != plain {
+		t.Errorf("an uncarved pumpkin's front: %v, want its side", front)
 	}
 	grass := (&Atlas{table: tbl}).TintColor(TintGrass, DefaultTemperature, DefaultDownfall)
 	grey := image.NewNRGBA(image.Rect(0, 0, 1, 1))
