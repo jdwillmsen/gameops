@@ -99,3 +99,11 @@ test('a number with no picture leaves the skin as it is', () => {
   assert.equal(eq.lookParts(wolf, traits({ variant: 9 })), null);
   assert.equal(eq.lookParts({ base: [0, 0], picks: [{ by: 'variant', at: [null] }] }, traits()), null);
 });
+
+test('worn armour is humanoid sized on a thin wearer', () => {
+  // An armour stand's head bone holds only its post.
+  assert.deepEqual(eq.wornBox({ n: 'head', pv: [0, 24, 0] }), { o: [-4, 24, -4], sz: [8, 8, 8] });
+  assert.deepEqual(eq.wornBox({ n: 'rightArm', pv: [-5, 22, 0] }), { o: [-8, 12, -2], sz: [4, 12, 4] });
+  assert.deepEqual(eq.wornBox({ n: 'leftLeg', pv: [1.9, 12, 0] }).sz, [4, 12, 4]);
+  assert.equal(eq.wornBox({ n: 'baseplate', pv: [0, 0, 0] }), null);
+});

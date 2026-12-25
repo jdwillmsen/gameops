@@ -113,3 +113,19 @@ export function lookParts(look, traits) {
   }
   return over.length || base[0] !== look.base[0] || base[1] !== look.base[1] ? [base, ...over] : null;
 }
+
+// Armour is cut for the humanoid body whatever the wearer's own boxes are: an
+// armour stand's head is a thin post and a skeleton's limbs are half as wide.
+// Offsets are from the bone's pivot.
+const WORN_BOXES = {
+  head: { o: [-4, 0, -4], sz: [8, 8, 8] },
+  body: { o: [-4, -12, -2], sz: [8, 12, 4] },
+  rightarm: { o: [-3, -10, -2], sz: [4, 12, 4] },
+  leftarm: { o: [-1, -10, -2], sz: [4, 12, 4] },
+  rightleg: { o: [-2, -12, -2], sz: [4, 12, 4] },
+  leftleg: { o: [-2, -12, -2], sz: [4, 12, 4] },
+};
+export function wornBox(bone) {
+  const box = WORN_BOXES[bone.n.toLowerCase()];
+  return box ? { o: box.o.map((v, i) => v + bone.pv[i]), sz: box.sz } : null;
+}

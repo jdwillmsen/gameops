@@ -2,7 +2,7 @@
 // has loaded, stand-in boxes before that and for types the table lacks.
 import * as THREE from 'three';
 import { compileAnimations, pose } from './molang.js';
-import { holdPose, iconName, lookParts, recolorTrim, trimKey, trimPaletteName } from './equip.js';
+import { holdPose, iconName, lookParts, wornBox, recolorTrim, trimKey, trimPaletteName } from './equip.js';
 
 const RAD = Math.PI / 180;
 const BLOCK = 1 / 16; // model units per block
@@ -298,10 +298,10 @@ export function createEntities(scene) {
   }
 
   // One bone's box with a worn layer's picture laid over it: the body part's
-  // own box stood off by `inflate`, its faces taken from rect r of a texture
+  // humanoid box stood off by `inflate`, its faces taken from rect r of a texture
   // that lays its parts out like a 64-wide skin.
   function pieceGeometry(b, r, inflate, dims) {
-    const base = (b.c ?? []).find(c => !c.i);
+    const base = wornBox(b);
     const spec = BODY_UV[b.n.toLowerCase()];
     if (!r || !base || !spec) return null;
     const scale = (r[2] - r[0]) / 64;
