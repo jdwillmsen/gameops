@@ -31,7 +31,8 @@
 #
 # Only units that join the lab server itself are considered.
 # Warriors are left out unless --units names them: one breaks off a task to
-# fight, so its result says nothing about the field.
+# fight, so its result says nothing about the field. Menders are never used,
+# even when named: their home is outside the lab square.
 # Only idle units are used (nothing queued or running, and nobody else has
 # touched them for FIELDTEST_QUIET_S seconds, default 120), one case at a time per
 # unit; a unit that turns out busy is dropped and its case goes to another.
@@ -705,6 +706,10 @@ for line in "${found[@]}"; do
   if [[ -n $only_units ]]; then
     [[ ,$only_units, == *,"$unit",* ]] || continue
   elif [[ $role == warrior ]]; then
+    continue
+  fi
+  if [[ $role == mender ]]; then
+    echo "fieldtest.sh: skipping $unit: a mender, whose home is outside the lab square" >&2
     continue
   fi
   name_of[$unit]=$uname
