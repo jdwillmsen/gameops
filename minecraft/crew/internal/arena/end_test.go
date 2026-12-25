@@ -369,6 +369,105 @@ func TestDragonStopsWhenTheServerRefusesATickingArea(t *testing.T) {
 	assertHome(t, s)
 }
 
+func TestDragonDoesNotReadSilenceAboutTheSquadAsAWipe(t *testing.T) {
+	s := newEndSim()
+	s.aliveFor = 6
+	f := &FakeConsole{Respond: func(cmd string) (string, error) {
+		// Nobody can be located for one whole poll of the fight.
+		if s.fighting && s.counts == 2 && strings.HasPrefix(cmd, "querytarget ") {
+			return "", ErrNoReply
+		}
+		return s.Exec(cmd)
+	}}
+	recs, err := newDragonTest(f).Run(context.Background())
+	if err != nil || len(recs) != 1 || recs[0].Outcome != BossKilled || recs[0].Deaths["total"] != 0 {
+		t.Fatalf("Run = %+v, %v; want a kill with no deaths", recs, err)
+	}
+	assertHome(t, s)
+}
+
+func TestDragonDoesNotStrandAWarriorOverASilentConsole(t *testing.T) {
+	s := newEndSim()
+	s.aliveFor = 6
+	s.dieAt["Slate"] = []int{2}
+	moves := 0
+	f := &FakeConsole{Respond: func(cmd string) (string, error) {
+		if s.fighting && s.counts >= 2 && strings.Contains(cmd, `execute as @a[name="Slate"] in the_end`) {
+			moves++
+		}
+		// The dead warrior is sent back, and the check of it goes unheard.
+		if s.counts == 2 && moves == 1 && strings.HasPrefix(cmd, "querytarget ") && strings.Contains(cmd, "Slate") {
+			return "", ErrNoReply
+		}
+		return s.Exec(cmd)
+	}}
+	recs, err := newDragonTest(f).Run(context.Background())
+	if err != nil || len(recs) != 1 || recs[0].Deaths["Slate"] != 1 {
+		t.Fatalf("Run = %+v, %v", recs, err)
+	}
+	if moves != 1 {
+		t.Errorf("Slate was sent back %d times, want once", moves)
+	}
+	assertHome(t, s)
+}
+
+// late answers cmd only when it is waited for again.
+func late(s *endSim, cmd string) (string, error) {
+	return "", &Unanswered{Cmd: cmd, Again: func() (string, error) { return s.Exec(cmd) }}
+}
+
+func TestDragonWaitsForALateTickingAreaList(t *testing.T) {
+	s := newEndSim()
+	f := &FakeConsole{Respond: func(cmd string) (string, error) {
+		if cmd == "tickingarea list all-dimensions" {
+			return late(s, cmd)
+		}
+		return s.Exec(cmd)
+	}}
+	recs, err := newDragonTest(f).Run(context.Background())
+	if err != nil || len(recs) != 1 {
+		t.Fatalf("Run = %+v, %v", recs, err)
+	}
+	assertHome(t, s)
+}
+
+func TestDragonWaitsForALateAnswerAboutTheRim(t *testing.T) {
+	s := newEndSim()
+	s.natural = 1
+	f := &FakeConsole{Respond: func(cmd string) (string, error) {
+		if strings.Contains(cmd, "testforblock 3 64 0 bedrock") {
+			return late(s, cmd)
+		}
+		return s.Exec(cmd)
+	}}
+	d := newDragonTest(f)
+	d.Tasks, d.Runs, d.SummonFallback = s, 2, false
+	recs, err := d.Run(context.Background())
+	if err != nil || len(recs) != 2 || recs[1].Dragon != DragonRespawned {
+		t.Fatalf("Run = %+v, %v", recs, err)
+	}
+	assertHome(t, s)
+}
+
+func TestDragonSummonsNothingItCouldNotCount(t *testing.T) {
+	s := newEndSim()
+	counts := 0
+	f := &FakeConsole{Respond: func(cmd string) (string, error) {
+		// The first count is answered, then the console falls silent.
+		if strings.HasPrefix(cmd, "testfor ") {
+			if counts++; counts > zeroReads {
+				return "", ErrNoReply
+			}
+		}
+		return s.Exec(cmd)
+	}}
+	recs, err := newDragonTest(f).Run(context.Background())
+	if err == nil || len(recs) != 0 || s.summoned != 0 {
+		t.Fatalf("Run = %+v, %v; summoned %d, want none", recs, err, s.summoned)
+	}
+	assertHome(t, s)
+}
+
 // killed stands for a run that died with the squad in the End.
 func TestDragonBringsBackASquadAnEarlierRunLeft(t *testing.T) {
 	state := filepath.Join(t.TempDir(), "homes.json")
