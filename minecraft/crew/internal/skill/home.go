@@ -94,7 +94,7 @@ type GoHome struct {
 
 // NewGoHome is done when the unit stands within a distance of the home cell,
 // measured on the ground plane. Given WithScaffold, a unit that no walk gets
-// any further, as at the bottom of a pit, pillars out first.
+// any further pillars out of a pit it is shut in.
 func NewGoHome(world path.Blocks, self func() belief.Snapshot, home protocol.BlockPos, within float64, opts ...Option) Skill {
 	var o options
 	for _, f := range opts {
@@ -119,7 +119,12 @@ func (g *GoHome) Ready(s belief.Snapshot) error {
 func (g *GoHome) Resume() {
 	g.measured, g.idleHops = false, 0
 	// The fight moved the unit off its column; what it built is recorded.
-	g.cl = nil
+	if g.cl != nil {
+		// An interrupted climb is not one spent.
+		g.cl = nil
+		g.climbs--
+	}
+	g.hopFails = 0
 	if g.nav != nil {
 		g.nav.resume()
 	}
@@ -215,7 +220,7 @@ func (g *GoHome) Step(ctx context.Context, a Actuator) (Status, error) {
 			reason = errHomeNoFloor
 		}
 		reason = fmt.Errorf("%w: %v", reason, err)
-		if g.journal == nil || g.climbs >= homeMaxClimbs {
+		if g.journal == nil || g.climbs >= homeMaxClimbs || !inPit(g.world, p.Feet) {
 			return Failed, reason
 		}
 		g.startClimb(reason)
@@ -228,7 +233,7 @@ func (g *GoHome) startClimb(reason error) {
 	g.climbFail = reason
 	dim := g.self().Dimension
 	g.cl = &climber{world: g.world, self: g.self, goal: g.blocked, log: g.log,
-		record: func(c protocol.BlockPos, name string) error { return g.journal.Add(dim, c, name) }}
+		record: func(c protocol.BlockPos, name string) error { return g.journal.AddAway(dim, c, name) }}
 }
 
 // climb pillars the unit up until it can walk on, and plans the trip afresh

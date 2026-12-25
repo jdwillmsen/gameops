@@ -155,7 +155,7 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 	// An idle unit never breaks a block, whatever an earlier mode left on disk.
 	if journal != nil && !cfg.Idle() {
 		runner.SetCleanup(func() (skill.Skill, bool) {
-			if !journal.Due(tracker.Snapshot().Dimension) {
+			if s := tracker.Snapshot(); !journal.Due(s.Dimension, s.Position[0], s.Position[2]) {
 				return nil, false
 			}
 			return skill.NewTeardown(world, tracker.Snapshot, journal), true
@@ -376,7 +376,7 @@ func scaffoldOptions(opts []statusapi.Option, journal *scaffold.Journal, tracker
 	}
 	return append(opts, statusapi.WithScaffold(func() statusapi.Scaffold {
 		dim := tracker.Snapshot().Dimension
-		return statusapi.Scaffold{Standing: len(journal.Standing(dim)), GaveUp: journal.GaveUp(dim)}
+		return statusapi.Scaffold{Standing: len(journal.All(dim)), GaveUp: journal.GaveUp(dim)}
 	}))
 }
 

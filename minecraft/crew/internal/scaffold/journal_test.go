@@ -57,7 +57,7 @@ func TestTheRecordIsCapped(t *testing.T) {
 func TestCleanupsStopBeingDueAfterRepeatedFailures(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "unit.json")
 	j := open(t, path, "lab")
-	if j.Due(0) {
+	if j.Due(0, 0, 0) {
 		t.Fatal("an empty record is due")
 	}
 	if err := j.Add(0, [3]int32{}, "netherrack"); err != nil {
@@ -66,24 +66,24 @@ func TestCleanupsStopBeingDueAfterRepeatedFailures(t *testing.T) {
 	clock := time.Now()
 	j.now = func() time.Time { return clock }
 	for range MaxFailures {
-		if !j.Due(0) {
+		if !j.Due(0, 0, 0) {
 			t.Fatal("not due before the failures ran out")
 		}
 		if err := j.Failed(); err != nil {
 			t.Fatal(err)
 		}
-		if j.Due(0) {
+		if j.Due(0, 0, 0) {
 			t.Fatal("due again at once")
 		}
 		clock = clock.Add(retryAfter)
 	}
-	if open(t, path, "lab").Due(0) {
+	if open(t, path, "lab").Due(0, 0, 0) {
 		t.Error("still due, and across a restart")
 	}
 	if err := j.Retry(); err != nil {
 		t.Fatal(err)
 	}
-	if !j.Due(0) {
+	if !j.Due(0, 0, 0) {
 		t.Error("not due after a retry")
 	}
 }

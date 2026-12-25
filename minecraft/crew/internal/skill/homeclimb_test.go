@@ -1,6 +1,7 @@
 package skill
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -29,34 +30,149 @@ func goHomeFrom(w simWorld, r *rig, j *scaffold.Journal) (Status, error) {
 	return r.run(NewGoHome(w, r.self, pitHome, 2, WithScaffold(j)), 8000)
 }
 
+// near is home close enough to the pit for the cleanup to start by itself.
+var nearHome = protocol.BlockPos{10, 1, 4}
+
+func due(j *scaffold.Journal, r *rig) bool {
+	f := r.Pose().Feet
+	return j.Due(0, f.X(), f.Z())
+}
+
+var pits = []struct{ depth, side int32 }{{2, 1}, {2, 4}, {3, 1}, {3, 4}, {4, 4}, {6, 4}, {2, 10}, {3, 14}}
+
 func TestGoHomePillarsOutOfAPitAndTheCleanupDoesNotGoBackIn(t *testing.T) {
-	for _, tc := range []struct{ depth, side int32 }{
-		{2, 1}, {2, 4}, {3, 1}, {3, 4}, {4, 4}, {6, 4},
-	} {
+	for _, tc := range pits {
 		t.Run(fmt.Sprintf("depth_%d_side_%d", tc.depth, tc.side), func(t *testing.T) {
 			w, r, j := pit(t, tc.depth, tc.side)
 
-			if st, err := goHomeFrom(w, r, j); st != Done || err != nil {
+			if st, err := r.run(NewGoHome(w, r.self, nearHome, 2, WithScaffold(j)), 8000); st != Done || err != nil {
 				t.Fatalf("status %v, err %v, at %v", st, err, r.Pose().Feet)
 			}
 			placed := w.count("cobblestone")
-			if placed == 0 || len(j.Standing(0)) != placed {
-				t.Fatalf("%d blocks placed, %d recorded", placed, len(j.Standing(0)))
+			if placed == 0 || len(j.All(0)) != placed {
+				t.Fatalf("%d blocks placed, %d recorded", placed, len(j.All(0)))
 			}
+			if !due(j, r) {
+				t.Fatal("no cleanup due beside the pit")
+			}
+			home := cellOf(r.Pose().Feet)
 
 			st, err := r.run(NewTeardown(w, r.self, j), 8000)
 
-			if y := r.Pose().Feet.Y(); y < 0.9 {
-				t.Errorf("the cleanup left the unit down at %v", r.Pose().Feet)
+			if st != Done || err != nil || len(j.All(0)) != 0 {
+				t.Errorf("cleanup %v, err %v, %d still recorded", st, err, len(j.All(0)))
 			}
-			if st != Done || err != nil || len(j.Standing(0)) != 0 {
-				t.Errorf("cleanup %v, err %v, %d still recorded", st, err, len(j.Standing(0)))
+			if at := cellOf(r.Pose().Feet); at != home {
+				t.Errorf("the cleanup left the unit at %v, not back at %v", at, home)
 			}
 			// From the rim a two-deep pit's pillar is all within reach.
 			if n := w.count("cobblestone"); tc.depth == 2 && n != 0 {
 				t.Errorf("%d of %d blocks left in the pit", n, placed)
 			}
 		})
+	}
+}
+
+func TestAPillarLeftFarBehindDoesNotFetchTheUnitBackFromHome(t *testing.T) {
+	w, r, j := pit(t, 3, 4)
+	if st, err := goHomeFrom(w, r, j); st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	at := r.Pose().Feet
+
+	if due(j, r) {
+		t.Error("a cleanup is due from home")
+	}
+	if st, err := r.run(NewTeardown(w, r.self, j), 8000); st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+
+	if !AtHome(r.Pose().Feet, pitHome, 2) || len(j.All(0)) != 2 {
+		t.Errorf("unit moved from %v to %v with %d recorded", at, r.Pose().Feet, len(j.All(0)))
+	}
+	if !j.Due(0, 4.5, 4.5) {
+		t.Error("no cleanup due back beside the pit")
+	}
+}
+
+func TestAUnitCarryingOnlyNetherrackClimbsOutAndTheRecordEmpties(t *testing.T) {
+	w, r, j := pit(t, 4, 4)
+	r.inv = [36]slotStack{}
+	r.give(1, idNetherrack, 16)
+
+	if st, err := r.run(NewGoHome(w, r.self, nearHome, 2, WithScaffold(j)), 8000); st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	st, err := r.run(NewTeardown(w, r.self, j), 8000)
+
+	if st != Done || err != nil || len(j.All(0)) != 0 {
+		t.Errorf("cleanup %v, err %v, %d still recorded", st, err, len(j.All(0)))
+	}
+}
+
+// Pillaring is for holes in the land, never for getting past what was built.
+func TestGoHomeBuildsNothingToGetPastWhatSomebodyBuilt(t *testing.T) {
+	pen := func(name string, height int32) simWorld {
+		w := flatWorld(40)
+		w.fill(name, 3, 1, 3, 9, height, 9)
+		w.fill("air", 4, 1, 4, 8, height, 8)
+		return w
+	}
+	rimFence := func() simWorld {
+		w := flatWorld(40)
+		w.fill("stone", 0, -2, 0, 39, 0, 39)
+		w.fill("air", 4, -1, 4, 7, 0, 7)
+		w.fill("oak_fence", 3, 1, 3, 8, 1, 8)
+		w.fill("air", 4, 1, 4, 7, 1, 7)
+		return w
+	}
+	inside, outside := mgl32.Vec3{5.5, 1, 5.5}, mgl32.Vec3{20.5, 1, 6.5}
+	for name, tc := range map[string]struct {
+		world simWorld
+		from  mgl32.Vec3
+		home  protocol.BlockPos
+	}{
+		"out of a fenced pen":      {pen("oak_fence", 1), inside, pitHome},
+		"out of a walled base":     {pen("cobblestone", 2), inside, pitHome},
+		"out of a glass room":      {pen("glass", 3), inside, pitHome},
+		"out of a thin dirt wall":  {pen("dirt", 2), inside, pitHome},
+		"into a walled base":       {pen("cobblestone", 2), outside, protocol.BlockPos{6, 1, 6}},
+		"into a fenced pen":        {pen("oak_fence", 1), outside, protocol.BlockPos{6, 1, 6}},
+		"over a fence round a pit": {rimFence(), mgl32.Vec3{5.5, -1, 5.5}, pitHome},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, tc.world, tc.from)
+			r.give(1, idCobblestone, 16)
+
+			g := NewGoHome(tc.world, r.self, tc.home, 2, WithScaffold(emptyJournal(t)))
+			// Walking at a wall can go on until the task times out, so this
+			// watches what the unit does rather than waiting for it to give up.
+			st := Running
+			for i := 0; i < 600 && st == Running; i++ {
+				st, _ = g.Step(context.Background(), r)
+			}
+
+			if st == Done || r.placed != 0 || r.jumps != 0 {
+				t.Errorf("status %v after %d jumps and %d blocks, at %v", st, r.jumps, r.placed, r.Pose().Feet)
+			}
+		})
+	}
+}
+
+func TestInterruptedClimbsDoNotSpendTheTrip(t *testing.T) {
+	w, r, j := pit(t, 4, 4)
+	g := NewGoHome(w, r.self, pitHome, 2, WithScaffold(j)).(*GoHome)
+	for fights := 0; fights < homeMaxClimbs+1; fights++ {
+		for i := 0; g.cl == nil; i++ {
+			if st, err := g.Step(context.Background(), r); st != Running || i > 4000 {
+				t.Fatalf("after %d fights: status %v, err %v", fights, st, err)
+			}
+		}
+		g.Resume()
+	}
+
+	if st, err := r.run(g, 8000); st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
 	}
 }
 

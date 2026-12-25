@@ -57,6 +57,15 @@ type Teardown struct {
 	// ignore holds blocks already known to be stuck, which are not this run's
 	// to report.
 	ignore map[scaffold.Block]bool
+	// every takes down the pillars left behind however far off they are.
+	every bool
+	// from is where the cleanup started, which a unit that went to a pillar
+	// left behind is walked back to.
+	from     *protocol.BlockPos
+	away     bool
+	homeward *navigator
+	// leaves remembers, for the block in hand, which cells can be left again.
+	leaves map[protocol.BlockPos]bool
 	// left holds the blocks this run could not get to.
 	left map[scaffold.Block]bool
 }
@@ -80,6 +89,7 @@ type reclimb struct {
 // given up be tried again, or with forget drops it and leaves the world alone.
 func NewRemoveScaffold(world path.Blocks, self func() belief.Snapshot, journal *scaffold.Journal, forget bool) *Teardown {
 	t := NewTeardown(world, self, journal)
+	t.every = true
 	t.begin = journal.Retry
 	if forget {
 		t.begin = journal.Forget
@@ -110,7 +120,9 @@ func (t *Teardown) Stop(a Actuator) {
 }
 
 // Resume looks at the world again rather than carrying on a break or a walk.
-func (t *Teardown) Resume() { t.busy, t.cb, t.nav, t.trip, t.again = false, cellBreak{}, nil, nil, nil }
+func (t *Teardown) Resume() {
+	t.busy, t.cb, t.nav, t.trip, t.again, t.homeward = false, cellBreak{}, nil, nil, nil, nil
+}
 
 func (t *Teardown) Step(ctx context.Context, a Actuator) (Status, error) {
 	if err := ctx.Err(); err != nil {
@@ -125,6 +137,10 @@ func (t *Teardown) Step(ctx context.Context, a Actuator) (Status, error) {
 	}
 	pose := a.Pose()
 	idle := act.Input{Yaw: pose.Yaw, Pitch: pose.Pitch}
+	if t.from == nil {
+		from := cellOf(pose.Feet)
+		t.from = &from
+	}
 	// A climb is left to finish, being off the ground half the time, and so is
 	// a trip to the chest, which may lead well away from the block.
 	if t.again != nil && (t.again.cl != nil || t.again.fetch != nil) {
@@ -136,7 +152,10 @@ func (t *Teardown) Step(ctx context.Context, a Actuator) (Status, error) {
 		return Running, a.Tick(idle)
 	}
 	if !t.busy {
-		standing := slices.DeleteFunc(t.journal.Standing(t.self().Dimension), func(b scaffold.Block) bool { return t.ignore[b] })
+		start := centre(*t.from)
+		standing := slices.DeleteFunc(t.journal.All(t.self().Dimension), func(b scaffold.Block) bool {
+			return t.ignore[b] || !t.every && !b.Near(start.X(), start.Z())
+		})
 		found := false
 		for _, b := range standing {
 			if !t.left[b] {
@@ -145,12 +164,17 @@ func (t *Teardown) Step(ctx context.Context, a Actuator) (Status, error) {
 			}
 		}
 		if !found {
+			if t.walkBack(a) {
+				return Running, nil
+			}
 			if len(standing) == 0 {
 				return Done, nil
 			}
 			return Failed, fmt.Errorf("%d scaffold blocks could not be removed", len(standing))
 		}
 		t.busy, t.cb, t.nav, t.trip, t.again, t.waited, t.stuck = true, cellBreak{}, nil, nil, nil, 0, 0
+		t.leaves = map[protocol.BlockPos]bool{}
+		t.away = t.away || t.cur.Away && !t.every
 	}
 
 	pos := protocol.BlockPos{t.cur.Pos[0], t.cur.Pos[1], t.cur.Pos[2]}
@@ -265,7 +289,9 @@ func (t *Teardown) blocked(a Actuator, idle act.Input) (Status, error) {
 		// A block the world has not shown may be the very one underfoot, still
 		// loading, so only one seen standing is let go.
 		name, known := t.world.Block(protocol.BlockPos{t.cur.Pos[0], t.cur.Pos[1], t.cur.Pos[2]})
-		if known && name == t.cur.Name && !slices.Contains(scaffoldBlocks, name) && t.cur.Pos[1] < cellOf(a.Pose().Feet).Y() {
+		// A pillar left behind is let go whatever it is made of, as nothing is
+		// waiting to use the block again.
+		if known && name == t.cur.Name && (t.cur.Away || !slices.Contains(scaffoldBlocks, name)) && t.cur.Pos[1] < cellOf(a.Pose().Feet).Y() {
 			t.busy = false
 			if err := t.journal.Remove(t.cur); err != nil {
 				return Failed, err
@@ -275,6 +301,22 @@ func (t *Teardown) blocked(a Actuator, idle act.Input) (Status, error) {
 		}
 	}
 	return Running, a.Tick(idle)
+}
+
+// walkBack takes the unit back to where it started once a pillar left behind
+// has taken it elsewhere, and says whether it is still on the way.
+func (t *Teardown) walkBack(a Actuator) bool {
+	if !t.away || cellOf(a.Pose().Feet) == *t.from {
+		return false
+	}
+	if t.homeward == nil {
+		t.homeward = newNavigator(t.world, *t.from, climbArrive)
+	}
+	if st, _ := t.homeward.step(a); st == Running {
+		return true
+	}
+	t.away, t.homeward = false, nil
+	return false
 }
 
 func (t *Teardown) giveUp() {
@@ -397,9 +439,12 @@ func (t *Teardown) climbAgain(a Actuator) (Status, error) {
 				return Running, a.Tick(idle)
 			}
 		}
-		dim := t.self().Dimension
+		dim, add := t.self().Dimension, t.journal.Add
+		if t.cur.Away {
+			add = t.journal.AddAway
+		}
 		r.cl = &climber{world: t.world, self: t.self, block: t.cur.Name, height: r.height,
-			record: func(c protocol.BlockPos, name string) error { return t.journal.Add(dim, c, name) }}
+			record: func(c protocol.BlockPos, name string) error { return add(dim, c, name) }}
 	}
 	done, err := r.cl.step(a)
 	switch {
@@ -414,14 +459,15 @@ func (t *Teardown) climbAgain(a Actuator) (Status, error) {
 	return Running, nil
 }
 
-// canLeave says whether the unit could walk back from a cell once everything
-// recorded is down. A drop it cannot climb would strand it where the pillar it
-// is there to remove got it out from. A unit already standing on the record is
-// on its way down, and is not held to that.
+// canLeave says whether the unit could get out of a cell again once everything
+// recorded is down, either back where it is or well away. A drop into somewhere
+// shut in would strand it where the pillar it is there to remove got it out
+// from. A unit already standing on the record is on its way down, and is not
+// held to that.
 func (t *Teardown) canLeave(pose act.Pose) func(protocol.BlockPos) bool {
 	from := cellOf(pose.Feet)
 	gone := without{Blocks: t.world, cells: map[protocol.BlockPos]bool{}}
-	for _, b := range t.journal.Standing(t.self().Dimension) {
+	for _, b := range t.journal.All(t.self().Dimension) {
 		gone.cells[protocol.BlockPos{b.Pos[0], b.Pos[1], b.Pos[2]}] = true
 	}
 	for dy := int32(0); dy <= 1; dy++ {
@@ -434,9 +480,23 @@ func (t *Teardown) canLeave(pose act.Pose) func(protocol.BlockPos) bool {
 		if c.Y() >= from.Y() {
 			return true
 		}
+		if out, seen := t.leaves[c]; seen {
+			return out
+		}
 		mid := centre(c)
-		_, err := path.FindFromPos(gone, mid.X(), float32(c.Y()), mid.Z(), from, 0)
-		return err == nil
+		cells, far := path.Roam(gone, mid.X(), float32(c.Y()), mid.Z(), roamFar)
+		out := far || slices.Contains(cells, from)
+		if t.leaves == nil {
+			t.leaves = map[protocol.BlockPos]bool{}
+		}
+		t.leaves[c] = out
+		if !out {
+			// Nowhere to be had from a shut-in cell is any better.
+			for _, in := range cells {
+				t.leaves[in] = false
+			}
+		}
+		return out
 	}
 }
 
