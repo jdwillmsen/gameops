@@ -1,6 +1,7 @@
 """run.py against a console that lives in memory."""
 
 import contextlib
+import functools
 import io
 import os
 import signal
@@ -50,8 +51,9 @@ AT = (2000, 100, 2000)          # main's default --at
 class Rig(Console):
     """A console where the last command of a trigger brings about its state."""
 
-    def __init__(self):
+    def __init__(self, walker=True):
         super().__init__(answers=AREA_ADDED)
+        self.walker = walker
         self.parts = {n: f() for n, f in mechanisms.ALL.items()}
         for name, m in self.parts.items():
             self.blocks.update(run.shifted(m.marks(), self.at(name)))
@@ -71,7 +73,7 @@ class Rig(Console):
 
     def send(self, line):
         moved = self.at("arm")[0] + 4
-        if line.startswith(f"testforblock {moved} ") and line.endswith(mechanisms.POWER):
+        if self.walker and line.startswith(f"testforblock {moved} ") and line.endswith(mechanisms.POWER):
             self.put("arm", "on")               # someone walks past once it is armed
         super().send(line)
         # the lamps flip on a change to the block they watch, whichever way
@@ -84,6 +86,8 @@ class Rig(Console):
                 lit = '["lit"=true]' in self.blocks.get(bulb, "")
                 self.put("lights", "off" if lit else "on")
             return
+        if line == mechanisms.command(self.parts["arm"].disarm[-1][0][-1], self.at("arm")):
+            self.put("arm", "on")
         for name in ("gate", "dais", "arm"):
             for word in ("on", "off"):
                 if line == self.last((name, word)) and (name, word) != ("arm", "on"):
@@ -98,7 +102,9 @@ def main(server, *args):
         signal.signal(signum, lambda *_: None)
     out = io.StringIO()
     try:
+        # an intro that is never tripped must fail here in seconds, not minutes
         with mock.patch.object(run, "Server", lambda _: server), \
+                mock.patch.object(run, "intro", functools.partial(run.intro, timeout=2)), \
                 mock.patch("sys.argv", ["run.py", "fake", *args]), contextlib.redirect_stdout(out):
             run.main()
     except SystemExit as done:
@@ -238,8 +244,19 @@ class RunTest(unittest.TestCase):
                 mock.patch.object(run, "wrong", return_value={"moved": 1}):
             server = Console()
             with self.assertRaisesRegex(RuntimeError, "would not reset"):
-                run.intro(server, ORIGIN)
+                run.intro(server, ORIGIN, timeout=2)
         self.assertFalse([s for s in server.sent if s.startswith("title")])
+
+    def test_an_intro_that_does_not_run_leaves_the_gate_shut_and_the_trip_disarmed(self):
+        rig = Rig(walker=False)
+        for name in ("gate", "lights", "dais", "arm"):
+            rig.put(name, "off")
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            status, message = main(rig, "intro")
+        self.assertIn("nothing tripped", message)
+        self.assertIn("gate shut, dais down, lights unlit, arm disarmed", said.getvalue())
+        self.assertEqual(run.wrong(rig, rig.parts["gate"].off_state, rig.at("gate"), 0), {})
+        self.assertEqual(run.wrong(rig, rig.parts["arm"].on_state, rig.at("arm"), 0), {})
 
 
 if __name__ == "__main__":

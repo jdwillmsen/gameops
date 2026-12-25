@@ -122,7 +122,7 @@ class Server:
             try:
                 self.remove_area(name)
             except (OSError, subprocess.CalledProcessError):
-                print(f"run.py: could not remove ticking area {name}; run clean", file=sys.stderr)
+                print(f"run.py: could not remove ticking area {name}; run clean --any-run", file=sys.stderr)
 
     def clean(self, any_run):
         """Removes the mech- ticking areas of every run, one still going included:
@@ -375,6 +375,27 @@ def reset(server, at, parts):
             raise RuntimeError(f"{name} would not reset; see what is disturbing it, or: build {name}")
 
 
+def stand_down(server, at, parts):
+    """Shuts the gate and disarms the trip after an intro that will not run,
+    and says how everything it moves was left."""
+    def read(name, **states):
+        for word, state in states.items():
+            if not wrong(server, state, at[name], 0):
+                return f"{name} {word}"
+        return f"{name} part way"
+
+    gate, dais, lights, arm = (parts[n] for n in ("gate", "dais", "lights", "arm"))
+    try:
+        run_steps(server, gate.off, at["gate"])
+        run_steps(server, arm.disarm, at["arm"])
+        return ", ".join((read("gate", shut=gate.off_state, open=gate.on_state),
+                          read("dais", down=dais.off_state, raised=dais.on_state),
+                          read("lights", unlit=lights.off_state, lit=lights.on_state),
+                          read("arm", disarmed=arm.on_state, armed=arm.off_state)))
+    except (OSError, RuntimeError, subprocess.CalledProcessError):
+        return "state unknown, the server stopped answering"
+
+
 def intro(server, origin, timeout=600):
     """The boss entrance: wait for the trip, shut the gate, wipe the lights,
     raise the dais in two strokes."""
@@ -383,14 +404,18 @@ def intro(server, origin, timeout=600):
     for n in ("gate", "lights", "dais", "arm"):
         load(server, at[n], parts[n])
         require_built(server, at[n], parts[n])
-    reset(server, at, parts)
-    print("armed: waiting for the sculk sensor", flush=True)
-    ax, ay, az = at["arm"]
-    deadline = time.monotonic() + timeout
-    while not server.is_block((ax + 4, ay + 1, az), "redstone_block"):
-        if time.monotonic() > deadline:
-            raise RuntimeError(f"nothing tripped the sensor in {timeout}s")
-        time.sleep(1)
+    try:
+        reset(server, at, parts)
+        print("armed: waiting for the sculk sensor", flush=True)
+        ax, ay, az = at["arm"]
+        deadline = time.monotonic() + timeout
+        while not server.is_block((ax + 4, ay + 1, az), "redstone_block"):
+            if time.monotonic() > deadline:
+                raise RuntimeError(f"nothing tripped the sensor in {timeout}s")
+            time.sleep(1)
+    except BaseException:
+        print(f"run.py: intro stopped, left with: {stand_down(server, at, parts)}", file=sys.stderr)
+        raise
     dx, dy, dz = at["dais"]
     run_steps(server, parts["gate"].off, at["gate"])
     server.send(f"playsound mob.wither.spawn @a {dx} {dy + 4} {dz} 1 0.6")
