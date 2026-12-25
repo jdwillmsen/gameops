@@ -42,13 +42,36 @@ var unbuilt = map[string]map[string]int{
 	"wheat_field":    {"farmland": 42, "water": 7, "wheat": 42},
 }
 
-// stranded lists, by blueprint and rotation, the cells a unit takes an item
-// for and never finds anything to click: the only click the placement table has
-// for that facing is on a cell the circuit leaves empty.
+// stops lists, by blueprint and rotation, where a build gives up: what would
+// adjoin the cell is placed too late for its one more turn. The towers' roofs
+// overhang their walls, so a corner comes up with nothing beside it.
+var stops = map[string]map[int]string{
+	"hidden_staircase": {
+		90:  "quartz_block at {3 2 2} after 37 of 43",
+		180: "quartz_block at {1 2 3} after 38 of 43",
+	},
+	"lighthouse": {
+		0:   "stone_bricks at {0 15 0} after 380 of 393",
+		90:  "stone_bricks at {6 15 0} after 380 of 393",
+		180: "stone_bricks at {6 15 6} after 380 of 393",
+		270: "stone_bricks at {0 15 6} after 380 of 393",
+	},
+	"watchtower": {
+		0:   "oak_planks at {0 11 0} after 268 of 345",
+		90:  "oak_planks at {6 11 0} after 268 of 345",
+		180: "oak_planks at {6 11 6} after 268 of 345",
+		270: "oak_planks at {0 11 6} after 268 of 345",
+	},
+}
+
+// stranded lists, by blueprint and rotation, the recipe cells a build leaves
+// out because what they are clicked against is not there.
 var stranded = map[string]map[int]map[string]int{
-	"auto_crop_farm":   {0: {"dispenser": 1}},
-	"hidden_staircase": {90: {"quartz_block": 1, "sticky_piston": 1}, 180: {"quartz_block": 2, "sticky_piston": 2}},
-	"piston_door":      {180: {"sticky_piston": 4}, 270: {"sticky_piston": 2}},
+	"auto_crop_farm": {0: {"dispenser": 1}},
+	"piston_door": {
+		180: {"sticky_piston": 4},
+		270: {"sticky_piston": 2},
+	},
 }
 
 func set(names ...string) map[string]bool {
@@ -87,10 +110,10 @@ func beside(p blueprint.Position, side string) blueprint.Position {
 }
 
 // restsOnBelow says a block stays only while the one under it does: what the
-// validator calls attached, plus flowers and the blocks that fall.
+// validator calls attached, plus the blocks that fall.
 func restsOnBelow(name string) bool {
 	switch name {
-	case "poppy", "dandelion", "sand", "red_sand", "gravel", "anvil", "scaffolding":
+	case "sand", "red_sand", "gravel", "anvil", "scaffolding":
 		return true
 	}
 	return blueprint.NeedsSupport(name) || strings.HasSuffix(name, "concrete_powder")
@@ -128,7 +151,7 @@ func (s site) solid(p blueprint.Position) bool {
 func (s site) clickable(p blueprint.Position) bool { return s.solid(p) && !act.Interactive(s[p]) }
 
 // target says the unit has something to click to make the cell.
-func (s site) target(c blueprint.Cell) bool {
+func (s site) target(c blueprint.Cell, sneaking bool) bool {
 	if !blueprint.ClickDerivable(c.Block.States) {
 		r, _ := blueprint.Recipe(c.Block.Name, c.Block.States)
 		n := beside(c.Pos, r.Support)
@@ -138,7 +161,7 @@ func (s site) target(c blueprint.Cell) bool {
 	// chest or a door only by sneaking, and never from above.
 	for side := range sides {
 		n := beside(c.Pos, side)
-		if s.clickable(n) || side != "top" && s.solid(n) {
+		if s.clickable(n) || sneaking && side != "top" && s.solid(n) {
 			return true
 		}
 	}
@@ -164,8 +187,9 @@ func (s site) held(c blueprint.Cell) string {
 	if onFloor && !hangs && !s.solid(below) {
 		return "has nothing under it"
 	}
-	// A torch clicked onto a side comes out on the wall, not standing.
-	if plain && len(c.Block.States) > 0 && !s.clickable(below) {
+	// A torch clicked onto a side comes out on the wall, not standing. One
+	// with no state is never read back, so the builder would count it placed.
+	if plain && strings.HasSuffix(c.Block.Name, "torch") && !s.clickable(below) {
 		for _, side := range []string{"north", "south", "west", "east"} {
 			if s.clickable(beside(c.Pos, side)) {
 				return "would be clicked onto a wall instead of the floor"
@@ -191,27 +215,67 @@ func supported(bp *blueprint.Blueprint, rotation int) []string {
 	return out
 }
 
-// unclickable counts, by block name, the cells that have nothing to be clicked
-// against in whatever order the unit came back to them. A unit puts such a cell
-// back and returns to it, so one merely ordered early is not counted.
-func unclickable(bp *blueprint.Blueprint, rotation int) map[string]int {
-	cells := unitOrder(bp, rotation)
-	built := site{}
-	for placed := true; placed; {
-		placed = false
-		for _, c := range cells {
-			if _, done := built[c.Pos]; !done && built.target(c) {
-				built[c.Pos], placed = c.Block.Name, true
+// maxWaits is how many more turns the builder gives a recipe cell whose
+// support is still queued.
+const maxWaits = 2
+
+// stamp plays the builder's queue on flat ground, doors last. A cell with
+// nothing to click is put back once. A plain cell that still has no neighbour
+// then ends the whole build, which stopped describes; a recipe cell waits
+// while its support is queued, and is then left out and counted in stranded.
+// Pillars are not played, so a high cell is judged as one reached from the
+// ground.
+func stamp(bp *blueprint.Blueprint, rotation int) (stopped string, stranded map[string]int) {
+	cells := bp.Cells(rotation)
+	var queue, deferred, doors []int
+	for i, c := range cells {
+		switch {
+		case !blueprint.Takes(c.Block):
+		case strings.HasSuffix(c.Block.Name, "_door"):
+			doors = append(doors, i)
+		default:
+			queue = append(queue, i)
+		}
+	}
+	total := len(queue) + len(doors)
+	pending := func(p blueprint.Position) bool {
+		return slices.ContainsFunc(slices.Concat(queue, deferred, doors), func(i int) bool { return cells[i].Pos == p })
+	}
+	built, tried, waits := site{}, map[int]bool{}, map[int]int{}
+	stranded = map[string]int{}
+	for {
+		if len(queue) == 0 {
+			queue, deferred = deferred, nil
+		}
+		if len(queue) == 0 {
+			queue, doors = doors, nil
+		}
+		if len(queue) == 0 {
+			return "", stranded
+		}
+		i := queue[0]
+		queue = queue[1:]
+		c := cells[i]
+		plain := blueprint.ClickDerivable(c.Block.States)
+		switch {
+		// A chest or a door is clicked, sneaking, only on a second turn.
+		case built.target(c, tried[i]):
+			built[c.Pos] = c.Block.Name
+		case !tried[i]:
+			tried[i] = true
+			deferred = append(deferred, i)
+		case plain:
+			return fmt.Sprintf("%s at %v after %d of %d", c.Block.Name, c.Pos, len(built), total), stranded
+		default:
+			r, _ := blueprint.Recipe(c.Block.Name, c.Block.States)
+			if waits[i] < maxWaits && pending(beside(c.Pos, r.Support)) {
+				waits[i]++
+				deferred = append(deferred, i)
+			} else {
+				stranded[c.Block.Name]++
 			}
 		}
 	}
-	out := map[string]int{}
-	for _, c := range cells {
-		if _, done := built[c.Pos]; !done {
-			out[c.Block.Name]++
-		}
-	}
-	return out
 }
 
 // skipped counts, by block name, the cells a unit leaves out.
@@ -296,7 +360,7 @@ func TestEveryShippedAttachedBlockHasItsSupportAtItsTurn(t *testing.T) {
 
 func TestAUnitSkipsOnlyTheDeclaredCells(t *testing.T) {
 	lib := library(t)
-	for _, name := range slices.Concat(slices.Collect(maps.Keys(unbuilt)), slices.Collect(maps.Keys(stranded))) {
+	for _, name := range slices.Concat(slices.Collect(maps.Keys(unbuilt)), slices.Collect(maps.Keys(stops)), slices.Collect(maps.Keys(stranded))) {
 		if lib[name] == nil {
 			t.Errorf("%s is declared but is not shipped", name)
 		}
@@ -306,8 +370,12 @@ func TestAUnitSkipsOnlyTheDeclaredCells(t *testing.T) {
 			if got := skipped(lib[name], r); !maps.Equal(got, unbuilt[name]) {
 				t.Errorf("%s turned %d: a unit skips %v, declared %v", name, r, got, unbuilt[name])
 			}
-			if got := unclickable(lib[name], r); !maps.Equal(got, stranded[name][r]) {
-				t.Errorf("%s turned %d: a unit has nothing to click for %v, declared %v", name, r, got, stranded[name][r])
+			stopped, left := stamp(lib[name], r)
+			if stopped != stops[name][r] {
+				t.Errorf("%s turned %d: the build stops at %q, declared %q", name, r, stopped, stops[name][r])
+			}
+			if !maps.Equal(left, stranded[name][r]) {
+				t.Errorf("%s turned %d: a build strands %v, declared %v", name, r, left, stranded[name][r])
 			}
 		}
 		for _, p := range halves(lib[name]) {
@@ -328,6 +396,10 @@ func TestLibraryChecksCatchBrokenBlueprints(t *testing.T) {
 		b.RebuildMaterials()
 		return b
 	}
+	// A block over an empty cell, with a wall beside it to be clicked against.
+	overAir := func(name string) *blueprint.Blueprint {
+		return one([]blueprint.Block{{Name: "air"}, {Name: "stone"}, {Name: name}}, 2, 2, 1, "10", "12")
+	}
 	for _, tc := range []struct {
 		name  string
 		bp    *blueprint.Blueprint
@@ -336,12 +408,28 @@ func TestLibraryChecksCatchBrokenBlueprints(t *testing.T) {
 	}{
 		{"bedrock", one([]blueprint.Block{{Name: "bedrock"}}, 1, 1, 1, "0"), obtainable, "cannot be had"},
 		{"farmland in a chest", one([]blueprint.Block{{Name: "farmland"}}, 1, 1, 1, "0"), obtainable, "asks a chest for farmland"},
-		{"block in mid air", one([]blueprint.Block{{Name: "air"}, {Name: "stone"}}, 1, 2, 1, "0", "1"), counts(unclickable), "map[stone:1]"},
+		{"block in mid air", one([]blueprint.Block{{Name: "air"}, {Name: "stone"}}, 1, 2, 1, "0", "1"), stops0, "stone at {0 1 0} after 0 of 1"},
+		// The finished wall is sound; the build is not, because the block
+		// that would hold the third placed one is laid after its one more turn.
+		{"overhang reached too late", one([]blueprint.Block{{Name: "air"}, {Name: "cobblestone"}}, 3, 4, 1, "100", "101", "101", "111"), stops0, "cobblestone at {2 1 0} after 6 of 8"},
+		// Each log is clicked against the one queued after it, so the last in
+		// line runs out of waits.
+		{"recipes waiting on each other", ordered(one([]blueprint.Block{{Name: "stone"}, {Name: "oak_log", States: map[string]any{"pillar_axis": "x"}}}, 6, 1, 1, "011111"),
+			blueprint.Position{}, blueprint.Position{X: 5}, blueprint.Position{X: 4}, blueprint.Position{X: 3}, blueprint.Position{X: 2}, blueprint.Position{X: 1}),
+			counts(func(b *blueprint.Blueprint, r int) map[string]int { _, left := stamp(b, r); return left }), "map[oak_log:1]"},
 		{"torch over air beside a wall", one([]blueprint.Block{{Name: "air"}, {Name: "stone"}, {Name: "torch", States: stand}}, 2, 2, 1, "10", "12"), at0(supported), "nothing under it"},
 		{"wall torch with no wall", one([]blueprint.Block{{Name: "air"}, {Name: "stone"}, {Name: "torch", States: wall}}, 2, 1, 1, "20"), at0(supported), "nothing to hold it"},
 		{"door with no floor", one([]blueprint.Block{{Name: "air"}, {Name: "stone"}, {Name: "wooden_door", States: door(false)}, {Name: "wooden_door", States: door(true)}}, 2, 3, 1, "10", "02", "03"), at0(supported), "nothing to hold it"},
 		{"torch before its floor", ordered(one([]blueprint.Block{{Name: "stone"}, {Name: "torch", States: stand}}, 1, 2, 1, "0", "1"), blueprint.Position{Y: 1}, blueprint.Position{}), at0(supported), "nothing under it"},
 		{"torch on a chest beside a wall", one([]blueprint.Block{{Name: "air"}, {Name: "stone"}, {Name: "torch", States: stand}, {Name: "chest"}}, 2, 2, 1, "31", "21"), at0(supported), "onto a wall"},
+		{"cactus over air", overAir("cactus"), at0(supported), "nothing under it"},
+		{"oak_sapling over air", overAir("oak_sapling"), at0(supported), "nothing under it"},
+		{"poppy over air", overAir("poppy"), at0(supported), "nothing under it"},
+		{"red_mushroom over air", overAir("red_mushroom"), at0(supported), "nothing under it"},
+		{"bamboo over air", overAir("bamboo"), at0(supported), "nothing under it"},
+		{"snow_layer over air", overAir("snow_layer"), at0(supported), "nothing under it"},
+		{"flower_pot over air", overAir("flower_pot"), at0(supported), "nothing under it"},
+		{"stateless torch on a chest beside a wall", one([]blueprint.Block{{Name: "chest"}, {Name: "stone"}, {Name: "torch"}}, 2, 2, 1, "01", "21"), at0(supported), "onto a wall"},
 		{"lone upper door", one([]blueprint.Block{{Name: "stone"}, {Name: "wooden_door", States: door(true)}}, 1, 2, 1, "0", "1"), halves, "no other half"},
 		{"water", one([]blueprint.Block{{Name: "stone"}, {Name: "water"}}, 2, 1, 1, "01"), counts(skipped), "map[water:1]"},
 	} {
@@ -356,6 +444,11 @@ func TestLibraryChecksCatchBrokenBlueprints(t *testing.T) {
 
 func counts(f func(*blueprint.Blueprint, int) map[string]int) func(*blueprint.Blueprint) []string {
 	return func(b *blueprint.Blueprint) []string { return []string{fmt.Sprint(f(b, 0))} }
+}
+
+func stops0(b *blueprint.Blueprint) []string {
+	stopped, _ := stamp(b, 0)
+	return []string{stopped}
 }
 
 // ordered gives a blueprint an explicit build order.
