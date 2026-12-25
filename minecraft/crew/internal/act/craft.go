@@ -131,6 +131,10 @@ func (a *Actuator) Craft(item string, times int) (int, error) {
 	return made, nil
 }
 
+// EmptyGrid takes back what failed crafts left in the grid, so that a caller
+// planning from the inventory counts it.
+func (a *Actuator) EmptyGrid() { a.emptyGrid()() }
+
 // emptyGrid returns what earlier crafts left in whichever grid can be reached
 // now: the table's while one is open, else the player's own, whose screen it
 // opens. The returned func closes what was opened.
@@ -288,7 +292,7 @@ func (g grid) slot(recipeWidth, cell int) int {
 // per placement, and returns what the grid holds afterwards: the stack ID and
 // the count of every filled cell, and how much each inventory slot gave.
 func (a *Actuator) fillGrid(p craftPlan, deadline time.Time) (gridFill, error) {
-	filled := gridFill{ids: map[byte]int32{}, counts: map[byte]int{}, taken: map[int]int{}, srcs: map[int]int32{}, from: map[byte]string{}}
+	filled := gridFill{ids: map[byte]int32{}, counts: map[byte]int{}, taken: map[int]int{}, srcs: map[int]int32{}}
 	for _, st := range p.inv {
 		filled.srcs[st.Slot] = st.StackNetworkID
 	}
@@ -339,7 +343,6 @@ func (a *Actuator) fillGrid(p craftPlan, deadline time.Time) (gridFill, error) {
 				filled.slots = append(filled.slots, slot)
 			}
 			filled.counts[slot] += n
-			filled.from[slot] = src.Name
 			need -= n
 		}
 	}
@@ -479,11 +482,6 @@ func (a *Actuator) sendCraft(p craftPlan, filled gridFill, deadline time.Time) (
 // giveBack takes the grid's contents back into the inventory, so a craft that
 // failed strands nothing.
 func (a *Actuator) giveBack(p craftPlan, filled gridFill) {
-	a.mu.Lock()
-	for _, slot := range filled.slots {
-		a.crafts.inGrid[slot] = gridCell{id: filled.ids[slot], count: filled.counts[slot], item: a.itemIDs[filled.from[slot]]}
-	}
-	a.mu.Unlock()
 	a.returnGrid(p.grid, p.inv, filled.taken)
 }
 
@@ -696,8 +694,6 @@ type craftPlan struct {
 
 // gridFill is what the crafting grid holds after the ingredients went in.
 type gridFill struct {
-	// from names the item in each filled cell.
-	from map[byte]string
 	// ids is the stack ID of every grid slot the server named.
 	ids map[byte]int32
 	// counts is how many items each filled grid slot holds.
@@ -832,6 +828,21 @@ func (a *Actuator) landedLocked(p *packet.ItemStackResponse) {
 	}
 }
 
+// noteEmptiedLocked forgets the grid cells an answer says are now empty, as a
+// craft's does for what it consumed, however late it comes.
+func (s *craftState) noteEmptiedLocked(r protocol.ItemStackResponse) {
+	for _, c := range r.ContainerInfo {
+		if c.Container.ContainerID != protocol.ContainerCraftingInput {
+			continue
+		}
+		for _, slot := range c.SlotInfo {
+			if slot.Count == 0 {
+				delete(s.inGrid, slot.Slot)
+			}
+		}
+	}
+}
+
 // noteLocked folds a response into the craft state: a rejection of a full
 // destination rules that slot out, and an answer names the stack the craft
 // placed, which only the answer knows.
@@ -839,6 +850,7 @@ func (s *craftState) noteLocked(p *packet.ItemStackResponse) {
 	for _, r := range p.Responses {
 		if r.Status == StatusOK {
 			s.noteSlotsLocked(r)
+			s.noteEmptiedLocked(r)
 		}
 		if cell, ok := s.returns[r.RequestID]; ok {
 			delete(s.returns, r.RequestID)

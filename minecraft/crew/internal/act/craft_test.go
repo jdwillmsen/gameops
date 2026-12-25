@@ -145,6 +145,9 @@ type answering struct {
 	// left counts what each inventory slot holds, so the answers can name
 	// what is left of a stack.
 	left map[int]int
+	// inGrid counts what each grid cell holds, which a placement's answer
+	// reports as the cell's total.
+	inGrid map[byte]byte
 }
 
 func startAnswering(a *Actuator, s *sink, statuses ...uint8) *answering {
@@ -252,7 +255,7 @@ func (an *answering) reply(p *packet.ItemStackRequest) {
 					SlotInfo: []protocol.StackResponseSlotInfo{{
 						Slot:           act.Destination.Slot,
 						StackNetworkID: gridStackID + int32(act.Destination.Slot),
-						Count:          act.Count,
+						Count:          an.fill(act.Destination.Slot, act.Count),
 					}},
 				})
 				// The stack that paid for the cell has that many items
@@ -265,7 +268,12 @@ func (an *answering) reply(p *packet.ItemStackRequest) {
 						Count:          byte(an.remaining(act.Source, int(act.Count))),
 					}},
 				})
+			case *protocol.ConsumeStackRequestAction:
+				delete(an.inGrid, act.Source.Slot)
 			case *protocol.TakeStackRequestAction:
+				if act.Source.Container.ContainerID == protocol.ContainerCraftingInput {
+					delete(an.inGrid, act.Source.Slot)
+				}
 				an.placed++
 				resp.ContainerInfo = append(resp.ContainerInfo, protocol.StackResponseContainerInfo{
 					Container: protocol.FullContainerName{ContainerID: protocol.ContainerCombinedHotBarAndInventory},
@@ -279,6 +287,14 @@ func (an *answering) reply(p *packet.ItemStackRequest) {
 		}
 	}
 	an.a.Apply(&packet.ItemStackResponse{Responses: []protocol.ItemStackResponse{resp}})
+}
+
+func (an *answering) fill(cell, count byte) byte {
+	if an.inGrid == nil {
+		an.inGrid = map[byte]byte{}
+	}
+	an.inGrid[cell] += count
+	return an.inGrid[cell]
 }
 
 func stopAnswering(an *answering) { close(an.stop) }
@@ -1026,5 +1042,62 @@ func TestIngredientsLeftInTheGridCountTowardTheNextCraft(t *testing.T) {
 	mu.Unlock()
 	if _, err := a.Craft("oak_planks", 1); err != nil {
 		t.Fatalf("craft with the only log in the grid: %v", err)
+	}
+}
+
+func TestACraftThatSucceedsLateLeavesNothingNoted(t *testing.T) {
+	inv := []belief.Item{{Slot: 3, Name: "oak_log", Count: 12, StackNetworkID: 41}}
+	a, s := newCrafter(inv)
+	// The craft goes unanswered, and the server, having made it, refuses to
+	// give back what it consumed.
+	queue := []uint8{StatusOK, unanswered}
+	for range giveBackTries {
+		queue = append(queue, StatusSlotOutOfRange)
+	}
+	defer stopAnswering(startAnswering(a, s, queue...))
+
+	if _, err := a.Craft("oak_planks", 1); err == nil {
+		t.Fatal("craft succeeded unanswered")
+	}
+	a.Apply(&packet.ItemStackResponse{Responses: []protocol.ItemStackResponse{{
+		Status: StatusOK, RequestID: crafts(s)[0].RequestID,
+		ContainerInfo: []protocol.StackResponseContainerInfo{{
+			Container: protocol.FullContainerName{ContainerID: protocol.ContainerCraftingInput},
+			SlotInfo:  []protocol.StackResponseSlotInfo{{Slot: playerGridBase}},
+		}},
+	}}})
+	before := len(gridReturns(s))
+
+	if _, err := a.Craft("oak_planks", 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(gridReturns(s)); got != before {
+		t.Errorf("give-backs rose from %d to %d for a cell the craft emptied", before, got)
+	}
+}
+
+func TestADeathDuringACraftLeavesNothingNoted(t *testing.T) {
+	inv := []belief.Item{{Slot: 3, Name: "oak_log", Count: 12, StackNetworkID: 41}}
+	a, s := newCrafter(inv)
+	defer stopAnswering(startAnswering(a, s, StatusOK, unanswered))
+
+	done := make(chan error)
+	go func() {
+		_, err := a.Craft("oak_planks", 1)
+		done <- err
+	}()
+	for len(crafts(s)) == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	a.Died()
+	if err := <-done; err == nil {
+		t.Fatal("craft succeeded across a death")
+	}
+
+	if _, err := a.Craft("oak_planks", 1); err != nil {
+		t.Fatal(err)
+	}
+	if back := gridReturns(s); len(back) != 0 {
+		t.Errorf("give-backs = %+v, want none after a death", back)
 	}
 }
