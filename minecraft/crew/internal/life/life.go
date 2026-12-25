@@ -274,6 +274,8 @@ func (l *Life) Reset() {
 	l.retreating, l.endReason = 0, ""
 	l.chase, l.flee = nil, nil
 	l.idle, l.swim = idleState{}, swimState{}
+	// A visit under way is dropped with the rest of the kit state.
+	l.kitBusy.Store(false)
 	l.eat, l.kit, l.rec, l.rest = eatState{}, kitState{}, recoverState{}, restState{}
 	l.inv = invState{}
 	l.misses.Store(0)

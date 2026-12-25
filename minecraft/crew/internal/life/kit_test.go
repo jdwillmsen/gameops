@@ -552,3 +552,21 @@ func TestAFailedVisitDoesNotOutlastItsSession(t *testing.T) {
 		t.Errorf("a new session says failure %q, busy %v", r.l.KitFailure(), r.l.KitBusy())
 	}
 }
+
+func TestAnAbandonedVisitIsNotStillUnderWay(t *testing.T) {
+	for name, abandon := range map[string]func(*rig){
+		"fight": func(r *rig) { r.l.stopKit(r.a) },
+		"death": func(r *rig) { r.l.Reset() },
+	} {
+		r, _ := kitRig(t)
+		r.l.makeKit = func(bool, int) skill.Skill { return &visit{r: r, ticks: 1000} }
+		r.run(kitSettleTicks + 10)
+		if !r.l.KitBusy() {
+			t.Fatalf("%s: no visit to abandon", name)
+		}
+		abandon(r)
+		if r.l.KitBusy() {
+			t.Errorf("%s: the dropped visit still reads as under way", name)
+		}
+	}
+}
