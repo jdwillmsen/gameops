@@ -11,6 +11,10 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
 )
 
+// maxLeafBreaks bounds what one drop is worth: the way through a small oak is
+// a few leaves, and far more than that is something else.
+const maxLeafBreaks = 12
+
 // leafless is the world as it would be with the leaves the skill may break
 // gone.
 type leafless struct {
@@ -33,6 +37,8 @@ type leafWay struct {
 	nav   *navigator
 	brk   cellBreak
 	block []protocol.BlockPos
+	// How many leaves the way has taken on to break.
+	taken int
 }
 
 // openLeafWay says whether leaves are all that keep the unit from the drop.
@@ -59,19 +65,24 @@ func (w *leafWay) next(world path.Blocks, area *Area, p act.Pose) (from protocol
 		return at, nil, err
 	}
 	for _, c := range route {
-		// A diagonal move sweeps both cells beside it, and a step up needs
-		// room over the cell it starts from.
-		columns := []protocol.BlockPos{c}
+		// Going down, the body crosses at the height it left before it drops.
+		top := max(c.Y(), at.Y()) + 1
+		columns := []sweep{{c.X(), c.Z(), c.Y(), top}}
+		// A diagonal move sweeps both cells beside it, but nothing under the
+		// feet.
 		if c.X() != at.X() && c.Z() != at.Z() {
-			columns = append(columns, protocol.BlockPos{c.X(), c.Y(), at.Z()}, protocol.BlockPos{at.X(), c.Y(), c.Z()})
+			low := max(c.Y(), at.Y())
+			columns = append(columns, sweep{c.X(), at.Z(), low, top}, sweep{at.X(), c.Z(), low, top})
 		}
+		// A step up needs room over the cell it starts from.
 		if c.Y() > at.Y() {
-			columns = append(columns, protocol.BlockPos{at.X(), c.Y(), at.Z()})
+			columns = append(columns, sweep{at.X(), at.Z(), c.Y(), top})
 		}
 		for _, col := range columns {
-			for dy := int32(0); dy <= 1; dy++ {
-				b := protocol.BlockPos{col.X(), col.Y() + dy, col.Z()}
-				if name, known := world.Block(b); known && isLeaves(name) && !slices.Contains(leaves, b) {
+			for y := col.low; y <= col.high; y++ {
+				b := protocol.BlockPos{col.x, y, col.z}
+				name, known := world.Block(b)
+				if known && isLeaves(name) && (area == nil || area.contains(b)) && !slices.Contains(leaves, b) {
 					leaves = append(leaves, b)
 				}
 			}
@@ -83,6 +94,9 @@ func (w *leafWay) next(world path.Blocks, area *Area, p act.Pose) (from protocol
 	}
 	return at, nil, nil
 }
+
+// sweep is the part of one column a move carries the body through.
+type sweep struct{ x, z, low, high int32 }
 
 var errLeafWayShut = errors.New("no way through the leaves")
 
@@ -111,6 +125,9 @@ func (w *leafWay) step(m *Mine, a Actuator, p act.Pose) (done bool, err error) {
 			}
 			w.nav = newNavigator(m.world, from, arriveSlack)
 			return false, idle(a, p)
+		}
+		if w.taken += len(leaves); w.taken > maxLeafBreaks {
+			return false, errLeafWayShut
 		}
 		w.block, w.brk = leaves, cellBreak{}
 	}
