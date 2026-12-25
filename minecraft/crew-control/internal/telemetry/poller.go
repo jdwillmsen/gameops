@@ -68,6 +68,8 @@ type TaskSummary struct {
 	Progress int    `json:"progress"`
 	// Waiting says what holds a running task up; empty while it is working.
 	Waiting string `json:"waiting,omitempty"`
+	// Skill is the step in hand, as closedTask leaves it.
+	Skill string `json:"skill,omitempty"`
 }
 
 // LiveItem is one non-empty slot of the unit's own inventory, as its state
@@ -378,7 +380,7 @@ func (p *Poller) tick(ctx context.Context) {
 				h := res.st.State.Hunger
 				next.Hunger = &h
 			}
-			next.Task = res.st.Tasks.Current
+			next.Task = closedTask(res.st.Tasks.Current)
 			s := res.st.State
 			p.positions[i] = Position{ID: p.units[i].ID, World: p.units[i].World, X: s.Position[0], Y: s.Position[1], Z: s.Position[2], Yaw: s.Yaw, Dim: s.Dimension, Known: s.PositionKnown}
 			next.Dim = ""

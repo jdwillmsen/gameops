@@ -143,7 +143,7 @@ func TestPollerMapsState(t *testing.T) {
 	if s.Health == nil || *s.Health != 18.5 || s.Dead {
 		t.Errorf("health/dead = %v %v", s.Health, s.Dead)
 	}
-	want := TaskSummary{ID: "run", Template: "gather_and_deposit", State: "running", Item: "minecraft:log", Qty: 8, Progress: 3}
+	want := TaskSummary{ID: "run", Template: "gather_and_deposit", State: "running", Item: "minecraft:log", Qty: 8, Progress: 3, Skill: "other"}
 	if s.Task == nil || *s.Task != want {
 		t.Errorf("task = %+v, want %+v", s.Task, want)
 	}

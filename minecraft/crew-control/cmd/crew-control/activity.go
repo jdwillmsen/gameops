@@ -12,7 +12,7 @@ import (
 
 // unitActivity is what the no-progress rule reads about each unit. The queue
 // is read only for a connected unit with nothing running, and a queue that
-// cannot be read counts as empty.
+// cannot be read is marked unknown.
 func unitActivity(ctx context.Context, snap []telemetry.Status, progress map[string]time.Time,
 	record func(string) (lifecycle.Record, bool), open func(context.Context, string) ([]work.Item, error)) map[string]insight.UnitNow {
 	out := make(map[string]insight.UnitNow, len(snap))
@@ -25,10 +25,13 @@ func unitActivity(ctx context.Context, snap []telemetry.Status, progress map[str
 		switch {
 		case s.Task != nil:
 			u.Task, u.Template, u.ProgressAt = s.Task.ID, s.Task.Template, progress[s.ID]
+			u.Skill, u.Progress = s.Task.Skill, s.Task.Progress
+			u.Blocked = s.Task.Waiting != ""
 		case s.Online:
 			// Newest first, so the last match has waited longest.
 			items, err := open(ctx, s.ID)
 			if err != nil {
+				u.QueueUnknown = true
 				break
 			}
 			for _, it := range items {

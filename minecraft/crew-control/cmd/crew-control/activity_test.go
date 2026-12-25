@@ -23,9 +23,12 @@ func TestUnitActivity(t *testing.T) {
 		{ID: oldest, Kind: work.KindTask, State: work.Delivered},
 		{ID: uuid.New(), Kind: work.KindTask, State: work.Running},
 	}
+	commands := []work.Item{{ID: uuid.New(), Kind: work.KindCommand, State: work.Queued}}
 	snap := []telemetry.Status{
 		{ID: "idle", Online: true, Health: &health, DayPhase: "day", Seen: at},
-		{ID: "busy", Online: true, Task: &telemetry.TaskSummary{ID: "t1", Template: "craft"}},
+		{ID: "busy", Online: true, Task: &telemetry.TaskSummary{ID: "t1", Template: "craft", Skill: "smelt", Progress: 3}},
+		{ID: "blocked", Online: true, Task: &telemetry.TaskSummary{ID: "t2", Template: "mine_ore", Waiting: "needs a pickaxe"}},
+		{ID: "commanded", Online: true},
 		{ID: "gone"},
 		{ID: "failed", Online: true},
 		{ID: "draining", Online: true},
@@ -46,14 +49,20 @@ func TestUnitActivity(t *testing.T) {
 			if id == "unreadable" {
 				return nil, errors.New("database away")
 			}
+			if id == "commanded" {
+				return commands, nil
+			}
 			return queue, nil
 		})
 	idle := got["idle"]
 	if !idle.Online || idle.Held || idle.Degraded || idle.Waiting != oldest.String() || idle.DayPhase != "day" || !idle.Seen.Equal(at) || idle.Health == nil {
 		t.Errorf("idle = %+v", idle)
 	}
-	if b := got["busy"]; b.Task != "t1" || b.Template != "craft" || !b.ProgressAt.Equal(at) || b.Waiting != "" {
+	if b := got["busy"]; b.Task != "t1" || b.Template != "craft" || !b.ProgressAt.Equal(at) || b.Skill != "smelt" || b.Progress != 3 || b.Waiting != "" {
 		t.Errorf("busy = %+v", b)
+	}
+	if !got["blocked"].Blocked || got["busy"].Blocked {
+		t.Errorf("blocked %+v busy %+v", got["blocked"], got["busy"])
 	}
 	if asked["busy"] || asked["gone"] {
 		t.Errorf("queue read for a unit that cannot be waiting: %v", asked)
@@ -61,7 +70,10 @@ func TestUnitActivity(t *testing.T) {
 	if !got["failed"].Held || !got["draining"].Held || !got["bare"].Degraded {
 		t.Errorf("failed %+v draining %+v bare %+v", got["failed"], got["draining"], got["bare"])
 	}
-	if got["unreadable"].Waiting != "" {
+	if got["commanded"].Waiting != "" {
+		t.Errorf("a command is not work: %+v", got["commanded"])
+	}
+	if got["unreadable"].Waiting != "" || !got["unreadable"].QueueUnknown || got["idle"].QueueUnknown {
 		t.Errorf("an unread queue is not waiting work: %+v", got["unreadable"])
 	}
 }

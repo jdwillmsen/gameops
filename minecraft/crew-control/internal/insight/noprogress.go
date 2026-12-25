@@ -25,47 +25,152 @@ type UnitNow struct {
 	Seen time.Time
 	// Task and Template are the running task, both empty when it has none.
 	Task, Template string
+	// Skill is the step of the task in hand, empty from a unit that does not
+	// say.
+	Skill    string
+	Progress int
 	// ProgressAt is when the running task's counter last changed or the unit
 	// last moved.
 	ProgressAt time.Time
 	// Waiting is the oldest task queued for the unit that it has not started.
 	Waiting string
+	// Blocked is a running task that itself says what holds it up.
+	Blocked bool
+	// QueueUnknown is a queue that could not be read just now.
+	QueueUnknown bool
+	// DoneAt is when the unit last completed a task, and Cancelled the last
+	// task cancelled on it.
+	DoneAt    time.Time
+	Cancelled string
 }
 
 // stillByDesign are the templates that stand or wait for as long as they are
 // meant to.
 var stillByDesign = map[string]bool{"follow": true, "shelter": true, "use_bed": true}
 
-// stallGap is the longest the rule may go without looking and still call a
-// stall continuous.
-const stallGap = time.Minute
+// walks are the templates with no counter, where moving is the only progress.
+var walks = map[string]bool{"goto": true, "come": true, "return_home": true}
 
+const (
+	// stallGap is the longest the rule may go without looking and still call a
+	// stall continuous.
+	stallGap = time.Minute
+	// retryGap is how long a failed task may take to be tried again: several
+	// times the half minute a unit's plan and a redelivery wait.
+	retryGap = 2 * time.Minute
+)
+
+// stall is one unit getting nowhere. It outlives the task it began on, so that
+// each retry of the same work is not a warning of its own.
 type stall struct {
-	key         string
 	since, last time.Time
 	firing      bool
+	// task and template are the latest attempt, empty while none has started.
+	task, template string
+	// retried is a task that began during the stall. Walking to where the last
+	// one stuck is not progress, so only its counter is.
+	retried  bool
+	progress int
+	movedAt  time.Time
+	// lost is when the attempt went with nothing queued after it.
+	lost time.Time
+	// smelting is when the unit was first seen at a furnace, zero otherwise.
+	smelting time.Time
+	detail   string
 }
 
 // Stalls is what R7 carries from one tick to the next. It starts empty, so a
 // restarted controller has to watch a unit for the whole threshold again.
 type Stalls map[string]stall
 
-// stallKey names what a unit is failing to get on with, so that any progress,
-// a move or a different task is a different key. Empty means there is nothing
-// it should be doing.
-func stallKey(u UnitNow) string {
+// attempt folds the running task into s. A new one of the same kind carries the
+// stall on; progress and other work both start afresh.
+func attempt(s stall, seen bool, now time.Time, u UnitNow, pass bool) stall {
+	fresh := stall{since: now, task: u.Task, template: u.Template, progress: u.Progress, movedAt: u.ProgressAt}
 	switch {
-	case !u.Online || u.Dead || u.Held || u.Degraded:
-		return ""
+	// Starting queued work nobody was warned about yet is not a retry.
+	case !seen || (s.template != "" && s.template != u.Template) || (s.task == "" && !s.firing):
+		return fresh
+	case s.task != u.Task:
+		s.task, s.template, s.retried = u.Task, u.Template, true
+		s.progress, s.movedAt = u.Progress, u.ProgressAt
+		return s
+	}
+	moved := !u.ProgressAt.Equal(s.movedAt) && (!s.firing || !pass) && (!s.retried || walks[u.Template])
+	if moved || u.Progress > s.progress {
+		return fresh
+	}
+	s.movedAt = u.ProgressAt
+	return s
+}
+
+// follow is the stall a unit is in now, if any, given the one it was in.
+func follow(cfg Config, now time.Time, s stall, seen bool, u UnitNow) (stall, bool) {
+	seen = seen && now.Sub(s.last) <= stallGap
+	if seen && (u.DoneAt.After(s.since) || (s.task != "" && u.Cancelled == s.task)) {
+		seen = false
+	}
+	if !seen {
+		s = stall{since: now}
+	}
+	pass := passing(cfg, now, u)
+	switch {
+	case !u.Online || u.Dead || u.Held || u.Degraded || u.Blocked:
+		return stall{}, false
 	case u.Task != "":
 		if u.ProgressAt.IsZero() || stillByDesign[u.Template] || !unitlog.KnownTemplate(u.Template) {
-			return ""
+			return stall{}, false
 		}
-		return "run/" + u.Task + "/" + u.ProgressAt.UTC().Format(time.RFC3339Nano)
+		s = attempt(s, seen, now, u, pass)
+		s.lost, s.detail = time.Time{}, u.Template+" is running but has made no progress"
 	case u.Waiting != "":
-		return "wait/" + u.Waiting
+		s.lost, s.detail = time.Time{}, "work is queued and the unit has not started it"
+	case u.QueueUnknown && seen && s.firing:
+	case seen && s.task != "":
+		if s.lost.IsZero() {
+			s.lost = now
+		}
+		if now.Sub(s.lost) > retryGap {
+			return stall{}, false
+		}
+	default:
+		return stall{}, false
 	}
-	return ""
+	s.last = now
+	if !smelting(u) {
+		s.smelting = time.Time{}
+	} else if s.smelting.IsZero() {
+		s.smelting = now
+	}
+	// The furnace's limit runs on through the nights, which come round sooner
+	// than it ends, and leaves the next step a whole threshold.
+	due := cfg.StallAfter
+	if !s.smelting.IsZero() {
+		due = cfg.SmeltAfter
+		if now.Sub(s.smelting) < cfg.SmeltAfter {
+			pass = true
+		} else {
+			s.since = s.smelting
+		}
+	}
+	switch {
+	case s.firing || !s.lost.IsZero():
+	case pass:
+		s.since = now
+	case now.Sub(s.since) >= due:
+		s.firing = true
+	}
+	return s, true
+}
+
+// smelting is a unit that may be waiting on a furnace, which counts nothing
+// until the result is collected. A unit too old to name its skill is taken to
+// be, on a task that can smelt.
+func smelting(u UnitNow) bool {
+	if u.Task == "" {
+		return false
+	}
+	return u.Skill == "smelt" || (u.Skill == "" && (u.Template == "smelt" || u.Template == "iron_age"))
 }
 
 // passing is a reason to expect no progress just now that says nothing about
@@ -78,9 +183,10 @@ func passing(cfg Config, now time.Time, u UnitNow) bool {
 }
 
 // NoProgress is R7: work running or waiting, and nothing moving for
-// cfg.StallAfter. A passing reason restarts that clock, but holds a warning
-// already raised so that it does not come and go with each night. The findings
-// carry no evidence; the caller has the events.
+// cfg.StallAfter, or for cfg.SmeltAfter at a furnace. A passing reason restarts
+// the clock, but holds a warning already raised, even through movement, so that
+// it does not come and go with each night. The findings carry no evidence; the
+// caller has the events.
 func NoProgress(cfg Config, now time.Time, prev Stalls, units map[string]UnitNow) (Stalls, []Finding) {
 	next := Stalls{}
 	var out []Finding
@@ -90,33 +196,16 @@ func NoProgress(cfg Config, now time.Time, prev Stalls, units map[string]UnitNow
 	}
 	slices.Sort(names)
 	for _, name := range names {
-		u := units[name]
-		key := stallKey(u)
-		if key == "" {
+		old, seen := prev[name]
+		s, ok := follow(cfg, now, old, seen, units[name])
+		if !ok {
 			continue
-		}
-		s := prev[name]
-		if s.key != key || now.Sub(s.last) > stallGap {
-			s = stall{key: key, since: now}
-		}
-		s.last = now
-		if passing(cfg, now, u) {
-			if !s.firing {
-				continue
-			}
-		} else if now.Sub(s.since) >= cfg.StallAfter {
-			s.firing = true
 		}
 		next[name] = s
-		if !s.firing {
-			continue
+		if s.firing {
+			out = append(out, Finding{Rule: RuleNoProgress, Unit: name, Severity: SevWarn, Detail: s.detail,
+				Attrs: map[string]any{"since": s.since.UTC()}})
 		}
-		detail := "work is queued and the unit has not started it"
-		if u.Task != "" {
-			detail = u.Template + " is running but has made no progress"
-		}
-		out = append(out, Finding{Rule: RuleNoProgress, Unit: name, Severity: SevWarn, Detail: detail,
-			Attrs: map[string]any{"since": s.since.UTC()}})
 	}
 	return next, out
 }
