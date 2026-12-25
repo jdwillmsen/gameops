@@ -153,18 +153,64 @@ test('play advances by the chosen speed and stops at the end', async () => {
   p.ui.unmount();
 });
 
-test('play snaps to recorded positions when reduced motion is enabled during playback', async () => {
+// The scrubber holds the painted offset unrounded, so it shows whether a paint
+// used a sample time. The fixture samples every ten seconds.
+function playFrames(p, { speed, frameCount, reduceFrom = 0 }) {
+  const scrub = one(p.stage, 'rp-scrub');
+  byClass(p.stage, 'rp-transport')[0].children.find(c => c.dataset.speed === String(speed)).click();
+  motion.matches = reduceFrom === 0;
+  let now = performance.now();
+  one(p.stage, 'rp-play').click();
+  const painted = [];
+  for (let i = 0; i < frameCount && frames.length; i++) {
+    if (i === reduceFrom) motion.matches = true;
+    frames.shift()(now += 16);
+    painted.push(Number(scrub.value));
+  }
+  return painted;
+}
+
+test('reduced-motion playback keeps its clock over many short frames, ends and stops', async t => {
+  t.after(() => { motion.matches = false; });
   const p = page();
   await p.mount();
-  const play = one(p.stage, 'rp-play');
-  byClass(p.stage, 'rp-transport')[0].children.find(c => c.dataset.speed === '16').click();
-  play.click();
-  motion.matches = true;
-  const start = performance.now();
-  frames.shift()(start + 1000);
-  assert.match(one(p.stage, 'rp-clock').textContent, /10s of 600s/);
+  const painted = playFrames(p, { speed: 16, frameCount: 5000 });
+  assert.deepEqual(painted.filter(v => v % 10_000 !== 0), [], 'only sample times are painted');
+  assert.ok(painted.every((v, i) => !i || v >= painted[i - 1]));
+  assert.equal(new Set(painted).size, 61);
+  assert.equal(painted.at(-1), 600_000);
+  assert.equal(frames.length, 0);
+  assert.equal(one(p.stage, 'rp-play').textContent, 'Play');
   p.ui.unmount();
-  motion.matches = false;
+});
+
+test('reduced motion switched on during playback snaps what is painted without stalling', async t => {
+  t.after(() => { motion.matches = false; });
+  const p = page();
+  await p.mount();
+  const painted = playFrames(p, { speed: 1, frameCount: 1500, reduceFrom: 100 });
+  assert.ok(painted[99] % 10_000 !== 0, 'positions interpolate before the setting is on');
+  assert.deepEqual(painted.slice(100).filter(v => v % 10_000 !== 0), []);
+  assert.equal(painted.at(-1), 20_000);
+  p.ui.unmount();
+});
+
+test('pausing reduced-motion playback keeps the painted sample, and resuming keeps the clock', async t => {
+  t.after(() => { motion.matches = false; });
+  const p = page();
+  await p.mount();
+  playFrames(p, { speed: 1, frameCount: 900 });
+  const scrub = one(p.stage, 'rp-scrub');
+  const play = one(p.stage, 'rp-play');
+  play.click();
+  assert.equal(Number(scrub.value), 10_000);
+  frames.length = 0;
+  let now = performance.now();
+  play.click();
+  // 14.4 s had played before the pause, so under 6 s more reaches the next sample.
+  for (let i = 0; i < 400; i++) frames.shift()(now += 16);
+  assert.equal(Number(scrub.value), 20_000);
+  p.ui.unmount();
 });
 
 test('unmounting drops the positions it held', async () => {
