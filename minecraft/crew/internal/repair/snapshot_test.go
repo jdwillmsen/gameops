@@ -297,6 +297,8 @@ func pairedSaves(t *testing.T, s Snapshotter, want int) {
 func TestFetchRetriesAFileThatChangedUnderTar(t *testing.T) {
 	copies := 0
 	s := flakyCopy(t, 2, changedUnderTar, &copies)
+	told := 0
+	s.Retrying = func(error) { told++ }
 	snap, err := s.Fetch(context.Background(), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -307,12 +309,17 @@ func TestFetchRetriesAFileThatChangedUnderTar(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(snap.Dir, "735579.ldb")); err == nil {
 		t.Error("a file of a failed copy survived")
 	}
+	if told != 2 {
+		t.Errorf("told of %d retries, want 2", told)
+	}
 	pairedSaves(t, s, 3)
 }
 
 func TestFetchGivesUpOnAFileThatKeepsChanging(t *testing.T) {
 	copies := 0
 	s := flakyCopy(t, 100, changedUnderTar, &copies)
+	told := 0
+	s.Retrying = func(error) { told++ }
 	dest := t.TempDir()
 	_, err := s.Fetch(context.Background(), dest)
 	if err == nil || !strings.Contains(err.Error(), "gave up copying the world after 3 tries") || !strings.Contains(err.Error(), "735579.ldb") {
@@ -323,6 +330,10 @@ func TestFetchGivesUpOnAFileThatKeepsChanging(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dest, "db")); err == nil {
 		t.Error("a partial copy was left")
+	}
+	// The third failure is the error itself, not a retry.
+	if told != 2 {
+		t.Errorf("told of %d retries, want 2", told)
 	}
 	pairedSaves(t, s, 3)
 }
@@ -354,6 +365,8 @@ func TestFetchDoesNotRetryOtherTarFailures(t *testing.T) {
 func TestFetchDoesNotRetryWhenResumeFails(t *testing.T) {
 	copies := 0
 	s := flakyCopy(t, 100, changedUnderTar, &copies)
+	told := 0
+	s.Retrying = func(error) { told++ }
 	c := s.Console.(*arena.FakeConsole)
 	base := c.Respond
 	c.Respond = func(cmd string) (string, error) {

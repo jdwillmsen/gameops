@@ -33,6 +33,8 @@ type Snapshotter struct {
 	// tests replace it.
 	Start func(ctx context.Context, args []string, stdout io.Writer) error
 	Now   func() time.Time
+	// Retrying, when set, hears about a failed copy that is about to be redone.
+	Retrying func(err error)
 }
 
 // Snapshot is a fetched copy of the world database.
@@ -74,6 +76,9 @@ func (s Snapshotter) Fetch(ctx context.Context, dest string) (Snapshot, error) {
 		}
 		if try == copyTries {
 			return Snapshot{}, fmt.Errorf("repair: gave up copying the world after %d tries: %w", try, err)
+		}
+		if s.Retrying != nil {
+			s.Retrying(err)
 		}
 		sleep(time.Second)
 	}
