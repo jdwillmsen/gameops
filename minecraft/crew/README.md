@@ -472,7 +472,9 @@ seconds; a task submitted sooner runs first, barehanded.
 
 ## Tool upkeep
 
-With `TOOL_UPKEEP=true`, a `gather_and_deposit` task keeps the unit in tools. When its pickaxe or axe
+With `TOOL_UPKEEP=true`, a `gather_and_deposit`, `mine_shaft`, `mine_ore` or `bootstrap` task keeps
+the unit in tools. A shaft uses its own chest and is left between steps. A bootstrap covers the
+pickaxe it mines stone with, using its table and its chest, if it has one. When its pickaxe or axe
 has 10% of its wear left, or is gone, it makes a new one from what it carries, else looks in the
 task's deposit chest for a ready tool or for sticks, planks, logs and cobblestone. It crafts at a
 crafting table within 6 blocks of the chest, and places one beside it if none stands there.

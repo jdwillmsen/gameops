@@ -866,7 +866,7 @@ func Expand(t Template, world skill.ChestWorld, self func() belief.Snapshot, opt
 		if err != nil {
 			return nil, err
 		}
-		return []skill.Skill{sk}, nil
+		return []skill.Skill{keepInPickaxes(t, world, self, sk, opts)}, nil
 	}
 	if t.Template == haulTemplate && t.To != nil {
 		sources := make([]protocol.BlockPos, len(t.From))
@@ -1002,7 +1002,7 @@ func Expand(t Template, world skill.ChestWorld, self func() belief.Snapshot, opt
 	}
 	cutter, cuts := gather.(skill.Cutter)
 	if skill.UpkeepOf(opts...) {
-		gather = skill.NewToolUpkeep(world, self, chest, src.Tool, t.Item, gather, opts...)
+		gather = skill.NewToolUpkeep(world, self, chest, src.Tool, gather, opts...)
 	}
 	out := []skill.Skill{gather}
 	if sapling, ok := saplingFor(src.Block); ok && src.Fell {
@@ -1017,6 +1017,15 @@ func Expand(t Template, world skill.ChestWorld, self func() belief.Snapshot, opt
 		out = append([]skill.Skill{skill.NewExplore(world, self, src.Block, *box, accept)}, out...)
 	}
 	return out, nil
+}
+
+// keepInPickaxes has a shaft replace its pickaxe from its own chest, where
+// the unit is set to.
+func keepInPickaxes(t Template, world skill.ChestWorld, self func() belief.Snapshot, shaft skill.Skill, opts []skill.Option) skill.Skill {
+	if !skill.UpkeepOf(opts...) {
+		return shaft
+	}
+	return skill.NewToolUpkeep(world, self, protocol.BlockPos{t.To.X, t.To.Y, t.To.Z}, "pickaxe", shaft, opts...)
 }
 
 // saplingFor names the sapling a kind of log grows from.

@@ -252,3 +252,65 @@ func TestBootstrapStopsEarlyWithoutAHotbarPickaxe(t *testing.T) {
 		})
 	}
 }
+
+// With upkeep the stone step replaces a worn pickaxe itself, and says what it
+// waits for through the chain the bootstrap is planned in.
+func TestBootstrapKeepsItsPickaxe(t *testing.T) {
+	self := func() belief.Snapshot { return belief.Snapshot{Spawned: true} }
+	for _, body := range []string{bootstrapBody, `{"template":"bootstrap","table":{"x":10,"y":64,"z":10}}`} {
+		tm, err := ParseTemplate([]byte(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		skills, err := Expand(tm, nil, self, skill.WithToolUpkeep())
+		if err != nil {
+			t.Fatal(err)
+		}
+		lazy := skills[0].(*skill.Lazy)
+		if _, ok := skill.Skill(lazy).(skill.Waiter); !ok {
+			t.Error("the bootstrap cannot say it is waiting")
+		}
+		steps, err := lazy.Expand(self())
+		if err != nil {
+			t.Fatal(err)
+		}
+		upkept := 0
+		for _, s := range steps {
+			if _, ok := s.(*skill.ToolUpkeep); ok {
+				upkept++
+			}
+			// A stowed pickaxe is brought up, not a reason to fail.
+			if s.Name() == "hotbar_gate" {
+				t.Error("still gated on the hotbar")
+			}
+		}
+		if upkept != 1 {
+			t.Errorf("%d steps are upkept, want the stone", upkept)
+		}
+	}
+}
+
+func TestShaftsKeepTheirPickaxeOnlyWhereAsked(t *testing.T) {
+	self := func() belief.Snapshot { return belief.Snapshot{Spawned: true} }
+	const fields = `"entrance":{"x":10,"y":64,"z":10},"facing":"east","depth":4,"branches":0,"branch_length":0,` +
+		`"area":{"min":{"x":0,"y":50,"z":0},"max":{"x":40,"y":80,"z":40}},"to":{"x":8,"y":64,"z":8}`
+	for _, body := range []string{`{"template":"mine_shaft",` + fields + `}`, `{"template":"mine_ore","ores":["coal"],` + fields + `}`} {
+		tm, err := ParseTemplate([]byte(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []bool{false, true} {
+			var opts []skill.Option
+			if want {
+				opts = append(opts, skill.WithToolUpkeep())
+			}
+			skills, err := Expand(tm, nil, self, opts...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, got := skills[0].(*skill.ToolUpkeep); got != want {
+				t.Errorf("%s: wrapped %v, want %v", tm.Template, got, want)
+			}
+		}
+	}
+}
