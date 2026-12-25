@@ -7,8 +7,10 @@
 #   proving grounds' server pod. The checks write blocks and empty containers,
 #   so every other server is refused.
 #
-# Build the field first with `courses.sh <lab> gallery`. --plan feeds prebuilt
-# `labcourses gallery-checks` output, for hosts with no Go toolchain.
+# Build the field first with `courses.sh <lab> gallery` from the same version:
+# nothing is written unless the gallery's layout marker matches the checks.
+# --plan feeds prebuilt `labcourses gallery-checks` output, for hosts with no Go
+# toolchain.
 set -euo pipefail
 
 usage="usage: redstone-check.sh [--plan <file>] <lab> [name-glob]"
@@ -131,7 +133,7 @@ for a in "${areas[@]}"; do
 done
 for r in "${requires[@]}"; do
   if ! holds "$r"; then
-    echo "redstone-check.sh: the gallery is not there ($r failed); build it with courses.sh first" >&2
+    echo "redstone-check.sh: the gallery is missing or was built by another version ($r failed); build it again with courses.sh from the same version as these checks" >&2
     exit 1
   fi
 done
