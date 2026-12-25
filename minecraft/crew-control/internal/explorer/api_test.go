@@ -14,6 +14,7 @@ import (
 
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/auth"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/events"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/lifecycle"
 )
 
 type gate struct{ op string }
@@ -64,6 +65,7 @@ func TestEverythingNeedsSignIn(t *testing.T) {
 	put(t, mem, sample()...)
 	for _, c := range [][2]string{
 		{"GET", "/v1/explorer/events"}, {"GET", "/v1/explorer/tail"}, {"GET", "/v1/explorer/views"},
+		{"GET", "/v1/explorer/unit-names"},
 		{"POST", "/v1/explorer/views"}, {"POST", "/v1/explorer/views/delete"},
 	} {
 		rec := do(mux, c[0], c[1], `{}`)
@@ -73,6 +75,63 @@ func TestEverythingNeedsSignIn(t *testing.T) {
 		if strings.Contains(rec.Body.String(), "crew-0") {
 			t.Errorf("%v leaked events", c)
 		}
+	}
+}
+
+type units struct {
+	started bool
+	recs    []lifecycle.Record
+}
+
+func (u units) Started() bool { return u.started }
+
+func (u units) List(retired bool) []lifecycle.Record {
+	var out []lifecycle.Record
+	for _, r := range u.recs {
+		if retired || r.State != lifecycle.Retired {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func TestUnitNamesIncludeRetiredAndCarryNothingElse(t *testing.T) {
+	a, _, mux := setup(t, "owner")
+	a.Units = units{started: true, recs: []lifecycle.Record{
+		{ID: "crew-01", Name: "Agate", World: "crew-lab", Role: "miner", State: lifecycle.Ready, Reason: "token_rejected"},
+		{ID: "crew-03", Name: "Opal", World: "crew-lab", State: lifecycle.Retired, Reason: "retired", SessionID: "s1", Degraded: "missing_tool"},
+	}}
+	rec := do(mux, "GET", "/v1/explorer/unit-names", "")
+	want := `[{"id":"crew-01","name":"Agate","retired":false},{"id":"crew-03","name":"Opal","retired":true}]` + "\n"
+	if rec.Code != 200 || rec.Body.String() != want {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("Cache-Control %q", got)
+	}
+	if rec := do(mux, "POST", "/v1/explorer/unit-names", ""); rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST: %d", rec.Code)
+	}
+}
+
+func TestSignedOutUnitNamesRefusedLikeEvents(t *testing.T) {
+	a, _, mux := setup(t, "")
+	a.Units = units{started: true, recs: []lifecycle.Record{{ID: "crew-03", Name: "Opal", State: lifecycle.Retired}}}
+	got, want := do(mux, "GET", "/v1/explorer/unit-names", ""), do(mux, "GET", "/v1/explorer/events", "")
+	if got.Code != want.Code || got.Body.String() != want.Body.String() {
+		t.Fatalf("%d %s, events answers %d %s", got.Code, got.Body, want.Code, want.Body)
+	}
+}
+
+// An empty list from a tracker still reading its history would read as no units.
+func TestUnitNamesBeforeHistoryIsRead(t *testing.T) {
+	a, _, mux := setup(t, "owner")
+	if rec := do(mux, "GET", "/v1/explorer/unit-names", ""); rec.Code != 503 {
+		t.Fatalf("no tracker: %d", rec.Code)
+	}
+	a.Units = units{}
+	if rec := do(mux, "GET", "/v1/explorer/unit-names", ""); rec.Code != 503 {
+		t.Fatalf("not started: %d", rec.Code)
 	}
 }
 

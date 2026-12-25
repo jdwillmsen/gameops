@@ -30,6 +30,9 @@ const (
 // API serves the explorer to signed-in operators. Events carry unit
 // coordinates, so nothing here is reachable signed out.
 type API struct {
+	// Units answers unit-names, which is 503 while this is unset.
+	Units Units
+
 	src   Source
 	views ViewStore
 	gate  events.Gate
@@ -47,6 +50,7 @@ func (a *API) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/explorer/events", a.operator(a.query))
 	mux.HandleFunc("GET /v1/explorer/tail", a.operator(a.tail))
 	mux.HandleFunc("GET /v1/explorer/views", a.operator(a.listViews))
+	mux.HandleFunc("GET /v1/explorer/unit-names", a.operator(a.unitNames))
 	mux.Handle("POST /v1/explorer/views", a.gate.Require(http.HandlerFunc(a.saveView)))
 	mux.Handle("POST /v1/explorer/views/delete", a.gate.Require(http.HandlerFunc(a.deleteView)))
 }
