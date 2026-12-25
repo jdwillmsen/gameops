@@ -50,6 +50,13 @@ const (
 	// a fifth of a tick's time. A walk over open ground needs far fewer, and so
 	// plans in one.
 	planSlice = 512
+	// maxPlanRestarts is how often a plan is started again for a unit moved
+	// from where it was being planned. One that keeps being moved, as in
+	// flowing water, then plans at once.
+	maxPlanRestarts = 2
+	// planKeep is how far a goal may move from a walk that is still planning,
+	// or has barely been walked, and leave it in place.
+	planKeep = 8
 )
 
 // errMissedJump ends a walk that has had all the falls it may at one jump.
@@ -66,6 +73,15 @@ type navigator struct {
 	idx  int
 	// planner is the search for the next plan, while it runs over several ticks.
 	planner *path.Planner
+	// planFrom is where the planner searches from, and restarts how often the
+	// unit has been moved off it.
+	planFrom mgl32.Vec3
+	restarts int
+	// asked is the goal as the caller gave it. planTicks is how many ticks the
+	// current plan took to find, and walked how many it has been walked.
+	asked     protocol.BlockPos
+	planTicks int
+	walked    int
 	// from is the cell the current segment starts in, and jumps says whether
 	// the planner needs a jump to cross it.
 	from      protocol.BlockPos
@@ -88,10 +104,11 @@ type navigator struct {
 func newNavigator(world path.Blocks, goal protocol.BlockPos, within float64) *navigator {
 	// A goal hanging over a drop is reached on the floor below it, so arrival
 	// is judged there rather than at a height the unit can never stand at.
+	asked := goal
 	if world != nil {
 		goal, _ = path.Landing(world, goal)
 	}
-	return &navigator{world: world, goal: goal, within: within}
+	return &navigator{world: world, goal: goal, asked: asked, within: within}
 }
 
 func (n *navigator) distance(p act.Pose) float64 {
@@ -142,6 +159,7 @@ func (n *navigator) step(a Actuator) (Status, error) {
 		}
 	}
 
+	n.walked++
 	wp := n.plan[n.idx]
 	c := centre(wp)
 	dx, dz := float64(c.X()-p.Feet.X()), float64(c.Z()-p.Feet.Z())
@@ -303,16 +321,51 @@ func (n *navigator) straying(p act.Pose) bool {
 // and the lost-progress count starts over. The next replan also sets a new
 // baseline, so the knockback that ended the fight is not counted as lost
 // progress.
-func (n *navigator) resume() { n.plan, n.planner, n.noGain, n.planCount = nil, nil, 0, 0 }
+func (n *navigator) resume() {
+	n.plan, n.planner, n.noGain, n.planCount = nil, nil, 0, 0
+	n.restarts, n.planTicks = 0, 0
+}
+
+// holds says whether a walk should be left in place of one to goal. A plan can
+// take several ticks, so a caller that starts a new walk as its target moves,
+// or on a beat, could otherwise start them faster than any is found and never
+// move. A walk planned within one tick is never held, and neither is one whose
+// goal is now far off.
+func (n *navigator) holds(goal protocol.BlockPos) bool {
+	if n == nil || max(abs32(goal.X()-n.asked.X()), abs32(goal.Z()-n.asked.Z())) > planKeep {
+		return false
+	}
+	if n.planner != nil {
+		return true
+	}
+	// A slow plan is walked for long enough to be worth what it cost, and to
+	// its end while its goal stands still.
+	return n.planTicks > 1 && (goal == n.asked || n.walked < 2*n.planTicks)
+}
+
+// moved reports whether the unit is no longer where its plan is searched from.
+// A fall is left to finish, since the search starts from where it ends.
+func (n *navigator) moved(p act.Pose) bool {
+	off := math.Hypot(float64(p.Feet.X()-n.planFrom.X()), float64(p.Feet.Z()-n.planFrom.Z()))
+	return off > offCourse || p.OnGround && math.Abs(float64(p.Feet.Y()-n.planFrom.Y())) > offCourse
+}
 
 // replan plans from the unit's cell, a slice of the search each call, and says
 // when the plan is ready. A replan that leaves the unit no nearer the goal than
 // the last one counts against it, so a unit the server keeps pushing back gives
 // up instead of walking forever.
 func (n *navigator) replan(p act.Pose) (ready bool, err error) {
+	// A plan from somewhere else would be walked from here in a straight line
+	// to its first cell, over whatever lies between.
+	restart := n.planner != nil && n.moved(p)
+	if restart {
+		n.planner = nil
+		n.restarts++
+	}
 	if n.planner == nil {
 		d := n.distance(p)
-		if n.planCount > 0 {
+		// A search started again is the same replan, not another one.
+		if !restart && n.planCount > 0 {
 			n.replans++
 			if d >= n.lastDist-gainEpsilon {
 				n.noGain++
@@ -323,23 +376,28 @@ func (n *navigator) replan(p act.Pose) (ready bool, err error) {
 				return false, fmt.Errorf("no progress after %d replans", maxNoGain)
 			}
 		}
-		n.lastDist = d
-		n.planCount++
+		if !restart {
+			n.lastDist = d
+			n.planCount++
+			n.planTicks = 0
+		}
 		// The plan being walked is what is wrong, so it is not walked meanwhile.
 		n.plan = nil
+		n.planFrom = mgl32.Vec3{p.Feet.X(), path.Settle(n.world, p.Feet.X(), p.Feet.Y(), p.Feet.Z()), p.Feet.Z()}
 		n.planner = path.NewPlanner(n.world, p.Feet.X(), p.Feet.Y(), p.Feet.Z(), n.goal, 0)
 	}
 
 	slice := planSlice
 	// Waiting in a hazard or a cobweb costs more than a late tick.
-	if path.Caught(n.world, p.Feet.X(), p.Feet.Y(), p.Feet.Z()) {
+	if n.restarts > maxPlanRestarts || path.Caught(n.world, p.Feet.X(), p.Feet.Y(), p.Feet.Z()) {
 		slice = math.MaxInt
 	}
+	n.planTicks++
 	plan, over, err := n.planner.Step(slice)
 	if !over {
 		return false, nil
 	}
-	n.planner = nil
+	n.planner, n.restarts, n.walked = nil, 0, 0
 	// With no way on, the unit still walks out; the next plan, made from safety,
 	// says there is none.
 	if err != nil && !errors.Is(err, path.ErrOnlyOut) {
@@ -373,6 +431,13 @@ func NewNavigate(world path.Blocks, self func() belief.Snapshot, goal protocol.B
 }
 
 func (n *Navigate) Name() string { return "navigate" }
+
+// Holds reports whether a walk should be kept rather than replaced by one to
+// goal.
+func Holds(s Skill, goal protocol.BlockPos) bool {
+	n, ok := s.(*Navigate)
+	return ok && n.nav.holds(goal)
+}
 
 // Resume plans again from wherever the unit now stands.
 func (n *Navigate) Resume() { n.nav.resume() }

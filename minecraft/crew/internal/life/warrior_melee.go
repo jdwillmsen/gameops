@@ -255,7 +255,7 @@ func lineDistance(pt, a, b mgl32.Vec3) float64 {
 // when the target moves to another cell, as the reactive chase is.
 func (l *Life) warriorApproach(ctx context.Context, a skill.Actuator, p act.Pose, e belief.Entity) error {
 	cell := cellOf(e.Pos)
-	if l.chase == nil || (l.tick-l.chaseAt >= chaseEvery && l.chaseGoal != cell) {
+	if l.chase == nil || (l.tick-l.chaseAt >= chaseEvery && l.chaseGoal != cell && !skill.Holds(l.chase, cell)) {
 		goal, ok := l.flankCell(p, e)
 		within := chaseWithin
 		if !ok {

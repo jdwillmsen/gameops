@@ -291,7 +291,7 @@ func (l *Life) bruteStepCell(f *Fight, st *bruteState) (protocol.BlockPos, bool)
 func bruteWalk(ctx context.Context, f *Fight, st *bruteState, goal protocol.BlockPos) (bool, error) {
 	l := f.Life
 	p := f.Actuator.Pose()
-	if st.move == nil || st.moveGoal != goal || l.tick-st.moveAt >= chaseEvery {
+	if st.move == nil || (st.moveGoal != goal || l.tick-st.moveAt >= chaseEvery) && !skill.Holds(st.move, goal) {
 		st.move = skill.NewNavigate(l.world, l.self, goal, bruteGoalWithin)
 		st.moveGoal, st.moveAt = goal, l.tick
 	}

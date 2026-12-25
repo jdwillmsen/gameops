@@ -111,7 +111,7 @@ func (enderLowground) Engage(ctx context.Context, f *Fight) (bool, error) {
 
 	walking := l.chase != nil && l.chaseGoal != cell && enderLowCeiling(l.world, l.chaseGoal)
 	if !walking && l.tick%enderCoverEvery == 0 {
-		if goal, ok := enderCover(f, hold); ok {
+		if goal, ok := enderCover(f, hold); ok && !skill.Holds(l.chase, goal) {
 			l.chase = skill.NewNavigate(l.world, l.self, goal, 0.5)
 			l.chaseGoal, l.chaseAt = goal, l.tick
 			walking = true
@@ -119,7 +119,7 @@ func (enderLowground) Engage(ctx context.Context, f *Fight) (bool, error) {
 	}
 
 	if !walking && (l.chase == nil || enderTeleported(l.chaseGoal, e) ||
-		(l.tick-l.chaseAt >= chaseEvery && l.chaseGoal != cell)) {
+		(l.tick-l.chaseAt >= chaseEvery && l.chaseGoal != cell && !skill.Holds(l.chase, cell))) {
 		goal, ok := l.standNear(cell)
 		if !ok {
 			return false, nil

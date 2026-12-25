@@ -464,7 +464,7 @@ func (l *Life) bossRegroup(ctx context.Context, a skill.Actuator, p act.Pose, e 
 		return l.stillFacing(a, p, e)
 	}
 	cell := cellOf(at)
-	if b.walk == nil || (l.tick-b.walkAt >= chaseEvery && b.walkGoal != cell) {
+	if b.walk == nil || (l.tick-b.walkAt >= chaseEvery && b.walkGoal != cell && !skill.Holds(b.walk, cell)) {
 		goal, ok := l.standNear(cell)
 		if !ok {
 			b.walkRetry = l.tick + regroupRetry

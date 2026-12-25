@@ -323,7 +323,7 @@ func (l *Life) strike(a skill.Actuator, p act.Pose, e belief.Entity, s belief.Sn
 // replanned only when the mob has moved to another cell.
 func (l *Life) approach(ctx context.Context, a skill.Actuator, p act.Pose, e belief.Entity) error {
 	cell := cellOf(e.Pos)
-	if l.chase == nil || (l.tick-l.chaseAt >= chaseEvery && l.chaseGoal != cell) {
+	if l.chase == nil || (l.tick-l.chaseAt >= chaseEvery && l.chaseGoal != cell && !skill.Holds(l.chase, cell)) {
 		goal, ok := l.standNear(cell)
 		if !ok {
 			l.giveUp(e.ID, endNoStandCell)

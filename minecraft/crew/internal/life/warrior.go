@@ -665,7 +665,7 @@ func (l *Life) regroup(ctx context.Context, a skill.Actuator, p act.Pose, s beli
 	}
 	l.lowerShield(a)
 	cell := cellOf(anchor)
-	if w.walk == nil || (l.tick-w.walkAt >= chaseEvery && w.walkGoal != cell) {
+	if w.walk == nil || (l.tick-w.walkAt >= chaseEvery && w.walkGoal != cell && !skill.Holds(w.walk, cell)) {
 		goal, ok := l.standNear(cell)
 		if !ok {
 			return l.still(a)
