@@ -9,10 +9,8 @@ import (
 	"testing"
 )
 
-// testdata/level.dat is the FWB world's own file as the server wrote it on
-// 2026-10-05 (storage version 10, game 1.26.52.3), with one change: the
-// eight bytes of RandomSeed are replaced by fixtureSeed. The world's real
-// seed is not something to publish.
+// testdata/level.dat is a disposable world's own file as the server wrote it
+// (game 1.26.71), generated for these tests from the made-up seed below.
 const fixtureSeed = -4172144997902289642
 
 func fixture(t *testing.T) []byte {
@@ -58,7 +56,7 @@ func TestParse_RealLevelDat(t *testing.T) {
 		t.Fatal(err)
 	}
 	// This world never resolved its spawn height: it stores 32767.
-	want := Level{Seed: fixtureSeed, SpawnX: 0, SpawnZ: 0, SpawnY: 32767, SpawnYKnown: false, Tick: 562336543, TickKnown: true}
+	want := Level{Seed: fixtureSeed, SpawnX: -443, SpawnZ: -418, SpawnY: 32767, SpawnYKnown: false, Tick: 616, TickKnown: true}
 	if got != want {
 		t.Errorf("Parse = %+v, want %+v", got, want)
 	}
