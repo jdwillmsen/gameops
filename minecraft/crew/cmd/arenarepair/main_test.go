@@ -332,6 +332,33 @@ func TestCancelledSnapshotStillResumesSaving(t *testing.T) {
 	}
 }
 
+// A pause another job holds is the server turning the command down, not a
+// fault of this one.
+func TestAnotherJobsPauseExitsTwo(t *testing.T) {
+	planDir, scan := fixture(t)
+	common := []string{"--lab", "lab", "--layout", layout, "--plan-dir", planDir}
+	for name, args := range map[string][]string{
+		"plan":     append([]string{"plan"}, common...),
+		"apply":    append([]string{"apply", "--execute"}, common...),
+		"snapshot": {"snapshot", "--lab", "lab", "--out", t.TempDir()},
+	} {
+		c := &arena.FakeConsole{}
+		idle(c)
+		base := c.Respond
+		c.Respond = func(cmd string) (string, error) {
+			if cmd == "save hold" {
+				return "The command is already running", nil
+			}
+			return base(cmd)
+		}
+		var errb bytes.Buffer
+		code := run(context.Background(), args, &bytes.Buffer{}, &errb, liveDeps(t, c, scan))
+		if code != 2 || c.Count("save resume") != 0 || !strings.Contains(errb.String(), "already paused") {
+			t.Errorf("%s: exit %d, commands %v (%s)", name, code, c.Cmds, errb.String())
+		}
+	}
+}
+
 func TestOtherArenasAreRefused(t *testing.T) {
 	planDir, scan := fixture(t)
 	other := filepath.Join(t.TempDir(), "layout.json")

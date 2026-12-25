@@ -18,7 +18,8 @@
 // waits until the arena has been idle for --settle, as the server log tells it,
 // and each rescan waits the same after this run's own last block change. It
 // refuses the copy, exiting 2, while the server holds a director run's ticking
-// areas. --settle 0 turns both the wait and that check off.
+// areas. --settle 0 turns both the wait and that check off. It also exits 2,
+// copying and resuming nothing, when another job has world saving paused.
 // apply --execute scans again after repairing and runs further passes, up to
 // --passes, while cells are still damaged; it exits 1 if any remain. Cells
 // that differ only as the arena's mechanisms make them (repair.ExpectedReasons)
@@ -198,7 +199,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, d deps) i
 // exitCode is 2 when the server's state turned the command down, 1 when it failed.
 func exitCode(err error) int {
 	var busy *arena.NotAloneError
-	if errors.Is(err, repair.ErrFightActive) || errors.Is(err, repair.ErrRunAreas) || errors.As(err, &busy) {
+	if errors.Is(err, repair.ErrFightActive) || errors.Is(err, repair.ErrRunAreas) ||
+		errors.Is(err, repair.ErrSavingHeld) || errors.As(err, &busy) {
 		return 2
 	}
 	return 1
@@ -541,7 +543,7 @@ func snapshotCmd(ctx context.Context, o options, stderr, stdout io.Writer, d dep
 	snap, err := copyWorld(ctx, o, c, d, stderr, o.out)
 	if err != nil {
 		fmt.Fprintln(stderr, "arenarepair: "+err.Error())
-		return 1
+		return exitCode(err)
 	}
 	fmt.Fprintln(stdout, snap.Dir)
 	return 0
