@@ -685,7 +685,7 @@ func TestResetKillsOnlyWaveMobs(t *testing.T) {
 	if err := d.Reset(); err != nil {
 		t.Fatalf("Reset: %v", err)
 	}
-	if len(f.Cmds) != 1 || f.Cmds[0] != "kill @e[tag=arena_wave]" {
+	if len(f.Cmds) != 2 || f.Cmds[0] != "kill @e[tag=arena_wave]" || f.Cmds[1] != "scoreboard objectives list" {
 		t.Errorf("commands = %v", f.Cmds)
 	}
 }

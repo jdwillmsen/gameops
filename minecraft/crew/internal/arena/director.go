@@ -81,6 +81,8 @@ type Director struct {
 	PlaceSquad    bool
 	// Kits spawns every wave mob the lab's kit catalog covers from it.
 	Kits bool
+	// KeepMobLoot leaves mob loot on, so wave mobs drop their gear.
+	KeepMobLoot bool
 	// WarriorKits are catalog kits ("vanguard/t5"), one per warrior in
 	// Warriors order, handed out before wave one. "air/t<n>" is the flying
 	// kit: elytra on the chest, firework rockets on the hotbar and a sword.
@@ -324,6 +326,9 @@ func (d *Director) run() (Result, error) {
 		return result, err
 	}
 	defer d.cleanupRun()
+	if err := d.stopMobLoot(); err != nil {
+		return result, err
+	}
 	if err := d.tagWarriors(); err != nil {
 		return result, err
 	}
@@ -768,6 +773,10 @@ func (d *Director) cleanupRun() {
 	d.cleaning = true
 	d.untagWarriors()
 	_, _ = d.exec(killWaveCommand())
+	// After the kill, so the leftover mobs drop nothing either.
+	if err := d.restoreMobLoot(); err != nil {
+		d.logf("arena: mob loot may still be off: %v", err)
+	}
 	_ = d.closeAllPens()
 	// Before the areas go: a fill on unloaded chunks places nothing.
 	d.closeStartGate()
@@ -1394,8 +1403,10 @@ func (d *Director) Reset() error {
 	if d.Console == nil {
 		return fmt.Errorf("arena: no console")
 	}
-	_, err := d.exec(killWaveCommand())
-	return err
+	if _, err := d.exec(killWaveCommand()); err != nil {
+		return err
+	}
+	return d.restoreMobLoot()
 }
 
 // Status reports the live wave population and which warriors are standing.
