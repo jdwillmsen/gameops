@@ -354,7 +354,7 @@ func (d *Deposit) move(a Actuator, snap belief.Snapshot, have int) outcome {
 		case act.StatusOccupied:
 			d.rejected[d.reqSlot] = true
 		case act.StatusBadSource:
-			return d.failed(a, errors.New("server rejected the source stack"))
+			return d.failed(a, ErrSourceRejected)
 		default:
 			return d.failed(a, fmt.Errorf("server rejected the deposit with status %d", status))
 		}

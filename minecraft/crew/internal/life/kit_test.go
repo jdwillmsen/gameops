@@ -3,6 +3,7 @@ package life
 import (
 	"context"
 	"errors"
+	"math/rand"
 	"strings"
 	"testing"
 
@@ -568,5 +569,63 @@ func TestAnAbandonedVisitIsNotStillUnderWay(t *testing.T) {
 		if r.l.KitBusy() {
 			t.Errorf("%s: the dropped visit still reads as under way", name)
 		}
+	}
+}
+
+// rejected gives every visit of r the failure of a unit beaten to a stack.
+func rejected(r *rig, visits *[]*visit) {
+	r.l.makeKit = func(bool, int) skill.Skill {
+		v := &visit{r: r, ticks: 2, failure: skill.ErrSourceRejected}
+		*visits = append(*visits, v)
+		return v
+	}
+}
+
+// waitForSecondVisit is how many ticks after its first visit ends a unit goes
+// back to the chest.
+func waitForSecondVisit(t *testing.T, seed int64) int {
+	t.Helper()
+	r, visits := kitRig(t)
+	r.l.rng = rand.New(rand.NewSource(seed))
+	rejected(r, visits)
+	r.until(kitSettleTicks+20, func() bool { return len(*visits) == 1 })
+	n := 0
+	for ; len(*visits) < 2 && n <= kitFailBackoff; n++ {
+		r.step()
+	}
+	return n
+}
+
+func TestARejectedStackIsTriedAgainWithinSecondsAtItsOwnMoment(t *testing.T) {
+	waits := map[int]bool{}
+	for seed := int64(1); seed <= 5; seed++ {
+		n := waitForSecondVisit(t, seed)
+		if n < kitRetryBackoff || n > kitRetryBackoff+kitRetrySpread+10 {
+			t.Errorf("seed %d: tried again after %d ticks", seed, n)
+		}
+		waits[n] = true
+	}
+	if len(waits) < 3 {
+		t.Errorf("units sharing a chest would collide again: waits = %v", waits)
+	}
+}
+
+func TestAStackRejectedEveryTimeEndsOnTheLongWait(t *testing.T) {
+	r, visits := kitRig(t)
+	rejected(r, visits)
+	most := kitSettleTicks + (kitRetryTries+1)*(kitRetryBackoff+kitRetrySpread+5)
+	r.run(most)
+	if len(*visits) != kitRetryTries+1 {
+		t.Fatalf("visits = %d, want the first and %d quick tries", len(*visits), kitRetryTries)
+	}
+}
+
+// crew-control fails a unit still kitting after three minutes, so a retry that
+// waits that long always shows as a failure.
+func TestTheLongWaitEndsBeforeTheControllersKitLimit(t *testing.T) {
+	const controllerLimit = 3 * 60 * 20
+	const visitAndSettle = 20 * 20
+	if kitFailBackoff+visitAndSettle > controllerLimit {
+		t.Errorf("a failed visit is retried after %d ticks, the limit is %d", kitFailBackoff, controllerLimit)
 	}
 }

@@ -24,7 +24,9 @@ const (
 	// A chest that could not make the unit whole is left alone for three
 	// minutes, so an empty kit does not keep the unit walking back and forth.
 	kitEmptyBackoff = 3600
-	kitFailBackoff  = 3600
+	// Two minutes, so that a unit held for its kit tries again before
+	// crew-control's three-minute kit limit reports it failed.
+	kitFailBackoff = 2400
 	// A visit that a fight cut short is tried again soon.
 	kitAbortBackoff = 200
 	// A chest that is merely early — its chunk has not arrived yet, or its
@@ -32,10 +34,13 @@ const (
 	// retried this soon: chunks stream in over seconds, and a crowd of units
 	// joining at once can wait longer than one visit's own answer window.
 	kitRetryBackoff = 100
-	// The short retry is allowed this many times in a row before the chest
+	// A short retry is allowed this many times in a row before the chest
 	// is left to the failure back-off, so a chest that never answers cannot
 	// keep the unit walking back.
 	kitRetryTries = 6
+	// Units beaten to a stack in a shared chest wait up to this much longer
+	// than kitRetryBackoff, so they do not all come back together.
+	kitRetrySpread = 200
 	// A visit is a short walk and one chest; one that takes a minute is stuck.
 	kitLimit = 1200
 	// Farther than this from the chest a unit stays where it is: the walk
@@ -370,15 +375,21 @@ func (l *Life) endKit(err error) {
 		l.logEvent("kit_failed", map[string]any{"error": err.Error(), "reason_code": code, "session_id": sessionid.Current()})
 		unitevent.Emit(unitevent.Event{Kind: "kit_failed", ReasonCode: code, Reason: err.Error()})
 		early := errors.Is(err, skill.ErrChestChunkNotLoaded) || errors.Is(err, skill.ErrChestNotOpened)
-		if early && k.retryTries < kitRetryTries {
+		contended := errors.Is(err, skill.ErrSourceRejected)
+		if (early || contended) && k.retryTries < kitRetryTries {
 			// A chest whose chunk is merely late, or whose open failed while
 			// the unit was still settling in, is tried again within seconds,
-			// not the three-minute back-off.
+			// not after the failure back-off. So is one another unit took
+			// from first, at a moment of this unit's own.
 			k.retryTries++
-			k.blockedUntil = l.tick + kitRetryBackoff
+			wait := uint64(kitRetryBackoff)
+			if contended {
+				wait += uint64(l.rng.Intn(kitRetrySpread + 1))
+			}
+			k.blockedUntil = l.tick + wait
 			return
 		}
-		if !early {
+		if !early && !contended {
 			// A different failure breaks the row of early misses.
 			k.retryTries = 0
 		}
