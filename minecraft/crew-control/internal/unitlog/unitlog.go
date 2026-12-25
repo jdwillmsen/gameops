@@ -6,6 +6,8 @@ package unitlog
 
 import (
 	"encoding/json"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/dimension"
@@ -72,7 +74,14 @@ type Event struct {
 	// World is the roster slug of the unit's world and Dim the closed name of
 	// its dimension, both empty on an event stored before they were recorded.
 	World, Dim string
+	// LostSession marks a session_error from a unit that had reached the
+	// world, as against an attempt to join that failed.
+	LostSession bool
 }
+
+// joinedStages begin the error of a session that ended after its unit spawned.
+// The unit reports no other sign of it, and a stage not listed is not counted.
+var joinedStages = []string{"read: ", "start acting: ", "close credits: ", "finish dimension change: ", "request chunk radius"}
 
 const other = "other"
 
@@ -145,6 +154,8 @@ type payload struct {
 	Task  string `json:"task"`
 	World string `json:"world"`
 	Dim   string `json:"dim"`
+	// ReasonText is a unit's own words, so it is read here and never carried on.
+	ReasonText string `json:"reason_text"`
 }
 
 // From converts a stored event. A payload that is not the expected object is
@@ -183,6 +194,7 @@ func From(e events.Event) Event {
 		Count:    p.Count,
 		Last:     p.Last,
 		World:    safeWorld(p.World), Dim: safeDim(p.Dim),
+		LostSession: kind == KindSession && slices.ContainsFunc(joinedStages, func(s string) bool { return strings.HasPrefix(p.ReasonText, s) }),
 	}
 }
 
