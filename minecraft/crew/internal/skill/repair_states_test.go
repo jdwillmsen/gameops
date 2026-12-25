@@ -148,11 +148,14 @@ func TestOnlyListedBlocksAreBrokenForAState(t *testing.T) {
 		"oak_double_slab": false, "chest": false, "oak_shelf": false, "beehive": false, "bee_nest": false, "bed": false,
 		"suspicious_sand": false, "suspicious_gravel": false, "cauldron": false, "wheat": false, "farmland": false,
 		"oak_leaves": false, "snow_layer": false, "candle": false, "copper_bulb": false, "iron_door": false,
-		"jack_o_lantern": false, "sea_lantern": false,
+		"jack_o_lantern": false, "sea_lantern": false, "creaking_heart": false,
 	} {
-		if got := mayBreak(name, nil); got != want {
+		if got := mayBreak(name, map[string]any{}); got != want {
 			t.Errorf("mayBreak(%q) = %v", name, got)
 		}
+	}
+	if mayBreak("creaking_heart", map[string]any{"pillar_axis": "y"}) {
+		t.Error("a creaking heart would be broken")
 	}
 	if !mayBreak("oak_log", map[string]any{"pillar_axis": "x"}) {
 		t.Error("a log on the wrong axis is left")
@@ -174,5 +177,51 @@ func TestRepairPlacesAMissingBlockWhoseItemHasAnotherName(t *testing.T) {
 	}
 	if text, _ := sk.(Reporter).Report(); w[at] != "unpowered_repeater" {
 		t.Errorf("cell %q: %s", w[at], text)
+	}
+}
+
+func TestRepairLeavesWaterForTheConsole(t *testing.T) {
+	w := flatWorld(14)
+	r, cw := clickRig(t, w)
+	sk := NewRepair(cw, r.self, RepairSpec{Plan: planOf(t, "fill 6 1 5 8 1 5 water"), Area: areaOf(6, 1, 5, 8, 1, 5)})
+	if st, err := r.run(sk, 4000); st != Done || err != nil {
+		t.Fatalf("%v, %v", st, err)
+	}
+	if text, _ := sk.(Reporter).Report(); r.placeClicks != 0 || !strings.Contains(text, "no item 3") {
+		t.Errorf("%d clicks: %s", r.placeClicks, text)
+	}
+}
+
+func TestRepairMapsOnlyWiringToAnotherItem(t *testing.T) {
+	for block, want := range map[string]string{
+		"redstone_wire": "redstone", "unpowered_repeater": "repeater", "unpowered_comparator": "comparator",
+		"stone_brick_stairs": "stone_brick_stairs", "iron_door": "iron_door",
+		"water": "", "reeds": "", "wheat": "", "carrots": "", "standing_sign": "", "wall_banner": "",
+		"dead_brain_coral_fan": "", "trip_wire": "", "bamboo_sapling": "",
+	} {
+		item, can := itemFor(block)
+		if !can {
+			item = ""
+		}
+		if item != want {
+			t.Errorf("itemFor(%q) = %q, want %q", block, item, want)
+		}
+	}
+}
+
+// The corner is the server's, so a difference in it alone breaks nothing.
+func TestRepairLeavesAStairThatDiffersOnlyInItsCorner(t *testing.T) {
+	at := protocol.BlockPos{6, 1, 5}
+	w := flatWorld(14)
+	w[at] = "oak_stairs"
+	r, cw := clickRig(t, w)
+	cw.states[at] = map[string]any{"weirdo_direction": int32(1), "upside_down_bit": uint8(0), "minecraft:corner": "outer_left"}
+	plan := planOf(t, `fill 6 1 5 6 1 5 oak_stairs ["minecraft:corner"="none","upside_down_bit"=false,"weirdo_direction"=1]`)
+	sk := NewRepair(cw, r.self, RepairSpec{Plan: plan, Area: areaOf(6, 1, 5, 6, 1, 5)})
+	if st, err := r.run(sk, 600); st != Done || err != nil {
+		t.Fatalf("%v, %v", st, err)
+	}
+	if text, _ := sk.(Reporter).Report(); r.breaks != 0 {
+		t.Errorf("broke %d: %s", r.breaks, text)
 	}
 }

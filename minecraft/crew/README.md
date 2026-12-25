@@ -1241,7 +1241,9 @@ bound); `plan` is `colosseum`; `dry_run` is optional and only reports:
 The result is one line on the finished task's `reason`: damaged cells by kind
 (`missing`, `intruder`, `replaced`) and by zone, worst first, then the top
 changes; a real run leads with what it repaired and ends with what is still
-wrong. Cells the unit has no chunk for are never touched. A block that is right
+wrong. Cells the unit has no chunk for are never touched. Redstone wire,
+repeaters and comparators are placed with their items; water, and other blocks
+whose item has another name, are left. A block that is right
 except for a state the placement table can set is broken and put back only if it
 is a stair, slab, log or pillar, lantern, end rod, ladder, lever, repeater,
 trapdoor or piston. Everything else is left and counted, as are blocks with no

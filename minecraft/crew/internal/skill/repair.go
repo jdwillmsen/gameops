@@ -253,8 +253,8 @@ func (r *Repair) triage(a Actuator) outcome {
 	for _, rc := range repair.OrderRects(d.Rects) {
 		n := boxCells(rc.Box)
 		if !repair.IsAir(rc.Block) {
-			item := blueprint.Item(baseName(rc.Block))
-			if _, ok := items[item]; !ok {
+			item, can := itemFor(baseName(rc.Block))
+			if _, ok := items[item]; !can || !ok {
 				r.noItem += n
 				continue
 			}
@@ -388,7 +388,8 @@ func (r *Repair) placeCell(a Actuator) outcome {
 			r.place = NewBuild(r.world, r.self, BuildSpec{Cells: []BuildCell{{Pos: r.target, Block: name, States: states}}}, WithLogger(r.log))
 		} else {
 			block := baseName(r.want)
-			r.place = newPlaceAs(r.world, r.self, r.target, blueprint.Item(block), block, WithLogger(r.log))
+			item, _ := itemFor(block)
+			r.place = newPlaceAs(r.world, r.self, r.target, item, block, WithLogger(r.log))
 		}
 		if err := r.place.Ready(r.self()); err != nil {
 			return r.cellFailed(err)
@@ -400,7 +401,7 @@ func (r *Repair) placeCell(a Actuator) outcome {
 		return outcome{st: Running}
 	case Done:
 		// A stamp ends well even when it had to leave its cell out.
-		if r.exact && !r.holds(r.target, r.want) {
+		if r.exact && !r.holds(r.target, name, states) {
 			return r.cellFailed(errors.New("the block did not take its planned states"))
 		}
 		r.changed++
@@ -410,16 +411,27 @@ func (r *Repair) placeCell(a Actuator) outcome {
 	return r.cellFailed(err)
 }
 
-func (r *Repair) holds(pos protocol.BlockPos, want string) bool {
-	name, props, known := r.world.State(pos)
-	return known && r.match.Canonical(name, repair.RenderStates(props)) == want
+// holds says the cell shows the block with every state a placement aims at.
+func (r *Repair) holds(pos protocol.BlockPos, name string, states map[string]any) bool {
+	got, props, known := r.world.State(pos)
+	if !known || got != name {
+		return false
+	}
+	for k, want := range states {
+		if !sameState(props[k], want) {
+			return false
+		}
+	}
+	return true
 }
 
 // replaceable says a block standing in the wrong states can be broken and put
 // back in the planned ones.
 func (r *Repair) replaceable(want string, pos protocol.BlockPos) bool {
 	name, states, ok := exactly(want)
-	if !ok || !mayBreak(name, states) {
+	// A block that differs only in what the server derives stays: breaking it
+	// would change nothing.
+	if !ok || !mayBreak(name, states) || r.holds(pos, name, states) {
 		return false
 	}
 	// Broken with nothing to click, the block could not be put back.
@@ -443,6 +455,11 @@ func (r *Repair) clickable(name string, states map[string]any, pos protocol.Bloc
 // exactly splits a planned block whose states a unit can choose when placing it.
 func exactly(want string) (string, map[string]any, bool) {
 	name, states := repair.Placement(want)
+	// The server shapes a stair's corner from its neighbours.
+	delete(states, "minecraft:corner")
+	if _, can := itemFor(name); !can {
+		return name, nil, false
+	}
 	// The server settles some of what a two-block thing asks for, such as a
 	// door's hinge, so the placement cannot be held to it.
 	if len(states) == 0 || twoBlocks(name) {
@@ -459,6 +476,10 @@ func exactly(want string) (string, map[string]any, bool) {
 // them: it holds nothing and does not change by itself. Anything not listed is
 // left alone.
 func mayBreak(name string, states map[string]any) bool {
+	// It has an axis, but wakes and sleeps by itself.
+	if name == "creaking_heart" {
+		return false
+	}
 	if _, pillar := states["pillar_axis"]; pillar {
 		return true
 	}
@@ -471,6 +492,18 @@ func mayBreak(name string, states map[string]any) bool {
 		return !strings.Contains(name, "double")
 	}
 	return strings.HasSuffix(name, "_stairs") || strings.HasSuffix(name, "_trapdoor")
+}
+
+// itemFor is the item repair places a block with, or false for a block it does
+// not place. Where the item's name differs, only wiring is taken: the rest would
+// sow crops, pour water, or set a live coral or a blank sign where the plan
+// means something else.
+func itemFor(name string) (string, bool) {
+	switch name {
+	case "redstone_wire", "unpowered_repeater", "unpowered_comparator":
+		return blueprint.Item(name), true
+	}
+	return name, !blueprint.Unplaceable(name) && blueprint.Item(name) == name
 }
 
 // twoBlocks says one placement makes two cells.
