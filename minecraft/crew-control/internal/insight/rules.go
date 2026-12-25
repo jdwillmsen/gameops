@@ -180,6 +180,10 @@ type Input struct {
 	// Away holds, per unit, the minutes (Unix time over 60) it was away or not
 	// yet up to speed again, which R2 does not sample.
 	Away map[string]map[int64]bool
+	// Watching is when the rules began to run. R2 judges no minute that began
+	// before it: nothing says whether a unit was there to work then, and what
+	// it did while nobody listened may never have been stored.
+	Watching time.Time
 	// Stopped is when each unit was last seen declared stopped, Now if it
 	// still is. A unit never stopped is missing.
 	Stopped map[string]time.Time
@@ -332,13 +336,13 @@ func present(on []bool, end time.Time, away map[int64]bool) {
 // the unit has MinSamples minutes of history on its current job. es must be one
 // unit's events, oldest first.
 func Throughput(cfg Config, now time.Time, unit string, es []unitlog.Event) *Finding {
-	return throughput(cfg, now, unit, es, nil)
+	return throughput(cfg, now, unit, es, nil, time.Time{})
 }
 
 // throughput is Throughput without the minutes in away, in both windows. Too
 // few baseline minutes left gives no verdict, as too little history does, and
 // so does a recent window with none left.
-func throughput(cfg Config, now time.Time, unit string, es []unitlog.Event, away map[int64]bool) *Finding {
+func throughput(cfg Config, now time.Time, unit string, es []unitlog.Event, away map[int64]bool, watching time.Time) *Finding {
 	end := now.Add(-storeLag).Truncate(time.Minute)
 	recentStart := end.Add(-time.Duration(cfg.RecentMinutes) * time.Minute)
 	var first time.Time
@@ -379,6 +383,11 @@ func throughput(cfg Config, now time.Time, unit string, es []unitlog.Event, away
 	z := med
 	recOn := onJob(es, end, cfg.RecentMinutes, job)
 	present(recOn, end, away)
+	for i := range recOn {
+		if recentStart.Add(time.Duration(i) * time.Minute).Before(watching) {
+			recOn[i] = false
+		}
+	}
 	t := 0.0
 	for i, x := range perMinute(es, end, cfg.RecentMinutes) {
 		if recOn[i] {
@@ -461,7 +470,7 @@ func Evaluate(cfg Config, in Input, history map[string][]time.Duration) []Findin
 		if !working[u] {
 			continue
 		}
-		if f := throughput(cfg, in.Now, u, es, in.Away[u]); f != nil {
+		if f := throughput(cfg, in.Now, u, es, in.Away[u], in.Watching); f != nil {
 			raised[u] = f
 		}
 	}
