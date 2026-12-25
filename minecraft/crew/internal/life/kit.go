@@ -228,6 +228,10 @@ func (l *Life) KitFailure() string {
 	return ""
 }
 
+// KitBusy reports whether a visit to the kit is under way. It is safe from any
+// goroutine.
+func (l *Life) KitBusy() bool { return l.kitBusy.Load() }
+
 func (l *Life) kitSettledNow(s belief.Snapshot) bool {
 	if l.cfg.Kit == nil {
 		return true
@@ -237,8 +241,15 @@ func (l *Life) kitSettledNow(s belief.Snapshot) bool {
 		return true
 	}
 	k := &l.kit
-	if k.visit != nil || k.failed {
+	if k.visit != nil {
 		return false
+	}
+	// With no hotbar slot free, a failed weapon or food visit is never retried.
+	if k.failed {
+		if !hotbarFree(s) {
+			m.weapon, m.food = false, false
+		}
+		return !m.any()
 	}
 	if k.short {
 		return true
@@ -321,6 +332,7 @@ func (l *Life) advanceKit(ctx context.Context, a skill.Actuator, s belief.Snapsh
 			n = l.cfg.Kit.Food
 		}
 		k.visit, k.startedAt = l.newKit(m, n), l.tick
+		l.kitBusy.Store(true)
 		if err := k.visit.Ready(s); err != nil {
 			return skill.Failed, err
 		}
@@ -346,6 +358,8 @@ func (l *Life) endKit(err error) {
 	full, _ := k.visit.(interface{ Full() bool })
 	k.visit = nil
 	k.failed, k.short = err != nil, false
+	// Cleared last, so a reader that sees no visit sees how it ended.
+	defer l.kitBusy.Store(false)
 	if err == nil {
 		l.kitFailure.Store(nil)
 	} else {

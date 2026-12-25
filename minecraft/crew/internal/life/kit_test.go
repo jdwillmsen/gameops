@@ -539,3 +539,16 @@ func TestAFailedVisitIsNamedUntilOneSucceeds(t *testing.T) {
 		t.Fatalf("after the retry: failure = %q", r.l.KitFailure())
 	}
 }
+
+func TestAFailedVisitDoesNotOutlastItsSession(t *testing.T) {
+	r, _ := kitRig(t)
+	r.l.makeKit = func(bool, int) skill.Skill { return &visit{r: r, ticks: 3, failure: skill.ErrChestNotOpened} }
+	r.run(kitSettleTicks + 30)
+	if r.l.KitFailure() == "" {
+		t.Fatal("no failure to carry over")
+	}
+	r.l.Spawn(1)
+	if r.l.KitFailure() != "" || r.l.KitBusy() {
+		t.Errorf("a new session says failure %q, busy %v", r.l.KitFailure(), r.l.KitBusy())
+	}
+}

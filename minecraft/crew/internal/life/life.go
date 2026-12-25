@@ -187,8 +187,10 @@ type Life struct {
 	kitSettled atomic.Bool
 	// kitFailure is KitFailure's answer, kept the same way.
 	kitFailure atomic.Pointer[string]
-	rec        recoverState
-	inv        invState
+	// kitBusy is KitBusy's answer.
+	kitBusy atomic.Bool
+	rec     recoverState
+	inv     invState
 	// night is the night's bed or shelter, and home the walk back to base.
 	night nightState
 	home  homeState
@@ -241,6 +243,9 @@ func New(cfg Config, world path.Blocks, self func() belief.Snapshot, log skill.L
 // life; Reset clears that.
 func (l *Life) Spawn(runtimeID uint64) {
 	l.kitSettled.Store(false)
+	// A new session has not failed a visit, nor started one.
+	l.kitFailure.Store(nil)
+	l.kitBusy.Store(false)
 	l.ents.Spawn(runtimeID)
 	l.tel.spawn()
 	if l.watch != nil {
