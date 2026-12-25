@@ -85,12 +85,13 @@ cmd() { "${exec_prefix[@]}" send-command "$@" >/dev/null; }
 # whenever the server keeps logging after the line.
 logged() { server_logs "$started" | grep -F "$1" >/dev/null; }
 
-# A log that cannot be read looks just like a server that never answers, so
-# find out before waiting on it. The retries ride out a short API error.
+# Copies the log since $started to $plan.log. A log that cannot be read looks
+# just like a server that never answers, or a build without errors, so that
+# ends the script. The retries ride out a short API error.
 require_log() {
   local err try
   for try in 1 2 3; do
-    if err=$(server_logs "$started" 2>&1 >/dev/null); then return; fi
+    if err=$(server_logs "$started" 2>&1 >"$plan.log"); then return; fi
     if ((try < 3)); then sleep 2; fi
   done
   echo "courses.sh: cannot read the server log since $started: $err" >&2
@@ -98,7 +99,7 @@ require_log() {
 }
 
 plan=$(mktemp)
-trap 'rm -f "$plan"' EXIT
+trap 'rm -f "$plan" "$plan.log"' EXIT
 if [[ -n $prebuilt ]]; then
   cp "$prebuilt" "$plan"
 else
@@ -116,7 +117,7 @@ done
 cleanup_areas() {
   for i in "${!areas[@]}"; do cmd tickingarea remove "crew-course-$i" || true; done
 }
-trap 'cleanup_areas; rm -f "$plan"' EXIT
+trap 'cleanup_areas; rm -f "$plan" "$plan.log"' EXIT
 
 # A loaded column answers testforblock with its coordinates; an unloaded one
 # says "outside of the world".
@@ -178,8 +179,8 @@ done
 # command, so an untagged reply to someone else's command in the same window
 # still counts. The console tools mark their replies by removing areas nobody
 # added, and those refusals are not the build's either.
-errors=$(server_logs "$started" |
-  awk -v end="at $mx,318,$mz." '!done { print } index($0, end) { done = 1 }' |
+require_log
+errors=$(awk -v end="at $mx,318,$mz." '!done { print } index($0, end) { done = 1 }' "$plan.log" |
   grep -a 'ERROR\] [^[]' |
   grep -cv -e '] 0 blocks filled' -e 'already exists' -e 'No targets matched selector' -e 'Feature could not be placed' \
     -e 'No ticking areas named crew-reply-' -e 'No ticking areas named arenarepair-probe-' || true)

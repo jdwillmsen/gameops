@@ -32,6 +32,12 @@ case " $* " in
       echo 'error: invalid argument for --since-time' >&2
       exit 1
     fi
+    # The read after the one that shows the end marker is the error count.
+    if [[ ${LOSE_LOGS:-} == true && -e $SERVER_LOG.marker ]]; then
+      echo 'error: connection refused' >&2
+      exit 1
+    fi
+    if grep -q 'at 16,318,-800\.' "$SERVER_LOG"; then touch "$SERVER_LOG.marker"; fi
     cat "$SERVER_LOG"
     ;;
   *) exit 1 ;;
@@ -54,6 +60,7 @@ printf '# area 16 -800 31 -785\nfill 16 0 -800 31 0 -785 stone\n' >"$work/ground
 # <during> and <after> are server log lines, newline-separated.
 run() {
   : >"$work/server.log"
+  rm -f "$work/server.log.marker"
   env PATH="$work/bin:$PATH" SERVER_LOG="$work/server.log" DURING="$1" AFTER="$2" \
     timeout 20 bash "$here/courses.sh" --confirm-overwrite --plan "$work/grounds.plan" k8s:lab/server grounds
 }
@@ -111,5 +118,13 @@ grep -F 'courses.sh: cannot read the server log since ' "$work/refused.out"
   echo 'a plan was sent without a readable log' >&2
   exit 1
 }
+
+# Losing the log between the end marker and the error count is not a clean
+# build.
+if LOSE_LOGS=true run '[2026-11-27 08:15:01:000 ERROR] Cannot place blocks outside of the world' '' >"$work/lost.out" 2>&1; then
+  echo 'a build passed without its error count' >&2
+  exit 1
+fi
+grep -F 'courses.sh: cannot read the server log since ' "$work/lost.out"
 
 echo 'PASS: courses build error count and log time'
