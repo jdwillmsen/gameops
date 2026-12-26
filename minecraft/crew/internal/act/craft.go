@@ -131,13 +131,23 @@ func (a *Actuator) Craft(item string, times int) (int, error) {
 	return made, nil
 }
 
-// GridHeld says whether failed crafts left anything in the unit's own grid and
-// in a crafting table's.
+// GridHeld says whether anything may be in the unit's own grid and whether
+// anything needs a crafting table to take back or to find out about.
 func (a *Actuator) GridHeld() (own, table bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for cell := range a.crafts.inGrid {
 		if cell >= tableGridBase {
+			table = true
+		} else {
+			own = true
+		}
+	}
+	// A placement sent and not yet refused may have gone in. Once nothing is
+	// waiting for its answer, only a table's opening can say, whichever the
+	// grid.
+	for _, req := range a.crafts.gridReqs {
+		if req.lost || req.cell >= tableGridBase {
 			table = true
 		} else {
 			own = true
@@ -337,6 +347,10 @@ func (a *Actuator) fillGrid(p craftPlan, deadline time.Time) (gridFill, error) {
 				// Slots and stack IDs only, never item positions in the world.
 				a.mu.Lock()
 				held := a.inv[src.Slot]
+				if req, ok := a.crafts.gridReqs[id]; ok {
+					req.lost = true
+					a.crafts.gridReqs[id] = req
+				}
 				a.mu.Unlock()
 				a.craftLog("craft_place_refused", map[string]any{
 					"inv_stack": held.StackNetworkID, "inv_count": held.Stack.Count,
@@ -729,6 +743,8 @@ type gridFill struct {
 type gridReq struct {
 	cell byte
 	item int32
+	// lost says its caller stopped waiting for the answer.
+	lost bool
 }
 
 // gridCell is what one cell of the crafting grid holds.
@@ -860,6 +876,40 @@ func (s *craftState) noteEmptiedLocked(r protocol.ItemStackResponse) {
 	}
 }
 
+// noteCellLocked takes the server's own word for what a cell of either grid
+// holds, which it sends for every cell when a crafting table opens. That
+// settles a placement nothing is waiting on any more; one still awaited may
+// have been sent after the server wrote this.
+func (s *craftState) noteCellLocked(slot int, it protocol.ItemInstance) {
+	if slot < playerGridBase || slot >= tableGridBase+tableGridWidth*tableGridWidth {
+		return
+	}
+	cell := byte(slot)
+	for id, req := range s.gridReqs {
+		if req.lost && req.cell == cell {
+			delete(s.gridReqs, id)
+		}
+	}
+	if it.Stack.Count == 0 {
+		delete(s.inGrid, cell)
+		return
+	}
+	s.inGrid[cell] = gridCell{id: it.StackNetworkID, count: int(it.Stack.Count), item: it.Stack.NetworkID}
+}
+
+// afterDeath keeps what the grids hold, which a death neither drops nor
+// destroys, and forgets the rest.
+func (s craftState) afterDeath() craftState {
+	next := newCraftState()
+	next.inGrid, next.returns, next.gridReqs = s.inGrid, s.returns, s.gridReqs
+	// Their answers are no longer waited for.
+	for id, req := range next.gridReqs {
+		req.lost = true
+		next.gridReqs[id] = req
+	}
+	return next
+}
+
 // noteLocked folds a response into the craft state: a rejection of a full
 // destination rules that slot out, and an answer names the stack the craft
 // placed, which only the answer knows.
@@ -868,6 +918,9 @@ func (s *craftState) noteLocked(p *packet.ItemStackResponse) {
 		if r.Status == StatusOK {
 			s.noteSlotsLocked(r)
 			s.noteEmptiedLocked(r)
+		} else {
+			// A refused placement moved nothing.
+			delete(s.gridReqs, r.RequestID)
 		}
 		if cell, ok := s.returns[r.RequestID]; ok {
 			delete(s.returns, r.RequestID)

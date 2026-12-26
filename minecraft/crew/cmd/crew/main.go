@@ -186,8 +186,8 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 	tactView := tacticsView(cfg, lf)
 	// The planner is made after the status server, which must not wait for it.
 	var planner atomic.Pointer[task.Planner]
-	options := planOptions(scaffoldOptions(statusOptions(lf, tactView, cfg.Harness), journal, tracker), cfg, &planner)
-	options = append(options, statusapi.WithPhase(draining.Phase), statusapi.WithGrid(tracker.GridHeld))
+	options := planOptions(scaffoldOptions(statusOptions(lf, tactView, cfg.Harness, tracker), journal, tracker), cfg, &planner)
+	options = append(options, statusapi.WithPhase(draining.Phase))
 	srv := &http.Server{Addr: cfg.StatusAddr, Handler: statusHandler(tracker, version, unitInfo(cfg), hub, runner, cfg.TasksToken, options...), ReadHeaderTimeout: 5 * time.Second}
 	var statusFailed atomic.Bool
 	go func() {

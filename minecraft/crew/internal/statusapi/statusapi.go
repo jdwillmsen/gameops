@@ -261,10 +261,14 @@ func Handler(src Source, version string, unit Unit, tasks TaskSource, opts ...Op
 				view.Fight = &s
 			}
 		}
-		body := stateBody{Version: version, SessionID: sessionid.Current(), Unit: unit, State: src.Snapshot(), Tasks: view, Phase: phase}
+		// Asked before the snapshot, so that something on its way out of a
+		// grid shows in one of the two.
+		var grid *bool
 		if o.grid != nil {
-			body.State.GridHeld = o.grid()
+			grid = o.grid()
 		}
+		body := stateBody{Version: version, SessionID: sessionid.Current(), Unit: unit, State: src.Snapshot(), Tasks: view, Phase: phase}
+		body.State.GridHeld = grid
 		if o.nearby != nil && body.State.Spawned && body.State.PositionKnown {
 			n := o.nearby.Nearby(body.State.Position)
 			body.Threat = &n

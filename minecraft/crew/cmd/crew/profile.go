@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/config"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/life"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/squadclient"
@@ -143,8 +144,8 @@ func tacticsView(cfg config.Config, src profileReader) *tacticsState {
 // statusOptions are the optional parts of /v1/state. The tactics part is
 // added only for a non-nil view: a nil *tacticsState inside the option's
 // interface would not read as absent.
-func statusOptions(lf *life.Life, view *tacticsState, harness bool) []statusapi.Option {
-	opts := []statusapi.Option{statusapi.WithFight(lf), statusapi.WithSightings(lf), statusapi.WithNearby(lf), statusapi.WithMovement(lf.MoveCounters())}
+func statusOptions(lf *life.Life, view *tacticsState, harness bool, tracker *belief.Tracker) []statusapi.Option {
+	opts := []statusapi.Option{statusapi.WithFight(lf), statusapi.WithSightings(lf), statusapi.WithNearby(lf), statusapi.WithMovement(lf.MoveCounters()), statusapi.WithGrid(tracker.GridHeld)}
 	if harness {
 		opts = append(opts, statusapi.WithEntities(lf.EachEntity))
 	}

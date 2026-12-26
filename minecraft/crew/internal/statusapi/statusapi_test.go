@@ -432,3 +432,26 @@ func TestStateSaysWhetherACraftingGridHoldsSomething(t *testing.T) {
 		}
 	}
 }
+
+// sourceAfter is a snapshot that counts when it was taken.
+type sourceAfter struct{ asked *[]string }
+
+func (s sourceAfter) Snapshot() belief.Snapshot {
+	*s.asked = append(*s.asked, "snapshot")
+	return belief.Snapshot{Spawned: true}
+}
+
+// An item moving from a grid to the inventory between the two reads must show
+// in one of them, so the grid is read first.
+func TestStateAsksTheGridBeforeTheInventory(t *testing.T) {
+	var asked []string
+	no := false
+	h := Handler(sourceAfter{&asked}, "dev", Unit{}, nil, WithGrid(func() *bool {
+		asked = append(asked, "grid")
+		return &no
+	}))
+	get(t, h, "/v1/state")
+	if len(asked) < 2 || asked[0] != "grid" || asked[len(asked)-1] != "snapshot" {
+		t.Errorf("read in the order %v", asked)
+	}
+}
