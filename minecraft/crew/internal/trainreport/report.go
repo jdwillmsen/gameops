@@ -62,14 +62,15 @@ type Compare struct {
 
 // Report holds everything the table and the --json dump need.
 type Report struct {
-	FightsRead     int        `json:"fightsRead"`
-	AbortedSkipped int        `json:"abortedSkipped"`
-	LapsedSkipped  int        `json:"lapsedSkipped"`
-	TornLines      int        `json:"tornLines"`
-	Rows           []Row      `json:"rows"`
-	BestProfile    string     `json:"bestProfile,omitempty"`
-	Progress       []Progress `json:"progress,omitempty"`
-	Compare        *Compare   `json:"comparison,omitempty"`
+	FightsRead      int        `json:"fightsRead"`
+	AbortedSkipped  int        `json:"abortedSkipped"`
+	LapsedSkipped   int        `json:"lapsedSkipped"`
+	OutdatedSkipped int        `json:"outdatedSkipped"`
+	TornLines       int        `json:"tornLines"`
+	Rows            []Row      `json:"rows"`
+	BestProfile     string     `json:"bestProfile,omitempty"`
+	Progress        []Progress `json:"progress,omitempty"`
+	Compare         *Compare   `json:"comparison,omitempty"`
 }
 
 // Options tune the report.
@@ -123,7 +124,7 @@ func read(r io.Reader) ([]tactics.Scorecard, int, error) {
 // scored says whether a card carries signal. A lapsed kit pack hold means the
 // two sides may not have been matched, whatever the card says of the outcome.
 func scored(c tactics.Scorecard) bool {
-	return c.Outcome != tactics.OutcomeAborted && !c.KitHoldLapsed
+	return c.Outcome != tactics.OutcomeAborted && !c.KitHoldLapsed && !c.Outdated()
 }
 
 // Build aggregates scored fights into the report: rows, the best profile
@@ -132,17 +133,21 @@ func scored(c tactics.Scorecard) bool {
 // it.
 func Build(cards []tactics.Scorecard, opt Options) *Report {
 	kept := scoreOnly(cards)
-	lapsed := 0
+	lapsed, outdated := 0, 0
 	for _, c := range cards {
-		if c.KitHoldLapsed {
+		switch {
+		case c.KitHoldLapsed:
 			lapsed++
+		case c.Outcome != tactics.OutcomeAborted && c.Outdated():
+			outdated++
 		}
 	}
 	rep := &Report{
-		FightsRead:     len(cards),
-		AbortedSkipped: len(cards) - len(kept) - lapsed,
-		LapsedSkipped:  lapsed,
-		Rows:           rows(kept),
+		FightsRead:      len(cards),
+		AbortedSkipped:  len(cards) - len(kept) - lapsed - outdated,
+		LapsedSkipped:   lapsed,
+		OutdatedSkipped: outdated,
+		Rows:            rows(kept),
 	}
 	if len(kept) == 0 {
 		return rep

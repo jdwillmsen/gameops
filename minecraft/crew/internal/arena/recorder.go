@@ -132,6 +132,7 @@ func (r *Recorder) Finish(outcome string, seconds float64) tactics.Scorecard {
 		TS:          ts,
 		RunID:       r.Meta.RunID,
 		Scenario:    r.Meta.Scenario,
+		Rules:       tactics.RulesHeldMobs,
 		Family:      r.Meta.Family,
 		Opponent:    r.Meta.Opponent,
 		Profile:     r.Meta.Profile,

@@ -1808,9 +1808,9 @@ restarts the countdown, so they stay as summoned. If one changes anyway, the
 fight scores nothing however it ended, and its cleanup kills changed mobs by
 type.
 
-`brute-boars` scorecards written before the mobs were held are not comparable:
-past about 15 seconds the squad was fighting, or was scored as having killed,
-other mobs than the scenario names.
+Scorecards carry the version of the fight rules in `rules`. A `brute-boars` card
+with none that ran 15 seconds or more was fought against mobs that had changed,
+so `trainreport` and the campaign summaries leave it out and count it.
 
 ### Dragon fight
 

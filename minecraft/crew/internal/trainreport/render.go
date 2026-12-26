@@ -46,6 +46,9 @@ func Render(w io.Writer, rep *Report, cmp *Compare) {
 }
 
 func renderLapsed(w io.Writer, rep *Report) {
+	if rep.OutdatedSkipped > 0 {
+		fmt.Fprintf(w, "%d fights left out: brute-boars from before its mobs were held\n", rep.OutdatedSkipped)
+	}
 	if rep.LapsedSkipped > 0 {
 		fmt.Fprintf(w, "%d fights left out: the kit pack hold may have lapsed\n", rep.LapsedSkipped)
 	}

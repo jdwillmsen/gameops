@@ -37,6 +37,22 @@ type Scorecard struct {
 	// KitHoldLapsed marks a duel whose sides may not have carried the same
 	// kits, so its result says nothing about the profiles.
 	KitHoldLapsed bool `json:"kitHoldLapsed,omitempty"`
+	// Rules is the version of the fight rules the card was written under.
+	Rules int `json:"rules,omitempty"`
+}
+
+// RulesHeldMobs is the first rules version that keeps brutes and hoglins as
+// summoned.
+const RulesHeldMobs = 1
+
+// zombifiedAfter is how many seconds those mobs take to change when nothing
+// holds them.
+const zombifiedAfter = 15
+
+// Outdated reports a card whose fight was not the one its scenario names: an
+// unheld brute-boars fight that ran long enough for the mobs to change.
+func (s Scorecard) Outdated() bool {
+	return s.Rules < RulesHeldMobs && s.Scenario == "brute-boars" && s.Seconds >= zombifiedAfter
 }
 
 // TotalDeaths sums the per-unit death counts.

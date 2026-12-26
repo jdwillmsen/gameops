@@ -53,6 +53,7 @@ func TestRecorderBuildsAScorecardFromEvents(t *testing.T) {
 			tt.want.TS, tt.want.RunID, tt.want.Scenario = "2026-10-27T12:00:00Z", "r1", tactics.ScenarioBoss
 			tt.want.Family, tt.want.Opponent, tt.want.Profile = tactics.FamilyBoss, "warden", "champ-3"
 			tt.want.Side, tt.want.Seed, tt.want.Outcome, tt.want.Seconds = "A", 9, tactics.OutcomeWin, 31.5
+			tt.want.Rules = tactics.RulesHeldMobs
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("scorecard = %+v\nwant        %+v", got, tt.want)
 			}

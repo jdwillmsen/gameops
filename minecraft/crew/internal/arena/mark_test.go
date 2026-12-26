@@ -635,3 +635,10 @@ func sentBefore(f *FakeConsole) string {
 	}
 	return f.Cmds[len(f.Cmds)-2]
 }
+
+func TestEveryFinishedFightCarriesTheCurrentRules(t *testing.T) {
+	rec := &Recorder{Meta: FightMeta{Scenario: "brute-boars"}}
+	if card := rec.Finish(tactics.OutcomeWin, 40); card.Outdated() {
+		t.Errorf("a new card reads as outdated: %+v", card)
+	}
+}
