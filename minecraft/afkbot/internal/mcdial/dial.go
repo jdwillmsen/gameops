@@ -29,6 +29,7 @@ import (
 
 	"github.com/df-mc/go-nethernet/endpoint"
 	"github.com/jdwillmsen/gameops/minecraft/afkbot/internal/mcaddr"
+	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/librarylog"
 	"github.com/sandertv/go-raknet"
 	"github.com/sandertv/gophertunnel/minecraft"
 )
@@ -95,7 +96,7 @@ type identityDialer interface {
 
 func newTransport(address string, connectBy time.Time, log *slog.Logger) (minecraft.Network, *transport) {
 	if !mcaddr.IsNetherNet(address) {
-		t := &transport{base: raknetNetwork{}, connectBy: connectBy}
+		t := &transport{base: raknetNetwork{log: librarylog.RakNet(log)}, connectBy: connectBy}
 		return t, t
 	}
 	nn := minecraft.NetherNet{Signaling: endpoint.NewClient(), Log: log}
@@ -105,14 +106,14 @@ func newTransport(address string, connectBy time.Time, log *slog.Logger) (minecr
 
 // raknetNetwork is RakNet without the library's registration, which is not
 // importable by name here.
-type raknetNetwork struct{}
+type raknetNetwork struct{ log *slog.Logger }
 
-func (raknetNetwork) PingContext(ctx context.Context, address string) ([]byte, error) {
-	return raknet.Dialer{}.PingContext(ctx, address)
+func (n raknetNetwork) PingContext(ctx context.Context, address string) ([]byte, error) {
+	return raknet.Dialer{ErrorLog: n.log}.PingContext(ctx, address)
 }
 
-func (raknetNetwork) DialContext(ctx context.Context, address string) (net.Conn, error) {
-	return raknet.Dialer{}.DialContext(ctx, address)
+func (n raknetNetwork) DialContext(ctx context.Context, address string) (net.Conn, error) {
+	return raknet.Dialer{ErrorLog: n.log}.DialContext(ctx, address)
 }
 
 func (raknetNetwork) Listen(string) (minecraft.NetworkListener, error) {

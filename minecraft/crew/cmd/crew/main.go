@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/librarylog"
 	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/liveness"
 	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/logging"
 	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/mcdial"
@@ -436,7 +437,8 @@ func session(ctx context.Context, cfg config.Config, auth authn, tracker *belief
 	unitSkin := unitSkinFor(cfg, log)
 	addr := cfg.Address()
 
-	lib := sessiondiag.NewLibraryLog(libraryLogSink(log), time.Now)
+	lib := librarylog.New(libraryLogSink(log), time.Now)
+	defer lib.Close()
 	conn, leave, err := dialServer(ctx, cfg, auth, unitSkin, addr, lib.Logger(), log)
 	if err != nil {
 		return err
@@ -630,7 +632,7 @@ func libraryLogSink(log *logging.Logger) func(string, map[string]any) {
 	}
 }
 
-func logSessionClosed(log *logging.Logger, stats *sessiondiag.Stats, lib *sessiondiag.LibraryLog, conn context.Context, readErr error) {
+func logSessionClosed(log *logging.Logger, stats *sessiondiag.Stats, lib *librarylog.Log, conn context.Context, readErr error) {
 	f := stats.Fields(conn, readErr)
 	f["session_id"] = sessionid.Current()
 	if last := lib.Last(); last != "" {

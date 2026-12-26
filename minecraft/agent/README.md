@@ -616,6 +616,12 @@ being an assumption between incidents. A recycled session is logged as
 `session_recycled` at info and counted in `mc_agent_session_recycles_total`,
 never as an error — the reconnect that follows is the measurement.
 
+The network libraries' warnings and errors are logged as `library_log`, with
+`source` (`raknet`, `gophertunnel`, `nethernet` or `library`), `message` and,
+when there is one, `error`: at most 20 a minute per session (`suppressed`
+counts the rest), truncated, with payloads, tokens, addresses, account ids and
+quoted text redacted.
+
 ## Identity model
 
 Chat identity is always resolved from **XUID**, never the gamertag

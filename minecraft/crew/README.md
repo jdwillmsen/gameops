@@ -1688,8 +1688,11 @@ breaks bring nothing, writes none.
 `last_library_error`. A bare `use of closed network connection` means the unit's
 own client closed it, and `last_library_error` says why. The network libraries'
 warnings and errors are logged as `library_log`, at most 20 a minute per
-session (`suppressed` counts the rest), truncated, with payloads and tokens
-redacted.
+session (`suppressed` counts the rest, with one last line at the session's end
+if any are still uncounted), truncated, with payloads, tokens,
+addresses, account ids and quoted text redacted. `source` is `raknet`,
+`gophertunnel`, `nethernet` or `library`. The agent and the AFK bot write the
+same event with the same fields.
 
 **A server that goes silent.** A connection can stay up while nothing is
 delivered over it, and the unit would then work against a frozen world. After 2
