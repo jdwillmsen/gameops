@@ -219,6 +219,38 @@ The hello is kept in the `lifecycle` events it causes: `crew_version`, `build`, 
 
 After a restart each unit resumes from its latest event. Nothing moves until that history can be read, and a database that is away delays it without holding up anything else. A unit removed while crew-control was down is found in that history, and fails and retires 60 s after it is read, as one removed while running does.
 
+## Draining a unit
+
+An operator drains a unit from its panel to take it out of service. Nothing it
+carries is dropped or destroyed.
+
+1. **Draining.** Its queued tasks are cancelled and queued job steps move to
+   other units. The task it is running has 10 minutes, then is cancelled. It
+   holds no squad place from the start, so command passes at once and it is not
+   sent into fights; it still defends itself.
+2. **Offboarding.** It is sent `return_inventory` into the chests of the
+   world's `return_place`. Only its own report of an empty inventory, armour
+   and offhand, taken after the task ended, counts. After two returns that
+   leave something behind it is `failed` with `return_incomplete`.
+3. **Leave.** It is told to leave and park. The console then shows **Ready to
+   remove**: set its replicas to 0 or remove it from the declaration.
+
+A drain not finished within 45 minutes is `failed` with `drain_timeout`,
+whatever it was doing. Nothing retries either failure: an operator picks
+**Retry**, **Abandon return** (the unit leaves with what it could not return,
+and who chose it is recorded) or **Undrain** (only before offboarding starts).
+
+The request is kept in the `lifecycle` history, so a restart of either side
+carries on where it was. Every work poll is answered with `X-Crew-Drain`:
+`off`, `drain`, `leave`, or `unknown` until the history is read, which a unit
+takes as "no change". Only a unit whose hello lists the `drain` capability can
+be drained, and only in a world with a return chest.
+
+| Route | Who |
+|---|---|
+| `GET /v1/units/{id}/drain` | signed in: where the drain has got to, what it waits on, the last failed return |
+| `POST /v1/units/{id}/drain`, `/undrain`, `/retry`, `/offboard/abandon-return` | signed in, with `X-Crew-Request`; 202, or 409 with why not |
+
 ## Alerts
 
 Rules run in crew-control on every poll and raise one alert per (rule, unit),
