@@ -66,7 +66,7 @@ func TestFallbackWritesHeldEventsBackWhenTheDatabaseReturns(t *testing.T) {
 	if n := len(mustQuery(t, up, Query{})); n != 6 {
 		t.Fatalf("database holds %d, want the 3 replayed and the 3 live", n)
 	}
-	if n := len(f.mem.drain()); n != 0 {
+	if n := len(f.mem.oldest(fallbackCap, fallbackBytes)); n != 0 {
 		t.Fatalf("memory still holds %d after replay", n)
 	}
 }

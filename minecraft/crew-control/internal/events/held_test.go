@@ -97,7 +97,7 @@ func TestMemoryReadsInIDOrderAfterATrim(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	m.trim(3)
+	m.trim(3, fallbackBytes)
 	got, err := m.After(ctx, Mark{}, 10)
 	if err != nil || !slices.IsSorted(ids(got)) || len(got) != 3 {
 		t.Fatalf("%v %v", ids(got), err)
