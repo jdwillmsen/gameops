@@ -84,13 +84,13 @@ Act at once: whoever holds the other passkey can do anything an operator can.
    Signing out and in again is not enough: it leaves a copied sign-in working
    for up to 30 days from when it began.
 
-An invite made with another operator's surviving passkey needs that operator to
-do the same.
+An invite made with another operator's surviving passkey outlives step 3: that
+operator, or you, must remove that passkey too.
 
 Removing passkeys does not end a copied Xbox sign-in. It ends when you sign out
 of the very sign-in that was copied, when the account is taken out of
 `CREW_XBOX_ACCOUNTS` or Xbox sign-in is switched off (deployment changes; put
-back within 30 days, the copy works again), or 30 days after it began.
+back within about a week, the copy can work again), or 30 days after it began.
 
 If enrolling answers that the operator has the maximum number of passkeys, or
 the page will not remove, or the thief keeps removing yours, empty the file
