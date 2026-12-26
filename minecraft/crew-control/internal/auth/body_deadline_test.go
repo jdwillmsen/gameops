@@ -166,14 +166,15 @@ func TestANormalBodyAndAStreamAreNotCut(t *testing.T) {
 	}
 }
 
-// Read from the source, so that a POST route added without the limit fails
-// here rather than being missed by a list kept by hand.
+// Read from the source, so that a route added without the limit fails here
+// rather than being missed by a list kept by hand. It reads patterns written as
+// a literal, with POST, no method or http.MethodPost.
 func TestEveryPostRouteCutsASlowBody(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	route := regexp.MustCompile(`mux\.Handle(?:Func)?\("POST (/[^"]+)"`)
+	route := regexp.MustCompile(`mux\.Handle(?:Func)?\(\s*(?:"(?:POST )?|http\.MethodPost\s*\+\s*" )(/[^"]+)"`)
 	var paths []string
 	for _, f := range files {
 		if strings.HasSuffix(f, "_test.go") {

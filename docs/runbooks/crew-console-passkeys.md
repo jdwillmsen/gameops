@@ -77,10 +77,20 @@ Act at once: whoever holds the other passkey can do anything an operator can.
    by nobody, so removing the thief's cannot take it along.
 2. Open **Passkeys** and remove the thief's. The log line `passkeys_removed`
    names the passkey they used (`key`). Check the rest of the list too.
-3. Sign in with each of your own passkeys and sign out. A thief who also held a
-   copy of your sign-in could have made an invite with your passkey, for
-   someone who had none, and removing the thief's passkeys does not cancel it.
-   Signing out cancels unused invites made with the passkey you used.
+3. Still signed in with the new passkey from step 1, remove every passkey you
+   had before it. This signs out any copy of your old sign-ins with them and
+   cancels invites made with them. Devices and people you added from those
+   passkeys go too; the page lists them first. Add them again from the new one.
+   Signing out and in again is not enough: it leaves a copied sign-in working
+   for up to 30 days from when it began.
+
+An invite made with another operator's surviving passkey needs that operator to
+do the same.
+
+Removing passkeys does not end a copied Xbox sign-in. It ends when you sign out
+of the very sign-in that was copied, when the account is taken out of
+`CREW_XBOX_ACCOUNTS` or Xbox sign-in is switched off (deployment changes; put
+back within 30 days, the copy works again), or 30 days after it began.
 
 If enrolling answers that the operator has the maximum number of passkeys, or
 the page will not remove, or the thief keeps removing yours, empty the file

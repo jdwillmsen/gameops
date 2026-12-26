@@ -693,7 +693,8 @@ func TestRemovalDoesNotReviveAnOlderInvite(t *testing.T) {
 }
 
 // A copy of the owner's sign-in can invite someone who has no passkey. Removing
-// what the thief enrolled leaves that invite; the owner signing out ends it.
+// what the thief enrolled leaves that invite, and signing out ends it but not
+// the copy. Removing the passkey the copy was made with ends the copy.
 func TestSigningOutCancelsAnInviteMadeWithACopiedSession(t *testing.T) {
 	e := newEnv(t)
 	owner := seeded(t, e, "owner", "owner-code-0001")
@@ -712,5 +713,15 @@ func TestSigningOutCancelsAnInviteMadeWithACopiedSession(t *testing.T) {
 	mustOK(t, owner.c.post("/auth/logout", map[string]string{}), "sign out")
 	if got := usable(); got != http.StatusForbidden {
 		t.Fatalf("after signing out: %d", got)
+	}
+	if rec := thief.me(); rec.Code != http.StatusOK {
+		t.Fatalf("the copy after a sign-out: %d; if it ends now, say so in the runbook", rec.Code)
+	}
+
+	e.invite("owner", "owner-code-0009")
+	fresh := seeded(t, e, "owner", "owner-code-0009")
+	mustOK(t, fresh.remove(t, owner.name, owner.name), "remove the old passkey")
+	if rec := thief.me(); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("the copy after the removal: %d %s", rec.Code, rec.Body)
 	}
 }
