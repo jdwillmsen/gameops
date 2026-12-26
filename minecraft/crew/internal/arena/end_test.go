@@ -28,16 +28,9 @@ type endSim struct {
 	natural  int
 	aliveFor int
 	counts   int
-	// lit is the exit portal, which a dragon that dies lights again after
-	// lightsAfter reads of it.
-	lit         bool
-	dying       int
-	lightsAfter int
-	// vanish makes the dragon leave without dying, as out of loaded chunks.
-	vanish bool
-	// relights is a server that counts its dragon dead and keeps relighting
-	// the portal.
-	relights bool
+	// vanish makes the dragon leave testfor without dying, as out of loaded
+	// chunks, where it keeps its entry until a command reaches it.
+	vanish, hidden bool
 	// outOfReach, when set and true, keeps every command that selects the
 	// dragon from it.
 	outOfReach func() bool
@@ -45,6 +38,8 @@ type endSim struct {
 	// after lingers more reads.
 	marked  bool
 	lingers int
+	// stamp is the fight number the scoreboard holds.
+	stamp string
 	// dieAt kills a warrior on the dragon count of that number.
 	dieAt    map[string][]int
 	stuck    bool
@@ -120,12 +115,12 @@ func (s *endSim) Exec(cmd string) (string, error) {
 		}
 	case cmd == "kill @e[type=ender_dragon]":
 		if s.outOfReach == nil || !s.outOfReach() {
-			s.dragons = 0
+			s.dragons, s.hidden = 0, false
 		}
 	case cmd == "scoreboard players set @e[type=ender_dragon] crew_dragon 1":
 		s.marked = s.dragons > 0
 	case cmd == "scoreboard players test * crew_dragon 1 1":
-		if s.marked && s.dragons == 0 {
+		if s.marked && s.dragons == 0 && !s.hidden {
 			if s.lingers > 0 {
 				s.lingers--
 			} else {
@@ -136,18 +131,13 @@ func (s *endSim) Exec(cmd string) (string, error) {
 			return "Score 1 is in range 1 to 1", nil
 		}
 		return "There are no tracked players on the scoreboard", nil
-	case cmd == endPortalClear:
-		s.lit = false
-	case strings.Contains(cmd, "testforblock 1 64 0 end_portal"):
-		if s.dying > 0 {
-			if s.dying--; s.dying == 0 {
-				s.lit = true
-			}
+	case strings.HasPrefix(cmd, "scoreboard players set crew_dragon_fight crew_dragon_run "):
+		s.stamp = cmd[strings.LastIndex(cmd, " ")+1:]
+	case strings.HasPrefix(cmd, "scoreboard players test crew_dragon_fight crew_dragon_run "):
+		if f := strings.Fields(cmd); s.stamp == f[len(f)-1] {
+			return fmt.Sprintf("Score %s is in range %s to %s", s.stamp, s.stamp, s.stamp), nil
 		}
-		if s.lit || s.relights {
-			return "Successfully found the block at 1,64,0.", nil
-		}
-		return "The block at 1,64,0 is Air (expected: End Portal).", nil
+		return "No crew_dragon_run score for crew_dragon_fight found", nil
 	case cmd == "kill @e[type=ender_crystal]":
 		s.fighting, s.counts, s.crystals = true, 0, 0
 	case strings.Contains(cmd, "testforblock 3 "):
@@ -167,9 +157,7 @@ func (s *endSim) Exec(cmd string) (string, error) {
 		}
 		if s.dragons > 0 && s.counts > s.aliveFor {
 			s.dragons = 0
-			if !s.vanish {
-				s.dying = s.lightsAfter + 1
-			}
+			s.hidden = s.vanish
 		}
 		if s.dragons == 0 || s.outOfReach != nil && s.outOfReach() {
 			return "[2026-10-23 12:00:00:000 ERROR] No targets matched selector", nil
@@ -631,7 +619,7 @@ func TestDragonKeepsAKillThatAnInterruptFollows(t *testing.T) {
 		at   string
 		want string
 	}{
-		"after the portal proved it":    {"Successfully found the block at 1,", BossKilled},
+		"after the entry proved it":     {"There are no tracked players", BossKilled},
 		"before anything has proved it": {"No targets", BossFailed},
 	}
 	for name, tc := range cases {
@@ -655,130 +643,254 @@ func TestDragonKeepsAKillThatAnInterruptFollows(t *testing.T) {
 	}
 }
 
-func TestDragonCountsAKillOnlyWithTheExitPortalLit(t *testing.T) {
+func TestDragonCountsAKillOnlyOnceTheScoreboardEntryGoes(t *testing.T) {
 	cases := map[string]struct {
 		set  func(*endSim)
 		want string
+		// log names both what testfor and the scoreboard said, when they
+		// cannot prove a kill.
+		log string
 	}{
-		"the portal lights as the dragon goes":               {func(*endSim) {}, BossKilled},
-		"the portal lights well after it":                    {func(s *endSim) { s.lightsAfter = 5 }, BossKilled},
-		"the dragon leaves without dying":                    {func(s *endSim) { s.vanish = true }, BossUnknown},
-		"the portal was lit while the dragon flew":           {func(s *endSim) { s.relights = true }, BossUnknown},
-		"the dragon went before the portal could be trusted": {func(s *endSim) { s.aliveFor = 1 }, BossUnknown},
+		"the entry has gone":            {set: func(s *endSim) { s.natural = 1 }, want: BossKilled},
+		"the entry goes late":           {set: func(s *endSim) { s.natural, s.lingers = 1, 5 }, want: BossKilled},
+		"a summoned dragon":             {set: func(*endSim) {}, want: BossKilled},
+		"a dragon out of sight, alive":  {set: func(s *endSim) { s.natural, s.vanish = 1, true }, want: BossUnknown, log: "testfor finds no dragon, but crew_dragon still holds its entry"},
+		"the scoreboard has been wiped": {set: func(s *endSim) { s.natural = 1 }, want: BossUnknown, log: "testfor finds no dragon, but the crew_dragon objective is gone"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			s := newEndSim()
-			s.natural = 1
 			tc.set(s)
-			d := newDragonTest(&FakeConsole{Respond: s.Exec})
+			f := &FakeConsole{Respond: func(cmd string) (string, error) {
+				if strings.HasPrefix(tc.log, "testfor finds no dragon, but the") && s.fighting && s.dragons == 0 && strings.HasPrefix(cmd, "scoreboard players test ") {
+					return "No objective was found by the name 'crew_dragon'", nil
+				}
+				return s.Exec(cmd)
+			}}
+			var out strings.Builder
+			d := newDragonTest(f)
+			d.Out = &out
 			recs, err := d.Run(context.Background())
 			if err != nil || len(recs) != 1 || recs[0].Outcome != tc.want {
 				t.Fatalf("recs %+v, err %v, want %s", recs, err, tc.want)
+			}
+			if tc.log != "" && !strings.Contains(out.String(), tc.log) {
+				t.Errorf("the log does not say %q:\n%s", tc.log, out.String())
+			}
+			if f.Count("end_portal") == 0 || f.Count("testforblock 1 64 0 end_portal") != 0 {
+				t.Errorf("want the exit portal cleared and never read:\n%s", strings.Join(f.Cmds, "\n"))
 			}
 			assertHome(t, s)
 		})
 	}
 }
 
-func TestDragonNeverProvesASummonedDragonDead(t *testing.T) {
-	// The portal stays dark while it flies and lights as it goes, as one that
-	// relit late would look.
-	s := newEndSim()
-	recs, err := newDragonTest(&FakeConsole{Respond: s.Exec}).Run(context.Background())
-	if err != nil || len(recs) != 1 || recs[0].Dragon != DragonSummoned || recs[0].Outcome != BossUnknown {
-		t.Fatalf("Run = %+v, %v; want one unknown run", recs, err)
+func TestDragonLooksAgainForADragonThatDiedAsTheFightEnded(t *testing.T) {
+	wipe := func(s *endSim) {
+		for _, n := range []string{"Rusty", "Slate", "Tinder"} {
+			s.dieAt[n] = []int{2}
+		}
+		s.aliveFor = 2
 	}
-}
-
-func TestDragonReadsTheExitPortalOverTheWholeFight(t *testing.T) {
-	const (
-		dark  = "The block at 1,64,0 is Air (expected: End Portal)."
-		lit   = "Successfully found the block at 1,64,0."
-		other = "Cannot test for block outside of the world"
-		// A lit reply about another block is another session's.
-		elsewhere = "Successfully found the block at 3,64,0."
-		silent    = ""
-	)
-	reply := func(s string) *string { return &s }
 	cases := map[string]struct {
-		// alive answers the reads while the dragon lives, the last one for good,
-		// and gone those after it, where none means the sim's own portal.
-		alive []string
-		gone  *string
-		want  string
+		set     func(*endSim)
+		want    string
+		seconds float64
 	}{
-		"lit after it read dark":              {alive: []string{dark, lit}, want: BossUnknown},
-		"lit once, then dark again":           {alive: []string{dark, lit, dark}, want: BossUnknown},
-		"dark once, then nothing to tell":     {alive: []string{dark, other}, want: BossKilled},
-		"never either message":                {alive: []string{other}, want: BossUnknown},
-		"never an answer":                     {alive: []string{silent}, want: BossUnknown},
-		"dark, then no answer":                {alive: []string{dark, silent}, want: BossKilled},
-		"no answer about the dead one":        {alive: []string{dark}, gone: reply(silent), want: BossUnknown},
-		"a lit reply about another block":     {alive: []string{dark}, gone: reply(elsewhere), want: BossUnknown},
-		"a dark reply, then the portal light": {alive: []string{dark}, want: BossKilled},
+		"the last warrior and the dragon at once": {wipe, BossKilled, 10},
+		// A minute's fight at one look every five seconds.
+		"the timeout and the dragon at once": {func(s *endSim) { s.aliveFor = 12 }, BossKilled, 60},
+		"a wipe as the dragon leaves sight":  {func(s *endSim) { wipe(s); s.vanish = true }, BossUnknown, 10},
+		"a wipe the dragon outlives":         {func(s *endSim) { wipe(s); s.aliveFor = 1000 }, BossWipe, 10},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			s := newEndSim()
-			s.natural, s.aliveFor = 1, 9
-			reads := 0
-			f := &FakeConsole{Respond: func(cmd string) (string, error) {
-				if !strings.Contains(cmd, "end_portal") || !strings.Contains(cmd, "testforblock") {
-					return s.Exec(cmd)
-				}
-				var out string
-				switch {
-				case s.dragons > 0:
-					out = tc.alive[min(reads, len(tc.alive)-1)]
-					reads++
-				case tc.gone != nil:
-					out = *tc.gone
-				default:
-					return s.Exec(cmd)
-				}
-				if out == silent {
-					return "", ErrNoReply
-				}
-				return out, nil
-			}}
-			recs, err := newDragonTest(f).Run(context.Background())
-			if err != nil || len(recs) != 1 || recs[0].Outcome != tc.want {
-				t.Fatalf("Run = %+v, %v after %d reads, want %s", recs, err, reads, tc.want)
-			}
-			if reads < len(tc.alive) {
-				t.Fatalf("%d reads while the dragon lived, want at least %d", reads, len(tc.alive))
+			s.natural = 1
+			tc.set(s)
+			recs, err := newDragonTest(&FakeConsole{Respond: s.Exec}).Run(context.Background())
+			if err != nil || len(recs) != 1 || recs[0].Outcome != tc.want || recs[0].Seconds != tc.seconds {
+				t.Fatalf("Run = %+v, %v; want %s after %vs", recs, err, tc.want, tc.seconds)
 			}
 		})
 	}
 }
 
-func TestDragonRecordsAnInterruptDuringThePortalWaitAsAborted(t *testing.T) {
+func TestDragonKeepsTheResultWhenLookingAgainFails(t *testing.T) {
+	// at is how many dragon counts came before the second look.
+	wipe := func(s *endSim) {
+		for _, n := range []string{"Rusty", "Slate", "Tinder"} {
+			s.dieAt[n] = []int{2}
+		}
+	}
+	cases := map[string]struct {
+		set       func(*endSim)
+		at        int
+		want      string
+		interrupt bool
+		// entry lands the stop as the look's wait for the entry reads it.
+		entry bool
+	}{
+		"the console dies after a wipe":   {set: wipe, at: 2, want: BossWipe},
+		"the console dies after time":     {set: func(*endSim) {}, at: 12, want: BossTimeout},
+		"a stop lands after a wipe":       {set: wipe, at: 2, want: BossWipe, interrupt: true},
+		"a stop lands as the entry waits": {set: func(s *endSim) { wipe(s); s.aliveFor, s.lingers = 2, 5 }, want: BossWipe, interrupt: true, entry: true},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			s := newEndSim()
+			s.natural, s.aliveFor = 1, 1000
+			tc.set(s)
+			ctx, cancel := context.WithCancel(context.Background())
+			f := &FakeConsole{Respond: func(cmd string) (string, error) {
+				due := s.counts == tc.at && strings.HasPrefix(cmd, "testfor ")
+				if tc.entry {
+					due = s.dragons == 0 && strings.HasPrefix(cmd, "scoreboard players test * ")
+				}
+				if s.fighting && due {
+					if !tc.interrupt {
+						return "", errors.New("console gone")
+					}
+					cancel()
+				}
+				return s.Exec(cmd)
+			}}
+			recs, err := newDragonTest(f).Run(ctx)
+			if err == nil || len(recs) != 1 || recs[0].Outcome != tc.want {
+				t.Fatalf("Run = %+v, %v; want %s and an error", recs, err, tc.want)
+			}
+		})
+	}
+}
+
+// A server killed without saving comes back with neither the dragon, its entry
+// nor this fight's number.
+func TestDragonCountsNoKillAfterTheWorldRolledBack(t *testing.T) {
+	rollBack := func(s *endSim) {
+		s.dragons, s.marked, s.stamp = 0, false, ""
+	}
+	cases := map[string]struct {
+		at   string
+		set  func(*endSim)
+		lost func(s *endSim)
+	}{
+		"between two looks": {at: "testfor ", lost: rollBack},
+		"during the unit reads": {at: "querytarget ", lost: func(s *endSim) {
+			rollBack(s)
+			for _, n := range []string{"Rusty", "Slate", "Tinder"} {
+				s.dims[n] = dimOverworld
+			}
+		}},
+		"back to an earlier fight's number": {at: "testfor ", lost: func(s *endSim) {
+			rollBack(s)
+			s.stamp = "1"
+		}},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			s := newEndSim()
+			s.natural, s.aliveFor = 1, 1000
+			lost := false
+			var out strings.Builder
+			d := newDragonTest(&FakeConsole{Respond: func(cmd string) (string, error) {
+				if !lost && s.fighting && s.counts == 2 && strings.HasPrefix(cmd, tc.at) {
+					lost = true
+					tc.lost(s)
+				}
+				return s.Exec(cmd)
+			}})
+			d.Out = &out
+			recs, err := d.Run(context.Background())
+			if err != nil || len(recs) != 1 || recs[0].Outcome != BossUnknown {
+				t.Fatalf("Run = %+v, %v; want one unknown run", recs, err)
+			}
+			if !strings.Contains(out.String(), "crew_dragon_run no longer holds this fight's number") {
+				t.Errorf("the log does not say why:\n%s", out.String())
+			}
+		})
+	}
+}
+
+func TestDragonStampsTheFightAfterTheEntryAndAnewEachTime(t *testing.T) {
 	s := newEndSim()
-	s.natural, s.vanish = 1, true
-	ctx, cancel := context.WithCancel(context.Background())
-	f := &FakeConsole{Respond: func(cmd string) (string, error) {
-		if s.fighting && s.dragons == 0 && strings.Contains(cmd, "testforblock 1 ") {
-			cancel()
+	s.natural = 1
+	f := &FakeConsole{Respond: s.Exec}
+	d := newDragonTest(f)
+	d.Tasks, d.Runs, d.SummonFallback = s, 2, false
+	if _, err := d.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var stamps []string
+	entry := -1
+	for i, cmd := range f.Cmds {
+		if cmd == "scoreboard players set @e[type=ender_dragon] crew_dragon 1" {
+			entry = i
+		}
+		if v, ok := strings.CutPrefix(cmd, "scoreboard players set crew_dragon_fight crew_dragon_run "); ok {
+			if entry < 0 {
+				t.Error("the number was written before the dragon's entry")
+			}
+			stamps, entry = append(stamps, v), -1
+		}
+	}
+	add := slices.Index(f.Cmds, "scoreboard objectives add crew_dragon_run dummy")
+	if add < 0 || add > slices.IndexFunc(f.Cmds, func(c string) bool { return strings.HasPrefix(c, "scoreboard players set crew_dragon_fight ") }) {
+		t.Errorf("the number's objective was not added before it was written")
+	}
+	if len(stamps) != 2 || stamps[0] == stamps[1] {
+		t.Errorf("fight numbers %v, want two that differ", stamps)
+	}
+}
+
+func TestDragonFightsNothingWithoutItsNumberOnTheScoreboard(t *testing.T) {
+	for name, reply := range map[string]struct {
+		out string
+		err error
+	}{
+		"not taken":  {out: "No crew_dragon_run score for crew_dragon_fight found"},
+		"unreadable": {err: errors.New("console gone")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newEndSim()
+			s.natural = 1
+			recs, err := newDragonTest(&FakeConsole{Respond: func(cmd string) (string, error) {
+				if strings.HasPrefix(cmd, "scoreboard players test crew_dragon_fight ") {
+					return reply.out, reply.err
+				}
+				return s.Exec(cmd)
+			}}).Run(context.Background())
+			if err == nil || len(recs) != 0 {
+				t.Fatalf("Run = %+v, %v; want an error and no run", recs, err)
+			}
+		})
+	}
+}
+
+// duringTheWait runs at once, then as the wait for the entry reads it.
+func duringTheWait(s *endSim, at func()) *FakeConsole {
+	return &FakeConsole{Respond: func(cmd string) (string, error) {
+		if s.fighting && s.dragons == 0 && strings.HasPrefix(cmd, "scoreboard players test ") {
+			at()
 		}
 		return s.Exec(cmd)
 	}}
-	recs, err := newDragonTest(f).Run(ctx)
+}
+
+func TestDragonRecordsAnInterruptDuringTheEntryWaitAsAborted(t *testing.T) {
+	s := newEndSim()
+	s.natural, s.lingers = 1, 5
+	ctx, cancel := context.WithCancel(context.Background())
+	recs, err := newDragonTest(duringTheWait(s, cancel)).Run(ctx)
 	if !errors.Is(err, context.Canceled) || len(recs) != 1 || recs[0].Outcome != BossFailed {
 		t.Fatalf("Run = %+v, %v; want one aborted run", recs, err)
 	}
 	assertHome(t, s)
 }
 
-func TestDragonReportsAPlayerWhoJoinsDuringThePortalWait(t *testing.T) {
+func TestDragonReportsAPlayerWhoJoinsDuringTheEntryWait(t *testing.T) {
 	s := newEndSim()
-	s.natural, s.lightsAfter = 1, 3
-	f := &FakeConsole{Respond: func(cmd string) (string, error) {
-		if s.fighting && s.dragons == 0 && strings.Contains(cmd, "testforblock 1 ") {
-			s.list = "There are 4/10 players online:\nRusty, Slate, Tinder, Steve99"
-		}
-		return s.Exec(cmd)
-	}}
+	s.natural, s.lingers = 1, 3
+	f := duringTheWait(s, func() { s.list = "There are 4/10 players online:\nRusty, Slate, Tinder, Steve99" })
 	recs, err := newDragonTest(f).Run(context.Background())
 	var busy *NotAloneError
 	if !errors.As(err, &busy) || len(recs) != 1 || recs[0].Outcome != BossKilled {
@@ -787,11 +899,11 @@ func TestDragonReportsAPlayerWhoJoinsDuringThePortalWait(t *testing.T) {
 	assertHome(t, s)
 }
 
-// The wait for the portal is no part of the kill time.
+// The wait for the entry is no part of the kill time.
 func TestDragonTimesAKillToWhenTheDragonWent(t *testing.T) {
-	seconds := func(lightsAfter int) float64 {
+	seconds := func(lingers int) float64 {
 		s := newEndSim()
-		s.natural, s.lightsAfter = 1, lightsAfter
+		s.natural, s.lingers = 1, lingers
 		recs, err := newDragonTest(&FakeConsole{Respond: s.Exec}).Run(context.Background())
 		if err != nil || len(recs) != 1 || recs[0].Outcome != BossKilled {
 			t.Fatalf("recs %+v, err %v", recs, err)
@@ -799,7 +911,7 @@ func TestDragonTimesAKillToWhenTheDragonWent(t *testing.T) {
 		return recs[0].Seconds
 	}
 	if at, later := seconds(0), seconds(5); at != later {
-		t.Errorf("kill time %v with a late portal, %v with a prompt one", later, at)
+		t.Errorf("kill time %v with a lingering entry, %v without", later, at)
 	}
 }
 
@@ -998,7 +1110,7 @@ func TestDragonDoesNotStartWhileAMarkedDragonIsOutOfReach(t *testing.T) {
 	d := newDragonTest(f)
 	d.Tasks = s
 	recs, err := d.Run(context.Background())
-	if !errors.Is(err, ErrDragonLeft) || len(recs) != 0 || !strings.Contains(err.Error(), "scoreboard objectives remove crew_dragon") {
+	if !errors.Is(err, ErrDragonLeft) || len(recs) != 0 || !strings.Contains(err.Error(), "scoreboard objectives remove crew_dragon`") || !strings.Contains(err.Error(), "scoreboard objectives remove crew_dragon_run") {
 		t.Fatalf("Run = %+v, %v; want a refusal that says how to clear it", recs, err)
 	}
 	for _, hint := range []string{"in the End", "tickingarea add", "testfor @e[type=ender_dragon]", "tickingarea remove find"} {
@@ -1064,18 +1176,18 @@ func TestDragonFightsNothingItCannotKeepTrackOf(t *testing.T) {
 }
 
 func TestDragonScoreboardReplies(t *testing.T) {
-	for reply, want := range map[string]struct{ marked, readable bool }{
-		"Score 1 is in range 1 to 1":                        {true, true},
-		"No crew_dragon score for director found":           {false, true},
-		"There are no tracked players on the scoreboard":    {false, true},
-		"No objective was found by the name 'crew_dragon'":  {false, true},
-		"Syntax error: Unexpected \"test\"":                 {false, false},
-		"No objective was found by the name 'some_other_1'": {false, false},
+	for reply, want := range map[string]struct{ marked, counted, readable bool }{
+		"Score 1 is in range 1 to 1":                        {true, true, true},
+		"No crew_dragon score for director found":           {false, true, true},
+		"There are no tracked players on the scoreboard":    {false, true, true},
+		"No objective was found by the name 'crew_dragon'":  {false, false, true},
+		"Syntax error: Unexpected \"test\"":                 {false, false, false},
+		"No objective was found by the name 'some_other_1'": {false, false, false},
 	} {
 		d := newDragonTest(&FakeConsole{Respond: func(string) (string, error) { return reply, nil }})
-		marked, err := d.marked()
-		if marked != want.marked || (err == nil) != want.readable {
-			t.Errorf("%q: marked = %v, %v", reply, marked, err)
+		marked, counted, err := d.marked()
+		if marked != want.marked || counted != want.counted || (err == nil) != want.readable {
+			t.Errorf("%q: marked = %v, %v, %v", reply, marked, counted, err)
 		}
 	}
 }
@@ -1106,4 +1218,72 @@ func TestDragonRefusalOfAFiledLeftoverKillsOnlyOnce(t *testing.T) {
 		t.Errorf("%d kills in the refused run, want 2", n)
 	}
 	assertLeftover(t, d.StateFile, true)
+}
+
+// kills is an observer that only counts what was killed.
+type kills struct{ n int }
+
+func (k *kills) FightStart(time.Time) {}
+func (k *kills) WarriorDied(string)   {}
+func (k *kills) MobsKilled(n int)     { k.n += n }
+
+func TestDragonTellsTheObserverOfAProvenKillOnly(t *testing.T) {
+	for name, tc := range map[string]struct {
+		vanish bool
+		want   int
+	}{"killed": {false, 1}, "out of sight": {true, 0}} {
+		t.Run(name, func(t *testing.T) {
+			s := newEndSim()
+			s.natural, s.vanish = 1, tc.vanish
+			got := &kills{}
+			d := newDragonTest(&FakeConsole{Respond: s.Exec})
+			d.Observer = got
+			if _, err := d.Run(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if got.n != tc.want {
+				t.Errorf("observer told of %d kills, want %d", got.n, tc.want)
+			}
+		})
+	}
+}
+
+func TestDragonRecordsAScoreboardThatStopsAnsweringAsAborted(t *testing.T) {
+	s := newEndSim()
+	s.natural = 1
+	f := &FakeConsole{Respond: func(cmd string) (string, error) {
+		if s.fighting && s.dragons == 0 && strings.HasPrefix(cmd, "scoreboard players test ") {
+			return "", errors.New("console gone")
+		}
+		return s.Exec(cmd)
+	}}
+	recs, err := newDragonTest(f).Run(context.Background())
+	if err == nil || len(recs) != 1 || recs[0].Outcome != BossFailed {
+		t.Fatalf("Run = %+v, %v; want one aborted run", recs, err)
+	}
+}
+
+// A fatally hit dragon is still found for some seconds.
+func TestDragonOutwaitsADyingDragonAfterAWipe(t *testing.T) {
+	s := newEndSim()
+	s.natural, s.aliveFor = 1, 1000
+	for _, n := range []string{"Rusty", "Slate", "Tinder"} {
+		s.dieAt[n] = []int{2}
+	}
+	var d *DragonTest
+	var hit time.Time
+	d = newDragonTest(&FakeConsole{Respond: func(cmd string) (string, error) {
+		if s.fighting && strings.HasPrefix(cmd, "testfor ") {
+			if s.counts == 1 {
+				hit = d.Now()
+			} else if s.counts >= 2 && d.Now().Sub(hit) >= 5*time.Second {
+				s.dragons = 0
+			}
+		}
+		return s.Exec(cmd)
+	}})
+	recs, err := d.Run(context.Background())
+	if err != nil || len(recs) != 1 || recs[0].Outcome != BossKilled {
+		t.Fatalf("Run = %+v, %v; want the kill", recs, err)
+	}
 }
