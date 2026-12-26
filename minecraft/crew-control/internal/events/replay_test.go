@@ -144,6 +144,29 @@ func TestOneBadEventDoesNotBlockTheQueue(t *testing.T) {
 	}
 }
 
+// The database can come back between refusing the oldest event and taking the
+// one that was meant to show it was the event's fault.
+func TestADatabaseThatComesBackMidwayCostsNoEvents(t *testing.T) {
+	f := held(t, numbered(0, 20))
+	back := false
+	db := &picky{Memory: NewMemory(), refuse: func(ev []Event) error {
+		if back {
+			return nil
+		}
+		back = len(ev) == 1 && ev[0].Unit == "crew-000000"
+		return &pgconn.PgError{Code: "57P03"}
+	}}
+	f.SetPrimary(db)
+	for i := range 4 {
+		if err := f.Append(ctx, numbered(100+i, 1)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := len(units(t, db)); !back || n != 24 || f.Lost() != 0 || f.Degraded() {
+		t.Fatalf("stored %d, lost %d, degraded=%v", n, f.Lost(), f.Degraded())
+	}
+}
+
 // A database that takes nothing is not a reason to drop anything.
 func TestADatabaseThatTakesNothingCostsNoEvents(t *testing.T) {
 	f := held(t, numbered(0, 20))
