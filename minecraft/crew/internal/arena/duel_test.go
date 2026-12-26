@@ -157,6 +157,9 @@ func TestDuelSwapsSidesAndScoresEachSide(t *testing.T) {
 		t.Fatalf("cards = %d, want one per side per round", len(r.sink.Cards))
 	}
 	c := r.sink.Cards[0]
+	if c.Rules != tactics.RulesHeldMobs {
+		t.Errorf("duel card rules = %d", c.Rules)
+	}
 	if c.Side != SideRed || c.Profile != "alpha" || c.Opponent != "beta" || c.Outcome != tactics.OutcomeWin ||
 		c.Kills != 2 || c.Scenario != tactics.ScenarioDuel || c.Family != tactics.FamilyPlayer || c.RunID != "run-1" {
 		t.Errorf("red card = %+v", c)

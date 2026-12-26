@@ -77,6 +77,7 @@ func (s duelSide) scorecard(runID string, start time.Time, seconds float64, outc
 		Seconds:  seconds,
 		Kills:    len(foe.names) - foe.alive(),
 		Deaths:   deaths,
+		Rules:    tactics.RulesHeldMobs,
 
 		DamageDealt: foe.taken(growth),
 		DamageTaken: s.taken(growth),
