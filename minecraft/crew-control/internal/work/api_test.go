@@ -3,6 +3,7 @@ package work
 import (
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -655,5 +656,46 @@ func TestAMountedUnitRouteIsGuardedAndPollsAreReported(t *testing.T) {
 	r.do(t, "GET", "/v1/units/crew-01/work?wait=1s", "", map[string]string{"X-Crew-Session": "aaaaaaaaaaaa", "X-Crew-Phase": "ready", "X-Crew-Degraded": "kit_no_path"})
 	if want := [][4]string{{"crew-01", "aaaaaaaaaaaa", "ready", "kit_no_path"}}; !slices.Equal(got, want) {
 		t.Errorf("polls = %v", got)
+	}
+}
+
+func TestADrainingUnitIsHandedOnlyTheReturnAndCommands(t *testing.T) {
+	r := newRig(t, NewMemory())
+	r.api.Draining = func(string) bool { return true }
+	r.api.Signal = func(string) string { return "drain" }
+	must(t, r.store, "crew-01", KindTask, tpl)
+	ret := must(t, r.store, "crew-01", KindTask, json.RawMessage(`{"template":"return_inventory","chests":[{"x":1,"y":2,"z":3}]}`))
+	resp := r.do(t, "GET", "/v1/units/crew-01/work?wait=1s", "", nil)
+	if got := resp.Header.Get("X-Crew-Drain"); got != "drain" {
+		t.Errorf("an answer with work says %q", got)
+	}
+	if got := readBody(t, resp); !strings.Contains(got, ret.ID.String()) {
+		t.Fatalf("handed %s, want the return", got)
+	}
+	if resp := r.do(t, "GET", "/v1/units/crew-01/work?wait=1s", "", nil); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("handed an ordinary task: %d", resp.StatusCode)
+	}
+}
+
+func TestAChangedDrainSignalIsAnsweredAtOnce(t *testing.T) {
+	r := newRig(t, NewMemory())
+	var word atomic.Value
+	word.Store("off")
+	r.api.Signal = func(string) string { return word.Load().(string) }
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		word.Store("leave")
+		r.api.Wake("crew-01")
+	}()
+	start := time.Now()
+	resp := r.do(t, "GET", "/v1/units/crew-01/work?wait=10s", "", nil)
+	if got := resp.Header.Get("X-Crew-Drain"); got != "leave" || time.Since(start) > 5*time.Second {
+		t.Fatalf("said %q after %v", got, time.Since(start))
+	}
+	// Said once, the same word waits out the poll.
+	start = time.Now()
+	r.do(t, "GET", "/v1/units/crew-01/work?wait=1s", "", nil)
+	if time.Since(start) < 900*time.Millisecond {
+		t.Error("an unchanged signal cut the poll short")
 	}
 }
