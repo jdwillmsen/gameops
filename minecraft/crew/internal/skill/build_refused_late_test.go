@@ -62,3 +62,24 @@ func TestBuildAskedToFailAtOnceDoes(t *testing.T) {
 		t.Fatalf("status %v, err %v, %d clicks", st, err, clicks[at])
 	}
 }
+
+func TestBuildDoesNotClickForARecipeBlockThatTurnedUp(t *testing.T) {
+	t.Parallel()
+	w := flatWorld(14)
+	r, cw := clickRig(t, w)
+	at := protocol.BlockPos{8, 1, 8}
+	clicks := refusing(r, map[protocol.BlockPos]int{at: -1})
+	cell := stairsAt(at)
+	b := NewBuild(cw, r.self, BuildSpec{Cells: []BuildCell{cell}})
+	r.onTick = func() {
+		if b.stage == bsPlace && b.refused[0] > 0 && !b.click.clicked && b.click.looked == 2 {
+			w[at], cw.states[at] = cell.Block, cell.States
+		}
+	}
+	if st, err := r.run(b, 4000); st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if rep := b.Report(); rep.Placed != 1 || rep.AlreadyCorrect != 0 || clicks[at] != 1 {
+		t.Errorf("report %+v, %d clicks", rep, clicks[at])
+	}
+}

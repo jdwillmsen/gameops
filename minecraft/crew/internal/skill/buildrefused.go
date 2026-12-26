@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+
+	"github.com/sandertv/gophertunnel/minecraft/protocol"
 )
 
 // The server refuses a block for a cell something is standing in without a
@@ -54,6 +56,13 @@ func (b *Build) refusedCell(a Actuator, err error) outcome {
 	b.charge(refusedPause)
 	b.pause, b.stage = refusedPause, bsWait
 	return next
+}
+
+// unfilled says the cell is as the click found it. A block of another name
+// there is not something standing in the way, and waiting would not move it.
+func (b *Build) unfilled(at protocol.BlockPos) bool {
+	name, known := b.world.Block(at)
+	return !known || name == "air" || name == "water" || name == "flowing_water"
 }
 
 // charge counts ticks a refusal took against the cell and the build.

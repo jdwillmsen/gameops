@@ -198,3 +198,55 @@ func TestBuildDoesNotLetTwoCellsWaitForEachOther(t *testing.T) {
 		t.Fatalf("status %v, err %v", st, err)
 	}
 }
+
+func stairsAt(at protocol.BlockPos) BuildCell {
+	return BuildCell{Pos: at, Block: "oak_stairs", States: map[string]any{"weirdo_direction": int32(1), "upside_down_bit": false}}
+}
+
+func TestBuildWaitsOutARefusedRecipeClick(t *testing.T) {
+	t.Parallel()
+	w := flatWorld(14)
+	r, cw := clickRig(t, w)
+	at := protocol.BlockPos{8, 1, 8}
+	clicks := refusing(r, map[protocol.BlockPos]int{at: 2})
+	b := NewBuild(cw, r.self, BuildSpec{Cells: []BuildCell{stairsAt(at)}})
+	if st, err := r.run(b, 4000); st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if rep := b.Report(); rep.Placed != 1 || clicks[at] != 3 {
+		t.Errorf("report %+v, %d clicks", rep, clicks[at])
+	}
+}
+
+func TestBuildGivesUpARecipeCellThatStaysBlocked(t *testing.T) {
+	t.Parallel()
+	w := flatWorld(14)
+	r, cw := clickRig(t, w)
+	at := protocol.BlockPos{8, 1, 8}
+	other := protocol.BlockPos{5, 1, 5}
+	clicks := refusing(r, map[protocol.BlockPos]int{at: -1})
+	b := NewBuild(cw, r.self, BuildSpec{Cells: []BuildCell{stairsAt(at), stairsAt(other)}})
+	st, err := r.run(b, 4000)
+	wantBlocked(t, st, err, "did not place the block")
+	if rep := b.Report(); rep.Placed != 1 || clicks[at] < 4 || clicks[at] > 8 || r.ticks > 1500 {
+		t.Errorf("report %+v, %d clicks in %d ticks", rep, clicks[at], r.ticks)
+	}
+}
+
+// A block that went in under another name is not something in the way.
+func TestBuildDoesNotWaitOnACellThatTookAnotherBlock(t *testing.T) {
+	t.Parallel()
+	w := flatWorld(14)
+	r, cw := clickRig(t, w)
+	r.alsoPlaces = map[int32]string{extraBlocks["oak_stairs"]: "stone"}
+	at := protocol.BlockPos{8, 1, 8}
+	clicks := refusing(r, map[protocol.BlockPos]int{at: 0})
+	b := NewBuild(cw, r.self, BuildSpec{Cells: []BuildCell{stairsAt(at)}})
+	st, err := r.run(b, 4000)
+	if st != Failed || err == nil || err.Error() != "placing oak_stairs: the server did not place the block" {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if rep := b.Report(); rep.Cleared != 0 || clicks[at] != 1 {
+		t.Errorf("report %+v, %d clicks", rep, clicks[at])
+	}
+}
