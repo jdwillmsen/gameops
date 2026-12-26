@@ -56,7 +56,7 @@ func TestCheckAloneNeverReadsNoAnswerAsAnEmptyServer(t *testing.T) {
 }
 
 func TestDuelSetupWaitsForALateReplyWithoutSendingAgain(t *testing.T) {
-	const kit = `execute as @a[name="Rusty"] at @s run function kits/vanguard/t5`
+	const kit = `execute as @a[name="Rusty",tag=!crew_draining] at @s run function kits/vanguard/t5`
 	f := lateConsole(replyTries-1, "")
 	if err := (&Duel{Console: f}).run(kit, "kit Rusty"); err != nil {
 		t.Errorf("run = %v", err)

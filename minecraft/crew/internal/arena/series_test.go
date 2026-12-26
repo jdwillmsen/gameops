@@ -37,7 +37,7 @@ func TestKittingEmptiesTheWarriorFirstAndChecksTheWholeKit(t *testing.T) {
 		}
 	}
 	all := strings.Join(sent, "\n")
-	if len(sent) < 3 || !strings.Contains(sent[0], "kitwait") || sent[1] != `clear "Rusty"` || !strings.Contains(sent[2], "function kits/ranger/t5") {
+	if len(sent) < 3 || !strings.Contains(sent[0], "kitwait") || sent[1] != `clear @a[name="Rusty",tag=!crew_draining]` || !strings.Contains(sent[2], "function kits/ranger/t5") {
 		t.Fatalf("commands:\n%s", all)
 	}
 	for _, item := range []string{"netherite_boots", "bow", "arrow", "golden_apple", "totem_of_undying"} {
