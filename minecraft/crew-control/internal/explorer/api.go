@@ -27,7 +27,10 @@ const (
 	tailWriteTimeout    = 5 * time.Second
 	// A burst larger than this is cut into the next push.
 	tailBatch = 200
-	maxBody   = 4 << 10
+	// The furthest behind the newest id a tail may start: 25 pushes. A client
+	// further behind reads the history again rather than the table.
+	maxBacklog = 5000
+	maxBody    = 4 << 10
 )
 
 // API serves the explorer to signed-in operators. Events carry unit
@@ -220,16 +223,25 @@ func (a *API) tail(w http.ResponseWriter, r *http.Request) {
 	}
 	defer release()
 
-	// With no head from the client the tail starts from what is stored now,
-	// asked again each tick while the store cannot say.
-	known := s != ""
+	// Where to start is settled against the newest id, asked again each tick
+	// while the store cannot say: with no head from the client it is what is
+	// stored now, and never more than maxBacklog behind that.
+	placed, gap := false, false
 	start := func() {
-		if known {
+		if placed {
 			return
 		}
-		if id, err := a.src.LastID(r.Context()); err == nil {
-			at.ID, known = id, true
+		last, err := a.src.LastID(r.Context())
+		if err != nil {
+			return
 		}
+		switch {
+		case s == "":
+			at.ID = last
+		case last-at.ID > maxBacklog:
+			at.ID, gap = last-maxBacklog, true
+		}
+		placed = true
 	}
 	start()
 
@@ -273,7 +285,7 @@ func (a *API) tail(w http.ResponseWriter, r *http.Request) {
 			}
 			start()
 			from := at
-			if !known {
+			if !placed {
 				// Nothing in the database is wanted yet, only what is held
 				// while it cannot say where it is.
 				from.ID = math.MaxInt64
@@ -284,12 +296,12 @@ func (a *API) tail(w http.ResponseWriter, r *http.Request) {
 				// stays open so the viewer does not flap.
 				continue
 			}
-			// The head moves past rows the filter dropped, and the client is
-			// told, so a reconnect does not read them all again.
-			if !known {
+			if !placed {
 				next.ID = at.ID
 			}
-			if len(batch) == 0 && next == at {
+			// The head moves past rows the filter dropped, and the client is
+			// told, so a reconnect does not read them all again.
+			if len(batch) == 0 && next == at && !gap {
 				continue
 			}
 			// A sign-out while the store was being read must not get the batch.
@@ -299,11 +311,13 @@ func (a *API) tail(w http.ResponseWriter, r *http.Request) {
 			b, _ := json.Marshal(struct {
 				Events []view `json:"events"`
 				Head   int64  `json:"head"`
-			}{views(batch), next.ID})
+				// Older rows than these were skipped.
+				Gap bool `json:"gap,omitempty"`
+			}{views(batch), next.ID, gap})
 			if !send(append(append([]byte("event: events\ndata: "), b...), '\n', '\n')) {
 				return
 			}
-			at = next
+			at, gap = next, false
 			if !quiet.Stop() {
 				select {
 				case <-quiet.C:
@@ -316,9 +330,9 @@ func (a *API) tail(w http.ResponseWriter, r *http.Request) {
 }
 
 // fresh returns the matching events among the next ones stored after the id,
-// in stored order, and the mark moved past every one read whether or not it matched, so a quiet filter does
-// not rescan the same rows forever. A burst larger than one batch is left for
-// the next push.
+// in stored order, and the mark moved past every one read, matched or not, so
+// a quiet filter does not rescan the same rows forever. A burst larger than
+// one batch is left for the next push.
 func (a *API) fresh(ctx context.Context, f Filter, at events.Mark) ([]events.Event, events.Mark, error) {
 	read, err := a.src.After(ctx, at, tailBatch)
 	if err != nil {

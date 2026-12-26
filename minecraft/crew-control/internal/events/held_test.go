@@ -64,3 +64,42 @@ func TestAfterShowsHeldEventsWhileTheDatabaseReads(t *testing.T) {
 type readOnly struct{ *Memory }
 
 func (readOnly) Append(context.Context, []Event) error { return errors.New("read only") }
+
+// A restart during an outage must not hand out ids from before it again.
+func TestHeldIDsStartAtTheStartTime(t *testing.T) {
+	from := time.Now().Unix()
+	f := newFallback()
+	if err := f.Append(ctx, batch(time.Now())[:1]); err != nil {
+		t.Fatal(err)
+	}
+	if id := mustQuery(t, f, Query{})[0].ID; id <= heldBase+from<<20 {
+		t.Fatalf("held id %d does not carry the start time", id)
+	}
+}
+
+func TestFallbackLastIDNeverComesFromMemory(t *testing.T) {
+	f := newFallback()
+	f.SetPrimary(failing{errors.New("down")})
+	if err := f.Append(ctx, batch(time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	if id, err := f.LastID(ctx); err == nil {
+		t.Fatalf("made up %d", id)
+	}
+}
+
+// A trim leaves memory in the events' own order, which is not the ids'.
+func TestMemoryReadsInIDOrderAfterATrim(t *testing.T) {
+	m := NewMemory()
+	now := time.Now()
+	for i := range 4 {
+		if err := m.Append(ctx, []Event{{Unit: "crew-01", At: now.Add(-time.Duration(i) * time.Minute), Kind: "online", Severity: SevOK}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.trim(3)
+	got, err := m.After(ctx, Mark{}, 10)
+	if err != nil || !slices.IsSorted(ids(got)) || len(got) != 3 {
+		t.Fatalf("%v %v", ids(got), err)
+	}
+}

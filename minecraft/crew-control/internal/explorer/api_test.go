@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -243,7 +244,7 @@ func TestTailPushesOnlyNewMatchingEvents(t *testing.T) {
 	a.every = 10 * time.Millisecond
 	put(t, mem, sample()...)
 	srv := httptest.NewServer(mux)
-	defer srv.Close()
+	t.Cleanup(srv.Close)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/v1/explorer/tail?severity=crit&after=4", nil)
@@ -304,7 +305,7 @@ func TestTailEndsWithTheSession(t *testing.T) {
 	mux := http.NewServeMux()
 	a.Mount(mux)
 	srv := httptest.NewServer(mux)
-	defer srv.Close()
+	t.Cleanup(srv.Close)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/v1/explorer/tail", nil)
@@ -378,6 +379,7 @@ func frames(t *testing.T, srv *httptest.Server, path string) <-chan frame {
 }
 
 type frame struct {
+	Gap    bool
 	Events []view
 	Head   int64
 }
@@ -422,7 +424,7 @@ func TestTailFindsLateEventsByIDNotAge(t *testing.T) {
 	_, mux, _ := asDeployed(t, mem)
 	put(t, mem, sample()...)
 	srv := httptest.NewServer(mux)
-	defer srv.Close()
+	t.Cleanup(srv.Close)
 	// The test clock is an hour after t0, so these are 90 seconds and half an
 	// hour old: one posted late, one from a long disconnect.
 	put(t, mem,
@@ -509,7 +511,7 @@ func TestOneOperatorCannotTakeEveryTail(t *testing.T) {
 	mux := http.NewServeMux()
 	a.Mount(mux)
 	srv := httptest.NewServer(mux)
-	defer srv.Close()
+	t.Cleanup(srv.Close)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	open := func(who string) int {
@@ -540,7 +542,7 @@ func TestTailBatchesAreOrderedByID(t *testing.T) {
 	mem := events.NewMemory()
 	_, mux, _ := asDeployed(t, mem)
 	srv := httptest.NewServer(mux)
-	defer srv.Close()
+	t.Cleanup(srv.Close)
 	es := make([]events.Event, 2*tailBatch+50)
 	for i := range es {
 		es[i] = ev(0, "crew-01", "online", "ok", time.Duration(len(es)-i)*time.Second, `{}`)
@@ -584,7 +586,7 @@ func TestTailCursorSurvivesAnOutage(t *testing.T) {
 	_, mux, fb := asDeployed(t, db)
 	put(t, db, sample()...)
 	srv := httptest.NewServer(mux)
-	defer srv.Close()
+	t.Cleanup(srv.Close)
 	ch := frames(t, srv, "/v1/explorer/tail?after=4")
 	fb.SetPrimary(down{db})
 	es := make([]events.Event, tailBatch+10)
@@ -614,7 +616,7 @@ func TestTailOpenedDuringAnOutageSeesHeldEvents(t *testing.T) {
 	_, mux, fb := asDeployed(t, db)
 	fb.SetPrimary(down{db})
 	srv := httptest.NewServer(mux)
-	defer srv.Close()
+	t.Cleanup(srv.Close)
 	ch := frames(t, srv, "/v1/explorer/tail")
 	if err := fb.Append(context.Background(), []events.Event{ev(0, "crew-03", "died", "crit", 0, `{}`)}); err != nil {
 		t.Fatal(err)
@@ -645,7 +647,7 @@ func TestSignOutDuringAReadSendsNothing(t *testing.T) {
 	mux := http.NewServeMux()
 	a.Mount(mux)
 	srv := httptest.NewServer(mux)
-	defer srv.Close()
+	t.Cleanup(srv.Close)
 	ch := frames(t, srv, "/v1/explorer/tail?after=0")
 	put(t, mem, ev(0, "crew-03", "died", "crit", 5*time.Second, `{}`))
 	select {
@@ -669,7 +671,7 @@ func TestTailOpenedDuringAnOutageSeesWhatEndsIt(t *testing.T) {
 	}
 	fb.SetPrimary(down{db})
 	srv := httptest.NewServer(mux)
-	defer srv.Close()
+	t.Cleanup(srv.Close)
 	// Polled too rarely to have looked before the database is back.
 	ch := frames(t, srv, "/v1/explorer/tail")
 	fb.SetPrimary(db)
@@ -678,5 +680,140 @@ func TestTailOpenedDuringAnOutageSeesWhatEndsIt(t *testing.T) {
 	}
 	if got := take(t, ch, 1); got[0].Kind != "died" {
 		t.Fatalf("%+v", got)
+	}
+}
+
+// A tail asked to start far behind, as a page from before a rollout may ask
+// with 0, gets the newest rows only and is told to read history again.
+func TestTailDoesNotStartFurtherBackThanTheCap(t *testing.T) {
+	mem := events.NewMemory()
+	_, mux, _ := asDeployed(t, mem)
+	es := make([]events.Event, maxBacklog+10)
+	for i := range es {
+		es[i] = ev(0, "crew-01", "online", "ok", 0, `{}`)
+	}
+	put(t, mem, es...)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	ch := frames(t, srv, "/v1/explorer/tail?after=0")
+	select {
+	case f := <-ch:
+		if !f.Gap || len(f.Events) == 0 || f.Events[0].ID != 11 {
+			t.Fatalf("gap=%v events=%d first=%+v", f.Gap, len(f.Events), f.Events[:min(1, len(f.Events))])
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("nothing sent")
+	}
+	if f := <-ch; f.Gap {
+		t.Fatal("told twice")
+	}
+}
+
+// A sign-out ends a tail that has nothing to send.
+func TestQuietTailEndsWithTheSession(t *testing.T) {
+	g := &liveGate{gate: gate{"owner"}}
+	a := NewAPI(StoreSource{events.NewMemory()}, NewMemoryViews(), g)
+	a.every = 10 * time.Millisecond
+	mux := http.NewServeMux()
+	a.Mount(mux)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	ch := frames(t, srv, "/v1/explorer/tail")
+	g.out.Store(true)
+	select {
+	case f, ok := <-ch:
+		if ok {
+			t.Fatalf("%+v", f)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the tail stayed open after sign-out")
+	}
+}
+
+func TestTailRefusesAHeldIDAsAfter(t *testing.T) {
+	_, _, mux := setup(t, "owner")
+	if rec := do(mux, "GET", fmt.Sprintf("/v1/explorer/tail?after=%d", int64(1)<<52), ""); rec.Code != 400 {
+		t.Fatal(rec.Code)
+	}
+}
+
+// unsure is a store that cannot say its newest id the first few times.
+type unsure struct {
+	Source
+	fails *atomic.Int32
+}
+
+func (s unsure) LastID(ctx context.Context) (int64, error) {
+	if s.fails.Add(-1) >= 0 {
+		return 0, errDown
+	}
+	return s.Source.LastID(ctx)
+}
+
+func TestTailAsksAgainForWhereToStart(t *testing.T) {
+	mem := events.NewMemory()
+	put(t, mem, sample()...)
+	fails := &atomic.Int32{}
+	fails.Store(2)
+	a := NewAPI(unsure{StoreSource{mem}, fails}, NewMemoryViews(), gate{"owner"})
+	a.every = 10 * time.Millisecond
+	mux := http.NewServeMux()
+	a.Mount(mux)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	ch := frames(t, srv, "/v1/explorer/tail")
+	for fails.Load() >= 0 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond)
+	put(t, mem, ev(0, "crew-03", "died", "crit", 0, `{}`))
+	if got := take(t, ch, 1); got[0].ID != 5 {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// Rows the filter drops still move the tail on, and the client is told how far.
+func TestTailMovesPastRowsTheFilterDrops(t *testing.T) {
+	mem := events.NewMemory()
+	_, mux, _ := asDeployed(t, mem)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	ch := frames(t, srv, "/v1/explorer/tail?severity=crit&after=0")
+	es := make([]events.Event, 2*tailBatch+5)
+	for i := range es {
+		es[i] = ev(0, "crew-01", "online", "ok", 0, `{}`)
+	}
+	put(t, mem, es...)
+	select {
+	case f := <-ch:
+		if len(f.Events) != 0 || f.Head != tailBatch {
+			t.Fatalf("%d events, head %d", len(f.Events), f.Head)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no head for a batch the filter dropped")
+	}
+	put(t, mem, ev(0, "crew-03", "died", "crit", 0, `{}`))
+	take(t, ch, 1)
+}
+
+// While the database cannot say where it is, a tail hands out no head, whatever
+// held rows it sends.
+func TestTailHandsOutNoHeadItDoesNotKnow(t *testing.T) {
+	db := events.NewMemory()
+	_, mux, fb := asDeployed(t, db)
+	fb.SetPrimary(down{db})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	ch := frames(t, srv, "/v1/explorer/tail")
+	if err := fb.Append(context.Background(), []events.Event{ev(0, "crew-03", "died", "crit", 0, `{}`)}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case f := <-ch:
+		if len(f.Events) != 1 || f.Head != 0 {
+			t.Fatalf("%d events, head %d", len(f.Events), f.Head)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("nothing sent")
 	}
 }

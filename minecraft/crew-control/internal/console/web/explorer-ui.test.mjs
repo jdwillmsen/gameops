@@ -232,3 +232,24 @@ test('a late event takes its place by time', async () => {
   streams[0].emit('events', { head: 2, events: [ev(2, { kind: 'died', at: '2026-10-20T11:00:00Z' })] });
   assert.deepEqual(bodyRows(root).map(r => r.children[3].textContent), ['online', 'died']);
 });
+
+test('a tail that could not start where asked reloads the history', async () => {
+  const { calls } = boot({ events: [ev(1)], heads: [1, 9000] });
+  await settle();
+  const before = calls.length;
+  streams[0].emit('events', { head: 8000, gap: true, events: [ev(7000)] });
+  await settle();
+  assert.ok(calls.slice(before).some(p => p.startsWith('/v1/explorer/events')));
+  assert.match(streams.at(-1).url, /after=9000$/);
+});
+
+test('an older head in a frame does not move the tail back', async () => {
+  boot({ events: [ev(1)] });
+  await settle();
+  streams[0].emit('events', { head: 5, events: [] });
+  streams[0].emit('events', { head: 3, events: [] });
+  streams[0].readyState = 0;
+  streams[0].onerror();
+  await dom.timers.fire();
+  assert.match(streams[1].url, /after=5$/);
+});
