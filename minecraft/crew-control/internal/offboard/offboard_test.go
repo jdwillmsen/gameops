@@ -1,0 +1,168 @@
+package offboard
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/lifecycle"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/work"
+)
+
+type rig struct {
+	t       *testing.T
+	store   *work.Memory
+	latest  lifecycle.Change
+	c       *Controller
+	now     time.Time
+	holding Holding
+}
+
+var unit = lifecycle.Unit{ID: "u1", Name: "U1", World: "w"}
+
+func newRig(t *testing.T) *rig {
+	r := &rig{t: t, store: work.NewMemory(), now: time.Now()}
+	r.restart()
+	if _, err := r.c.Tracker.Hello("u1", "s1", lifecycle.PhaseReady, "", lifecycle.Facts{}, r.now); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// restart is a new controller and tracker over the same queue and history.
+func (r *rig) restart() {
+	tr := lifecycle.New(func(c lifecycle.Change) { r.latest = c })
+	var history []lifecycle.Change
+	if r.latest.Unit != "" {
+		history = []lifecycle.Change{r.latest}
+	}
+	tr.Restore(history, r.now)
+	tr.Tick(r.now, []lifecycle.Unit{unit}, true, nil)
+	r.c = &Controller{Tracker: tr, Work: r.store,
+		Chests:  func(context.Context, string) ([]Chest, error) { return []Chest{{1, 2, 3}}, nil },
+		Holding: func(string) (Holding, bool) { return r.holding, true },
+	}
+}
+
+func (r *rig) step() {
+	r.t.Helper()
+	r.now = r.now.Add(time.Second)
+	if err := r.c.Step(context.Background(), r.now); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func (r *rig) queue(body string) work.Item {
+	r.t.Helper()
+	it, err := r.store.Enqueue(context.Background(), "u1", work.KindTask, json.RawMessage(body), "op")
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return it
+}
+
+func (r *rig) take() work.Item {
+	r.t.Helper()
+	it, ok, _, err := r.store.Next(context.Background(), "u1", "", time.Now())
+	if err != nil || !ok {
+		r.t.Fatalf("nothing to take: %v", err)
+	}
+	return it
+}
+
+func (r *rig) report(it work.Item, state string) {
+	r.t.Helper()
+	if _, err := r.store.Apply(context.Background(), "u1", it.ID, state, 0, ""); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func (r *rig) state() (lifecycle.State, string) {
+	rec, _ := r.c.Tracker.Get("u1")
+	return rec.State, r.c.Tracker.Signal("u1")
+}
+
+func (r *rig) want(s lifecycle.State, signal string) {
+	r.t.Helper()
+	if got, sig := r.state(); got != s || sig != signal {
+		r.t.Fatalf("state %s signal %s, want %s %s", got, sig, s, signal)
+	}
+}
+
+func (r *rig) drain() {
+	r.t.Helper()
+	if err := r.c.Tracker.Drain("u1", "op", r.now); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// returnRun takes the queued return, ends it and gives the report that follows.
+func (r *rig) returnRun(state string, empty bool) {
+	r.t.Helper()
+	r.step()
+	it := r.take()
+	if !isReturn(it) {
+		r.t.Fatalf("took %s", it.Body)
+	}
+	r.report(it, state)
+	// A report from before the task ended proves nothing.
+	r.holding = Holding{At: r.now, Known: true, Empty: true}
+	r.step()
+	r.step()
+	r.want(lifecycle.Offboarding, lifecycle.SignalDrain)
+	r.holding = Holding{At: r.now.Add(time.Second), Known: true, Empty: empty}
+	r.step()
+}
+
+func TestDrainFinishesTheTaskThenReturns(t *testing.T) {
+	r := newRig(t)
+	running := r.queue(`{"template":"goto"}`)
+	r.take()
+	queued := r.queue(`{"template":"haul"}`)
+	r.drain()
+	r.step()
+	r.want(lifecycle.Draining, lifecycle.SignalDrain)
+	if it, _ := r.store.Get(context.Background(), queued.ID); it.State != work.Cancelled {
+		t.Fatalf("queued task is %s", it.State)
+	}
+	r.report(running, work.Done)
+	r.step()
+	r.want(lifecycle.Offboarding, lifecycle.SignalDrain)
+
+	r.step()
+	r.restart()
+	r.step()
+	if open, _ := r.store.Open(context.Background(), "u1"); len(open) != 1 {
+		t.Fatalf("open = %d, want one return", len(open))
+	}
+	r.returnRun(work.Done, true)
+	r.want(lifecycle.Offboarding, lifecycle.SignalLeave)
+}
+
+func TestALongTaskIsCancelled(t *testing.T) {
+	r := newRig(t)
+	r.queue(`{"template":"goto"}`)
+	r.take()
+	r.drain()
+	r.now = r.now.Add(DrainTimeout)
+	r.step()
+	if it := r.take(); it.Kind != work.KindCommand {
+		t.Fatalf("took %s, want the cancel", it.Body)
+	}
+}
+
+func TestTwoReturnsThatLeaveItemsAskAnOperator(t *testing.T) {
+	r := newRig(t)
+	r.drain()
+	r.step()
+	r.returnRun(work.Failed, false)
+	r.want(lifecycle.Offboarding, lifecycle.SignalDrain)
+	// Done on the unit's word, with items still reported, is no return.
+	r.returnRun(work.Done, false)
+	r.want(lifecycle.Failed, lifecycle.SignalDrain)
+	r.step()
+	if open, _ := r.store.Open(context.Background(), "u1"); len(open) != 0 {
+		t.Fatalf("open = %d after giving up", len(open))
+	}
+}
