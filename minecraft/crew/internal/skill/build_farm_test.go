@@ -270,6 +270,38 @@ func TestBuildLaysAgainABedTrampledAfterItsCrop(t *testing.T) {
 	}
 }
 
+// A crop that stood before the build began is planted like any other when it is
+// lost, also when its bed turns under the seed.
+func TestBuildPlantsAgainACropThatAlreadyStood(t *testing.T) {
+	for _, dries := range []bool{false, true} {
+		cells := farmCells(t, "wheat_field", 0)
+		s := newFarmSite(t, cells)
+		s.build(t, cells)
+		bed := bedCells(cells)[10]
+		torch := cells[slices.IndexFunc(cells, func(c BuildCell) bool { return c.Block == "torch" })]
+		s.w[torch.Pos] = "air"
+		trampled := false
+		s.after = func(protocol.BlockPos) {
+			if !trampled {
+				trampled = true
+				s.w[above(bed)] = "air"
+				if dries {
+					s.w[bed] = "dirt"
+				}
+			}
+		}
+		s.refuse(bed, 1)
+		rep := s.build(t, cells)
+		cleared := 1
+		if dries {
+			cleared = 2
+		}
+		if wrong := s.wrong(cells); len(wrong) > 0 || rep.Placed+rep.AlreadyCorrect != rep.Total || rep.Cleared != cleared {
+			t.Errorf("bed dried too: %v: wrong %v, report %+v", dries, wrong, rep)
+		}
+	}
+}
+
 // A bed found laid when its turn comes is watched like one the unit laid.
 func TestBuildWatchesABedSomeoneElseLaid(t *testing.T) {
 	cells := farmCells(t, "wheat_field", 0)

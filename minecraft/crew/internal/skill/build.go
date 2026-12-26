@@ -339,6 +339,10 @@ func (b *Build) planCells(a Actuator) outcome {
 		case b.matches(c):
 			b.rep.AlreadyCorrect++
 			b.tend(i, &b.rep.AlreadyCorrect)
+			// It may be lost while the rest is built, and is then planted.
+			if r, ok := clickRecipe(c); ok && blueprint.Crop(c.Block) {
+				b.clickWith(i, r)
+			}
 		case len(c.States) > 0 && !canRead:
 			bump(&b.rep.SkippedState, c.Block)
 		case blueprint.Unplaceable(c.Block) && !b.pours(c) || items[blueprint.Item(c.Block)] == 0:
@@ -346,18 +350,12 @@ func (b *Build) planCells(a Actuator) outcome {
 		case b.creativeOnly(c.Block):
 			bump(&b.rep.SkippedState, c.Block)
 		case blueprint.Crop(c.Block) || !blueprint.ClickDerivable(c.States):
-			r, ok := tableRecipe(c)
-			if blueprint.Crop(c.Block) && len(c.States) == 0 {
-				r, ok = sow, true
-			}
+			r, ok := clickRecipe(c)
 			if _, can := a.(blockClicker); !ok || !can {
 				bump(&b.rep.SkippedState, c.Block)
 				continue
 			}
-			if b.recipes == nil {
-				b.recipes = map[int]place.Recipe{}
-			}
-			b.recipes[i] = r
+			b.clickWith(i, r)
 			b.queue = append(b.queue, i)
 		default:
 			b.queue = append(b.queue, i)
@@ -985,10 +983,8 @@ func (b *Build) placeCell(a Actuator) outcome {
 			// Later cells may give it a plain neighbour, so the sneaking
 			// click is for a cell that has already waited its turn.
 			if r, ok := b.againstInteractive(a, c.Pos); ok && b.tried[b.cur] && !b.early {
-				if b.recipes == nil {
-					b.recipes = map[int]place.Recipe{}
-				}
-				b.recipes[b.cur], b.place = r, nil
+				b.clickWith(b.cur, r)
+				b.place = nil
 				return next
 			}
 			return b.giveUp(a, err)
