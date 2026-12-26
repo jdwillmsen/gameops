@@ -27,6 +27,16 @@ type endSim struct {
 	natural  int
 	aliveFor int
 	counts   int
+	// lit is the exit portal, which a dragon that dies lights again after
+	// lightsAfter reads of it.
+	lit         bool
+	dying       int
+	lightsAfter int
+	// vanish makes the dragon leave without dying, as out of loaded chunks.
+	vanish bool
+	// relights is a server that counts its dragon dead and keeps relighting
+	// the portal.
+	relights bool
 	// dieAt kills a warrior on the dragon count of that number.
 	dieAt    map[string][]int
 	stuck    bool
@@ -102,6 +112,18 @@ func (s *endSim) Exec(cmd string) (string, error) {
 		}
 	case cmd == "kill @e[type=ender_dragon]":
 		s.dragons = 0
+	case cmd == endPortalClear:
+		s.lit = false
+	case strings.Contains(cmd, "testforblock 1 64 0 end_portal"):
+		if s.dying > 0 {
+			if s.dying--; s.dying == 0 {
+				s.lit = true
+			}
+		}
+		if s.lit || s.relights {
+			return "Successfully found the block at 1,64,0.", nil
+		}
+		return "The block at 1,64,0 is Air (expected: End Portal).", nil
 	case cmd == "kill @e[type=ender_crystal]":
 		s.fighting, s.counts, s.crystals = true, 0, 0
 	case strings.Contains(cmd, "testforblock 3 "):
@@ -121,6 +143,9 @@ func (s *endSim) Exec(cmd string) (string, error) {
 		}
 		if s.dragons > 0 && s.counts > s.aliveFor {
 			s.dragons = 0
+			if !s.vanish {
+				s.dying = s.lightsAfter + 1
+			}
 		}
 		if s.dragons == 0 {
 			return "[2026-10-23 12:00:00:000 ERROR] No targets matched selector", nil
@@ -577,24 +602,75 @@ func TestDragonReadsStateFilesWithAndWithoutTheLeftoverFlag(t *testing.T) {
 }
 
 func TestDragonKeepsAKillThatAnInterruptFollows(t *testing.T) {
-	s := newEndSim()
-	ctx, cancel := context.WithCancel(context.Background())
-	dead := 0
-	f := &FakeConsole{Respond: func(cmd string) (string, error) {
-		out, err := s.Exec(cmd)
-		if s.fighting && strings.HasPrefix(cmd, "testfor ") && strings.Contains(out, "No targets") {
-			// The stop lands with the read that settles the count at zero.
-			if dead++; dead == zeroReads {
-				cancel()
-			}
-		}
-		return out, err
-	}}
-	recs, err := newDragonTest(f).Run(ctx)
-	if !errors.Is(err, context.Canceled) || len(recs) != 1 || recs[0].Outcome != BossKilled {
-		t.Fatalf("Run = %+v, %v; want one kill", recs, err)
+	cases := map[string]struct {
+		// at is the reply the stop lands with.
+		at   string
+		want string
+	}{
+		"after the portal proved it":    {"Successfully found the block at 1,", BossKilled},
+		"before anything has proved it": {"No targets", BossFailed},
 	}
-	assertHome(t, s)
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			s := newEndSim()
+			s.natural = 1
+			ctx, cancel := context.WithCancel(context.Background())
+			f := &FakeConsole{Respond: func(cmd string) (string, error) {
+				out, err := s.Exec(cmd)
+				if s.fighting && strings.Contains(out, tc.at) {
+					cancel()
+				}
+				return out, err
+			}}
+			recs, err := newDragonTest(f).Run(ctx)
+			if !errors.Is(err, context.Canceled) || len(recs) != 1 || recs[0].Outcome != tc.want {
+				t.Fatalf("Run = %+v, %v; want %s", recs, err, tc.want)
+			}
+			assertHome(t, s)
+		})
+	}
+}
+
+func TestDragonCountsAKillOnlyWithTheExitPortalLit(t *testing.T) {
+	cases := map[string]struct {
+		set  func(*endSim)
+		want string
+	}{
+		"the portal lights as the dragon goes":               {func(*endSim) {}, BossKilled},
+		"the portal lights well after it":                    {func(s *endSim) { s.lightsAfter = 5 }, BossKilled},
+		"the dragon leaves without dying":                    {func(s *endSim) { s.vanish = true }, BossUnknown},
+		"the portal was lit while the dragon flew":           {func(s *endSim) { s.relights = true }, BossUnknown},
+		"the dragon went before the portal could be trusted": {func(s *endSim) { s.aliveFor = 1 }, BossUnknown},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			s := newEndSim()
+			s.natural = 1
+			tc.set(s)
+			d := newDragonTest(&FakeConsole{Respond: s.Exec})
+			recs, err := d.Run(context.Background())
+			if err != nil || len(recs) != 1 || recs[0].Outcome != tc.want {
+				t.Fatalf("recs %+v, err %v, want %s", recs, err, tc.want)
+			}
+			assertHome(t, s)
+		})
+	}
+}
+
+// The wait for the portal is no part of the kill time.
+func TestDragonTimesAKillToWhenTheDragonWent(t *testing.T) {
+	seconds := func(lightsAfter int) float64 {
+		s := newEndSim()
+		s.natural, s.lightsAfter = 1, lightsAfter
+		recs, err := newDragonTest(&FakeConsole{Respond: s.Exec}).Run(context.Background())
+		if err != nil || len(recs) != 1 || recs[0].Outcome != BossKilled {
+			t.Fatalf("recs %+v, err %v", recs, err)
+		}
+		return recs[0].Seconds
+	}
+	if at, later := seconds(0), seconds(5); at != later {
+		t.Errorf("kill time %v with a late portal, %v with a prompt one", later, at)
+	}
 }
 
 func TestDragonKeepsTheHomesOfAUnitItCouldNotReturn(t *testing.T) {

@@ -103,6 +103,17 @@ func TestSummarizeLeavesOutAbortedRuns(t *testing.T) {
 	}
 }
 
+func TestSummarizeCountsUnknownRunsApart(t *testing.T) {
+	got := SummarizeBoss([]BossRecord{
+		rec("ender_dragon", nil, BossKilled, 100, 4),
+		rec("ender_dragon", nil, BossUnknown, 3, 0),
+	})
+	want := []BossSummary{{Boss: "ender_dragon", Effects: []string{}, Runs: 1, Killed: 1, Unknown: 1, MedianSeconds: 100, MedianDeaths: 4}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("SummarizeBoss = %+v, want %+v", got, want)
+	}
+}
+
 func TestMedianOfAnEvenCountAveragesTheMiddle(t *testing.T) {
 	if m := median([]float64{4, 1, 3, 2}); m != 2.5 {
 		t.Errorf("median = %v, want 2.5", m)

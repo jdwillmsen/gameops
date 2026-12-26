@@ -78,7 +78,7 @@ func TestRecorderFightStartForgetsTheLastFight(t *testing.T) {
 func TestScoreOutcomeMaps(t *testing.T) {
 	boss := map[string]string{
 		BossKilled: tactics.OutcomeWin, BossWipe: tactics.OutcomeLoss, BossTimeout: tactics.OutcomeTimeout,
-		BossAborted: tactics.OutcomeAborted, "": tactics.OutcomeAborted,
+		BossAborted: tactics.OutcomeAborted, BossUnknown: tactics.OutcomeAborted, "": tactics.OutcomeAborted,
 	}
 	for in, want := range boss {
 		if got := BossScoreOutcome(in); got != want {
