@@ -479,6 +479,7 @@ func (b *bridge) duel(ctx context.Context, cand tactics.Profile, ts trainer.Scen
 			TS: started.UTC().Format(time.RFC3339), RunID: "duel-" + fmt.Sprint(ts.Seed), Scenario: tactics.ScenarioDuel,
 			Family: tactics.FamilyPlayer, Opponent: opp.Name, Profile: cand.Name, Side: ts.Side, Seed: ts.Seed,
 			Outcome: tactics.OutcomeAborted, Seconds: b.now().Sub(started).Seconds(), Deaths: map[string]int{},
+			Rules: tactics.RulesHeldMobs,
 		}
 	}
 	if err := b.confirm(ctx, []handoff{{b.TeamA, cand}, {b.TeamB, opp}}); err != nil {

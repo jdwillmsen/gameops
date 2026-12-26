@@ -642,3 +642,85 @@ func TestEveryFinishedFightCarriesTheCurrentRules(t *testing.T) {
 		t.Errorf("a new card reads as outdated: %+v", card)
 	}
 }
+
+// A changed mob the squad then kills leaves nothing to find once the fight is
+// over, so the scenario has to notice it while it stands.
+func TestScenarioChangedMobKilledMidFightMeasuresNothing(t *testing.T) {
+	sf, f, _ := scenarioFightRig(t, PassClear, true)
+	sf.Scenario.Family = tactics.FamilyDefault
+	sf.Scenario.Mobs = []ScenarioMob{{Mob: "hoglin", Count: 2}}
+	sf.Layout.OuterRadius = 40
+	next, counts, shown := f.Respond, 0, false
+	f.Respond = func(cmd string) (string, error) {
+		if cmd == countCommand() {
+			if counts++; counts > 3 {
+				return "ERROR: No targets matched selector", nil
+			}
+			return "Found Hoglin, Hoglin", nil
+		}
+		if searchesZoglin(cmd) {
+			if !shown && counts > 0 && counts <= 3 {
+				shown = true
+				return "Found Zoglin", nil
+			}
+			return "ERROR: No targets matched selector", nil
+		}
+		return next(cmd)
+	}
+	res, err := sf.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Outcome != tactics.OutcomeAborted {
+		t.Errorf("outcome = %q, want aborted", res.Outcome)
+	}
+}
+
+func TestBossChangeVoidsOnlyTheRunItHappenedIn(t *testing.T) {
+	s := newBossSim()
+	shown := false
+	f := &FakeConsole{Respond: func(cmd string) (string, error) {
+		if strings.HasPrefix(cmd, "summon ") {
+			s.bossPolls = 0
+		}
+		if searchesZoglin(cmd) && !shown {
+			shown = true
+			return "Found Zoglin", nil
+		}
+		return s.Exec(cmd)
+	}}
+	b, _ := newBossTest(f, newFakeClock())
+	b.Mob, b.Runs = "hoglin", 2
+	got, err := b.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Outcome != BossUnknown || got[1].Outcome != BossKilled {
+		t.Errorf("records = %+v, want the first unknown and the second killed", got)
+	}
+}
+
+func TestBossFightClearsChangedMobsBeforeAndAfter(t *testing.T) {
+	s := newBossSim()
+	f := &FakeConsole{Respond: s.Exec}
+	b, _ := newBossTest(f, newFakeClock())
+	b.Mob = "hoglin"
+	if _, err := b.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var kills []int
+	summon, last := -1, -1
+	for i, cmd := range f.Cmds {
+		switch {
+		case strings.HasPrefix(cmd, "kill @e[type=zoglin,"):
+			kills = append(kills, i)
+		case strings.HasPrefix(cmd, "summon "):
+			summon = i
+		case searchesZoglin(cmd):
+			last = i
+		}
+	}
+	if len(kills) != 2 || kills[0] > summon || kills[1] < last {
+		t.Errorf("kills at %v, summon at %d, last search at %d; want one before and one after", kills, summon, last)
+	}
+}
