@@ -21,6 +21,10 @@ func (f *FakeConsole) Exec(cmd string) (string, error) {
 	if out == "" && err == nil && strings.HasPrefix(cmd, "scoreboard players test ") {
 		out = "There are no tracked players on the scoreboard"
 	}
+	// Likewise nothing has changed type.
+	if out == "" && err == nil && (strings.HasPrefix(cmd, "testfor @e[type=zoglin") || strings.HasPrefix(cmd, "testfor @e[type=zombie_pigman")) {
+		out = "No targets matched selector"
+	}
 	return out, err
 }
 

@@ -195,7 +195,7 @@ func (f *ScenarioFight) Run(ctx context.Context) (FightResult, error) {
 	}
 	// However it ended, a fight against mobs that changed measured nothing.
 	finish := func(outcome string) (FightResult, error) {
-		changed, err := d.turned(f.Scenario.mobTypes())
+		changed, err := d.changed(f.Scenario.mobTypes())
 		if err != nil {
 			return FightResult{}, err
 		}
@@ -222,6 +222,9 @@ func (f *ScenarioFight) Run(ctx context.Context) (FightResult, error) {
 			}
 		}
 		if err := d.holdChanges(f.Scenario.mobTypes()); err != nil {
+			return FightResult{}, err
+		}
+		if _, err := d.changed(f.Scenario.mobTypes()); err != nil {
 			return FightResult{}, err
 		}
 		wiped, err := d.checkWarriors(states, &res)
