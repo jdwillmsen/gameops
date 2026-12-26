@@ -946,6 +946,27 @@ func TestADrainingUnitIsNotPickedForAMatch(t *testing.T) {
 	}
 }
 
+// The squads no longer hold a draining unit, so arming first would answer for
+// it with their refusal.
+func TestADuelNamesTheDrainingUnitBeforeItArms(t *testing.T) {
+	r := newDuelRig()
+	sim := r.f.Respond
+	r.f.Respond = func(cmd string) (string, error) {
+		if cmd == "testfor @a[tag=crew_draining]" {
+			return "Found Agate", nil
+		}
+		return sim(cmd)
+	}
+	r.d.Policy = unarmable{r.d.Policy}
+	if _, err := r.d.Run(context.Background()); err == nil || !strings.Contains(err.Error(), "Agate is draining") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+type unarmable struct{ TargetPolicy }
+
+func (unarmable) Arm(Roster) error { return errors.New("status 403") }
+
 func TestTheConsolesLogPrefixDoesNotHideADrainingUnit(t *testing.T) {
 	s := newFakeServer(map[string]string{
 		"testfor @a[tag=crew_draining]": "[2026-12-26 03:04:00:839 INFO] Found Rusty, Slate",

@@ -22,6 +22,11 @@ test('a stuck drain says why and offers a way out', () => {
   assert.deepEqual(actions(s), ['retry', 'offboard/abandon-return']);
 });
 
+test('a retried return shows what the last one said without a count', () => {
+  const s = draining({ state: 'offboarding', offboarding: true, last_return: 'return incomplete: no path' });
+  assert.ok(describe(s).lines.includes('Last return: return incomplete: no path'));
+});
+
 test('a parked unit reads ready to remove with the change to make', () => {
   const { lines, actions: a } = describe(draining({ state: 'offboarding', offboarding: true, returned: true, ready_to_remove: true }));
   assert.equal(lines[0], 'Ready to remove');
