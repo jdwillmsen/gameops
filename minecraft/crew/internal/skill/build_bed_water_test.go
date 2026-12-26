@@ -5,6 +5,8 @@ import (
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 )
 
 // standingWheat is a finished wheat field with a creative unit that can use a
@@ -102,3 +104,30 @@ func TestBuildLeavesADriedBedTheHoeCannotTill(t *testing.T) {
 		t.Fatalf("opened %v, bed %s, report %+v", *open, s.w[bed], rep)
 	}
 }
+
+// A unit that loses creative mode with no chest has no hoe and no way to one.
+// Spinning without a tick would hold the runner past any cancel.
+func TestBuildEndsWhenCreativeModeGoesOverADriedBed(t *testing.T) {
+	s, cells, bed := standingWheat(t, false)
+	s.w[bed], s.w[above(bed)] = "dirt", "air"
+	asked, spun := 0, false
+	self := func() belief.Snapshot {
+		snap := s.r.self()
+		if asked++; asked > 1000 {
+			// Gives the loop its way out, so that a failure is not a hang.
+			spun, snap.Creative = true, true
+		}
+		return snap
+	}
+	b := NewBuild(s.cw, self, BuildSpec{Cells: cells}, WithScaffold(record(t)))
+	s.r.onTick = func() {
+		asked = 0
+		if b.stage != bsPlan && b.cell().Pos == bed {
+			s.r.tracker.Apply(&packet.UpdatePlayerGameType{GameType: 0, PlayerUniqueID: 5})
+		}
+	}
+	if st, err := s.r.run(b, 4000); spun || st != Failed {
+		t.Fatalf("spun %v, %v, %v", spun, st, err)
+	}
+}
+
