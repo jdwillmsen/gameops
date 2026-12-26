@@ -9,7 +9,7 @@ services:
   # A new volume is owned by root. The server runs as uid 1000 and the map as
   # 65532, and neither can write until this has run.
   prepare-volumes:
-    image: busybox:1.37.0
+    image: busybox:1.38.0
     # Backup, restore and import run through this service too, so besides
     # changing owners it has to read and write files that others own.
     cap_drop: [ALL]
@@ -23,7 +23,7 @@ services:
   # Skips, and still exits 0, while the world does not exist yet. The server
   # reads the pack list only as it starts.
   install-pack:
-    image: ghcr.io/jdwillmsen/minecraft-map:1.59.2
+    image: ghcr.io/jdwillmsen/minecraft-map:1.60.0
     command: ["install-pack"]
     cap_drop: [ALL]
     depends_on:
@@ -39,7 +39,7 @@ services:
   # Holds the network the server and the bridge share. If the bridge borrowed
   # the server's own, every server restart would leave it cut off.
   server-net:
-    image: busybox:1.37.0
+    image: busybox:1.38.0
     command: ["sleep", "infinity"]
     init: true
     cap_drop: [ALL]
@@ -97,7 +97,7 @@ services:
       - world:/data:ro
 
   map:
-    image: ghcr.io/jdwillmsen/minecraft-map:1.59.2
+    image: ghcr.io/jdwillmsen/minecraft-map:1.60.0
     depends_on:
       bridge:
         condition: service_started
