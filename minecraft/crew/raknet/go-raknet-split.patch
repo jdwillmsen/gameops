@@ -1,0 +1,51 @@
+diff --git a/conn.go b/conn.go
+index 648420f..a9b7d6a 100644
+--- a/conn.go
++++ b/conn.go
+@@ -77,6 +77,8 @@ type Conn struct {
+ 	// which datagrams were missing, so that we can send NACKs to request
+ 	// missing datagrams.
+ 	win *datagramWindow
++	// messages holds the indices of the reliable messages received.
++	messages *datagramWindow
+ 
+ 	ackMu sync.Mutex
+ 	// ackSlice is a slice containing sequence numbers of datagrams that were
+@@ -112,6 +114,7 @@ func newConn(conn net.PacketConn, raddr net.Addr, mtu uint16, h connectionHandle
+ 		packets:        internal.Chan[[]byte](4, 4096),
+ 		splits:         make(map[uint16][][]byte),
+ 		win:            newDatagramWindow(),
++		messages:       newDatagramWindow(),
+ 		packetQueue:    newPacketQueue(),
+ 		retransmission: newRecoveryQueue(),
+ 		buf:            bytes.NewBuffer(make([]byte, 0, mtu-28)), // - headers.
+@@ -470,6 +473,9 @@ func (conn *Conn) handleDatagram(b []byte) error {
+ 		}
+ 		b = b[n:]
+ 
++		if conn.pk.reliability.reliable() && conn.duplicate(conn.pk.messageIndex) {
++			continue
++		}
+ 		handle := conn.receivePacket
+ 		if conn.pk.split {
+ 			handle = conn.receiveSplitPacket
+@@ -481,6 +487,19 @@ func (conn *Conn) handleDatagram(b []byte) error {
+ 	return nil
+ }
+ 
++// duplicate reports whether a reliable message was received before. The other
++// end sends one again, in a new datagram, when its acknowledgement is late. A
++// copy of a split fragment would otherwise wait for the rest of a message that
++// already arrived, and the next message given the same 16-bit split ID would
++// never complete, holding back every ordered packet after it.
++func (conn *Conn) duplicate(messageIndex uint24) bool {
++	if !conn.messages.add(unwrap(messageIndex, conn.messages.highest)) {
++		return true
++	}
++	conn.messages.shift()
++	return false
++}
++
+ // receivePacket handles the receiving of a packet. It puts the packet in the
+ // queue and takes out all packets that were obtainable after that, and handles
+ // them.
