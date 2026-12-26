@@ -24,6 +24,7 @@ type fakeSquads struct {
 	puts   map[string][]squadDuel
 	auth   []string
 	status map[string]int
+	onPut  func(squad string, d squadDuel)
 }
 
 func newFakeSquads(t *testing.T) (*fakeSquads, *url.URL) {
@@ -46,6 +47,9 @@ func newFakeSquads(t *testing.T) (*fakeSquads, *url.URL) {
 		}
 		f.auth = append(f.auth, r.Header.Get("Authorization"))
 		f.puts[id] = append(f.puts[id], d)
+		if f.onPut != nil {
+			f.onPut(id, d)
+		}
 		w.WriteHeader(http.StatusNoContent)
 	})
 	srv := httptest.NewServer(mux)
@@ -408,5 +412,41 @@ func TestSquadPolicyBeatReportsAFailureWithoutTheToken(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), squadToken) {
 		t.Errorf("the beat's error leaks the token: %v", err)
+	}
+}
+
+// Kitting can take longer than the squads hold an unrenewed signal. The armed
+// duel has to be renewed all through it, since a lapse would let a duelist be
+// drained with its inventory about to be cleared.
+func TestDuelRenewsTheArmedSignalThroughALongSetup(t *testing.T) {
+	for name, set := range map[string]func(*Duel){
+		"slow kitting":     func(d *Duel) { d.KitGap = 20 * time.Second },
+		"a long countdown": func(d *Duel) { d.Kits, d.Countdown = nil, 100*time.Second },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, f := squadDuelRig(t)
+			set(r.d)
+			r.s.die(1, "Tinder", 10*time.Second)
+			r.s.die(1, "Agate", 20*time.Second)
+			// The squad hears nothing for longer than its lifetime from the
+			// last PUT, so every stretch up to the first go has to be shorter.
+			var sent []time.Time
+			started := false
+			f.onPut = func(squad string, d squadDuel) {
+				if squad == "lab-red" && !started {
+					sent, started = append(sent, r.clock.Now()), d.State == "go"
+				}
+			}
+			rounds := r.run(t)
+			aborted := slices.ContainsFunc(rounds, func(r DuelRound) bool { return r.Outcome == DuelAborted })
+			if aborted || !started {
+				t.Fatalf("rounds = %+v, started %v", rounds, started)
+			}
+			for i := 1; i < len(sent); i++ {
+				if gap := sent[i].Sub(sent[i-1]); gap >= duelSignalTTL {
+					t.Errorf("the signal went unrenewed for %s", gap)
+				}
+			}
+		})
 	}
 }

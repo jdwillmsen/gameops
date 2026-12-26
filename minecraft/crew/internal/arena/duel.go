@@ -162,11 +162,18 @@ func (d *Duel) sleep(dur time.Duration) {
 // wait sleeps unless ctx ends first. An injected Sleep cannot be cut short,
 // so ctx is checked once it returns.
 func (d *Duel) wait(ctx context.Context, dur time.Duration) error {
-	if d.hold == nil || len(d.hold.names) == 0 {
+	held := d.hold != nil && len(d.hold.names) > 0
+	signalled := d.signal != nil && d.signal.beat != nil
+	if !held && !signalled {
 		return d.pause(ctx, dur)
 	}
 	for {
-		d.hold.keep()
+		if held {
+			d.hold.keep()
+		}
+		if signalled {
+			d.signal.keep()
+		}
 		step := min(dur, kitHoldRenew)
 		if err := d.pause(ctx, step); err != nil {
 			return err
