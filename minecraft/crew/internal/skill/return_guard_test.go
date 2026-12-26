@@ -396,3 +396,88 @@ func TestReturnNamesNothingItDoesNotHold(t *testing.T) {
 		t.Errorf("%q came back", got)
 	}
 }
+
+// tableTrip is a return with three cobblestone left in a table's grid, run
+// until it has set out for the table.
+func tableTrip(t *testing.T, table protocol.BlockPos) (*shop, *ReturnInventory) {
+	t.Helper()
+	r, w := returnRig(t)
+	w[table] = craftingTable
+	s := newShop(r)
+	r.onTick = nil
+	s.tableGrid = []slotStack{{idCobblestone, 3, 90}}
+	r.give(0, idCobblestone, 2)
+	ret := NewReturnInventory(w, r.self, []protocol.BlockPos{chestPos}).(*ReturnInventory)
+	for i := 0; i < 5000 && ret.table == nil; i++ {
+		if st, err := ret.Step(context.Background(), s); st != Running {
+			t.Fatalf("status %v, err %v before the trip", st, err)
+		}
+	}
+	if ret.table == nil {
+		t.Fatal("never set out for the table")
+	}
+	return s, ret
+}
+
+func finishReturn(t *testing.T, s *shop, ret *ReturnInventory) {
+	t.Helper()
+	st, err := Running, error(nil)
+	for i := 0; i < 5000 && st == Running; i++ {
+		st, err = ret.Step(context.Background(), s)
+	}
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v, carried %v", st, err, s.carried())
+	}
+	// The grid gives back more than was carried, which is not the server
+	// handing the unit its items again.
+	if got := stored(s.chestFor(chestPos))[idCobblestone]; got != 5 {
+		t.Errorf("stored %d cobblestone, want 5", got)
+	}
+}
+
+var (
+	tableByTheChest = protocol.BlockPos{chestPos.X(), chestPos.Y(), chestPos.Z() + 2}
+	// Two up is beyond the search round a chest, yet in reach of a unit there.
+	tableOverhead = protocol.BlockPos{chestPos.X() - 1, chestPos.Y() + 2, chestPos.Z()}
+)
+
+func TestReturnWalksOnlyToATableOutOfReach(t *testing.T) {
+	for name, c := range map[string]struct {
+		at    protocol.BlockPos
+		steps int
+	}{
+		"by the chest": {protocol.BlockPos{chestPos.X(), chestPos.Y(), chestPos.Z() + 5}, 2},
+		"in reach":     {tableOverhead, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, ret := tableTrip(t, c.at)
+			if got := len(ret.table.(*sequence).steps); got != c.steps {
+				t.Errorf("%d steps, want %d", got, c.steps)
+			}
+			finishReturn(t, s, ret)
+		})
+	}
+}
+
+func TestReturnStoppedAtTheTableShutsIt(t *testing.T) {
+	s, ret := tableTrip(t, tableByTheChest)
+	for i := 0; i < 5000 && !s.atTable; i++ {
+		ret.Step(context.Background(), s)
+	}
+	if !s.atTable {
+		t.Fatal("the table never opened")
+	}
+	ret.Stop(s)
+	if s.atTable {
+		t.Error("the table was left open")
+	}
+}
+
+func TestReturnResumedOnTheWayToTheTableGoesAgain(t *testing.T) {
+	s, ret := tableTrip(t, tableByTheChest)
+	ret.Resume()
+	if ret.table != nil || ret.visited {
+		t.Fatalf("the trip was not reset: %v, visited %v", ret.table, ret.visited)
+	}
+	finishReturn(t, s, ret)
+}

@@ -114,10 +114,8 @@ func (r *ReturnInventory) Seen() (ChestSeen, bool) { return r.seen, r.hasSeen }
 
 // Stop shuts whatever window the skill has open.
 func (r *ReturnInventory) Stop(a Actuator) {
-	for _, step := range []Skill{r.step, r.table} {
-		if st, ok := step.(Stopper); ok {
-			st.Stop(a)
-		}
+	if st, ok := r.step.(Stopper); ok {
+		st.Stop(a)
 	}
 	if open, _, _ := a.Container(); open {
 		_ = a.CloseContainer()
@@ -180,7 +178,6 @@ func (r *ReturnInventory) advance(ctx context.Context, a Actuator) (Status, erro
 		if st, _ := r.table.Step(ctx, a); st != Running {
 			r.table.(Stopper).Stop(a)
 			r.table = nil
-			r.recheck()
 		}
 		return Running, nil
 	}
@@ -248,12 +245,18 @@ func (r *ReturnInventory) finish(a Actuator, snap belief.Snapshot) (Status, erro
 		r.regarded = true
 		g.EmptyGrid()
 	case table && !r.visited:
-		at, found := r.tableAt(a.Pose())
-		if !found {
-			return r.fail(a, errors.New("items are left in a crafting table's grid and no table is near to take them back"))
+		steps := []Skill{&emptyTableGrid{Craft{world: r.world, self: r.self}}}
+		// One already in reach is opened from here: it may have no spot to
+		// stand closer to it.
+		if _, inReach := findTable(r.world, a.Pose()); !inReach {
+			at, found := r.tableByChest()
+			if !found {
+				return r.fail(a, errors.New("items are left in a crafting table's grid and no table is near to take them back"))
+			}
+			steps = append([]Skill{NewNear(r.world, r.self, at, tableStand)}, steps...)
 		}
 		r.visited = true
-		r.table = &sequence{steps: []Skill{NewNear(r.world, r.self, at, tableStand), &emptyTableGrid{Craft{world: r.world, self: r.self}}}}
+		r.table = &sequence{steps: steps}
 	case own || table:
 		return r.fail(a, errors.New("items are left in the crafting grid"))
 	default:
@@ -272,11 +275,8 @@ func (r *ReturnInventory) recheck() {
 	clear(r.put)
 }
 
-// tableAt is a crafting table within reach, else one near a chest.
-func (r *ReturnInventory) tableAt(p act.Pose) (protocol.BlockPos, bool) {
-	if at, ok := findTable(r.world, p); ok {
-		return at, true
-	}
+// tableByChest is a crafting table near one of the chests.
+func (r *ReturnInventory) tableByChest() (protocol.BlockPos, bool) {
 	for _, chest := range r.chests {
 		if at, ok := findBlock(r.world, chest, craftingTable, tableSearch); ok {
 			return at, true
