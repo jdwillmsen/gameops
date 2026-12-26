@@ -63,6 +63,8 @@ const (
 	mPickup
 	mSeek
 	mAwait
+	mSearch
+	mReturn
 )
 
 // maxSeekRounds is how many times in a row a seeking Mine may look further
@@ -94,6 +96,29 @@ type Mine struct {
 	leaves *leafWay
 	// Ticks spent waiting for chunks since the last block broke.
 	chunkWait int
+	// spot is the cell on the ground the unit last broke a block from.
+	// returned and returnSpent keep the walk back to the work from repeating
+	// until a block breaks again.
+	spot        *protocol.BlockPos
+	returned    bool
+	returnSpent int
+	walkLogged  bool
+	// The search for somewhere to work from, the cell being walked to and
+	// those that could not be.
+	search *workSearch
+	dest   protocol.BlockPos
+	tried  []protocol.BlockPos
+	// climb is how high the unit can raise itself to reach a block.
+	climb int32
+	// nearest is how far along the ground the closest block the last find saw
+	// lay, and unseen whether chunks were missing then.
+	nearest float32
+	unseen  bool
+	// why is the reason no block could be reached, when a walk back or its
+	// search has told; quietNoSource leaves logging it to whoever uses the
+	// Mine, which may carry on without one.
+	why           string
+	quietNoSource bool
 
 	// hold keeps the unit where it stands: only blocks already in reach are
 	// broken, drops are left, and progress is not judged. Fell uses it from a
@@ -228,6 +253,9 @@ func (m *Mine) Resume() {
 	m.phase, m.nav, m.leaves, m.target = mFind, nil, nil, protocol.BlockPos{}
 	m.breakStarted, m.sessionOpen, m.selected = false, false, false
 	m.waited, m.pickInit = 0, false
+	// A fight that carried the unit off again is a new loss. The walking
+	// budget and the cells that could not be reached are kept.
+	m.returned, m.search = false, nil
 }
 
 // noTool is the failure of a unit with nothing to break the block with.
@@ -293,12 +321,19 @@ func (m *Mine) Step(ctx context.Context, a Actuator) (Status, error) {
 			o = m.seekStep(ctx, a)
 		case mAwait:
 			o = m.awaitStep(a)
+		case mSearch:
+			o = m.searchStep(a)
+		case mReturn:
+			o = m.returnStep(a)
 		}
 		if !o.again {
 			return o.st, o.err
 		}
 	}
 }
+
+// noneSeen stands for the distance to a block when there is none.
+const noneSeen = math.MaxFloat32
 
 // noSourceError says no block of the kind can be reached from anywhere the
 // unit can stand.
@@ -359,6 +394,12 @@ func (m *Mine) find(a Actuator, p act.Pose) outcome {
 	feet := cellOf(p.Feet)
 	cands := m.candidates(p, m.hold)
 
+	m.nearest = noneSeen
+	if len(cands) > 0 {
+		c := centre(cands[0]).Sub(p.Feet)
+		m.nearest = float32(math.Hypot(float64(c.X()), float64(c.Z())))
+	}
+
 	under := protocol.BlockPos{feet.X(), feet.Y() - 1, feet.Z()}
 	for i, b := range cands {
 		if i >= maxCandidate {
@@ -392,7 +433,14 @@ func (m *Mine) noReach(a Actuator, p act.Pose) outcome {
 		m.phase, m.nav = mAwait, nil
 		return next
 	}
+	if m.startReturn() {
+		return next
+	}
 	if m.seek == nil || m.hold || m.seek.rounds >= maxSeekRounds {
+		m.unseen = !m.hold && m.unloaded(p)
+		if !m.quietNoSource {
+			m.logNoSource()
+		}
 		return m.failed(a, m.noSource(p))
 	}
 	m.seek.rounds++
@@ -487,6 +535,11 @@ func (m *Mine) breakStep(a Actuator, snap belief.Snapshot, p act.Pose) outcome {
 		m.lastBreak, m.chunkWait = m.waited, 0
 		if m.breakStarted {
 			m.cut = append(m.cut, m.target)
+			m.foundWork()
+			if !m.hold {
+				feet := cellOf(p.Feet)
+				m.spot = &feet
+			}
 			if m.seek != nil {
 				m.seek.rounds = 0
 			}
