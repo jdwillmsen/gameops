@@ -434,3 +434,16 @@ func TestStopAnswers503WhenTheStopCannotBeQueued(t *testing.T) {
 		t.Fatalf("failed stop left partial cancellation: %+v", items)
 	}
 }
+
+func TestADrainingUnitTakesNoNewTask(t *testing.T) {
+	store := NewMemory()
+	o := newOpRig(t, store)
+	o.api.Draining = func(u string) bool { return u == "crew-01" }
+	code, body := o.post(t, "/v1/work/crew-01/goto", `{"x":1,"y":2,"z":3}`, nil)
+	if code != http.StatusConflict || !strings.Contains(body, "drained") {
+		t.Fatalf("goto = %d %s", code, body)
+	}
+	if open, _ := store.Open(context.Background(), "crew-01"); len(open) != 0 {
+		t.Fatalf("%d items queued", len(open))
+	}
+}
