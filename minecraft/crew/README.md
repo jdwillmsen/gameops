@@ -1604,7 +1604,8 @@ supply is left as it is, and the stamp builds the rest: the report counts it
 under `skipped_state` (`skipped_item` for water) and, by what was missing, under
 `lacking`. Beds left out wall no channel, so their water may count under
 `uncontained`. The list has no spares, so stock a few extra seeds: one can be
-lost to a trampled crop.
+lost to a trampled crop, and a hungry unit eats the carrots it carries for
+planting.
 
 Farmland's `moisturized_amount` and a crop's `growth` are set by the game, so
 they are neither asked of a click nor judged: farmland goes in dry and wets

@@ -185,6 +185,8 @@ type Build struct {
 	nav    *navigator
 	cb     cellBreak
 	clears int
+	// reread counts the times the cell was read again because its seed had gone.
+	reread int
 	// settling counts the ticks waited for the unit to stop beside the cell,
 	// and sliding those spent coming down a ladder before choosing a pillar.
 	settling int
@@ -594,15 +596,18 @@ func (b *Build) supply(a Actuator) outcome {
 	case Failed:
 		return outcome{st: Failed, err: fmt.Errorf("fetching materials: %w", err)}
 	}
-	full := false
+	// left is what the chest still holds, so that room is judged by item: one
+	// that did not fit says nothing of one the chest never had.
+	full, left := false, map[string]int{}
 	if w, ok := b.fetch.(*Withdraw); ok {
-		full = w.Full()
+		seen, _ := w.Seen()
+		full, left = w.Full(), seen.Items
 	}
 	b.fetch, b.handedBack, b.seekHoe = nil, false, false
 	for _, item := range needs {
 		switch {
 		case b.carries(item):
-		case full:
+		case full && holds(left, item):
 			return outcome{st: Failed, err: fmt.Errorf("no room in the inventory for %s", item)}
 		// A farm cell is left out; anything else ends the stamp.
 		case b.farming(b.cell()):
@@ -778,6 +783,7 @@ func (b *Build) pick() outcome {
 	delete(b.retry, b.cur)
 	b.nav, b.cb, b.place = nil, cellBreak{}, nil
 	b.clears, b.settling, b.sliding, b.sourced, b.approached, b.skipAfter, b.verifyState = 0, 0, 0, 0, false, false, false
+	b.reread = 0
 	b.wade = false
 	b.click = clickState{}
 	b.stage = bsRead
@@ -1056,10 +1062,7 @@ func (b *Build) placeCell(a Actuator) outcome {
 		return b.tillBed(a, c)
 	}
 	if b.place == nil {
-		item, block := blueprint.Item(c.Block), c.Block
-		if b.tills(c) {
-			item, block = "dirt", "dirt"
-		}
+		item, block := b.lays(c)
 		b.place = newPlaceAs(b.world, b.self, c.Pos, item, block, WithLogger(b.log))
 		if b.perched() {
 			b.place.(*Place).ap.reach, b.place.(*Place).ap.stay = placeReach, true
@@ -1105,8 +1108,10 @@ func (b *Build) verify(c BuildCell) outcome {
 		b.stage = bsBreak
 		return next
 	}
-	// Only the soil is in: the bed is counted once it is tilled.
+	// Only the soil is in: the bed is counted once it is tilled, with a hoe,
+	// whatever click laid the soil.
 	if b.tills(c) && !b.matches(c) {
+		delete(b.recipes, b.cur)
 		b.approached, b.place = false, nil
 		return b.workSoil(c)
 	}

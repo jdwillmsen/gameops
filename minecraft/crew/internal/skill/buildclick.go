@@ -243,6 +243,7 @@ func (b *Build) clickCell(a Actuator, c BuildCell, r place.Recipe) outcome {
 		b.click.recipe, _ = clickFor(b.world, c.Block, c.States, r, c.Pos)
 	}
 	r = b.click.recipe
+	item, block := b.lays(c)
 	at := supportAt(r, c.Pos)
 	// A click on a chest, hopper or furnace opens it unless the unit sneaks.
 	if name, known := b.world.Block(at); known && act.Interactive(name) {
@@ -284,8 +285,15 @@ func (b *Build) clickCell(a Actuator, c BuildCell, r place.Recipe) outcome {
 			return next
 		}
 		if ck.looked >= lookTicks {
-			switch err := clicker.ClickBlock(at, faces[r.Face].face, mgl32.Vec3(r.Hit), blueprint.Item(c.Block)); {
+			switch err := clicker.ClickBlock(at, faces[r.Face].face, mgl32.Vec3(r.Hit), item); {
 			case errors.Is(err, act.ErrItemMoving):
+			// The last seed can be eaten, or spent on a click not yet shown,
+			// since the cell was read: reading it again fetches another or
+			// leaves it out.
+			case errors.Is(err, act.ErrNoItem) && blueprint.Crop(c.Block) && b.reread < maxClears:
+				b.reread++
+				b.click, b.stage = clickState{}, bsRead
+				return next
 			case err != nil:
 				return outcome{st: Failed, err: fmt.Errorf("placing %s: %w", c.Block, err)}
 			default:
@@ -295,7 +303,7 @@ func (b *Build) clickCell(a Actuator, c BuildCell, r place.Recipe) outcome {
 		ck.looked++
 	}
 	if ck.clicked {
-		if name, known := b.world.Block(c.Pos); known && name == c.Block {
+		if name, known := b.world.Block(c.Pos); known && name == block {
 			return b.verify(c)
 		}
 	}
