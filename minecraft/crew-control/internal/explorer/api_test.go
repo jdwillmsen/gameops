@@ -7,11 +7,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/logging"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/auth"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/events"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/lifecycle"
@@ -179,10 +181,6 @@ func TestPagedSourceMatchesSnapshot(t *testing.T) {
 	if err != nil || len(got.Events) != 450 || got.Truncated {
 		t.Fatalf("%d %v %v", len(got.Events), got.Truncated, err)
 	}
-	after, _ := StoreSource{pageOnly{mem}}.Load(context.Background(), Window{AfterID: 440})
-	if len(after.Events) != 10 {
-		t.Fatalf("after: %d", len(after.Events))
-	}
 }
 
 type pageOnly struct{ events.Store }
@@ -347,5 +345,104 @@ func TestUnavailableStoreIs503(t *testing.T) {
 	a.Mount(mux)
 	if rec := do(mux, "GET", "/v1/explorer/events", ""); rec.Code != 503 {
 		t.Fatal(rec.Code)
+	}
+}
+
+// frames reads a tail's event stream until it ends.
+func frames(t *testing.T, srv *httptest.Server, path string) <-chan frame {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	t.Cleanup(cancel)
+	req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+path, nil)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { res.Body.Close() })
+	out := make(chan frame, 64)
+	go func() {
+		defer close(out)
+		sc := bufio.NewScanner(res.Body)
+		sc.Buffer(nil, 1<<20)
+		for sc.Scan() {
+			data, ok := strings.CutPrefix(sc.Text(), "data: ")
+			var f frame
+			if ok && json.Unmarshal([]byte(data), &f) == nil {
+				out <- f
+			}
+		}
+	}()
+	return out
+}
+
+type frame struct {
+	Events []view
+	Head   int64
+}
+
+// take reads frames until n events have arrived.
+func take(t *testing.T, ch <-chan frame, n int) []view {
+	t.Helper()
+	var got []view
+	late := time.After(2 * time.Second)
+	for len(got) < n {
+		select {
+		case f, ok := <-ch:
+			if !ok {
+				t.Fatalf("stream ended after %d of %d events", len(got), n)
+			}
+			got = append(got, f.Events...)
+		case <-late:
+			t.Fatalf("got %d of %d events", len(got), n)
+		}
+	}
+	return got
+}
+
+// asDeployed reads the way the server does: through the fallback store, which
+// pages rather than handing over a snapshot.
+func asDeployed(t *testing.T, primary events.Store) (*API, *http.ServeMux, *events.Fallback) {
+	t.Helper()
+	fb := events.NewFallback(logging.New("error"))
+	fb.SetPrimary(primary)
+	a := NewAPI(StoreSource{fb}, NewMemoryViews(), gate{"owner"})
+	a.now = func() time.Time { return t0.Add(time.Hour) }
+	a.every = 10 * time.Millisecond
+	mux := http.NewServeMux()
+	a.Mount(mux)
+	return a, mux, fb
+}
+
+// An event posted late, or stored while the browser was away, carries an old
+// time of its own and is still new to the viewer.
+func TestTailFindsLateEventsByIDNotAge(t *testing.T) {
+	mem := events.NewMemory()
+	_, mux, _ := asDeployed(t, mem)
+	put(t, mem, sample()...)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	// The test clock is an hour after t0, so these are 90 seconds and half an
+	// hour old: one posted late, one from a long disconnect.
+	put(t, mem,
+		ev(0, "crew-03", "died", "crit", time.Hour-90*time.Second, `{}`),
+		ev(0, "crew-03", "died", "crit", 30*time.Minute, `{}`))
+	got := take(t, frames(t, srv, "/v1/explorer/tail?after=4"), 2)
+	ids := []int64{got[0].ID, got[1].ID}
+	slices.Sort(ids)
+	if !slices.Equal(ids, []int64{5, 6}) {
+		t.Fatalf("%v", ids)
+	}
+}
+
+// The head a history answer hands the tail is the newest id stored, not the
+// newest in the window asked for.
+func TestQueryHeadIsTheNewestStoredID(t *testing.T) {
+	mem := events.NewMemory()
+	_, mux, _ := asDeployed(t, mem)
+	put(t, mem, sample()...)
+	rec := do(mux, "GET", "/v1/explorer/events?until="+t0.Add(time.Second).Format(time.RFC3339), "")
+	var out struct{ Head *int64 }
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || out.Head == nil || *out.Head != 4 {
+		t.Fatalf("%s", rec.Body)
 	}
 }

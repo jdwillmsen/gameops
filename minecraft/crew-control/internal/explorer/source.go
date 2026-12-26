@@ -16,9 +16,6 @@ const scanCap = 20000
 // can push it down (a database) should; the in-memory one only trims.
 type Window struct {
 	Since, Until time.Time
-	// AfterID keeps only events stored after this one, which is how the
-	// live tail asks for what is new.
-	AfterID int64
 }
 
 // Loaded is what a source read. Truncated means older events were left out.
@@ -31,6 +28,8 @@ type Loaded struct {
 // scans; a Postgres one would translate Window and the filter into SQL.
 type Source interface {
 	Load(ctx context.Context, w Window) (Loaded, error)
+	// The live tail reads by stored order, not by an event's own time.
+	events.IDReader
 }
 
 // StoreSource reads an events.Store: in one copy when it can snapshot, and
@@ -40,13 +39,7 @@ type StoreSource struct{ Store events.Store }
 func (s StoreSource) Load(ctx context.Context, w Window) (Loaded, error) {
 	if sn, ok := s.Store.(events.Snapshotter); ok {
 		if all, ok := sn.Snapshot(); ok {
-			out := all[:0]
-			for _, e := range all {
-				if e.ID > w.AfterID {
-					out = append(out, e)
-				}
-			}
-			return Loaded{Events: out}, nil
+			return Loaded{Events: all}, nil
 		}
 	}
 	q := events.Query{Since: w.Since, Until: w.Until, Limit: 200}
@@ -54,11 +47,21 @@ func (s StoreSource) Load(ctx context.Context, w Window) (Loaded, error) {
 	if err != nil {
 		return Loaded{}, err
 	}
-	out := all[:0]
-	for _, e := range all {
-		if e.ID > w.AfterID {
-			out = append(out, e)
-		}
+	return Loaded{Events: all, Truncated: truncated}, nil
+}
+
+func (s StoreSource) After(ctx context.Context, id int64, limit int) ([]events.Event, error) {
+	r, ok := s.Store.(events.IDReader)
+	if !ok {
+		return nil, events.ErrUnavailable
 	}
-	return Loaded{Events: out, Truncated: truncated}, nil
+	return r.After(ctx, id, limit)
+}
+
+func (s StoreSource) LastID(ctx context.Context) (int64, error) {
+	r, ok := s.Store.(events.IDReader)
+	if !ok {
+		return 0, events.ErrUnavailable
+	}
+	return r.LastID(ctx)
 }

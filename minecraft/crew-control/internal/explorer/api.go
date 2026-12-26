@@ -120,14 +120,6 @@ func storeFail(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
-func headID(es []events.Event) int64 {
-	var m int64
-	for _, e := range es {
-		m = max(m, e.ID)
-	}
-	return m
-}
-
 func (a *API) query(w http.ResponseWriter, r *http.Request) {
 	p, err := ParseParams(r.URL.Query())
 	if err != nil {
@@ -138,6 +130,13 @@ func (a *API) query(w http.ResponseWriter, r *http.Request) {
 	win := Window{Since: p.Filter.Since, Until: p.Filter.Until}
 	if win.Since.IsZero() && p.Filter.Range > 0 {
 		win.Since = now.Add(-p.Filter.Range)
+	}
+	// Read before the load, so what is stored in between is sent again by the
+	// tail rather than missed. Left out when unknown: the tail then starts
+	// from now.
+	var head *int64
+	if id, err := a.src.LastID(r.Context()); err == nil {
+		head = &id
 	}
 	loaded, err := a.src.Load(r.Context(), win)
 	if err != nil {
@@ -153,9 +152,9 @@ func (a *API) query(w http.ResponseWriter, r *http.Request) {
 		Events    []view `json:"events"`
 		Total     int    `json:"total"`
 		Next      string `json:"next,omitempty"`
-		Head      int64  `json:"head"`
+		Head      *int64 `json:"head,omitempty"`
 		Truncated bool   `json:"truncated,omitempty"`
-	}{views(res.Events), res.Total, res.Next, headID(loaded.Events), loaded.Truncated}
+	}{views(res.Events), res.Total, res.Next, head, loaded.Truncated}
 	reply(w, http.StatusOK, out)
 }
 
@@ -171,7 +170,8 @@ func (a *API) tail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var after int64
-	if s := r.URL.Query().Get("after"); s != "" {
+	s := r.URL.Query().Get("after")
+	if s != "" {
 		if after, err = strconv.ParseInt(s, 10, 64); err != nil || after < 0 {
 			fail(w, http.StatusBadRequest, "bad after")
 			return
@@ -188,6 +188,19 @@ func (a *API) tail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer a.tails.Add(-1)
+
+	// With no head from the client the tail starts from what is stored now,
+	// asked again each tick while the store cannot say.
+	known := s != ""
+	start := func() {
+		if known {
+			return
+		}
+		if id, err := a.src.LastID(r.Context()); err == nil {
+			after, known = id, true
+		}
+	}
+	start()
 
 	h := w.Header()
 	h.Set("Content-Type", "text/event-stream")
@@ -213,19 +226,19 @@ func (a *API) tail(w http.ResponseWriter, r *http.Request) {
 			if _, ok := a.gate.Operator(r); !ok {
 				return
 			}
+			if start(); !known {
+				continue
+			}
 			batch, head, err := a.fresh(r.Context(), p.Filter, after)
 			if err != nil {
 				// A store hiccup is retried on the next tick; the stream
 				// stays open so the viewer does not flap.
 				continue
 			}
-			if len(batch) == 0 {
-				after = max(after, head)
+			// The head moves past rows the filter dropped, and the client is
+			// told, so a reconnect does not read them all again.
+			if len(batch) == 0 && head == after {
 				continue
-			}
-			if len(batch) > tailBatch {
-				batch = batch[:tailBatch]
-				head = batch[len(batch)-1].ID
 			}
 			b, _ := json.Marshal(struct {
 				Events []view `json:"events"`
@@ -245,23 +258,21 @@ func (a *API) tail(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// fresh returns the matching events stored after the id, oldest first, and
-// the newest id seen whether or not it matched, so a quiet filter does not
-// rescan the same rows forever.
+// fresh returns the matching events among the next ones stored after the id,
+// and the newest id read whether or not it matched, so a quiet filter does
+// not rescan the same rows forever. A burst larger than one batch is left for
+// the next push.
 func (a *API) fresh(ctx context.Context, f Filter, after int64) ([]events.Event, int64, error) {
-	now := a.now()
-	// A store that cannot snapshot is read over a short recent window; the
-	// ID check is what makes the result exact.
-	loaded, err := a.src.Load(ctx, Window{Since: now.Add(-time.Minute), AfterID: after})
+	read, err := a.src.After(ctx, after, tailBatch)
 	if err != nil {
 		return nil, 0, err
 	}
-	c := f.Compile(now)
+	c := f.Compile(a.now())
 	var out []events.Event
 	head := after
-	for _, e := range loaded.Events {
+	for _, e := range read {
 		head = max(head, e.ID)
-		if e.ID > after && c.Match(e) {
+		if c.Match(e) {
 			out = append(out, e)
 		}
 	}
