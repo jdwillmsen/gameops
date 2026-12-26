@@ -27,7 +27,7 @@ var roleCapabilities = map[string][]string{
 	"warrior": {"fight"}, "mender": {"repair"}, "builder": {"build"},
 }
 
-var commonCapabilities = []string{"deposit", "camera"}
+var commonCapabilities = []string{"deposit", "camera", CapabilityDrain}
 
 // allowed is the claimed capabilities the role permits.
 func allowed(role string, claimed []string) []string {

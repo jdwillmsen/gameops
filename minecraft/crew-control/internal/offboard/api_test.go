@@ -1,0 +1,64 @@
+package offboard
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/auth"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/lifecycle"
+)
+
+type gate struct{ signedIn bool }
+
+func (g gate) Require(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !g.signedIn {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
+}
+
+func (g gate) Operator(*http.Request) (auth.Operator, bool) {
+	return auth.Operator{ID: "op"}, g.signedIn
+}
+
+func TestOperatorRoutes(t *testing.T) {
+	r := newRig(t)
+	chests := []Chest{}
+	post := func(g gate, path string) int {
+		mux := http.NewServeMux()
+		(&API{Tracker: r.c.Tracker, Chests: func(context.Context, string) ([]Chest, error) { return chests, nil }}).MountOperator(mux, g)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/units/"+path, nil))
+		return w.Code
+	}
+	expect := func(path string, code int) {
+		t.Helper()
+		if got := post(gate{true}, path); got != code {
+			t.Fatalf("%s = %d, want %d", path, got, code)
+		}
+	}
+	if got := post(gate{}, "u1/drain"); got != http.StatusUnauthorized {
+		t.Fatalf("signed out = %d", got)
+	}
+	expect("nobody/drain", http.StatusNotFound)
+	// The rig's hello claims no capability.
+	expect("u1/drain", http.StatusConflict)
+	if _, err := r.c.Tracker.Hello("u1", "s1", lifecycle.PhaseReady, "",
+		lifecycle.Facts{Capabilities: []string{lifecycle.CapabilityDrain}}, r.now); err != nil {
+		t.Fatal(err)
+	}
+	expect("u1/drain", http.StatusConflict)
+	chests = []Chest{{1, 2, 3}}
+	expect("u1/retry", http.StatusConflict)
+	expect("u1/offboard/abandon-return", http.StatusConflict)
+	expect("u1/drain", http.StatusAccepted)
+	expect("u1/drain", http.StatusAccepted)
+	r.want(lifecycle.Draining, lifecycle.SignalDrain)
+	expect("u1/undrain", http.StatusAccepted)
+	r.want(lifecycle.Ready, lifecycle.SignalOff)
+}
