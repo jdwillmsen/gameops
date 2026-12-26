@@ -145,7 +145,7 @@ type Build struct {
 	// A way to a cell can exist for only part of a stamp, so the deferred
 	// cells refused for want of one are tried again each time the build rises
 	// past level, the height it has reached. early marks such a try, which
-	// costs the cell nothing when it is refused.
+	// costs the cell no turn when it is refused.
 	unreached map[int]bool
 	retry     map[int]bool
 	early     bool
@@ -182,9 +182,11 @@ type Build struct {
 	// waits counts the turns a cell has waited for its support.
 	waits map[int]int
 	// refused counts the ticks each cell has cost by being refused, stalled
-	// those of all of them, and pause what is left of the current wait. atOnce
-	// has a refusal end the stamp instead.
+	// those of all of them, and pause what is left of the current wait. putOff
+	// marks the cells already sent behind the others for it. atOnce has a
+	// refusal end the stamp instead.
 	refused map[int]int
+	putOff  map[int]bool
 	stalled int
 	pause   int
 	atOnce  bool

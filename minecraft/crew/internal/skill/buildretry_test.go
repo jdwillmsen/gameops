@@ -158,3 +158,24 @@ func TestACellPutOffForReachStillWaitsOnceForItsSupport(t *testing.T) {
 		t.Errorf("a second wait for a support ended %v", o.st)
 	}
 }
+
+func TestARefusedEarlyRetryDoesNotSpendTheCellsTurnBehindTheOthers(t *testing.T) {
+	w := flatWorld(14)
+	r := creativeRig(t, w, 1, 1, 1)
+	b := earlyTry(t, w, r, planks(protocol.BlockPos{3, 1, 1}, protocol.BlockPos{5, 1, 1})...)
+	b.queue = []int{1}
+	b.giveUp(r, errUnconfirmed)
+	if b.stage != bsPick || !slices.Equal(b.deferred, []int{0}) {
+		t.Fatalf("early: stage %v, deferred %v", b.stage, b.deferred)
+	}
+	b.cur, b.early, b.deferred = 0, false, nil
+	b.giveUp(r, errUnconfirmed)
+	if b.stage != bsPick || !slices.Equal(b.deferred, []int{0}) {
+		t.Errorf("in its turn: stage %v, deferred %v", b.stage, b.deferred)
+	}
+	b.cur, b.deferred = 0, nil
+	b.giveUp(r, errUnconfirmed)
+	if b.stage != bsWait || len(b.deferred) != 0 {
+		t.Errorf("after that: stage %v, deferred %v", b.stage, b.deferred)
+	}
+}
