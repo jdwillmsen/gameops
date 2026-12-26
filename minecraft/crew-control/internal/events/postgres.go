@@ -1,6 +1,7 @@
 package events
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -94,6 +95,9 @@ func (p *Postgres) Append(ctx context.Context, ev []Event) error {
 	if len(ev) == 0 {
 		return nil
 	}
+	if hasNUL(ev) {
+		return errBadRow
+	}
 	ext := p.extended(ctx)
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
@@ -176,6 +180,18 @@ func (p *Postgres) insert(ctx context.Context, cols []string, rows [][]any) erro
 	}
 	_, err := p.pool.Exec(ctx, sql.String(), args...)
 	return err
+}
+
+// hasNUL reports a byte no column takes, which would break the query it is
+// quoted into rather than come back as bad data.
+func hasNUL(ev []Event) bool {
+	for _, e := range ev {
+		if strings.ContainsRune(e.Unit+e.Kind+e.Severity+e.ReasonCode+e.SessionID+e.CrewVersion+e.Outcome, 0) ||
+			bytes.IndexByte(e.Payload, 0) >= 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // linkCausesSQL points each new failed task at the latest cause-kind event of
