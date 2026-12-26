@@ -716,9 +716,13 @@ func (e *emptyTableGrid) Step(ctx context.Context, a Actuator) (Status, error) {
 		return e.fail(a, err)
 	}
 	if e.phase == kOpen {
-		if o := e.waitOpen(a); !o.again {
-			return o.st, o.err
+		o := e.waitOpen(a)
+		if o.again {
+			// The server lists the grids just after it opens the window, and
+			// what only that listing knows of cannot be taken before it.
+			o = e.idle(a)
 		}
+		return o.st, o.err
 	}
 	if !e.clicked {
 		o := e.openTable(a, e.self())

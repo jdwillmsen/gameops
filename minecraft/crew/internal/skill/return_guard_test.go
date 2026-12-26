@@ -349,12 +349,13 @@ func TestDepositTakesNoMoreThanItWasAskedFor(t *testing.T) {
 // again, so the return has to make that trip before it can be done.
 func TestReturnTakesBackWhatATableKept(t *testing.T) {
 	for name, c := range map[string]struct {
-		table, stuck bool
-		fails        string
+		table, stuck, late bool
+		fails              string
 	}{
-		"a table near the chest": {table: true},
-		"no table":               {fails: "no table is near"},
-		"the server refuses":     {table: true, stuck: true, fails: "crafting grid"},
+		"a table near the chest":  {table: true},
+		"a table that lists late": {table: true, late: true},
+		"no table":                {fails: "no table is near"},
+		"the server refuses":      {table: true, stuck: true, fails: "crafting grid"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, w := returnRig(t)
@@ -363,7 +364,7 @@ func TestReturnTakesBackWhatATableKept(t *testing.T) {
 			}
 			s := newShop(r)
 			r.onTick = nil
-			s.stuck = c.stuck
+			s.stuck, s.late = c.stuck, c.late
 			s.tableGrid = []slotStack{{idCobblestone, 3, 90}}
 			r.give(0, idDirt, 2)
 			skill := NewReturnInventory(w, r.self, []protocol.BlockPos{chestPos})
