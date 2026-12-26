@@ -1597,6 +1597,10 @@ checked until it reaches them. The report is on the task
 record only, not in crew-control's events. A cell with no solid neighbour yet is
 tried again after the others, then fails the task naming only the block.
 
+The server ignores a block for a cell something stands in, usually an animal.
+The unit puts such a cell behind the others, then waits and asks again, for about
+half a minute a cell and five minutes a build, before the task fails saying so.
+
 A creative unit lays farmland from its inventory, except where the bed has
 turned to `dirt` or `grass_block` with the plan's water already beside it: it
 hoes that one where it stands, as taking it up would let the water out, and down

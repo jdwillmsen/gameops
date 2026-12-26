@@ -71,6 +71,22 @@ func TestRepairClicksANeighbourWhenNothingIsUnderAStair(t *testing.T) {
 	}
 }
 
+// A planned state is placed by a stamp of one cell, which must not spend the
+// run on a refusal.
+func TestRepairDoesNotWaitOutARefusedStair(t *testing.T) {
+	w := flatWorld(14)
+	at := protocol.BlockPos{6, 1, 5}
+	r, cw := clickRig(t, w)
+	clicks := refusing(r, map[protocol.BlockPos]int{at: -1})
+	plan := planOf(t, `fill 6 1 5 6 1 5 oak_stairs ["upside_down_bit"=false,"weirdo_direction"=1]`)
+	sk := NewRepair(cw, r.self, RepairSpec{Plan: plan, Area: areaOf(6, 1, 5, 6, 1, 5)})
+	st, err := r.run(sk, silentTicks+2*confirmTicks+answerTicks)
+	text, _ := sk.(Reporter).Report()
+	if st != Done || err != nil || !strings.Contains(text, "1 failed") {
+		t.Fatalf("%v, %v, %s, %d clicks", st, err, text, clicks[at])
+	}
+}
+
 // colosseumSlice is the plan's own blocks in a box, standing as a server would
 // hold them: door hinges it chose itself and a corner state on every stair.
 func colosseumSlice(t *testing.T, ops []repair.Op, box repair.Box) (simWorld, map[protocol.BlockPos]map[string]any) {
