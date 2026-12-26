@@ -131,6 +131,9 @@ type Pose struct {
 	// pushed says the unit walked into something on its last tick, which on
 	// a ladder is what makes it climb.
 	pushed bool
+	// climbed says the last tick began in a climbable block. The server holds
+	// the sideways step there only from the second such tick.
+	climbed bool
 	// inWater says the last tick ran by the water's rules.
 	inWater bool
 	// launched says the unit was thrown off the ground and has not stepped
@@ -198,6 +201,7 @@ func (p Pose) advance(forward float32, jump, sprint bool, w Solid) (Pose, stepIn
 	depth := WaterDepth(w, p.Feet)
 	if p.inWater = depth > waterGrip || p.inWater && depth > 0; p.inWater {
 		p.sprinting = false
+		p.climbed = false
 		return p.swim(depth, forward, jump, w)
 	}
 	var info stepInfo
@@ -259,7 +263,7 @@ func (p Pose) advance(forward float32, jump, sprint bool, w Solid) (Pose, stepIn
 			dy, p.vy = ladderMotion(dy, p.vy, forward > 0 && p.pushed)
 		}
 	}
-	if climbing {
+	if climbing && p.climbed {
 		for i := range v {
 			v[i] = clamp(v[i], ladderCreep)
 		}
@@ -339,7 +343,7 @@ func (p Pose) advance(forward float32, jump, sprint bool, w Solid) (Pose, stepIn
 			p.vy = -gravity * verticalDrag
 		}
 	}
-	p.Feet = feet
+	p.Feet, p.climbed = feet, climbing
 	return p, info
 }
 
