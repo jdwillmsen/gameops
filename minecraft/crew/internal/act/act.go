@@ -248,7 +248,7 @@ func (a *Actuator) Tick(in Input) error {
 	if vehicle != a.riding {
 		// Whatever the unit was carrying belongs to the walk it left or the
 		// ride it left; neither goes on into the next one.
-		p.Carry, p.vy, p.launched, p.thrown = mgl32.Vec2{}, 0, false, false
+		p.Carry, p.vy, p.launched, p.thrown, p.climbed = mgl32.Vec2{}, 0, false, false, false
 	}
 	var next Pose
 	var step stepInfo
@@ -505,7 +505,7 @@ func (a *Actuator) Apply(pk packet.Packet) {
 		}
 		a.leap.drop()
 	case *packet.Respawn:
-		a.pose.sprinting, a.pose.sprintHalt = false, false
+		a.pose.sprinting, a.pose.sprintHalt, a.pose.climbed = false, false, false
 		a.pose.gliding, a.pose.boost = false, 0
 	case *packet.ChangeDimension:
 		a.pose.sprinting, a.pose.sprintHalt = false, false
