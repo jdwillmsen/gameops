@@ -1849,19 +1849,26 @@ perches were read.
 - The dragon flies far from the island, so 320 by 320 blocks around it are kept
   loaded by four ticking areas, `crew-dragon-0` to `3`. A server that does not
   take all four stops the test.
-- A dragon outside every loaded chunk is counted as none, so a run is `killed`
-  only if the exit portal read dark while the dragon lived and lit after it
-  was gone. Otherwise it is `unknown`: a summoned dragon always is, as the
-  server relights the portal around it. `--summary` counts those apart, in
-  `unknown`, and they score nothing. `seconds` ends when the dragon is gone,
-  not when the portal lights.
-- Each fought dragon is put on the scoreboard objective `crew_dragon`, whose
-  entry stays while the dragon is unloaded and goes when it dies. A `kill` that
-  leaves the entry gets the End loaded again and a second try. If it is still
-  there the run fails, and no later run fights until it is gone. It may be
-  outside the loaded areas, so have somebody in the End near it, load the area,
-  deal with the dragon, remove any ticking area added to find it, then
-  `scoreboard objectives remove crew_dragon`.
+- Each fought dragon, summoned ones included, is put on the scoreboard
+  objective `crew_dragon`. Its entry stays while the dragon is unloaded and
+  over a server restart, and goes when it dies, so a run is `killed` only when
+  `testfor` finds no dragon and the entry has gone, which takes up to about 15
+  seconds. A server killed without saving can lose a dragon along with its
+  entry, so each fight also writes its own number on `crew_dragon_run`, after
+  the entry, and a kill counts only if that number is still there. If the entry
+  is still there after 30, either objective is gone or the number is, the run is
+  `unknown` and the log says why. `--summary` counts those apart, in `unknown`,
+  and they score nothing. `seconds` ends when the dragon is gone, not when its
+  entry is. A wipe or timeout looks once more a few seconds later, for a dragon
+  that died as the fight ended, and stays what it was if that look fails.
+- The exit portal is not read: it stays dark after a kill with nobody in the
+  End, and lights whatever became of a summoned dragon.
+- A `kill` that leaves the entry gets the End loaded again and a second try. If
+  it is still there the run fails, and no later run fights until it is gone. It
+  may be outside the loaded areas, so have somebody in the End near it, load the
+  area, deal with the dragon, remove any ticking area added to find it, then
+  `scoreboard objectives remove crew_dragon` and
+  `scoreboard objectives remove crew_dragon_run`.
 - A dragon the last fight left alive is killed on the way out. A fight that
   fails partway is logged as `aborted`; a warrior that cannot be sent back
   counts as down and is sent again.

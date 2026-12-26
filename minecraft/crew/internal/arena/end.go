@@ -35,19 +35,20 @@ const (
 	// endPlaceTries bounds how often a teleport is re-read and re-sent.
 	endPlaceTries = 5
 
-	// portalRelight is how soon a server that already counts its dragon dead
-	// lights a cleared exit portal again (up to 8 s measured), so a dark
-	// portal means nothing before then.
-	portalRelight = 10 * time.Second
-	// portalWait bounds the wait for a dead dragon's portal, which lights
-	// about 12 s after the last blow.
-	portalWait = time.Minute
-	portalPoll = 2 * time.Second
+	entryPoll = 2 * time.Second
+	// dyingListed outlasts the time testfor still finds a fatally hit dragon,
+	// under five seconds.
+	dyingListed = 6 * time.Second
 
 	// dragonMark is the scoreboard objective a fought dragon is put on. Its
 	// entry stays while the dragon is unloaded, over a restart too, and goes
 	// when the dragon dies.
 	dragonMark = "crew_dragon"
+	// fightStamp is a second objective on which fightHolder, no player, holds a
+	// number unique to the fight. A server killed without saving can lose a
+	// dragon along with its entry, and then it has lost this number too.
+	fightStamp  = "crew_dragon_run"
+	fightHolder = "crew_dragon_fight"
 	// dyingWait bounds how long a killed dragon keeps its entry, about 14 s
 	// measured.
 	dyingWait = 30 * time.Second
@@ -136,8 +137,8 @@ type DragonTest struct {
 
 	d    *Director
 	rimY int
-	// cleared is when the exit portal was last put out before a fight.
-	cleared time.Time
+	// stamp is this fight's number on fightStamp.
+	stamp int64
 }
 
 func (t *DragonTest) validate() error {
@@ -286,10 +287,6 @@ func (t *DragonTest) dragon(ctx context.Context) (string, error) {
 	if n != 1 {
 		return "", fmt.Errorf("arena: %d ender dragons are alive, want exactly one", n)
 	}
-	// The portal's height, read before the fight so the kill can be proven.
-	if _, err := t.rim(); err != nil {
-		return "", err
-	}
 	if err := t.markDragon(); err != nil {
 		return "", err
 	}
@@ -300,60 +297,56 @@ func (t *DragonTest) dragon(ctx context.Context) (string, error) {
 			return "", err
 		}
 	}
-	t.cleared = t.d.now()
 	return how, nil
 }
 
-// portal reads the exit portal beside its middle pillar. Both are false when
-// the server did not say, as for an End that is not loaded.
-func (t *DragonTest) portal() (lit, dark bool, err error) {
-	y, err := t.rim()
-	if err != nil {
-		return false, false, err
-	}
-	out, err := t.Console.Exec(inEnd(fmt.Sprintf("testforblock 1 %d 0 end_portal", y)))
-	if errors.Is(err, ErrNoReply) {
-		t.logf("%v", err)
-		return false, false, nil
-	}
-	if err != nil {
-		return false, false, err
-	}
-	at := fmt.Sprintf("1,%d,0", y)
-	lit = strings.Contains(out, "Successfully found the block at "+at+".")
-	dark = strings.Contains(out, "The block at "+at+" is ") && strings.Contains(out, "(expected: End Portal)")
-	return lit, dark, nil
-}
-
-// portalLights waits for the exit portal to light.
-func (t *DragonTest) portalLights() (bool, error) {
-	for start := t.d.now(); ; t.d.sleep(portalPoll) {
-		if err := t.d.interrupted(); err != nil {
-			return false, err
-		}
-		lit, _, err := t.portal()
-		if err != nil || lit || t.d.now().Sub(start) >= portalWait {
-			return lit, err
-		}
-	}
-}
-
 // marked reports whether a dragon on the scoreboard still exists, loaded or
-// not. A reply that says neither is an error.
-func (t *DragonTest) marked() (bool, error) {
+// not, and whether there is a scoreboard to say so. A reply that says neither
+// is an error.
+func (t *DragonTest) marked() (on, counted bool, err error) {
 	out, err := ExecPatiently(t.Console, "scoreboard players test * "+dragonMark+" 1 1")
 	switch {
 	case err != nil:
 	case strings.Contains(out, "is in range 1 to 1"):
-		return true, nil
+		return true, true, nil
 	case strings.Contains(out, "No "+dragonMark+" score for"),
-		strings.Contains(out, "There are no tracked players"),
-		strings.Contains(out, "No objective was found by the name '"+dragonMark+"'"):
-		return false, nil
+		strings.Contains(out, "There are no tracked players"):
+		return false, true, nil
+	case strings.Contains(out, "No objective was found by the name '"+dragonMark+"'"):
+		return false, false, nil
 	default:
 		err = fmt.Errorf("unreadable reply %q", strings.TrimSpace(out))
 	}
-	return false, fmt.Errorf("arena: cannot tell whether a dragon is left: %w", err)
+	return false, false, fmt.Errorf("arena: cannot tell whether a dragon is left: %w", err)
+}
+
+// died reports whether a dragon testfor no longer finds has died. Its entry
+// goes then, and stays on one that is only out of sight.
+func (t *DragonTest) died() (bool, error) {
+	for start := t.d.now(); ; t.d.sleep(entryPoll) {
+		if err := t.d.interrupted(); err != nil {
+			return false, err
+		}
+		on, counted, err := t.marked()
+		switch {
+		case err != nil:
+			return false, err
+		case !counted:
+			t.logf("arena: testfor finds no dragon, but the %s objective is gone, so nothing says it died", dragonMark)
+			return false, nil
+		case !on:
+			// Read after the entry: a server lost and back since then has lost
+			// the number by now.
+			held, err := t.stamped()
+			if err == nil && !held {
+				t.logf("arena: testfor finds no dragon and %s holds no entry, but %s no longer holds this fight's number %d, as after a server killed without saving", dragonMark, fightStamp, t.stamp)
+			}
+			return held, err
+		case t.d.now().Sub(start) >= dyingWait:
+			t.logf("arena: testfor finds no dragon, but %s still holds its entry after %s", dragonMark, dyingWait)
+			return false, nil
+		}
+	}
 }
 
 // markDragon puts the dragon about to be fought on the scoreboard, so that no
@@ -367,11 +360,37 @@ func (t *DragonTest) markDragon() error {
 			return err
 		}
 	}
-	on, err := t.marked()
+	on, _, err := t.marked()
 	if err == nil && !on {
 		err = errors.New("arena: the dragon did not go on the scoreboard")
 	}
+	if err != nil {
+		return err
+	}
+	// Written after the entry, so that no save holds it and not the entry.
+	t.stamp = t.d.now().Unix()
+	for _, cmd := range []string{
+		"scoreboard objectives add " + fightStamp + " dummy",
+		fmt.Sprintf("scoreboard players set %s %s %d", fightHolder, fightStamp, t.stamp),
+	} {
+		if _, err := t.d.exec(cmd); err != nil {
+			return err
+		}
+	}
+	held, err := t.stamped()
+	if err == nil && !held {
+		err = errors.New("arena: the fight's number did not go on the scoreboard")
+	}
 	return err
+}
+
+// stamped reports whether the scoreboard still holds this fight's number.
+func (t *DragonTest) stamped() (bool, error) {
+	out, err := ExecPatiently(t.Console, fmt.Sprintf("scoreboard players test %s %s %d %d", fightHolder, fightStamp, t.stamp, t.stamp))
+	if err != nil {
+		return false, fmt.Errorf("arena: cannot read the fight's number: %w", err)
+	}
+	return strings.Contains(out, fmt.Sprintf("Score %d is in range %d to %d", t.stamp, t.stamp, t.stamp)), nil
 }
 
 // killAndWait kills every loaded dragon and reports whether no marked one is
@@ -380,8 +399,8 @@ func (t *DragonTest) killAndWait() (bool, error) {
 	if _, err := t.d.exec("kill @e[type=" + endDragon + "]"); err != nil {
 		return false, err
 	}
-	for start := t.d.now(); ; t.d.sleep(portalPoll) {
-		on, err := t.marked()
+	for start := t.d.now(); ; t.d.sleep(entryPoll) {
+		on, _, err := t.marked()
 		if err != nil || !on {
 			return err == nil, err
 		}
@@ -462,7 +481,7 @@ func (t *DragonTest) Run(ctx context.Context) (done []BossRecord, err error) {
 
 	// An earlier run that died, or could not reach its dragon, may have left it
 	// wounded. The scoreboard says so even when the state file does not.
-	on, err := t.marked()
+	on, _, err := t.marked()
 	if err != nil {
 		return nil, err
 	}
@@ -478,8 +497,8 @@ func (t *DragonTest) Run(ctx context.Context) (done []BossRecord, err error) {
 			return nil, fmt.Errorf("arena: not starting: %w; it may be outside the loaded areas, so have somebody in the End near it, "+
 				"load where it may be with `execute in the_end run tickingarea add circle <x> 64 <z> 4 find`, "+
 				"and look with `execute in the_end run testfor @e[type=%s]`; once it is dealt with, remove that area with "+
-				"`execute in the_end run tickingarea remove find` and run `scoreboard objectives remove %s`",
-				ErrDragonLeft, endDragon, dragonMark)
+				"`execute in the_end run tickingarea remove find` and run `scoreboard objectives remove %s` and `scoreboard objectives remove %s`",
+				ErrDragonLeft, endDragon, dragonMark, fightStamp)
 		}
 		t.d.sleep(t.Settle)
 		unchecked = false
@@ -746,14 +765,30 @@ func (t *DragonTest) fight(ctx context.Context, run int) (BossRecord, error) {
 	var busy *NotAloneError
 	var failed error
 	outcome, checked := "", start
-	// A dragon outside every loaded chunk is counted as none, so a kill also
-	// needs the exit portal dark while the dragon lived and lit afterwards.
-	var portalDark, portalStale bool
-	portalRead := t.cleared
-	// The fight's end and the units' counts at it, when the dragon went first:
-	// the wait for the portal is no part of the fight.
+	// stood is a result the squad had before anything failed.
+	stood := false
+	// The fight's end and the units' counts at it, where the looking that
+	// follows is no part of the fight.
 	var gone time.Time
 	var atGone map[string]UnitDamage
+	// settle records a fight whose dragon testfor stopped finding at a moment.
+	settle := func(at time.Time, counts map[string]UnitDamage) {
+		gone, atGone = at, counts
+		outcome = BossUnknown
+		died, err := t.died()
+		switch {
+		case err != nil:
+			failed = err
+		case died:
+			outcome = BossKilled
+			if t.Observer != nil {
+				t.Observer.MobsKilled(1)
+			}
+		}
+		// The wait is long enough for a player to join, and after the last run
+		// nothing else would look.
+		errors.As(CheckAlone(t.Console, t.CrewNames), &busy)
+	}
 poll:
 	for outcome == "" {
 		if err := t.d.interrupted(); err != nil {
@@ -779,40 +814,8 @@ poll:
 			break
 		}
 		if n == 0 {
-			gone, atGone = t.d.now(), t.totals()
-			outcome = BossUnknown
-			// A summoned dragon is not the one the server's fight counts, so
-			// the portal says nothing about it, however late it relights.
-			if how == DragonSummoned || !portalDark || portalStale {
-				t.logf("arena: the dragon is gone, and the exit portal cannot show whether it died")
-				break
-			}
-			lit, err := t.portalLights()
-			switch {
-			case err != nil:
-				failed = err
-			case !lit:
-				t.logf("arena: the dragon is gone, but no exit portal lit within %s", portalWait)
-			default:
-				outcome = BossKilled
-				if t.Observer != nil {
-					t.Observer.MobsKilled(1)
-				}
-			}
-			// The wait is long enough for a player to join, and after the last
-			// run nothing else would look.
-			errors.As(CheckAlone(t.Console, t.CrewNames), &busy)
+			settle(t.d.now(), t.totals())
 			break
-		}
-		if t.d.now().Sub(portalRead) >= portalRelight {
-			portalRead = t.d.now()
-			lit, dark, err := t.portal()
-			if err != nil {
-				failed = err
-				break
-			}
-			portalDark = portalDark || dark
-			portalStale = portalStale || lit
 		}
 		down := 0
 		var back []int
@@ -850,6 +853,22 @@ poll:
 			outcome = BossTimeout
 		}
 		if outcome != "" {
+			// A dragon that died as the fight ended is still listed for a few
+			// seconds, so look once more. The fight itself ends here.
+			stood = true
+			earlier := outcome
+			gone, atGone = t.d.now(), t.totals()
+			t.d.sleep(dyingListed)
+			n, err := t.dragons()
+			switch {
+			case err != nil:
+				failed = err
+			case n == 0:
+				settle(gone, atGone)
+				if failed != nil && outcome != BossKilled {
+					outcome = earlier
+				}
+			}
 			break
 		}
 		for _, i := range back {
@@ -871,7 +890,7 @@ poll:
 		failed = stop
 	}
 	// A dragon already read as dead stays a kill, however late the stop came.
-	if failed != nil && outcome != BossKilled {
+	if failed != nil && outcome != BossKilled && !stood {
 		outcome = BossFailed
 	}
 
