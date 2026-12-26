@@ -53,6 +53,21 @@ func newFarmSite(t *testing.T, cells []BuildCell) *farmSite {
 			s.after(at)
 		}
 	}
+	next := s.r.onWrite
+	s.r.onWrite = func(pk packet.Packet) bool {
+		p, ok := pk.(*packet.InventoryTransaction)
+		if !ok {
+			return next(pk)
+		}
+		u, ok := p.TransactionData.(*protocol.UseItemTransactionData)
+		if !ok || u.HeldItem.Stack.NetworkID != idHoe {
+			return next(pk)
+		}
+		if at := u.BlockPosition; u.BlockFace == 1 && (w[at] == "dirt" || w[at] == "grass_block") && w[above(at)] == "air" {
+			w[at] = "farmland"
+		}
+		return true
+	}
 	return s
 }
 
@@ -147,7 +162,8 @@ func TestBuildRelaysABedThatDried(t *testing.T) {
 		}
 	}
 	rep := s.build(t, cells)
-	if wrong := s.wrong(cells); len(wrong) > 0 || rep.Placed != rep.Total || rep.Cleared != 2 {
+	// The bare one is beside the channel, so it is tilled where it stands.
+	if wrong := s.wrong(cells); len(wrong) > 0 || rep.Placed != rep.Total || rep.Cleared != 1 {
 		t.Fatalf("wrong %v, report %+v", wrong, rep)
 	}
 }

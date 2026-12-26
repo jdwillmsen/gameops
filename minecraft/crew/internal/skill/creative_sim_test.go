@@ -11,7 +11,7 @@ const creativeWindow byte = 9
 
 // creativeIDs are the creative-inventory IDs of the items the rig's server
 // can place; they differ from the item IDs, as on the wire.
-var creativeIDs = map[int32]uint32{idDirt: 700, idCobblestone: 701, idOakPlanks: 702, idGlass: 703, idOakLog: 704, idWheatSeeds: 705}
+var creativeIDs = map[int32]uint32{idDirt: 700, idCobblestone: 701, idOakPlanks: 702, idGlass: 703, idOakLog: 704, idWheatSeeds: 705, idHoe: 706}
 
 // extraBlocks are placeable block items beyond the nine a hotbar holds, for
 // a task that needs more block types than slots.

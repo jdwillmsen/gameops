@@ -931,7 +931,7 @@ func (b *Build) read(a Actuator) outcome {
 	case known && b.pours(c) && !b.contained(c.Pos):
 		b.rep.Uncontained++
 		b.stage = bsPick
-	case known && b.tills(c) && b.soil(c.Pos):
+	case known && b.hoed(c) && b.soil(c.Pos):
 		return b.workSoil(c)
 	case known && (name == "air" || name == "water" || name == "flowing_water"):
 		if b.judgeWater(c) {
@@ -1087,7 +1087,7 @@ func (b *Build) placeCell(a Actuator) outcome {
 		return b.clickCell(a, c, r)
 	}
 	// A placement under way is its soil going in, which shows before it is done.
-	if b.place == nil && b.tills(c) && (b.soil(c.Pos) || b.matches(c)) {
+	if b.place == nil && b.hoed(c) && (b.soil(c.Pos) || b.matches(c)) {
 		return b.tillBed(a, c)
 	}
 	if b.place == nil {

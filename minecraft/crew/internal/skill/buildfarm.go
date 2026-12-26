@@ -32,6 +32,26 @@ func (b *Build) creativeOnly(block string) bool {
 // tills says the cell is a bed the unit makes itself, from soil and a hoe.
 func (b *Build) tills(c BuildCell) bool { return c.Block == "farmland" && b.survival() }
 
+// hoed says the bed is made from the soil in its cell with a hoe, where it
+// stands. A unit that tills makes every bed so. A creative one does where the
+// plan's water is beside the bed: cleared to be laid again, the bed would let
+// that water out, and down into whatever is under it.
+func (b *Build) hoed(c BuildCell) bool {
+	return c.Block == "farmland" && (b.tills(c) || b.besideWater(c.Pos))
+}
+
+// besideWater says water of the plan stands at a side of at.
+func (b *Build) besideWater(at protocol.BlockPos) bool {
+	planned := b.pool()
+	for _, off := range downAndSides[1:] {
+		n := protocol.BlockPos{at.X() + off[0], at.Y(), at.Z() + off[2]}
+		if name, _ := b.world.Block(n); planned[n] && (name == "water" || name == "flowing_water") {
+			return true
+		}
+	}
+	return false
+}
+
 // farming says the cell is one a unit outside creative mode leaves out, rather
 // than fail on, when it cannot have what the cell takes.
 func (b *Build) farming(c BuildCell) bool {
@@ -186,10 +206,11 @@ func (b *Build) leaveOut(c BuildCell, item string) outcome {
 	return next
 }
 
-// workSoil takes a bed whose soil is in. Its first turn only sets it aside with
-// the crops, which wait for the water; the next one tills it.
+// workSoil takes a bed whose soil is in. For a unit that tills, the first turn
+// only sets it aside with the crops, which wait for the water; the next one
+// tills it. A creative unit comes here only once the water is in.
 func (b *Build) workSoil(c BuildCell) outcome {
-	if !b.soiled[b.cur] {
+	if b.survival() && !b.soiled[b.cur] {
 		b.markSoiled(b.cur)
 		b.sown = append(b.sown, b.cur)
 		b.stage = bsPick
@@ -211,10 +232,10 @@ func (b *Build) workSoil(c BuildCell) outcome {
 	return next
 }
 
-// sowsAt says the plan has a crop at pos that the unit carries the seed for.
+// sowsAt says the plan has a crop at pos that the unit has the seed for.
 func (b *Build) sowsAt(pos protocol.BlockPos) bool {
 	return slices.ContainsFunc(b.spec.Cells, func(c BuildCell) bool {
-		return c.Pos == pos && blueprint.Crop(c.Block) && b.carries(blueprint.Item(c.Block))
+		return c.Pos == pos && blueprint.Crop(c.Block) && (b.self().Creative || b.carries(blueprint.Item(c.Block)))
 	})
 }
 
@@ -244,7 +265,11 @@ func (b *Build) tillBed(a Actuator, c BuildCell) outcome {
 		}
 		if ck.looked >= lookTicks {
 			hoe, ok := inventory.BestTool(b.self().Inventory, "hoe", false)
-			if !ok {
+			switch {
+			// A creative unit takes one as it clicks.
+			case !ok && b.self().Creative:
+				hoe.Name = hoes[len(hoes)-1]
+			case !ok:
 				// Lost on the way: reading the cell again fetches another.
 				b.stage = bsRead
 				return next
