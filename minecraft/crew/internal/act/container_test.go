@@ -436,3 +436,19 @@ func TestDropRejectsWhatIsNotAStackOrAnAmount(t *testing.T) {
 		}
 	}
 }
+
+// The server keeps a table's grid after the window shuts, so what was noted
+// there has to stay noted.
+func TestClosingATableKeepsWhatIsInItsGrid(t *testing.T) {
+	a, _ := opened(t)
+	a.mu.Lock()
+	a.cont.kind = protocol.ContainerTypeWorkbench
+	a.crafts.inGrid[tableGridBase] = gridCell{id: 7, count: 3}
+	a.mu.Unlock()
+	if err := a.CloseContainer(); err != nil {
+		t.Fatal(err)
+	}
+	if _, table := a.GridHeld(); !table {
+		t.Error("the grid was forgotten")
+	}
+}
