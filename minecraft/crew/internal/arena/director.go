@@ -22,6 +22,9 @@ const (
 	OutcomeWipe     = "wipe"
 	OutcomeTimeout  = "timeout"
 	OutcomeError    = "error"
+	// OutcomeUnknown is a run whose mobs vanished with nothing to show they
+	// died.
+	OutcomeUnknown = "unknown"
 )
 
 // Result is the one-line tuning record a run prints.
@@ -339,6 +342,9 @@ func (d *Director) run() (Result, error) {
 	if err := d.tagWarriors(); err != nil {
 		return result, err
 	}
+	if err := d.resetMarks(); err != nil {
+		return result, err
+	}
 	d.sleep(d.Settle)
 	if err := d.checkSpawnCells(waves); err != nil {
 		return result, err
@@ -533,6 +539,14 @@ func (d *Director) runWave(wave Wave, pending []spawn, runStart, waveStart time.
 			// Only trust the miss after a count that found the boss; a summon
 			// that failed must not read as an instant win.
 			if bossSeen && n == 0 {
+				left, err := d.unaccounted(bossMark)
+				if err != nil {
+					return "", false, err
+				}
+				if left {
+					d.logf("arena: %s is out of sight, with nothing to show it died", wave.Name)
+					return OutcomeUnknown, false, nil
+				}
 				d.logf("arena: %s is down", wave.Name)
 				d.noteKills(1)
 				return OutcomeBossDown, false, nil
@@ -563,6 +577,14 @@ func (d *Director) runWave(wave Wave, pending []spawn, runStart, waveStart time.
 			}
 			if len(pending) > 0 {
 				continue
+			}
+			left, err := d.unaccounted(waveMark)
+			if err != nil {
+				return "", false, err
+			}
+			if left {
+				d.logf("arena: %s has mobs out of sight, with nothing to show they died", wave.Name)
+				return OutcomeUnknown, false, nil
 			}
 			return "", true, nil
 		}

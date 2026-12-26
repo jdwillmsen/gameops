@@ -380,6 +380,10 @@ func (b *BossTest) fight(ctx context.Context, d *Director, run int) (BossRecord,
 		return BossRecord{}, err
 	}
 
+	if err := d.resetMarks(); err != nil {
+		return BossRecord{}, err
+	}
+
 	startTS := b.now()
 	if b.Observer != nil {
 		b.Observer.FightStart(startTS)
@@ -390,6 +394,13 @@ func (b *BossTest) fight(ctx context.Context, d *Director, run int) (BossRecord,
 	}
 	if strings.Contains(out, "Unable to summon") {
 		return BossRecord{}, fmt.Errorf("arena: summon %s failed: %s", b.Mob, strings.TrimSpace(out))
+	}
+	marked, err := d.exec(markCommand(b.bossSelector(), bossMark))
+	if err != nil {
+		return BossRecord{}, err
+	}
+	if strings.Contains(marked, "No targets matched") {
+		return BossRecord{}, fmt.Errorf("arena: %s %q did not go on the scoreboard", b.Mob, b.Name)
 	}
 	for _, e := range b.Effects {
 		if _, err := d.exec(e); err != nil {
@@ -441,8 +452,16 @@ func (b *BossTest) fight(ctx context.Context, d *Director, run int) (BossRecord,
 				return BossRecord{}, err
 			}
 			if bossDown(again, b.Name) {
-				outcome = BossKilled
-				d.noteKills(1)
+				left, err := d.unaccounted(bossMark)
+				if err != nil {
+					return BossRecord{}, err
+				}
+				if left {
+					outcome = BossUnknown
+				} else {
+					outcome = BossKilled
+					d.noteKills(1)
+				}
 			}
 		}
 		switch {

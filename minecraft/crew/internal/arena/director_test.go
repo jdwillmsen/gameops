@@ -64,6 +64,8 @@ func wave(name string, mob string, count, tier, pen int) Wave {
 
 // sim answers the director's console so a whole run can play out offline.
 type sim struct {
+	// marked answers "scoreboard players test" for an objective.
+	marked    map[string]string
 	live      int
 	peak      int
 	summons   int
@@ -117,6 +119,11 @@ func found(n int) string {
 
 func (s *sim) Exec(cmd string) (string, error) {
 	switch {
+	case strings.HasPrefix(cmd, "scoreboard players test * "):
+		if reply, ok := s.marked[strings.Fields(cmd)[4]]; ok {
+			return reply, nil
+		}
+		return "There are no tracked players on the scoreboard", nil
 	case strings.HasPrefix(cmd, "testforblock "):
 		f := strings.Fields(cmd)
 		return fmt.Sprintf("Successfully found the block at %s,%s,%s.", f[1], f[2], f[3]), nil

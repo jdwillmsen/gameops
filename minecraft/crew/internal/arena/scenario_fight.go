@@ -154,6 +154,9 @@ func (f *ScenarioFight) Run(ctx context.Context) (FightResult, error) {
 	if _, err := d.exec(killWaveCommand()); err != nil {
 		return FightResult{}, err
 	}
+	if err := d.resetMarks(); err != nil {
+		return FightResult{}, err
+	}
 	for i, name := range f.Warriors {
 		if err := d.placeWarrior(name, i); err != nil {
 			return FightResult{}, err
@@ -225,6 +228,14 @@ func (f *ScenarioFight) Run(ctx context.Context) (FightResult, error) {
 		}
 		switch {
 		case seen && live == 0:
+			left, err := d.unaccounted(waveMark)
+			if err != nil {
+				return FightResult{}, err
+			}
+			if left {
+				// Aborted is the outcome that measured nothing.
+				return finish(tactics.OutcomeAborted), nil
+			}
 			return finish(tactics.OutcomeWin), nil
 		case wiped:
 			return finish(tactics.OutcomeLoss), nil

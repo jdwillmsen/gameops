@@ -1773,6 +1773,15 @@ curl -s localhost:8081/readyz
 A unit's number (`CREW_ID`, `crew-NN`) is fixed and its name (`MC_USERNAME`,
 16 characters at most) is what players see. They are never renamed or reused.
 
+### Proven kills
+
+A `testfor` that matches nothing does not show a death: it misses a living mob
+in an unloaded chunk, and an unnamed warden that dug away. So the arena director
+puts every boss and wave mob on the scoreboard objective `crew_arena` or
+`crew_boss`, where the entry stays until the mob dies. A count that reaches zero
+with an entry left is `unknown` (a boss test or wave run) or `aborted` (a
+scenario fight), and scores nothing.
+
 ### Dragon fight
 
 `lab/arena.sh dragon <lab> --runs 10 --tasks-url <name=url,...> --status-url <url>`
