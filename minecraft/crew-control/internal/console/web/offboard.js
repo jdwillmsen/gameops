@@ -1,0 +1,37 @@
+// What the drain controls say and offer for a unit's drain status.
+
+const WHEN = { draining: 'Draining: finishing its task', offboarding: 'Returning its items', failed: 'Drain stuck' };
+
+export const HELD = ['return_incomplete', 'drain_timeout'];
+
+export const CONFIRM = {
+  drain: { label: 'Drain this unit?', message: 'It stops taking work, returns everything it carries to the return chest and leaves the world. Undrain works only until the return starts.', confirmLabel: 'Drain' },
+  'offboard/abandon-return': { label: 'Abandon the return?', message: 'The unit leaves the world keeping what it could not return. This is recorded against you and cannot be undone.', confirmLabel: 'Abandon' },
+};
+
+// describe returns the lines to show and the actions to offer.
+export function describe(s) {
+  if (!s) return { lines: [], actions: [] };
+  if (!s.draining) {
+    if (s.can_drain) return { lines: [], actions: [['drain', 'Drain']] };
+    return { lines: ['This build cannot be drained.'], actions: [] };
+  }
+  const lines = [];
+  const actions = [];
+  if (s.ready_to_remove) {
+    lines.push('Ready to remove', `It has left the world. Set ${s.unit} to replicas 0 in the world's values, or take it out of the declaration.`);
+  } else if (s.offboarding && (s.returned || s.abandoned_by)) {
+    lines.push(s.state === 'failed' ? WHEN.failed : 'Leaving the world');
+  } else {
+    lines.push(WHEN[s.state] || 'Draining');
+  }
+  if (s.waiting && !s.ready_to_remove) lines.push(`Waiting on: ${s.waiting}`);
+  if (s.last_return) lines.push(`Last return (${s.tries}): ${s.last_return}`);
+  if (s.abandoned_by) lines.push(`Return abandoned by ${s.abandoned_by}; the unit kept what was left.`);
+  if (s.state === 'failed') {
+    actions.push(['retry', 'Retry']);
+    if (HELD.includes(s.reason_code) && !s.abandoned_by) actions.push(['offboard/abandon-return', 'Abandon return']);
+  }
+  if (!s.offboarding) actions.push(['undrain', 'Undrain']);
+  return { lines, actions };
+}

@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { describe } from './offboard.js';
+
+const actions = s => describe(s).actions.map(a => a[0]);
+const draining = over => ({ unit: 'miner-1', draining: true, state: 'draining', ...over });
+
+test('a unit in service offers a drain only if its build takes one', () => {
+  assert.deepEqual(actions({ draining: false, can_drain: true }), ['drain']);
+  assert.deepEqual(actions({ draining: false }), []);
+});
+
+test('a drain can be undone only before the return starts', () => {
+  assert.deepEqual(actions(draining()), ['undrain']);
+  assert.deepEqual(actions(draining({ state: 'offboarding', offboarding: true })), []);
+});
+
+test('a stuck drain says why and offers a way out', () => {
+  const s = draining({ state: 'failed', offboarding: true, reason_code: 'return_incomplete', tries: 2, last_return: 'return incomplete: chest is full', waiting: 'x' });
+  assert.ok(describe(s).lines.includes('Last return (2): return incomplete: chest is full'));
+  assert.ok(describe(s).lines.includes('Waiting on: x'));
+  assert.deepEqual(actions(s), ['retry', 'offboard/abandon-return']);
+});
+
+test('a parked unit reads ready to remove with the change to make', () => {
+  const { lines, actions: a } = describe(draining({ state: 'offboarding', offboarding: true, returned: true, ready_to_remove: true }));
+  assert.equal(lines[0], 'Ready to remove');
+  assert.match(lines[1], /miner-1 to replicas 0/);
+  assert.deepEqual(a, []);
+});

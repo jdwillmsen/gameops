@@ -20,6 +20,7 @@ import { openStream } from '/static/kit/stream.js';
 import { createKeys } from '/static/kit/keys.js';
 import { confirmDialog } from '/static/kit/confirm.js';
 import { appearanceOperator } from '/static/kit/theme.js';
+import { initOffboard } from '/static/offboard-ui.js';
 import { step } from '/static/fleet.js';
 import { MODES, parse, format, tileSrc, badge, nextMode, gotoBody, playerBody, RETURN_HOME, taskBody, startPoint, splitWork, describeItem, isTyping, canCancel, GATHER_ITEMS, FARM_CROPS, BLUEPRINTS, ROTATIONS, PARALLEL_DEMO, stockBody, seenAgo, stepCount, jobCancellable, jobTitle, placeBody, renameBody, knownState } from '/static/state.js';
 
@@ -413,6 +414,7 @@ function setOperator(op) {
     work.clear();
     // The next sign-in builds a fresh panel instead of reusing one whose
     // lists and message belong to the previous session.
+    if (panel) panel.drain.stop();
     panel = null;
     panelUnit = '';
     $('panel').replaceChildren();
@@ -612,16 +614,22 @@ function buildPanel() {
   const cancel = (button, id) => act(button, () => send(unitPath(`/items/${encodeURIComponent(id)}/cancel`), {}, () => 'Cancelled.'));
 
   const title = h('h2', { id: 'panel-title' });
+  const drain = initOffboard({
+    api,
+    unit: () => panelUnit,
+    visible: () => !$('panel').hidden && document.visibilityState === 'visible',
+    say,
+  });
 
   return {
     root: [
       title,
-      stop, goForm, playerForm, home, queue, msg,
+      stop, goForm, playerForm, home, queue, msg, drain.root,
       h('h3', { textContent: 'Queue' }), openList,
       h('h3', { textContent: 'History' }), historyList,
     ],
     title,
-    go, openList, historyList, cancel,
+    go, openList, historyList, cancel, drain,
   };
 }
 
@@ -646,6 +654,8 @@ function renderPanel() {
   if (panelUnit !== state.unit) {
     panelUnit = state.unit;
     prefill();
+    panel.drain.clear();
+    panel.drain.refresh();
   }
   renderWork();
 }

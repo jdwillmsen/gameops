@@ -15,7 +15,7 @@ import (
 //go:embed web/invhistory.js web/invhistory-ui.js
 //go:embed web/history.js web/history-ui.js
 //go:embed web/signin-messages.js
-//go:embed web/director.js web/panels.js web/frame-ring.js web/director-ui.js web/director.css web/bulk.js web/bulk-ui.js web/bulk.css
+//go:embed web/director.js web/panels.js web/frame-ring.js web/director-ui.js web/director.css web/bulk.js web/bulk-ui.js web/bulk.css web/offboard.js web/offboard-ui.js
 //go:embed web/unit-names.js
 var assets embed.FS
 
