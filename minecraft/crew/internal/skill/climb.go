@@ -189,6 +189,8 @@ func (c *climber) step(a Actuator) (done bool, err error) {
 			return false, err
 		}
 	}
+	// In a vine's cell the unit climbs only while the jump is held.
+	idle.Jump = c.rising && !c.placed && !p.OnGround
 	return false, c.tick(a, idle)
 }
 
