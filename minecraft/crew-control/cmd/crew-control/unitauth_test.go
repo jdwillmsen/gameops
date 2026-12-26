@@ -46,6 +46,12 @@ var unitRoutes = map[string]string{
 	"PUT /v1/squads/{id}/profile":     byTrainer,
 	"PUT /v1/squads/{id}/duel":        byTrainer,
 
+	"GET /v1/units/{id}/drain":                    byOperator,
+	"POST /v1/units/{id}/drain":                   byOperator,
+	"POST /v1/units/{id}/undrain":                 byOperator,
+	"POST /v1/units/{id}/retry":                   byOperator,
+	"POST /v1/units/{id}/offboard/abandon-return": byOperator,
+
 	"POST /v1/squads/{id}/order":           byOperator,
 	"POST /v1/squads/{id}/start":           byOperator,
 	"GET /v1/squads":                       byAnyone,

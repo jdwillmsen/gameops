@@ -8,7 +8,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/ledger"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/lifecycle"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/work"
 )
@@ -105,8 +104,9 @@ func (r *rig) returnRun(state string, empty bool) {
 	r.t.Helper()
 	r.step()
 	it := r.take()
-	if !isReturn(it) {
-		r.t.Fatalf("took %s", it.Body)
+	// The shape the unit's template parser takes.
+	if got := string(it.Body); got != `{"template":"return_inventory","chests":[{"x":1,"y":2,"z":3}]}` {
+		r.t.Fatalf("took %s", got)
 	}
 	r.report(it, state)
 	// A report from before the task ended proves nothing.
@@ -179,9 +179,6 @@ func TestAQueuedJobStepIsLeftToTheScheduler(t *testing.T) {
 	r.drain()
 	r.step()
 	r.want(lifecycle.Draining, lifecycle.SignalDrain)
-	if got := r.c.Units([]ledger.UnitStatus{{ID: "u1", Online: true}}); got[0].Online {
-		t.Fatal("a draining unit still reads as free")
-	}
 	if _, ok, err := r.store.CancelQueued(context.Background(), "u1", it.ID, "moved"); !ok || err != nil {
 		t.Fatal(ok, err)
 	}

@@ -65,6 +65,10 @@ type API struct {
 	// Held reports a unit that is to be handed no tasks, only commands. Nil
 	// holds nothing.
 	Held func(unit string) bool
+	// Signal is what a unit is told about being drained on every poll answer,
+	// with work and without. Nil says nothing, which a unit takes as not
+	// draining.
+	Signal func(unit string) string
 	// OnPoll receives the session, phase and kit failure a unit put on a poll,
 	// all empty from a unit that sends none.
 	OnPoll func(unit, session, phase, degraded string)
@@ -182,6 +186,15 @@ type wireItem struct {
 	Command  json.RawMessage `json:"command,omitempty"`
 }
 
+// drainHeader is read by the unit under the same name.
+const drainHeader = "X-Crew-Drain"
+
+func (a *API) signal(w http.ResponseWriter, unit string) {
+	if a.Signal != nil {
+		w.Header().Set(drainHeader, a.Signal(unit))
+	}
+}
+
 func (a *API) poll(w http.ResponseWriter, r *http.Request, unit string) {
 	kinds, ok := pollKinds(r)
 	if !ok {
@@ -206,6 +219,7 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, unit string) {
 			return
 		}
 		if ok {
+			a.signal(w, unit)
 			wi := wireItem{ID: it.ID.String(), Kind: it.Kind}
 			if it.Kind == KindCommand {
 				wi.Command = it.Body
@@ -230,6 +244,7 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, unit string) {
 		case <-woken:
 		case <-redeliver:
 		case <-timer.C:
+			a.signal(w, unit)
 			w.WriteHeader(http.StatusNoContent)
 			return
 		case <-r.Context().Done():
