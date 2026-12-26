@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -46,6 +47,9 @@ var drawnTags = []byte{0x2b, 0x2d, 0x2f, 0x30}
 type unflushedTiles struct {
 	out    string
 	digest map[string]string
+	// changed counts the tiles the log holds something new for, drawnBefore those
+	// of them with a picture already, and dropped the stamps removed for them.
+	changed, drawnBefore, dropped int
 }
 
 // forgetUnflushed makes the renderer draw again every tile whose records in
@@ -60,6 +64,7 @@ func forgetUnflushed(world, dimension, out string) (unflushedTiles, error) {
 		// An unreadable record only means drawing those tiles once more.
 		_ = json.Unmarshal(raw, &before)
 	}
+	u := unflushedTiles{out: out, digest: digest}
 	stale := map[[2]int32][]string{}
 	for tile, sum := range digest {
 		if before[tile] == sum {
@@ -71,14 +76,32 @@ func forgetUnflushed(world, dimension, out string) (unflushedTiles, error) {
 		}
 		file := [2]int32{x >> tileToStamp, z >> tileToStamp}
 		stale[file] = append(stale[file], tile+",")
-	}
-	for file, tiles := range stale {
-		name := filepath.Join(out, "tiles", "zoom.0", "metadata", fmt.Sprintf("k.%d.%d.csv", file[0], file[1]))
-		if err := dropRows(name, tiles); err != nil {
-			return unflushedTiles{}, err
+		u.changed++
+		if _, err := os.Stat(TilePath(out, "webp", 0, int(x), int(z))); err == nil {
+			u.drawnBefore++
 		}
 	}
-	return unflushedTiles{out: out, digest: digest}, nil
+
+	// Before anything is drawn, the record stops claiming what is about to be
+	// replaced. Otherwise a render that draws an edit and then fails leaves it
+	// there for good if the edit is undone before the next one.
+	kept := maps.Clone(before)
+	maps.DeleteFunc(kept, func(tile, sum string) bool { return digest[tile] != sum })
+	if len(kept) != len(before) {
+		if err := saveJournal(out, kept); err != nil {
+			return unflushedTiles{}, fmt.Errorf("updating %s: %w", journalFile, withoutPath(err))
+		}
+	}
+
+	for file, tiles := range stale {
+		name := filepath.Join(out, "tiles", "zoom.0", "metadata", fmt.Sprintf("k.%d.%d.csv", file[0], file[1]))
+		n, err := dropRows(name, tiles)
+		if err != nil {
+			return unflushedTiles{}, fmt.Errorf("dropping a tile's stamp: %w", withoutPath(err))
+		}
+		u.dropped += n
+	}
+	return u, nil
 }
 
 // drawn records the log as drawn. It is for after a render that succeeded.
@@ -86,40 +109,64 @@ func (u unflushedTiles) drawn() error {
 	if u.out == "" {
 		return nil
 	}
-	name := filepath.Join(u.out, journalFile)
-	if len(u.digest) == 0 {
+	if err := saveJournal(u.out, u.digest); err != nil {
+		return withoutPath(err)
+	}
+	return nil
+}
+
+func saveJournal(out string, digest map[string]string) error {
+	name := filepath.Join(out, journalFile)
+	if len(digest) == 0 {
 		if err := os.Remove(name); !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 		return nil
 	}
-	raw, err := json.Marshal(u.digest)
+	raw, err := json.Marshal(digest)
 	if err != nil {
 		return err
 	}
 	return atomicfile.Write(name, raw)
 }
 
-// dropRows removes the rows of a stamp file that begin with any of tiles. A
-// file that is not there holds no stamp to forget.
-func dropRows(name string, tiles []string) error {
+// withoutPath keeps a file's name out of an error that is to be logged: a
+// stamp file or a tile is named after where it is in the world.
+func withoutPath(err error) error {
+	var path *fs.PathError
+	if errors.As(err, &path) {
+		return path.Err
+	}
+	var link *os.LinkError
+	if errors.As(err, &link) {
+		return link.Err
+	}
+	return err
+}
+
+// dropRows removes the rows of a stamp file that begin with any of tiles, and
+// says how many it removed. A file that is not there holds no stamp to forget.
+func dropRows(name string, tiles []string) (int, error) {
 	raw, err := os.ReadFile(name)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+		return 0, nil
 	}
 	if err != nil {
-		return err
+		return 0, err
 	}
 	var kept bytes.Buffer
+	dropped := 0
 	for line := range strings.Lines(string(raw)) {
-		if !slices.ContainsFunc(tiles, func(tile string) bool { return strings.HasPrefix(line, tile) }) {
-			kept.WriteString(line)
+		if slices.ContainsFunc(tiles, func(tile string) bool { return strings.HasPrefix(line, tile) }) {
+			dropped++
+			continue
 		}
+		kept.WriteString(line)
 	}
-	if kept.Len() == len(raw) {
-		return nil
+	if dropped == 0 {
+		return 0, nil
 	}
-	return atomicfile.Write(name, kept.Bytes())
+	return dropped, atomicfile.Write(name, kept.Bytes())
 }
 
 // logRecords keeps the latest value of every drawn record of one dimension.
@@ -139,8 +186,19 @@ func (l logRecords) record(key []byte, sum [sha256.Size]byte) {
 	}
 }
 
+// shaded is the tiles, along one axis, that a chunk can change the picture
+// of. Heights shade one pixel to the east and south, so the last chunk of a
+// tile reaches into the next.
+func shaded(chunk int32) []int32 {
+	tile := chunk >> chunkToTile
+	if (chunk+1)>>chunkToTile != tile {
+		return []int32{tile, tile + 1}
+	}
+	return []int32{tile}
+}
+
 // logDigests sums up, for each full-scale tile named "x,z", what the logs of
-// the LevelDB at db hold of it.
+// the LevelDB at db hold that shows on it.
 func logDigests(db, dimension string) (map[string]string, error) {
 	// Glob sorts, and the zero-padded file numbers make that the order the
 	// logs were written in.
@@ -157,8 +215,12 @@ func logDigests(db, dimension string) (map[string]string, error) {
 	tiles := map[string][]string{}
 	for key := range records.latest {
 		p, _, _ := chunks.RecordOf([]byte(key))
-		tile := fmt.Sprintf("%d,%d", p.X>>chunkToTile, p.Z>>chunkToTile)
-		tiles[tile] = append(tiles[tile], key)
+		for _, x := range shaded(p.X) {
+			for _, z := range shaded(p.Z) {
+				tile := fmt.Sprintf("%d,%d", x, z)
+				tiles[tile] = append(tiles[tile], key)
+			}
+		}
 	}
 	digests := make(map[string]string, len(tiles))
 	for tile, keys := range tiles {

@@ -396,6 +396,15 @@ func (u *Unmined) Render(ctx context.Context, world, dimension, out string, topY
 	unflushed, err := forgetUnflushed(world, dimension, out)
 	if err != nil {
 		u.Logger.Warn("edits not yet flushed to a table may be drawn late", "dimension", dimension, "error", err)
+	} else {
+		u.Logger.Info("tiles edited in the log", "dimension", dimension, "output", filepath.Base(out),
+			"tiles", unflushed.changed, "stamps_dropped", unflushed.dropped)
+		// Pictures with no stamps say the renderer no longer keeps its stamps
+		// where or how they are looked for.
+		if unflushed.drawnBefore > 0 && unflushed.dropped == 0 {
+			u.Logger.Warn("tiles edited in the log have no stamp to drop; they may be drawn late",
+				"dimension", dimension, "output", filepath.Base(out), "tiles", unflushed.drawnBefore)
+		}
 	}
 	started := time.Now()
 	output, err := run(ctx, bin, args, env)
@@ -405,7 +414,12 @@ func (u *Unmined) Render(ctx context.Context, world, dimension, out string, topY
 	if err := verify(out, started); err != nil {
 		return err
 	}
-	return unflushed.drawn()
+	// The map is drawn and good. Without the record, the same tiles are
+	// drawn again next time.
+	if err := unflushed.drawn(); err != nil {
+		u.Logger.Warn("could not record what the log held; its tiles will be drawn again", "dimension", dimension, "error", err)
+	}
+	return nil
 }
 
 func runBinary(ctx context.Context, bin string, args, env []string) ([]byte, error) {
