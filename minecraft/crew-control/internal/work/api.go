@@ -3,19 +3,17 @@ package work
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"regexp"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/roster"
+	"github.com/jdwillmsen/gameops/minecraft/internal/unitauth"
 )
 
 const (
@@ -35,12 +33,12 @@ const (
 // in an observation's palette.
 var seenItemName = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
 
-// API serves the routes a unit calls. They are not public: the token is a
-// shared secret and a request that came through the ingress is refused.
+// API serves the routes a unit calls. They are not public: every caller shows a
+// token and a request that came through the ingress is refused.
 type API struct {
 	store  Store
 	units  roster.View
-	token  [sha256.Size]byte
+	auth   *unitauth.Auth
 	notify func(unit string)
 	now    func() time.Time
 
@@ -76,16 +74,22 @@ type API struct {
 	waits map[string]chan struct{}
 }
 
+// Routes mounts the unit routes for the one token all units share.
 func Routes(mux *http.ServeMux, s Store, units roster.View, token string, notify func(unit string)) *API {
+	return RoutesWith(mux, s, units, unitauth.New(unitauth.Config{Shared: token}), notify)
+}
+
+// RoutesWith mounts the unit routes behind auth.
+func RoutesWith(mux *http.ServeMux, s Store, units roster.View, auth *unitauth.Auth, notify func(unit string)) *API {
 	if notify == nil {
 		notify = func(string) {}
 	}
-	a := &API{store: s, units: units, token: sha256.Sum256([]byte(token)), notify: notify, now: time.Now, waits: map[string]chan struct{}{}}
+	a := &API{store: s, units: units, auth: auth, notify: notify, now: time.Now, waits: map[string]chan struct{}{}}
 	a.mux = mux
 	// With no token configured the routes do not exist, rather than existing
 	// to refuse; a deployment that lost its secret looks like one without
 	// the feature.
-	if token == "" {
+	if !auth.Enabled() {
 		return a
 	}
 	mux.HandleFunc("GET /v1/units/{id}/work", a.guard(a.poll))
@@ -97,7 +101,7 @@ func Routes(mux *http.ServeMux, s Store, units roster.View, token string, notify
 // HandleUnit mounts another route a unit calls, behind the same checks as the
 // work routes and, like them, only when a token is configured.
 func (a *API) HandleUnit(pattern string, h func(http.ResponseWriter, *http.Request, string)) {
-	if a.token == sha256.Sum256(nil) {
+	if !a.auth.Enabled() {
 		return
 	}
 	a.mux.HandleFunc(pattern, a.guard(h))
@@ -126,22 +130,26 @@ func (a *API) waiter(unit string) <-chan struct{} {
 	return ch
 }
 
+// guard hands next the unit the caller may speak as, which for a unit's own
+// token is only itself.
 func (a *API) guard(next func(http.ResponseWriter, *http.Request, string)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		// Only the cluster-internal path is meant to reach these routes.
-		if r.Header.Get("X-Forwarded-For") != "" {
-			http.NotFound(w, r)
-			return
-		}
-		got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		sum := sha256.Sum256([]byte(got))
-		if !ok || subtle.ConstantTimeCompare(sum[:], a.token[:]) != 1 {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+		caller, ok := a.auth.Authenticate(w, r)
+		if !ok {
 			return
 		}
 		id := r.PathValue("id")
+		if caller.Kind != unitauth.KindShared && caller.Unit != id {
+			// Refused before the roster is asked, so a unit learns nothing
+			// about which other ids exist.
+			a.auth.Speak(w, caller, id)
+			return
+		}
 		if _, ok := a.units.Get(id); !ok {
 			http.NotFound(w, r)
+			return
+		}
+		if !a.auth.Speak(w, caller, id) {
 			return
 		}
 		next(w, r, id)
