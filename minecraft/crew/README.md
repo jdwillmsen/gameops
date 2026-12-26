@@ -766,7 +766,11 @@ is required unless marked optional.
 `oak_log` (chopped with an axe the unit must carry). Oak logs are felled whole
 trees at a time: for logs above its reach the unit pillars up beside the trunk
 with dirt (or cobblestone, with a pickaxe) from its hotbar, cuts, climbs down
-and takes the pillar apart. The pillar needs one hotbar stack holding at least
+and takes the pillar apart. It waits under each cut log for its drop. If it is
+still short of logs it then walks to matching items lying within six blocks
+sideways of those logs, whoever dropped them, visiting each spot once. It only
+goes where the item is within one block in height of the pillar's foot and the
+way there needs no leap and no drop of more than one block. The pillar needs one hotbar stack holding at least
 as many blocks as the pillar is tall; without one, the unit only takes logs it
 can reach from the ground.
 

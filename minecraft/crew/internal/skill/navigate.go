@@ -62,6 +62,8 @@ const (
 // errMissedJump ends a walk that has had all the falls it may at one jump.
 var errMissedJump = errors.New("missed a jump")
 
+var errRiskyWay = errors.New("the only way there leaps or drops too far")
+
 // navigator walks a planned path. Mine and deposit embed one to get to their
 // work.
 type navigator struct {
@@ -99,6 +101,9 @@ type navigator struct {
 	held      int
 	// misses counts the leaps of this walk that came down short.
 	misses int
+	// careful refuses a plan with a leap, or with a drop taller than a jump
+	// takes the unit back up, either of which can leave it stuck.
+	careful bool
 }
 
 func newNavigator(world path.Blocks, goal protocol.BlockPos, within float64) *navigator {
@@ -416,6 +421,9 @@ func (n *navigator) replan(p act.Pose) (ready bool, err error) {
 	if len(plan) == 0 {
 		plan = []protocol.BlockPos{n.goal}
 	}
+	if n.careful && risky(n.world, cellOf(n.planFrom.Add(mgl32.Vec3{0, 0.01, 0})), n.planFrom.Y(), plan) {
+		return false, errRiskyWay
+	}
 	n.plan, n.idx, n.onWaypt = plan, 0, 0
 	// An airborne unit is judged from where it lands, as the plan was, or the
 	// first jump would be measured from mid-air.
@@ -426,6 +434,23 @@ func (n *navigator) replan(p act.Pose) (ready bool, err error) {
 	n.from, n.fromY, n.fromX, n.fromZ, n.jumpsFor = cellOf(feet), feet.Y(), feet.X(), feet.Z(), 0
 	n.segStart = mgl32.Vec2{p.Feet.X(), p.Feet.Z()}
 	return true, nil
+}
+
+// risky says a plan leaps a gap or drops further than the unit can jump back
+// up. It starts in cell from with the feet at y, and heights are those the
+// feet rest at, which a slab or a stair puts part way up a cell.
+func risky(world path.Blocks, from protocol.BlockPos, y float32, plan []protocol.BlockPos) bool {
+	for _, to := range plan {
+		at, ok := path.Footing(world, to)
+		if !ok {
+			at = float32(to.Y())
+		}
+		if leap(from, to) || !path.CanJumpBack(y-at) {
+			return true
+		}
+		from, y = to, at
+	}
+	return false
 }
 
 // where says in general terms what keeps a unit with no path where it is, as a
