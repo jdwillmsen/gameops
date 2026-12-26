@@ -186,3 +186,28 @@ func TestLapsedHoldFightsAreLeftOutAndCounted(t *testing.T) {
 		t.Errorf("render = %q", out.String())
 	}
 }
+
+func TestBuildLeavesOutBruteBoarsFromBeforeItsMobsWereHeld(t *testing.T) {
+	card := func(scenario, outcome string, seconds float64, rules int) tactics.Scorecard {
+		return tactics.Scorecard{Scenario: scenario, Family: tactics.FamilyDefault, Profile: "p", Outcome: outcome, Seconds: seconds, Rules: rules}
+	}
+	rep := Build([]tactics.Scorecard{
+		card("brute-boars", tactics.OutcomeWin, 15, 0),
+		card("brute-boars", tactics.OutcomeLoss, 60, 0),
+		card("brute-boars", tactics.OutcomeAborted, 60, 0),
+		card("brute-boars", tactics.OutcomeWin, 14.9, 0),
+		card("brute-boars", tactics.OutcomeWin, 60, tactics.RulesHeldMobs),
+		card("four-zombies", tactics.OutcomeWin, 60, 0),
+	}, Options{})
+	if rep.OutdatedSkipped != 2 || rep.AbortedSkipped != 1 || rep.FightsRead != 6 {
+		t.Errorf("outdated %d, aborted %d of %d; want 2 and 1 of 6", rep.OutdatedSkipped, rep.AbortedSkipped, rep.FightsRead)
+	}
+	if len(rep.Rows) != 1 || rep.Rows[0].Fights != 3 {
+		t.Errorf("rows = %+v, want the three comparable fights", rep.Rows)
+	}
+	var out strings.Builder
+	Render(&out, rep, nil)
+	if !strings.Contains(out.String(), "2 fights left out: brute-boars") {
+		t.Errorf("the report does not say what it left out:\n%s", out.String())
+	}
+}
