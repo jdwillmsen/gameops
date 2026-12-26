@@ -291,6 +291,7 @@ func (p *Poller) Run(ctx context.Context) {
 }
 
 type result struct {
+	at  time.Time
 	st  stateResponse
 	err error
 }
@@ -369,6 +370,9 @@ func (p *Poller) tick(ctx context.Context) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			// Stamped before asking, so that a slow neighbour cannot make this
+			// answer look newer than it is.
+			results[i].at = time.Now()
 			results[i].st, results[i].err = p.fetch(ctx, p.units[i])
 		}()
 	}
@@ -424,7 +428,7 @@ func (p *Poller) tick(ctx context.Context) {
 			}
 			p.lives[i] = Live{
 				PlanDue: s.Spawned && res.st.Plan != nil && res.st.Plan.Due, DoneAt: t.doneAt,
-				ID: p.units[i].ID, Online: true, Dead: s.Dead, At: now,
+				ID: p.units[i].ID, Online: true, Dead: s.Dead, At: res.at,
 				Spawned: s.Spawned, SessionID: res.st.SessionID,
 				Health: next.Health, Hunger: next.Hunger,
 				Inventory: s.Inventory, Armour: s.Armour, Offhand: s.Offhand, InventoryUnknown: s.InventoryUnknown, Effects: s.Effects, Env: env, PlayerID: s.UniqueID,

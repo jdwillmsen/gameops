@@ -199,7 +199,8 @@ func (p *Postgres) Next(ctx context.Context, unit, kinds string, _ time.Time) (I
 		var err error
 		it, err = scan(tx.QueryRow(ctx,
 			`SELECT `+columns+` FROM `+workTable+` w
-				 WHERE unit = $1 AND ($3 = '' OR kind = 'command') AND (state = 'queued'
+				 WHERE unit = $1 AND ($3 <> 'command' OR kind = 'command')
+			       AND (state = 'queued' AND ($3 <> 'drain' OR kind = 'command' OR body->>'template' = 'return_inventory')
 			       OR (state = 'delivered' AND delivered_at <= now() - make_interval(secs => $2))
 			       OR (state = 'running' AND updated_at <= now() - make_interval(secs => $2)))
 			       AND NOT `+cancelPending+`
@@ -211,7 +212,7 @@ func (p *Postgres) Next(ctx context.Context, unit, kinds string, _ time.Time) (I
 			if err := tx.QueryRow(ctx,
 				`SELECT extract(epoch FROM min(CASE state WHEN 'delivered' THEN delivered_at ELSE updated_at END)
 				        + make_interval(secs => $2) - now())::float8
-				 FROM `+workTable+` w WHERE unit = $1 AND ($3 = '' OR kind = 'command') AND state IN ('delivered', 'running')
+				 FROM `+workTable+` w WHERE unit = $1 AND ($3 <> 'command' OR kind = 'command') AND state IN ('delivered', 'running')
 				   AND NOT `+cancelPending+`
 				`,
 				unit, RedeliverAfter.Seconds(), kinds).Scan(&secs); err != nil {
@@ -269,7 +270,7 @@ func (p *Postgres) Apply(ctx context.Context, unit string, id uuid.UUID, state s
 		if err := addEvent(ctx, tx, it); err != nil {
 			return err
 		}
-		if target, ok := cancelTarget(it); ok && state == Done {
+		if target, ok := CancelTarget(it); ok && state == Done {
 			victim, err := scan(tx.QueryRow(ctx,
 				`UPDATE `+workTable+` SET state = 'cancelled', reason = 'cancelled by operator', updated_at = now()
 				 WHERE id = $1 AND unit = $2 AND state NOT IN ('done', 'failed', 'cancelled') RETURNING `+columns, target, unit))

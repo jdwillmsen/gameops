@@ -84,6 +84,11 @@ func (a *API) bulk(w http.ResponseWriter, r *http.Request, op string) {
 		fail := func(err error) {
 			res.Error = storeMessage(err)
 		}
+		if a.draining(u) {
+			res.Error = errDraining.Error()
+			results = append(results, res)
+			continue
+		}
 		if err := a.checkRole(u, task); err != nil {
 			res.Error = err.Error()
 			results = append(results, res)

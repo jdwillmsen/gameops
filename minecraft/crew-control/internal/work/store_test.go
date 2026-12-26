@@ -563,6 +563,21 @@ func suite(t *testing.T, mk func(*testing.T) Store, age func(*testing.T, Store, 
 				t.Fatalf("idle unit: %v %v", none, err)
 			}
 		},
+		"a draining unit is handed only the return and commands": func(t *testing.T, s Store) {
+			ordinary := must(t, s, "crew-01", KindTask, tpl)
+			ret := must(t, s, "crew-01", KindTask, json.RawMessage(`{"template":"return_inventory","chests":[{"x":1,"y":2,"z":3}]}`))
+			it, ok, _, err := s.Next(ctx, "crew-01", LaneDrain, time.Now())
+			if err != nil || !ok || it.ID != ret.ID {
+				t.Fatalf("got %v %v %v, want the return", it.ID, ok, err)
+			}
+			// Held now, so it falls due again and the queued task stays put.
+			if it, ok, due, err := s.Next(ctx, "crew-01", LaneDrain, time.Now()); err != nil || ok || due <= 0 {
+				t.Fatalf("got %v %v due %v, want nothing yet", it.ID, ok, due)
+			}
+			if it, ok, _, err := s.Next(ctx, "crew-01", "", time.Now()); err != nil || !ok || it.ID != ordinary.ID {
+				t.Fatalf("got %v %v %v, want the ordinary task", it.ID, ok, err)
+			}
+		},
 		"prune": func(t *testing.T, s Store) {
 			must(t, s, "crew-01", KindTask, tpl)
 			if n, err := s.Prune(ctx, time.Now().Add(-time.Hour)); err != nil || n != 0 {

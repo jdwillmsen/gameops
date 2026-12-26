@@ -65,6 +65,9 @@ type API struct {
 	// Held reports a unit that is to be handed no tasks, only commands. Nil
 	// holds nothing.
 	Held func(unit string) bool
+	// Draining reports a unit being taken out of service, which is given no
+	// new task but the one that empties it. Nil drains nothing.
+	Draining func(unit string) bool
 	// Signal is what a unit is told about being drained on every poll answer,
 	// with work and without. Nil says nothing, which a unit takes as not
 	// draining.
@@ -76,6 +79,8 @@ type API struct {
 	mux   *http.ServeMux
 	mu    sync.Mutex
 	waits map[string]chan struct{}
+	// sent is the drain signal each unit was last answered with.
+	sent map[string]string
 }
 
 // Routes mounts the unit routes for the one token all units share.
@@ -88,7 +93,7 @@ func RoutesWith(mux *http.ServeMux, s Store, units roster.View, auth *unitauth.A
 	if notify == nil {
 		notify = func(string) {}
 	}
-	a := &API{store: s, units: units, auth: auth, notify: notify, now: time.Now, waits: map[string]chan struct{}{}}
+	a := &API{store: s, units: units, auth: auth, notify: notify, now: time.Now, waits: map[string]chan struct{}{}, sent: map[string]string{}}
 	a.mux = mux
 	// With no token configured the routes do not exist, rather than existing
 	// to refuse; a deployment that lost its secret looks like one without
@@ -190,9 +195,33 @@ type wireItem struct {
 const drainHeader = "X-Crew-Drain"
 
 func (a *API) signal(w http.ResponseWriter, unit string) {
-	if a.Signal != nil {
-		w.Header().Set(drainHeader, a.Signal(unit))
+	if a.Signal == nil {
+		return
 	}
+	s := a.Signal(unit)
+	w.Header().Set(drainHeader, s)
+	a.mu.Lock()
+	a.sent[unit] = s
+	a.mu.Unlock()
+}
+
+// signalChanged reports a unit that was last told something else about being
+// drained, so that its poll is answered now rather than when the wait ends.
+func (a *API) signalChanged(unit string) bool {
+	if a.Signal == nil {
+		return false
+	}
+	// Never having been told anything is the same as being in service.
+	said := func(s string) string {
+		if s == "" {
+			return "off"
+		}
+		return s
+	}
+	s := a.Signal(unit)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return s != "unknown" && said(s) != said(a.sent[unit])
 }
 
 func (a *API) poll(w http.ResponseWriter, r *http.Request, unit string) {
@@ -210,6 +239,9 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, unit string) {
 	for {
 		woken := a.waiter(unit)
 		lane := kinds
+		if a.Draining != nil && a.Draining(unit) && lane == "" {
+			lane = LaneDrain
+		}
 		if a.Held != nil && a.Held(unit) {
 			lane = "command"
 		}
@@ -229,6 +261,11 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, unit string) {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(wi)
 			a.notify(unit)
+			return
+		}
+		if a.signalChanged(unit) {
+			a.signal(w, unit)
+			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		// An item delivered earlier may fall due again before the wait ends.
@@ -363,7 +400,7 @@ func (a *API) event(w http.ResponseWriter, r *http.Request, unit string) {
 		if it.JobID != nil && terminal(it.State) {
 			a.OnTerminal(it)
 		}
-		if target, ok := cancelTarget(it); ok && it.State == Done {
+		if target, ok := CancelTarget(it); ok && it.State == Done {
 			// Best effort: the wake is only a hint, and the cancel is stored.
 			if t, err := a.store.Get(r.Context(), target); err == nil && t.JobID != nil && t.State == Cancelled {
 				a.OnTerminal(t)
