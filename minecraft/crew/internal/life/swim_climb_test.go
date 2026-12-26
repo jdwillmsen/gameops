@@ -85,3 +85,28 @@ func TestAShoreIsNeitherSoughtNorGivenUpFromTheAir(t *testing.T) {
 		t.Errorf("gave up on the shore %v from the air", goal)
 	}
 }
+
+func TestOnlyTheUnitsOwnMoveForgetsItsShores(t *testing.T) {
+	for name, c := range map[string]struct {
+		id    uint64
+		keeps bool
+	}{
+		"its own":        {selfID, false},
+		"another entity": {selfID + 1, true},
+	} {
+		r := swimming(t)
+		st := &r.l.swim
+		given := column{3, 4}
+		st.bad = map[column]bool{given: true}
+		r.l.Apply(&packet.MovePlayer{EntityRuntimeID: c.id, Mode: packet.MoveModeTeleport})
+		if !r.l.Swimming(r.a.Pose()) {
+			t.Fatalf("%s: not in the water", name)
+		}
+		if got := len(st.route) > 0; got != c.keeps {
+			t.Errorf("%s: route kept %v, want %v", name, got, c.keeps)
+		}
+		if got := st.bad[given]; got != c.keeps {
+			t.Errorf("%s: shore still given up on %v, want %v", name, got, c.keeps)
+		}
+	}
+}
