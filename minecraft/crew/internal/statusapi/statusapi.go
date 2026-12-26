@@ -43,6 +43,7 @@ type options struct {
 	phase     func() string
 	planDue   func() bool
 	scaffold  func() Scaffold
+	grid      func() *bool
 	fight     FightSource
 	tactics   TacticsSource
 	sightings SightingSource
@@ -69,6 +70,10 @@ type Scaffold struct {
 
 // WithScaffold reports them as "scaffold" in /v1/state while any stand.
 func WithScaffold(f func() Scaffold) Option { return func(o *options) { o.scaffold = f } }
+
+// WithGrid adds whether a crafting grid holds something, as "grid_held" in the
+// state.
+func WithGrid(f func() *bool) Option { return func(o *options) { o.grid = f } }
 
 // PlanView is a unit's standing work as "plan" in /v1/state. A unit with no
 // plan sends none.
@@ -257,6 +262,9 @@ func Handler(src Source, version string, unit Unit, tasks TaskSource, opts ...Op
 			}
 		}
 		body := stateBody{Version: version, SessionID: sessionid.Current(), Unit: unit, State: src.Snapshot(), Tasks: view, Phase: phase}
+		if o.grid != nil {
+			body.State.GridHeld = o.grid()
+		}
 		if o.nearby != nil && body.State.Spawned && body.State.PositionKnown {
 			n := o.nearby.Nearby(body.State.Position)
 			body.Threat = &n

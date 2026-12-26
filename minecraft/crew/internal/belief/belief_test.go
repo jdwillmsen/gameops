@@ -528,3 +528,16 @@ func TestRespawnAndNewSessionClearTheRide(t *testing.T) {
 		t.Errorf("vehicle survived a new session: %d", v)
 	}
 }
+
+// The answer comes from whatever was last named, and is asked without the
+// tracker's lock: the actuator reads this tracker while holding its own.
+func TestGridHeldAsksWhateverWasNamed(t *testing.T) {
+	tr := New(time.Now)
+	if tr.GridHeld() != nil {
+		t.Fatal("answered with nothing to ask")
+	}
+	tr.SetGrid(func() bool { tr.Snapshot(); return true })
+	if held := tr.GridHeld(); held == nil || !*held {
+		t.Errorf("held = %v", held)
+	}
+}

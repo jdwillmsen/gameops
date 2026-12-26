@@ -6,6 +6,7 @@ package belief
 import (
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-gl/mathgl/mgl32"
@@ -79,6 +80,10 @@ type Snapshot struct {
 	// InventoryUnknown says the server has not sent the inventory, so an empty
 	// report says nothing about what is carried.
 	InventoryUnknown bool `json:"inventory_unknown,omitempty"`
+	// GridHeld says a craft left something in a grid, which the inventory does
+	// not list and the server destroys if the unit leaves. Nil is unknown. The
+	// tracker does not fill it in: the status server asks GridHeld for it.
+	GridHeld *bool `json:"grid_held,omitempty"`
 	// ContentsSent counts the times the server has sent the whole of the
 	// inventory, the armour and the offhand, so that a caller can tell what
 	// it was told since a given moment from what it only remembers.
@@ -105,6 +110,10 @@ type Snapshot struct {
 
 // Tracker is written by the session's read loop and read by the status API.
 type Tracker struct {
+	// grid is asked outside mu: what it asks reads this tracker while it holds
+	// its own lock.
+	grid atomic.Pointer[func() bool]
+
 	mu   sync.RWMutex
 	now  func() time.Time
 	self uint64
@@ -389,4 +398,24 @@ func (t *Tracker) Snapshot() Snapshot {
 	s.UniqueID = t.uniqueID
 	s.InventoryPending = s.InventoryPending && t.now().Sub(t.spawnedAt) < inventoryWait
 	return s
+}
+
+// SetGrid names what knows whether a crafting grid holds something, for as long
+// as a session lasts; nil when there is none.
+func (t *Tracker) SetGrid(held func() bool) {
+	if held == nil {
+		t.grid.Store(nil)
+		return
+	}
+	t.grid.Store(&held)
+}
+
+// GridHeld is nil when nothing can say.
+func (t *Tracker) GridHeld() *bool {
+	f := t.grid.Load()
+	if f == nil {
+		return nil
+	}
+	held := (*f)()
+	return &held
 }

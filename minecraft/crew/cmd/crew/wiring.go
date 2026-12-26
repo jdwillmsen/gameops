@@ -197,6 +197,10 @@ func (u *unit) startActing() error {
 		return err
 	}
 	u.act = a
+	u.tracker.SetGrid(func() bool {
+		own, table := a.GridHeld()
+		return own || table
+	})
 	u.runner.SetActuator(a)
 	return nil
 }
@@ -237,6 +241,8 @@ func (u *unit) respawned() {
 }
 
 func (u *unit) end() {
+	// The server destroys what a grid holds when a session ends.
+	u.tracker.SetGrid(nil)
 	u.runner.SessionEnded()
 	if u.life != nil {
 		u.life.End()
