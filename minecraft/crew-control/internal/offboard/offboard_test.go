@@ -224,6 +224,31 @@ func TestAUnitThatPicksSomethingUpIsNotSentAway(t *testing.T) {
 	r.want(lifecycle.Failed, lifecycle.SignalDrain)
 }
 
+func TestAUnitLeavesOnlyOnAFreshEmptyReport(t *testing.T) {
+	r := newRig(t)
+	r.drain()
+	r.step()
+	r.returnRun(work.Done, true)
+	for name, h := range map[string]Holding{
+		"unknown": {At: time.Now()},
+		"stale":   {At: time.Now().Add(-2 * reportFresh), Known: true, Empty: true},
+	} {
+		r.holding = h
+		if got := r.c.Signal("u1"); got != lifecycle.SignalDrain {
+			t.Fatalf("signal %s on an %s report, want drain", got, name)
+		}
+	}
+	r.holding = Holding{At: time.Now(), Known: true, Empty: true}
+	if got := r.c.Signal("u1"); got != lifecycle.SignalLeave {
+		t.Fatalf("signal %s, want leave", got)
+	}
+	// Gone, it reports nothing, and is not called back for that.
+	r.holding = Holding{}
+	if got := r.c.Signal("u1"); got != lifecycle.SignalLeave {
+		t.Fatalf("signal %s once gone, want leave", got)
+	}
+}
+
 // commands counts the cancels waiting for the unit.
 func (r *rig) commands() (n int) {
 	r.t.Helper()

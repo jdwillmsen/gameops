@@ -234,7 +234,8 @@ carries is dropped or destroyed.
    leave something behind it is `failed` with `return_incomplete`. A unit that
    reports items again before it has left is sent back, which counts as one of
    the two.
-3. **Leave.** It is told to leave and park. The console then shows **Ready to
+3. **Leave.** It is told to leave and park only while a report under 10
+   seconds old still shows it holding nothing. The console then shows **Ready to
    remove**: set its replicas to 0 or remove it from the declaration.
 
 A drain not finished within 45 minutes is `failed` with `drain_timeout`,

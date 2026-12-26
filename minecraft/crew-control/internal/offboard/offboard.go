@@ -33,6 +33,10 @@ const (
 
 	// The unit takes no more chests than this.
 	maxChests = 8
+
+	// reportFresh is how old an inventory report may be and still let a
+	// unit leave on it.
+	reportFresh = 10 * time.Second
 )
 
 // Chest is a block of the world's return place.
@@ -70,6 +74,9 @@ type Controller struct {
 
 	mu    sync.Mutex
 	notes map[string]string
+	// left holds, per unit, the drain it has already been told to leave on:
+	// once gone it can report nothing more.
+	left map[string]time.Time
 }
 
 // Waiting is what a unit's drain was last found waiting on.
@@ -88,15 +95,40 @@ func (c *Controller) note(unit, why string) {
 	c.notes[unit] = why
 }
 
-// Signal is what a unit's poll is answered with. One that reports items again
-// is sent back to return them rather than away.
+// Signal is what a unit's poll is answered with. A unit is told to leave only
+// on a fresh report that it holds nothing, since it can pick things up after
+// its return; one that reports items is sent back to return them.
 func (c *Controller) Signal(unit string) string {
-	s := c.Tracker.Signal(unit)
-	if s != lifecycle.SignalLeave {
+	if s := c.Tracker.Signal(unit); s != lifecycle.SignalLeave {
 		return s
 	}
-	c.recheck(unit, time.Now())
-	return c.Tracker.Signal(unit)
+	now := time.Now()
+	c.recheck(unit, now)
+	if s := c.Tracker.Signal(unit); s != lifecycle.SignalLeave {
+		return s
+	}
+	r, ok := c.Tracker.Get(unit)
+	if !ok {
+		return lifecycle.SignalLeave
+	}
+	d := r.Draining()
+	// An abandoned return leaves the unit its items.
+	if d == nil || r.Parked || d.AbandonedBy != "" {
+		return lifecycle.SignalLeave
+	}
+	h, ok := c.Holding(unit)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch {
+	case ok && h.Known && h.Empty && now.Sub(h.At) <= reportFresh:
+		if c.left == nil {
+			c.left = map[string]time.Time{}
+		}
+		c.left[unit] = d.At
+	case !c.left[unit].Equal(d.At):
+		return lifecycle.SignalDrain
+	}
+	return lifecycle.SignalLeave
 }
 
 // recheck sends a unit that reports items again back to return them.
