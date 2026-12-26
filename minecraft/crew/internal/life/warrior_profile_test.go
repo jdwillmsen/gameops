@@ -391,20 +391,11 @@ func TestAProfileSwappedMidFightTakesHoldOnTheNextTick(t *testing.T) {
 	// delivery client's would; the race detector is what checks it.
 	done := make(chan error)
 	go func() { done <- r.l.SetProfile(tactics.NewProfile("default again")) }()
-	swapped := false
-	for i := 0; i < 1000 && !swapped; i++ {
-		select {
-		case err := <-done:
-			if err != nil {
-				t.Fatal(err)
-			}
-			swapped = true
-		default:
-			r.step()
-		}
-	}
-	if !swapped {
-		t.Fatal("the swap never landed")
+	// Nothing orders this step against the swap, and the wait cannot run out
+	// before the other goroutine has had a turn.
+	r.step()
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 	r.step()
 	if got := r.l.warrior.p.KiteBackoff; got != kiteBackoff {
