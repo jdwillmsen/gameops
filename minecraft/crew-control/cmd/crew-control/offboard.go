@@ -60,6 +60,7 @@ func offboarderFor(life *lifecycle.Tracker, store work.Store, squads *squad.Stor
 	squads.SetAway(draining(life))
 	return &offboard.Controller{
 		Tracker: life, Work: store, Chests: returnChests(units, world),
+		Fighting: squads.Fighting,
 		Holding: func(unit string) (offboard.Holding, bool) {
 			l, ok := poller.Live(unit)
 			return offboard.HoldingOf(l), ok
@@ -76,7 +77,7 @@ func mountDrain(mux *http.ServeMux, api *work.API, c *offboard.Controller, gate 
 		api.Wake(unit)
 		notify(unit)
 	}
-	(&offboard.API{Tracker: c.Tracker, Waiting: c.Waiting, Chests: c.Chests, Holding: c.Holding, Wake: c.Wake, Log: log}).MountOperator(mux, gate)
+	(&offboard.API{Tracker: c.Tracker, Waiting: c.Waiting, Chests: c.Chests, Holding: c.Holding, Fighting: c.Fighting, Wake: c.Wake, Log: log}).MountOperator(mux, gate)
 }
 
 // drainErrors logs what stops a drain once for as long as it stays the same.

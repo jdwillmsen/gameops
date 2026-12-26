@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/auth"
@@ -62,6 +63,24 @@ func TestOperatorRoutes(t *testing.T) {
 	expect("u1/drain", http.StatusAccepted)
 	r.want(lifecycle.Draining, lifecycle.SignalDrain)
 	expect("u1/undrain", http.StatusAccepted)
+	r.want(lifecycle.Ready, lifecycle.SignalOff)
+}
+
+func TestAUnitInADuelIsNotDrained(t *testing.T) {
+	r := newRig(t)
+	if _, err := r.c.Tracker.Hello("u1", "s1", lifecycle.PhaseReady, "",
+		lifecycle.Facts{Capabilities: []string{lifecycle.CapabilityDrain}}, r.now); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	(&API{Tracker: r.c.Tracker, Fighting: func(string) bool { return true },
+		Chests: func(context.Context, string) ([]Chest, error) { return []Chest{{1, 2, 3}}, nil },
+	}).MountOperator(mux, gate{true})
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/units/u1/drain", nil))
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "duel") {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
 	r.want(lifecycle.Ready, lifecycle.SignalOff)
 }
 
