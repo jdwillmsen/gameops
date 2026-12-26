@@ -47,7 +47,11 @@ type clickState struct {
 	looked  int
 	clicked bool
 	waited  int
+	// silent counts the ticks since the click with nothing shown.
+	silent int
 }
+
+var errNotPlaced = errors.New("the server did not place the block")
 
 // tableRecipe is the click that gives a cell its states.
 func tableRecipe(c BuildCell) (place.Recipe, bool) { return blueprint.Recipe(c.Block, c.States) }
@@ -199,6 +203,14 @@ func standLevel(world path.Blocks, t protocol.BlockPos, pose act.Pose) (protocol
 // maxWaits bounds how often a cell waits for the cell it is clicked against.
 const maxWaits = 2
 
+// wait counts a turn the current cell has waited for its support.
+func (b *Build) wait() {
+	if b.waits == nil {
+		b.waits = map[int]int{}
+	}
+	b.waits[b.cur]++
+}
+
 func (b *Build) pending(at protocol.BlockPos) bool {
 	cells := slices.Concat(b.queue, b.deferred, b.last)
 	if b.perch != nil {
@@ -251,6 +263,12 @@ func (b *Build) clickCell(a Actuator, c BuildCell, r place.Recipe) outcome {
 	}
 	look := act.Input{Yaw: float32(r.Yaw), Pitch: float32(r.Pitch), Sneak: r.Sneak}
 	ck := &b.click
+	// A refused cell's block can still turn up, and is not clicked for again.
+	if !ck.clicked && b.refused[b.cur] > 0 {
+		if name, known := b.world.Block(c.Pos); known && name == block {
+			return b.verify(c)
+		}
+	}
 	if !ck.clicked {
 		if centre(c.Pos).Sub(eyeOf(a.Pose().Feet)).Len() > placeReach {
 			if b.approached {
@@ -268,10 +286,7 @@ func (b *Build) clickCell(a Actuator, c BuildCell, r place.Recipe) outcome {
 			// A support that is itself still waiting is worth another turn,
 			// but only so often: two cells can wait on each other.
 			if b.waits[b.cur] < maxWaits && b.pending(at) {
-				if b.waits == nil {
-					b.waits = map[int]int{}
-				}
-				b.waits[b.cur]++
+				b.wait()
 				if b.perched() {
 					b.perch.held = append(b.perch.held, b.cur)
 				} else {
@@ -306,6 +321,12 @@ func (b *Build) clickCell(a Actuator, c BuildCell, r place.Recipe) outcome {
 		if name, known := b.world.Block(c.Pos); known && name == block {
 			return b.verify(c)
 		}
+		// Only a block with a shape is refused for what stands in its cell.
+		if blocksBody(item) && !b.atOnce && b.unfilled(c.Pos) {
+			if ck.silent++; ck.silent > silentTicks {
+				return b.giveUp(a, errNotPlaced)
+			}
+		}
 	}
 	// A server can swallow a seed's click without a word; a second one on a cell
 	// already sown does nothing.
@@ -319,7 +340,7 @@ func (b *Build) clickCell(a Actuator, c BuildCell, r place.Recipe) outcome {
 			b.stage = bsPick
 			return next
 		}
-		return outcome{st: Failed, err: fmt.Errorf("placing %s: the server did not place the block", c.Block)}
+		return outcome{st: Failed, err: fmt.Errorf("placing %s: %w", c.Block, errNotPlaced)}
 	}
 	if err := a.Tick(look); err != nil {
 		return outcome{st: Failed, err: err}
