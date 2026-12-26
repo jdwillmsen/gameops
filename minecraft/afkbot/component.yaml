@@ -3,6 +3,7 @@ kind: service
 language: go
 depends:
   - internal/presenceapi/
+  - minecraft/agent/pkg/librarylog/
   - minecraft/agent/pkg/mcauth/
   - minecraft/agent/pkg/presence/
 tasks:

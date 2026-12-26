@@ -64,7 +64,7 @@ standing rules: `docs/specs/2026-10-14-crew-design.md`.
 | `HOME_POS` | unset | `x,y,z` of the unit's base. After a join or a death puts it at the world spawn it walks there on its own before it resumes its work (see Nights and home); unset leaves it where it is |
 | `SCAFFOLD_FILE` | `/data/scaffold/<CREW_ID>.json` | Record of the temporary blocks the unit has placed. Keep it on a disk that outlives the process |
 | `MEMORY_FILE` | unset | Record of where the unit last died and the bed it respawns at (see Memory). Unset keeps nothing across a restart. Keep it on a disk that outlives the process, and give every unit its own file, even on a shared volume. Refused in idle mode |
-| `WORK_PLAN` | unset | Standing work: a JSON array of 1 to 8 task bodies, as the Task API takes them, run in rotation whenever the unit has nothing queued or running. A step with a `hold` is a goal instead, run only while the unit is short of an item (see Standing goals). A failed step is skipped and the next one waits 30 s. Work from the Task API or crew-control cancels a running plan task and goes first. Stopping a plan task (a crew-control stop or a Task API cancel) pauses the plan for 10 minutes. A `mine_shaft` or `mine_ore` run that opens no cell is left alone while the other steps run: for an hour, or until the unit restarts, when only lava, water, magma, the area or a deep drop is in the way (its `task_finished` line carries `spent`), and for 5 minutes when anything else cut a heading short (`stalled`) |
+| `WORK_PLAN` | unset | Standing work: a JSON array of 1 to 8 task bodies, as the Task API takes them, run in rotation whenever the unit has nothing queued or running. A step with a `hold` is a goal instead, run only while the unit is short of an item (see Standing goals). A failed step is skipped and the next one waits 30 s. Work from the Task API or crew-control cancels a running plan task and goes first. Stopping a plan task (a crew-control stop or a Task API cancel) pauses the plan for 10 minutes. A `mine_shaft` or `mine_ore` run that opens no cell is left alone while the other steps run: for an hour, or until the unit restarts, when only lava, water, magma, the area or a deep drop is in the way (its `task_finished` line carries `spent`), and for 5 minutes when anything else cut a heading short or left ore behind (`stalled`) |
 | `JOIN_DELAY_S` | `0` | Seconds to wait before the first connect (0 to 600), so a rollout of many units staggers its logins |
 | `FACING` | unset | Idle mode only: the yaw held every tick, `north`, `south`, `east`, `west` or degrees in [0, 360) (0 south, 90 west). Unset keeps the rotation the server gave the unit |
 | `STOW` | `false` | Idle mode only: select an empty hotbar slot, never moving an item, and again whenever the server puts something in hand |
@@ -1688,8 +1688,11 @@ breaks bring nothing, writes none.
 `last_library_error`. A bare `use of closed network connection` means the unit's
 own client closed it, and `last_library_error` says why. The network libraries'
 warnings and errors are logged as `library_log`, at most 20 a minute per
-session (`suppressed` counts the rest), truncated, with payloads and tokens
-redacted.
+session (`suppressed` counts the rest, with one last line at the session's end
+if any are still uncounted), truncated, with payloads, tokens,
+addresses, account ids and quoted text redacted. `source` is `raknet`,
+`gophertunnel`, `nethernet` or `library`. The agent and the AFK bot write the
+same event with the same fields.
 
 **A server that goes silent.** A connection can stay up while nothing is
 delivered over it, and the unit would then work against a frozen world. After 2
