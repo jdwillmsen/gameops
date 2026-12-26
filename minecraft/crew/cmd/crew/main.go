@@ -502,8 +502,26 @@ func session(ctx context.Context, cfg config.Config, auth authn, tracker *belief
 	}
 
 	respawner := liveness.New(gd.EntityRuntimeID)
+	// Armed only now: the login and spawn have their own time limits.
+	var packets atomic.Uint64
+	var silent atomic.Bool
+	var lastRead atomic.Int64
+	lastRead.Store(time.Now().UnixNano())
+	watchCtx, stopWatch := context.WithCancel(ctx)
+	defer stopWatch()
+	go watchSilence(watchCtx, silenceLimit, &packets, func() {
+		silent.Store(true)
+		metricSilentSessions.Inc()
+		quiet := time.Since(time.Unix(0, lastRead.Load()))
+		log.Warn("server_silent", logging.Fields{"session_id": sessionid.Current(), "quiet_s": int(quiet.Seconds())})
+		leave(leaveTimeout)
+	})
 	for {
 		pk, err := conn.ReadPacket()
+		if silent.Load() {
+			logSessionClosed(log, stats, lib, conn.Context(), errServerSilent)
+			return fmt.Errorf("read: %w", errServerSilent)
+		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil
@@ -512,6 +530,8 @@ func session(ctx context.Context, cfg config.Config, auth authn, tracker *belief
 			return fmt.Errorf("read: %w", err)
 		}
 		stats.PacketRead()
+		packets.Add(1)
+		lastRead.Store(time.Now().UnixNano())
 		if err := u.apply(pk); err != nil {
 			return fmt.Errorf("start acting: %w", err)
 		}

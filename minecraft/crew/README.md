@@ -1691,6 +1691,20 @@ warnings and errors are logged as `library_log`, at most 20 a minute per
 session (`suppressed` counts the rest), truncated, with payloads and tokens
 redacted.
 
+**A server that goes silent.** A connection can stay up while nothing is
+delivered over it, and the unit would then work against a frozen world. After 2
+minutes with no packet processed, counted from the spawn, the unit logs
+`server_silent` (`quiet_s`), counts it in `crew_silent_sessions_total`, drops the
+connection and reconnects. Until then the unit may still report tasks done. A
+server sends an idle unit a packet every few seconds. The transport drops a
+frozen server process first, but not a hung world whose network thread still
+answers; this catches that too. `quiet_s` is the time since the last packet,
+which the checks can leave up to 10 seconds past the limit. Silent sessions in
+a row double the wait before the next attempt, from `RECONNECT_MIN_MS` up to 10
+minutes; a session that lasted 30 minutes, or one that got into the world and
+ended any other way, starts the count over. An attempt that never spawned
+resets neither the count nor the wait, however long it took to fail.
+
 | Code | Meaning | Example reason | Raised by |
 | --- | --- | --- | --- |
 | `missing_tool` | the tool or material a skill needs is not held | `no axe in inventory`, `not enough blocks to shelter (need 10)` | mining skills, shelter |

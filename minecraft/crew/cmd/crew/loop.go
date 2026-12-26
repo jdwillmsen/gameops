@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"math/rand"
 	"time"
 
@@ -16,6 +17,21 @@ import (
 // kicked retries as eagerly as one recovering from a momentary blip.
 const stableSession = 60 * time.Second
 
+// A session that went silent only after this long had been working, and is
+// retried like any other drop.
+const silentRecovery = 30 * time.Minute
+
+func silentDelay(before int, min time.Duration) time.Duration {
+	d := min
+	for i := 0; i < before && d < maxSilentDelay; i++ {
+		d *= 2
+	}
+	if d > maxSilentDelay {
+		return max(min, maxSilentDelay)
+	}
+	return d
+}
+
 type loopLogger interface {
 	Info(event string, fields map[string]any)
 	Error(event string, fields map[string]any)
@@ -23,8 +39,9 @@ type loopLogger interface {
 
 type loopOptions struct {
 	minDelay, maxDelay time.Duration
-	// after is time.After outside tests.
+	// after is time.After outside tests, and now is time.Now when nil.
 	after func(time.Duration) <-chan time.Time
+	now   func() time.Time
 }
 
 // connectFunc runs one session until it ends, calling spawned once the unit
@@ -38,6 +55,11 @@ type connectFunc func(ctx context.Context, spawned func()) error
 func runConnectLoop(ctx context.Context, opt loopOptions, gate presence.Gate, connect connectFunc, onEnd func(), log loopLogger) {
 	delay := opt.minDelay
 	first := true
+	silent := 0
+	now := opt.now
+	if now == nil {
+		now = time.Now
+	}
 	for ctx.Err() == nil {
 		if !first {
 			wait := jitter(delay)
@@ -54,10 +76,11 @@ func runConnectLoop(ctx context.Context, opt loopOptions, gate presence.Gate, co
 		if err != nil {
 			return
 		}
-		started := time.Now()
+		started := now()
 		sid := sessionid.Begin()
-		err = connect(sess, func() { gate.Connected(true) })
-		lasted := time.Since(started)
+		joined := false
+		err = connect(sess, func() { joined = true; gate.Connected(true) })
+		lasted := now().Sub(started)
 		gate.Connected(false)
 		parked := sess.Err() != nil
 		release()
@@ -79,7 +102,20 @@ func runConnectLoop(ctx context.Context, opt loopOptions, gate presence.Gate, co
 		} else {
 			log.Info("session_ended", map[string]any{"session_lasted_ms": lasted.Milliseconds(), "session_id": sid})
 		}
-		delay = backoff(delay, lasted, opt.minDelay, opt.maxDelay)
+		switch {
+		case !joined:
+			// However long it took to fail, an attempt that never got into the
+			// world says nothing for the server having recovered.
+			delay = max(delay, backoff(delay, 0, opt.minDelay, opt.maxDelay))
+		case errors.Is(err, errServerSilent) && lasted < silentRecovery:
+			// A silent session always outlasts stableSession, which would retry
+			// a server that keeps doing it as eagerly as after one blip.
+			delay = silentDelay(silent, opt.minDelay)
+			silent++
+		default:
+			delay = backoff(delay, lasted, opt.minDelay, opt.maxDelay)
+			silent = 0
+		}
 	}
 }
 
