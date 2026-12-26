@@ -58,6 +58,9 @@ type Config struct {
 	// can take them down after a restart. It belongs on a disk that outlives
 	// the process.
 	ScaffoldFile string
+	// DrainFile remembers that the unit is being taken out of service. It
+	// belongs on the same kind of disk as ScaffoldFile.
+	DrainFile string
 	// MemoryFile keeps what the unit should still know after a restart; empty
 	// keeps nothing.
 	MemoryFile     string
@@ -442,6 +445,7 @@ func Load() (Config, error) {
 		AuthCacheDir:   stringDefault("AUTH_CACHE_DIR", "/data/auth"),
 		ScaffoldFile:   stringDefault("SCAFFOLD_FILE", "/data/scaffold/"+unitID+".json"),
 		MemoryFile:     strings.TrimSpace(os.Getenv("MEMORY_FILE")),
+		DrainFile:      stringDefault("DRAIN_FILE", "/data/drain/"+unitID),
 		ReconnectMinMs: reconnectMin,
 		ReconnectMaxMs: reconnectMax,
 		StatusAddr:     statusAddr,

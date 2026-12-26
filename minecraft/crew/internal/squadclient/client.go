@@ -96,6 +96,7 @@ type Client struct {
 	duelEvery    time.Duration
 
 	callouts chan squadmsg.Callout
+	quiet    func() bool
 
 	mu sync.RWMutex
 	// The leader and the standing order, as the last poll named them.
@@ -165,6 +166,11 @@ func (c *Client) SetSource(s Source) {
 	c.src = s
 	c.mu.Unlock()
 }
+
+// SetQuiet has the client post nothing while f says so, for a unit that has
+// left the world and must not be taken for a member standing in it. It must be
+// called before Run.
+func (c *Client) SetQuiet(f func() bool) { c.quiet = f }
 
 // source reads the provider under the state lock, so wiring can happen
 // while the loop runs.
@@ -646,6 +652,9 @@ func (c *Client) speak(ctx context.Context) {
 // post sends one value and treats any 4xx as a rejection the caller can
 // read from the error.
 func (c *Client) post(ctx context.Context, leaf string, v any) error {
+	if c.quiet != nil && c.quiet() {
+		return nil
+	}
 	body, err := json.Marshal(v)
 	if err != nil {
 		return err

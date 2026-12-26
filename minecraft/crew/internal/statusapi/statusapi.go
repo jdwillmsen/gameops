@@ -40,6 +40,7 @@ type FightSource interface {
 type Option func(*options)
 
 type options struct {
+	phase     func() string
 	planDue   func() bool
 	scaffold  func() Scaffold
 	fight     FightSource
@@ -150,6 +151,10 @@ type TacticsSource interface {
 // WithTactics reports the unit's tuning as "tactics" in /v1/state.
 func WithTactics(t TacticsSource) Option { return func(o *options) { o.tactics = t } }
 
+// WithPhase reports what f says as "phase" in /v1/state, when it says
+// anything.
+func WithPhase(f func() string) Option { return func(o *options) { o.phase = f } }
+
 // Unit is who the state belongs to: a fixed id and the in-game name. Role is
 // the unit's CREW_ROLE, empty when it has none. It rides here, not on the
 // squad hello, because builder roles never join a squad.
@@ -168,6 +173,9 @@ type stateBody struct {
 	Unit      Unit            `json:"unit"`
 	State     belief.Snapshot `json:"state"`
 	Tasks     tasksView       `json:"tasks"`
+	// Phase is "draining" or "parked" for a unit being taken out of service,
+	// and absent for one in service.
+	Phase string `json:"phase,omitempty"`
 	// Tactics is absent for a unit that has no tuning to report.
 	Tactics *Tactics  `json:"tactics,omitempty"`
 	Plan    *PlanView `json:"plan,omitempty"`
@@ -239,12 +247,16 @@ func Handler(src Source, version string, unit Unit, tasks TaskSource, opts ...Op
 	mux.HandleFunc("GET /v1/state", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		view := viewTasks(tasks)
+		var phase string
+		if o.phase != nil {
+			phase = o.phase()
+		}
 		if o.fight != nil {
 			if s, ok := o.fight.Stats(); ok {
 				view.Fight = &s
 			}
 		}
-		body := stateBody{Version: version, SessionID: sessionid.Current(), Unit: unit, State: src.Snapshot(), Tasks: view}
+		body := stateBody{Version: version, SessionID: sessionid.Current(), Unit: unit, State: src.Snapshot(), Tasks: view, Phase: phase}
 		if o.nearby != nil && body.State.Spawned && body.State.PositionKnown {
 			n := o.nearby.Nearby(body.State.Position)
 			body.Threat = &n

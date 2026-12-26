@@ -89,16 +89,15 @@ func (l *Life) Tending(s belief.Snapshot, working bool) bool {
 	if _, ok := l.wantsMeal(s); ok {
 		return true
 	}
-	if l.wantsFood(s) {
+	// A visit or trip under way is claimed above, and dropped by Tend.
+	leaving := l.isLeaving()
+	if !leaving && l.wantsFood(s) {
 		return true
 	}
 	if l.wantsRest(s, working) {
 		return true
 	}
-	if l.kitWants(s, working) {
-		return true
-	}
-	return l.invWants(s, working)
+	return !leaving && (l.kitWants(s, working) || l.invWants(s, working))
 }
 
 // Tend sends exactly one input for a tick Tending claimed.
@@ -108,6 +107,11 @@ func (l *Life) Tend(ctx context.Context, a skill.Actuator, s belief.Snapshot) er
 	// meal needs the hand, and an item use would keep either up.
 	l.stowShield(a)
 	l.cancelDraw(a)
+	leaving := l.isLeaving()
+	if leaving {
+		l.stopKit(a)
+		l.stopInventory(a)
+	}
 	if !l.eat.active && l.kit.visit == nil && l.food.visit == nil && !l.inv.busy() {
 		if food, ok := l.wantsMeal(s); ok {
 			l.eat = eatState{active: true, slot: food.Slot, food: food, startHunger: s.Hunger, startCount: food.Count, blockedUntil: l.eat.blockedUntil}
@@ -128,7 +132,7 @@ func (l *Life) Tend(ctx context.Context, a skill.Actuator, s belief.Snapshot) er
 	if l.kit.visit == nil && !l.inv.busy() && l.home.visit != nil {
 		return l.tendHome(ctx, a)
 	}
-	if l.kit.visit == nil && !l.inv.busy() && l.wantsFood(s) {
+	if !leaving && l.kit.visit == nil && !l.inv.busy() && l.wantsFood(s) {
 		return l.tendFood(ctx, a, s)
 	}
 	if l.kit.visit == nil && (l.inv.busy() || l.inv.next != invNone) {
@@ -136,6 +140,9 @@ func (l *Life) Tend(ctx context.Context, a skill.Actuator, s belief.Snapshot) er
 	}
 	if l.kit.visit == nil && l.wantsRest(s, l.working) {
 		l.resting(s, l.working)
+		return l.still(a)
+	}
+	if leaving {
 		return l.still(a)
 	}
 	return l.tendKit(ctx, a, s)

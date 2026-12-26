@@ -18,6 +18,7 @@ standing rules: `docs/specs/2026-10-14-crew-design.md`.
 | `TASKS_TOKEN` | unset | Bearer token for the task endpoints; unset leaves them out entirely (404) |
 | `CONTROL_URL`, `CONTROL_TOKEN` | unset | crew-control's base URL and its `WORK_TOKEN`; set both or neither. When set, the unit long-polls crew-control for tasks, stop and per-task `cancel_task` commands and reports their progress, with the contents of the last chest the task closed (dropped and resent once without them if crew-control answers 400 or 413). Unset, it takes tasks only from the Task API |
 | `CREW_KIT_REV`, `CREW_WORLD` | unset | The revision of the kit pack the unit was deployed with, and the slug of its world. Both are only reported in the [hello](#registering-with-crew-control); crew-control refuses a world that is not the one it declares the unit on |
+| `DRAIN_FILE` | `/data/drain/<unit id>` | Where a unit under `CONTROL_URL` remembers that it is draining or parked, so a restart keeps to it (see Draining) |
 | `TASK_TIMEOUT_S` | `900` | Longest a task may run before it fails with `timed out` (30 to 3600) |
 | `IDLE_WANDER` | `true` | A unit with no task looks about and takes short walks. `false` leaves it standing, though it still sends an input every tick |
 | `DNS_EVICT_DIR` | unset | Off when unset. A size-limited `emptyDir` (e.g. `sizeLimit: 1Mi`) used for nothing else. If no name lookup has been answered for 5 minutes since the process started, the unit overfills it so the kubelet evicts the pod and its controller makes a new one. The startup probe must allow more than 5 minutes |
@@ -137,6 +138,32 @@ What a unit needs from its chart for NetherNet:
 The camera's atlas version, the protocol the unit announces and the connect all
 follow the same address. NetherNet has no unconnected ping, so the server's
 version and protocol are read from its signaling status instead.
+
+## Draining
+
+Draining takes a unit out of service without losing anything it carries.
+crew-control says which state a unit is in on every work poll, in the
+`X-Crew-Drain` response header of both a 200 and a 204:
+
+| Value | The unit |
+|---|---|
+| `off`, or no header | is in service. A crew-control without draining sends none |
+| `drain` | starts no standing work (`WORK_PLAN`), fetches no kit or food, tends no inventory and does not wander. It still finishes the tasks it is given, and still eats, fights, rests and shelters |
+| `leave` | disconnects and stays out. The process stays up and its status API answers; it is not ready |
+
+Any other value keeps what the unit had, and so does an answer that is neither
+200 nor 204.
+
+The same poll carries the work. A `return_inventory` task empties the unit (see
+Task API), and the command `leave`, which the unit acknowledges with a `done`
+event, parks it just as the header does. Only a unit whose hello lists the
+`drain` capability understands either.
+
+The state is kept in `DRAIN_FILE`, so a restart while draining stays draining
+and a parked unit never joins to find out: it keeps polling, with
+`X-Crew-Phase: parked`, and rejoins when the header says `off` or `drain`. A
+parked warrior also stops reporting to its squad. A unit that was never drained
+writes no file.
 
 ## Idle mode
 
@@ -676,6 +703,11 @@ null) and `recent` (the last five others, newest first), each with id,
 template, state, skill, item, qty, progress, reason and timestamps. It never
 carries the task token, and the task routes below stay token-guarded.
 
+While draining the state has `phase`, `draining` or `parked`; in service it is
+absent. `offhand` is the offhand stack when it holds one, and
+`inventory_unknown` is true until the server has sent the inventory, so an empty
+`inventory` counts only without it, on a unit that is in the world.
+
 ## Task API
 
 Off unless `TASKS_TOKEN` is set. Every request needs
@@ -1080,6 +1112,20 @@ loading, the visit waits about two seconds and tries again, up to five times,
 then fails with `getting to the chest: ... no path`. A chest with nothing
 standable within reach at all still fails at once with `no standing spot within
 reach of the chest`.
+
+`return_inventory` puts everything the unit holds into chests: the pack, the
+armour it wears and its offhand, weapons last. `chests` lists 1 to 8 chests
+within `goto`'s bounds, filled in order; a chest that is full, broken or out of
+reach is passed over for the next.
+
+```json
+{"template": "return_inventory", "chests": [{"x": 0, "y": 0, "z": 0}]}
+```
+
+Nothing is dropped. What no chest will take stays on the unit and the task fails
+`return incomplete: <why>` (reason code `return_incomplete`). It is done only
+once a chest has been opened again after the last move and the server's own
+inventory is empty. Running it again takes up where it stopped.
 
 `mine_shaft` digs a staircase down from an entrance, tunnels branches off its
 bottom, climbs out and deposits everything it gained in one chest. It needs a
