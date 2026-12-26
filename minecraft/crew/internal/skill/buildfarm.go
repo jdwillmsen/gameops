@@ -35,9 +35,10 @@ func (b *Build) tills(c BuildCell) bool { return c.Block == "farmland" && b.surv
 // hoed says the bed is made from the soil in its cell with a hoe, where it
 // stands. A unit that tills makes every bed so. A creative one does where the
 // plan's water is beside the bed: cleared to be laid again, the bed would let
-// that water out, and down into whatever is under it.
+// that water out, and down into whatever is under it. A unit that is neither
+// has no hoe to be had, and would look for one for ever.
 func (b *Build) hoed(c BuildCell) bool {
-	return c.Block == "farmland" && (b.tills(c) || b.besideWater(c.Pos))
+	return b.tills(c) || c.Block == "farmland" && b.self().Creative && b.besideWater(c.Pos)
 }
 
 // besideWater says water of the plan stands at a side of at.
