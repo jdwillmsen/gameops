@@ -27,7 +27,7 @@ func HoldingOf(l telemetry.Live) Holding {
 		}
 	}
 	return Holding{At: l.At, Known: known, Items: strings.Join(items, ", "),
-		Empty: known && len(items) == 0}
+		Empty: known && len(items) == 0, GridUnchecked: known && !l.GridSaid}
 }
 
 // ChestsOf is every block of a return place, which is a chest or a row of

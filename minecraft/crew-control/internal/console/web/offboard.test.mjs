@@ -41,3 +41,19 @@ test('a parked unit reads ready to remove with the change to make', () => {
   assert.match(lines[1], /miner-1 to replicas 0/);
   assert.deepEqual(a, []);
 });
+
+test('a unit that does not report its grids can be drained, with a warning first', () => {
+  const s = { unit: 'crew-01', can_drain: true, grid_unchecked: true };
+  const { lines, actions: a } = describe(s);
+  assert.match(lines.join(' '), /crafting grids could not be checked/);
+  assert.equal(a[0][0], 'drain');
+  assert.match(a[0][2].message, /crafting grids could not be checked/);
+  assert.match(describe(draining({ state: 'offboarding', offboarding: true, grid_unchecked: true })).lines.join(' '), /could not be checked/);
+  assert.equal(describe({ unit: 'crew-01', can_drain: true }).lines.length, 0);
+});
+
+test('a return with no table near says what to do', () => {
+  const why = "return incomplete: items are left in a crafting table's grid and no table is near to take them back";
+  const s = draining({ state: 'failed', reason_code: 'return_incomplete', offboarding: true, tries: 2, last_return: why });
+  assert.match(describe(s).lines.join(' '), /Put a crafting table beside the return chest/);
+});

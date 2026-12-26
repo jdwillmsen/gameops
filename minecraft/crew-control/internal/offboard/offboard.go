@@ -56,6 +56,9 @@ type Holding struct {
 	Known bool
 	// Items names what it has, for the operator.
 	Items string
+	// GridUnchecked says Empty does not cover the crafting grids, because the
+	// unit did not report them.
+	GridUnchecked bool
 }
 
 // Controller takes the steps. Run it from one goroutine.

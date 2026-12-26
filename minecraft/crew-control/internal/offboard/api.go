@@ -101,6 +101,9 @@ type Status struct {
 	Carried       string `json:"carried,omitempty"`
 	Left          string `json:"left,omitempty"`
 	ReadyToRemove bool   `json:"ready_to_remove"`
+	// GridUnchecked says the unit is not reporting its crafting grids, so a
+	// drain cannot tell whether they hold anything.
+	GridUnchecked bool `json:"grid_unchecked,omitempty"`
 }
 
 func (a *API) status(w http.ResponseWriter, r *http.Request) {
@@ -122,6 +125,10 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) {
 		if s.Waiting == "" && a.Waiting != nil && !u.Parked {
 			s.Waiting = a.Waiting(u.ID)
 		}
+	}
+	if a.Holding != nil && (s.CanDrain || s.Draining) {
+		h, _ := a.Holding(u.ID)
+		s.GridUnchecked = h.GridUnchecked
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
