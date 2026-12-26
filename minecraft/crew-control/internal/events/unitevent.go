@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -102,7 +103,7 @@ func CleanSession(s string) string {
 
 // CleanVersion returns v if it is a plausible build label, else empty.
 func CleanVersion(v string) string {
-	if len(v) <= 32 && !strings.ContainsAny(v, " \n\r\t") {
+	if len(v) <= 32 && !strings.ContainsFunc(v, func(r rune) bool { return r == ' ' || unicode.IsControl(r) }) {
 		return v
 	}
 	return ""
