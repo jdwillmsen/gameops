@@ -203,6 +203,7 @@ func (m *MineShaft) nextOre(p act.Pose, tier int) (protocol.BlockPos, OreKind, b
 			// An unloaded neighbour says nothing yet: the ore is looked at
 			// again from the next stand.
 			if why == "unknown" {
+				m.cutShort = true
 				continue
 			}
 			if why != "" {
@@ -254,7 +255,7 @@ func (m *MineShaft) ore(a Actuator, snap belief.Snapshot) outcome {
 	// Ore is a bonus: with the pickaxe gone, the step's end is where another
 	// is seen to.
 	if _, _, armed := bestPickaxe(snap); !armed && m.upkept {
-		m.phase = shSeg
+		m.cutShort, m.phase = true, shSeg
 		return next
 	}
 	tier, err := m.selectPickaxe(a, snap)
@@ -298,7 +299,7 @@ func (m *MineShaft) oreBreak(a Actuator) outcome {
 func (m *MineShaft) leaveOre(a Actuator) outcome {
 	p := a.Pose()
 	stop := &act.BreakAction{Pos: m.oreAt, Phase: act.BreakAbort}
-	m.oreSkip[m.oreAt] = true
+	m.oreSkip[m.oreAt], m.cutShort = true, true
 	m.emit("mine_ore_skipped", map[string]any{"kind": m.oreKind.Name, "why": errBlockUnbroken.Error()})
 	m.brk, m.phase = cellBreak{}, shOre
 	if err := a.Tick(act.Input{Yaw: p.Yaw, Pitch: p.Pitch, Break: stop}); err != nil {

@@ -182,10 +182,14 @@ type MineShaft struct {
 	steps  []shaftStep
 	si, ci int
 	// at is the last stand reached; the shaft's bottom once it is done.
-	at         protocol.BlockPos
-	bottom     protocol.BlockPos
-	stepsDone  int
-	dug        int
+	at        protocol.BlockPos
+	bottom    protocol.BlockPos
+	stepsDone int
+	dug       int
+	// cutShort says a heading ended for something that may have passed by the
+	// next run, and finished that the dive got as far as its last deposit.
+	cutShort   bool
+	finished   bool
 	tries      int
 	reachTried bool
 	settleNext bool
@@ -268,6 +272,13 @@ func (m *MineShaft) Name() string { return "mine_shaft" }
 // Progress counts the cells opened.
 func (m *MineShaft) Progress() int { return m.dug }
 
+// Spent reports a dive that opened nothing and met nothing that could pass, so
+// the next one would find the same.
+func (m *MineShaft) Spent() bool { return m.finished && m.dug == 0 && !m.cutShort }
+
+// Stalled reports a dive that opened nothing but left cells it may yet reach.
+func (m *MineShaft) Stalled() bool { return m.finished && m.dug == 0 && m.cutShort }
+
 func (m *MineShaft) Ready(s belief.Snapshot) error {
 	if err := overworld(s); err != nil {
 		return err
@@ -308,7 +319,9 @@ func (m *MineShaft) Resume() {
 	case shArm:
 		m.waited = 0
 	case shTorch:
-		// The torch is tried again at the next dark stand.
+		// The torch is tried again at the next dark stand. This one's ore goes
+		// unlooked at, so a dive for ore cannot say there is none left.
+		m.cutShort = m.cutShort || len(m.oreBlocks) > 0
 		m.sub, m.phase = nil, shSeg
 	case shOreBreak, shOrePick:
 		m.pickInit, m.phase = false, shOre
@@ -481,6 +494,11 @@ func (m *MineShaft) abort(kind string) outcome {
 	}
 	m.emit("mine_hazard", map[string]any{"kind": kind, "heading": heading, "step": m.si, "opened": m.dug})
 	m.nav, m.brk = nil, cellBreak{}
+	switch kind {
+	case "lava", "water", "magma", "area", "deep":
+	default:
+		m.cutShort = true
+	}
 	if m.seg == 0 && m.stepsDone == 0 {
 		return outcome{st: Failed, err: fmt.Errorf("the shaft is blocked at its first step: %s", kind)}
 	}
@@ -675,6 +693,7 @@ func (m *MineShaft) startDeposits() {
 func (m *MineShaft) deposit(ctx context.Context, a Actuator) outcome {
 	if m.sub == nil {
 		if len(m.deposits) == 0 {
+			m.finished = true
 			m.emit("mine_done", map[string]any{"opened": m.dug, "depth": m.stepsDone})
 			if m.shortfall != "" {
 				// Everything the dive found is in the chest; the task did

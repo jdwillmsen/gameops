@@ -527,3 +527,52 @@ func TestShaftTakesAnOreOnceTheCellBehindItLoads(t *testing.T) {
 		t.Errorf("the coal ore is still %q", w[ore])
 	}
 }
+
+// Ore the dive had to leave may be had next time, so the dive is not spent.
+func TestShaftThatLeftOreIsNotSpent(t *testing.T) {
+	ore, behind := protocol.BlockPos{12, -1, 11}, protocol.BlockPos{12, -1, 12}
+	for name, leave := range map[string]func(simWorld, *rig){
+		"it will not break": func(_ simWorld, r *rig) {
+			r.onTick = func() { r.stallBreaks = r.breaking != nil && r.breaking.pos == ore }
+		},
+		"a cell beside it is not loaded": func(w simWorld, _ *rig) { delete(w, behind) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := mineWorld()
+			digShaft(t, w, shaftSpec(4, 0, 0))
+			w[ore] = "coal_ore"
+			r := shaftRig(t, w)
+			leave(w, r)
+			s := newShaft(t, w, r, oreSpec(4, OreCoal), nil)
+			if st, err := r.run(s, 8000); st != Done {
+				t.Fatalf("status %v, err %v", st, err)
+			}
+			if sp := s.(Spender); w[ore] != "coal_ore" || sp.Spent() || !sp.Stalled() {
+				t.Errorf("ore %q, spent %v, stalled %v", w[ore], sp.Spent(), sp.Stalled())
+			}
+		})
+	}
+}
+
+func TestShaftThatPassedOverAnOreLookIsCutShort(t *testing.T) {
+	w := mineWorld()
+	for name, pass := range map[string]func(*MineShaft, *rig){
+		"the pickaxe was lost": func(m *MineShaft, r *rig) {
+			m.upkept = true
+			m.ore(r, r.self())
+		},
+		"a fight at the torch step": func(m *MineShaft, _ *rig) {
+			m.phase = shTorch
+			m.Resume()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, w, feetAt(3, 1, 3))
+			m := newShaft(t, w, r, oreSpec(4, OreCoal), nil).(*MineShaft)
+			pass(m, r)
+			if !m.cutShort || m.phase != shSeg {
+				t.Errorf("cut short %v, phase %v", m.cutShort, m.phase)
+			}
+		})
+	}
+}

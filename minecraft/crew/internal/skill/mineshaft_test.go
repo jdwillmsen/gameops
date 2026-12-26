@@ -808,3 +808,104 @@ func TestShaftWillNotBuildOutOverADropItCannotTrust(t *testing.T) {
 		})
 	}
 }
+
+func TestShaftIsSpentOnlyOnceNothingIsLeftToOpen(t *testing.T) {
+	w := mineWorld()
+	spec := shaftSpec(4, 2, 3)
+	if first := digShaft(t, w, spec); first.(Spender).Spent() || first.(Spender).Stalled() {
+		t.Error("a shaft that opened cells called itself idle")
+	}
+	if again := digShaft(t, w, spec).(Spender); !again.Spent() || again.Stalled() {
+		t.Errorf("a worked-out shaft: spent %v, stalled %v", again.Spent(), again.Stalled())
+	}
+}
+
+// Stone is left behind cells that are not loaded yet, so a later run can get it.
+func TestShaftCutShortByTheUnloadedIsNotSpent(t *testing.T) {
+	w := mineWorld()
+	digShaft(t, w, shaftSpec(4, 0, 0))
+	for _, c := range []protocol.BlockPos{{16, -3, 10}, {16, -2, 10}, {14, -3, 8}, {14, -2, 8}, {14, -3, 12}, {14, -2, 12}} {
+		delete(w, c)
+	}
+	s := digShaft(t, w, shaftSpec(4, 3, 3))
+	if opened := s.(Progresser).Progress(); opened != 0 {
+		t.Fatalf("opened %d cells, want none", opened)
+	}
+	if sp := s.(Spender); sp.Spent() || !sp.Stalled() {
+		t.Errorf("spent %v, stalled %v", sp.Spent(), sp.Stalled())
+	}
+}
+
+// Water does not go away, so a stair it cuts off has nothing more to give.
+func TestShaftCutShortByWaterIsSpent(t *testing.T) {
+	w := mineWorld()
+	w[protocol.BlockPos{13, -2, 11}] = "water"
+	digShaft(t, w, shaftSpec(4, 0, 0))
+	if again := digShaft(t, w, shaftSpec(4, 0, 0)).(Spender); !again.Spent() {
+		t.Error("a shaft that stops at water every time was not spent")
+	}
+}
+
+func TestShaftUnderUpkeepSaysItIsSpent(t *testing.T) {
+	w := mineWorld()
+	spec := shaftSpec(3, 0, 0)
+	digShaft(t, w, spec)
+	r := shaftRig(t, w)
+	up := NewToolUpkeep(w, r.self, chestPos, "pickaxe", newShaft(t, w, r, spec, nil))
+	if st, err := r.run(up, 8000); st != Done {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if !up.(Spender).Spent() {
+		t.Error("the upkeep hid that its shaft is spent")
+	}
+}
+
+// digShaft runs one dive to its end with a unit of its own.
+func digShaft(t *testing.T, w simWorld, spec ShaftSpec) Skill {
+	t.Helper()
+	r := shaftRig(t, w)
+	s := newShaft(t, w, r, spec, &capture{})
+	if st, err := r.run(s, 8000); st != Done {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	return s
+}
+
+// A dive that never reached its last deposit has found out nothing.
+func TestShaftThatFailedIsNeitherSpentNorStalled(t *testing.T) {
+	for name, spoil := range map[string]func(*testing.T, simWorld) *rig{
+		"no pickaxe": func(t *testing.T, w simWorld) *rig { return newRig(t, w, feetAt(3, 1, 3)) },
+		"blocked at its first step": func(t *testing.T, w simWorld) *rig {
+			delete(w, protocol.BlockPos{11, 0, 10})
+			return shaftRig(t, w)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := mineWorld()
+			r := spoil(t, w)
+			s := newShaft(t, w, r, shaftSpec(3, 0, 0), nil)
+			if st, _ := r.run(s, 8000); st != Failed {
+				t.Fatalf("status %v, want a failed dive", st)
+			}
+			if sp := s.(Spender); sp.Spent() || sp.Stalled() {
+				t.Errorf("spent %v, stalled %v", sp.Spent(), sp.Stalled())
+			}
+		})
+	}
+}
+
+func TestShaftUnderUpkeepSaysItIsStalled(t *testing.T) {
+	w := mineWorld()
+	digShaft(t, w, shaftSpec(4, 0, 0))
+	for _, c := range []protocol.BlockPos{{16, -3, 10}, {16, -2, 10}} {
+		delete(w, c)
+	}
+	r := shaftRig(t, w)
+	up := NewToolUpkeep(w, r.self, chestPos, "pickaxe", newShaft(t, w, r, shaftSpec(4, 1, 3), nil))
+	if st, err := r.run(up, 8000); st != Done {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if !up.(Spender).Stalled() {
+		t.Error("the upkeep hid that its shaft is stalled")
+	}
+}

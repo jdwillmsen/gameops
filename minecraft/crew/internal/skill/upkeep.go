@@ -293,6 +293,16 @@ func (u *ToolUpkeep) Progress() int {
 	return u.inner.gathered()
 }
 
+func (u *ToolUpkeep) Spent() bool {
+	s, ok := u.inner.(Spender)
+	return ok && s.Spent()
+}
+
+func (u *ToolUpkeep) Stalled() bool {
+	s, ok := u.inner.(Spender)
+	return ok && s.Stalled()
+}
+
 func (u *ToolUpkeep) Waiting() (string, bool) { return u.waiting, u.waiting != "" }
 
 // Seen is what the replacement under way last saw of a chest.

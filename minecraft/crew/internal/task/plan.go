@@ -26,6 +26,9 @@ const (
 	// goalBackoff leaves a goal alone after a run that brought it no closer,
 	// such as one whose chest is empty, so the steps after it get their turn.
 	goalBackoff = 5 * time.Minute
+	// spentRest leaves a step alone after a run that found nothing left to do,
+	// long enough that a worked-out yard is only looked at now and then.
+	spentRest = time.Hour
 )
 
 // Step is one entry of WORK_PLAN: a task, and optionally the goal it serves.
@@ -105,6 +108,7 @@ func parseHold(raw []byte) (*Hold, error) {
 // Planner gives a unit standing work: whenever the runner has nothing queued
 // or running it submits the plan's next task. The first goal whose hold is
 // unmet goes first; with none, the steps without a hold run round and round.
+// A step whose run got nothing done sits out for a while.
 // Work that arrives from elsewhere (the task API, crew-control) preempts it,
 // so a plan only ever fills idle time.
 type Planner struct {
@@ -119,9 +123,12 @@ type Planner struct {
 	ours  string
 	retry time.Time
 	// goal is the step ours serves when it is a goal, else -1, and had is what
-	// the unit carried of its item when it was submitted.
-	goal, had int
-	backoff   []time.Time
+	// the unit carried of its item when it was submitted. step is the step
+	// ours serves of either kind.
+	goal, had, step int
+	backoff         []time.Time
+	// spentUntil is until when a step has nothing left to do.
+	spentUntil []time.Time
 	// stoodDown is until when somebody else's cancel holds the plan off.
 	stoodDown time.Time
 	// due is Due's answer, kept for readers on other goroutines.
@@ -130,7 +137,8 @@ type Planner struct {
 
 // Due says whether the plan has work the unit ought to be doing now: it is not
 // gated or stood down, and it has a step without a hold or a goal still unmet.
-// A goal backed off for getting nowhere is still due.
+// A step backed off for getting nowhere is still due; one with nothing left to
+// do is not.
 func (p *Planner) Due() bool { return p.due.Load() }
 
 func (p *Planner) dueNow() bool {
@@ -140,6 +148,9 @@ func (p *Planner) dueNow() bool {
 	snap := p.r.self()
 	for i, st := range p.plan {
 		// An inventory not yet arrived judges no goal, so the goal stays due.
+		if p.now().Before(p.spentUntil[i]) {
+			continue
+		}
 		if st.Hold == nil || snap.InventoryPending || p.carried(snap, i) < st.Hold.Count {
 			return true
 		}
@@ -148,7 +159,7 @@ func (p *Planner) dueNow() bool {
 }
 
 func NewPlanner(r *Runner, plan []Step) *Planner {
-	return &Planner{r: r, plan: plan, now: time.Now, goal: -1, backoff: make([]time.Time, len(plan))}
+	return &Planner{r: r, plan: plan, now: time.Now, goal: -1, backoff: make([]time.Time, len(plan)), spentUntil: make([]time.Time, len(plan))}
 }
 
 // Run polls until ctx ends.
@@ -169,9 +180,10 @@ func (p *Planner) Run(ctx context.Context) {
 func (p *Planner) Step() {
 	var busy, foreign, ourBusy bool
 	var ourState string
+	var spent, stalled bool
 	for _, t := range p.r.List() {
 		if t.ID == p.ours {
-			ourState = t.State
+			ourState, spent, stalled = t.State, t.Spent, t.Stalled
 		}
 		switch t.State {
 		case Queued, Running:
@@ -206,6 +218,16 @@ func (p *Planner) Step() {
 		p.stoodDown = p.retry
 		p.ours = ""
 	}
+	// After the goal's own back-off, which is the shorter of the two.
+	if ourState == Done || ourState == Failed {
+		switch {
+		case spent:
+			p.spentUntil[p.step] = p.now().Add(spentRest)
+			p.backoff[p.step] = p.spentUntil[p.step]
+		case stalled:
+			p.backOff(p.step)
+		}
+	}
 	p.due.Store(p.dueNow())
 	if busy || p.now().Before(p.retry) || p.Gate != nil && !p.Gate() {
 		return
@@ -225,6 +247,7 @@ func (p *Planner) Step() {
 	} else {
 		p.next = (i + 1) % len(p.plan)
 	}
+	p.step = i
 	if err != nil {
 		// A template the world rejects now will not pass in a moment either.
 		p.retry = p.now().Add(planRetry)
@@ -257,7 +280,7 @@ func (p *Planner) pick(snap belief.Snapshot) (int, bool) {
 		}
 	}
 	for k := range p.plan {
-		if i := (p.next + k) % len(p.plan); p.plan[i].Hold == nil {
+		if i := (p.next + k) % len(p.plan); p.plan[i].Hold == nil && !now.Before(p.backoff[i]) {
 			return i, true
 		}
 	}
