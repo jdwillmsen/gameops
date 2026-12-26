@@ -34,6 +34,15 @@ const (
 	endSquadZ = 24
 	// endPlaceTries bounds how often a teleport is re-read and re-sent.
 	endPlaceTries = 5
+
+	// portalRelight is how soon a server that already counts its dragon dead
+	// lights a cleared exit portal again (up to 8 s measured), so a dark
+	// portal means nothing before then.
+	portalRelight = 10 * time.Second
+	// portalWait bounds the wait for a dead dragon's portal, which lights
+	// about 12 s after the last blow.
+	portalWait = time.Minute
+	portalPoll = 2 * time.Second
 )
 
 // endAreas keeps the whole of the dragon's flight loaded: a dragon outside
@@ -115,6 +124,8 @@ type DragonTest struct {
 
 	d    *Director
 	rimY int
+	// cleared is when the exit portal was last put out before a fight.
+	cleared time.Time
 }
 
 func (t *DragonTest) validate() error {
@@ -263,6 +274,10 @@ func (t *DragonTest) dragon(ctx context.Context) (string, error) {
 	if n != 1 {
 		return "", fmt.Errorf("arena: %d ender dragons are alive, want exactly one", n)
 	}
+	// The portal's height, read before the fight so the kill can be proven.
+	if _, err := t.rim(); err != nil {
+		return "", err
+	}
 	// Warriors cannot reach the tops of the pillars, and a respawn restores
 	// every crystal there.
 	for _, cmd := range []string{"kill @e[type=ender_crystal]", endPortalClear} {
@@ -270,7 +285,39 @@ func (t *DragonTest) dragon(ctx context.Context) (string, error) {
 			return "", err
 		}
 	}
+	t.cleared = t.d.now()
 	return how, nil
+}
+
+// portal reads the exit portal beside its middle pillar. Both are false when
+// the server did not say, as for an End that is not loaded.
+func (t *DragonTest) portal() (lit, dark bool, err error) {
+	y, err := t.rim()
+	if err != nil {
+		return false, false, err
+	}
+	out, err := t.Console.Exec(inEnd(fmt.Sprintf("testforblock 1 %d 0 end_portal", y)))
+	if errors.Is(err, ErrNoReply) {
+		t.logf("%v", err)
+		return false, false, nil
+	}
+	if err != nil {
+		return false, false, err
+	}
+	return strings.Contains(out, "Successfully found the block"), strings.Contains(out, "expected: End Portal"), nil
+}
+
+// portalLights waits for the exit portal to light.
+func (t *DragonTest) portalLights() (bool, error) {
+	for start := t.d.now(); ; t.d.sleep(portalPoll) {
+		if err := t.d.interrupted(); err != nil {
+			return false, err
+		}
+		lit, _, err := t.portal()
+		if err != nil || lit || t.d.now().Sub(start) >= portalWait {
+			return lit, err
+		}
+	}
 }
 
 // Run moves the squad to the End, fights Runs times and puts every unit back.
@@ -379,7 +426,7 @@ func (t *DragonTest) Run(ctx context.Context) (done []BossRecord, err error) {
 
 // loadEnd keeps the dragon's flight loaded and confirms the server took every
 // area: with one missing, the End unloads when the squad is dead, and an
-// unloaded dragon reads as a killed one.
+// unloaded dragon reads as a gone one.
 func (t *DragonTest) loadEnd() error {
 	for i, a := range endAreas {
 		// A run that was killed leaves its areas, and an add would fail.
@@ -590,6 +637,14 @@ func (t *DragonTest) fight(ctx context.Context, run int) (BossRecord, error) {
 	var busy *NotAloneError
 	var failed error
 	outcome, checked := "", start
+	// A dragon outside every loaded chunk is counted as none, so a kill also
+	// needs the exit portal dark while the dragon lived and lit afterwards.
+	var portalDark, portalStale bool
+	portalRead := t.cleared
+	// The fight's end and the units' counts at it, when the dragon went first:
+	// the wait for the portal is no part of the fight.
+	var gone time.Time
+	var atGone map[string]UnitDamage
 poll:
 	for outcome == "" {
 		if err := t.d.interrupted(); err != nil {
@@ -615,11 +670,35 @@ poll:
 			break
 		}
 		if n == 0 {
-			outcome = BossKilled
-			if t.Observer != nil {
-				t.Observer.MobsKilled(1)
+			gone, atGone = t.d.now(), t.totals()
+			outcome = BossUnknown
+			if !portalDark || portalStale {
+				t.logf("arena: the dragon is gone, and the exit portal cannot show whether it died")
+				break
+			}
+			lit, err := t.portalLights()
+			switch {
+			case err != nil:
+				failed = err
+			case !lit:
+				t.logf("arena: the dragon is gone, but no exit portal lit within %s", portalWait)
+			default:
+				outcome = BossKilled
+				if t.Observer != nil {
+					t.Observer.MobsKilled(1)
+				}
 			}
 			break
+		}
+		if t.d.now().Sub(portalRead) >= portalRelight {
+			portalRead = t.d.now()
+			lit, dark, err := t.portal()
+			if err != nil {
+				failed = err
+				break
+			}
+			portalDark = portalDark || dark
+			portalStale = portalStale || lit
 		}
 		down := 0
 		var back []int
@@ -682,17 +761,20 @@ poll:
 		outcome = BossFailed
 	}
 
+	after := atGone
+	if gone.IsZero() {
+		gone, after = t.d.now(), t.totals()
+	}
 	rec := BossRecord{
 		TS:      start.UTC().Format(time.RFC3339),
 		Boss:    endDragon,
 		Effects: []string{},
 		Outcome: outcome,
-		Seconds: roundTenth(t.d.now().Sub(start).Seconds()),
+		Seconds: roundTenth(gone.Sub(start).Seconds()),
 		Deaths:  deaths,
 		Run:     run,
 		Dragon:  how,
 	}
-	after := t.totals()
 	if own, ok := t.unitDeaths(before, after); ok {
 		rec.Deaths = own
 	}

@@ -20,6 +20,9 @@ const (
 	BossAborted = "aborted_player_online"
 	// BossFailed marks a fight an interrupt or an error cut short.
 	BossFailed = "aborted"
+	// BossUnknown marks a fight whose boss vanished with nothing to show that
+	// it died.
+	BossUnknown = "unknown"
 )
 
 // BossRecord is one line of the run log. Deaths holds one count per warrior
@@ -127,13 +130,15 @@ func readJSONLines[T any](path string) (recs []T, skipped int, err error) {
 
 // BossSummary is one boss and effect set across its logged runs.
 type BossSummary struct {
-	Boss          string   `json:"boss"`
-	Event         string   `json:"event,omitempty"`
-	Effects       []string `json:"effects"`
-	Runs          int      `json:"runs"`
-	Killed        int      `json:"killed"`
-	MedianSeconds float64  `json:"median_seconds"`
-	MedianDeaths  float64  `json:"median_deaths"`
+	Boss    string   `json:"boss"`
+	Event   string   `json:"event,omitempty"`
+	Effects []string `json:"effects"`
+	Runs    int      `json:"runs"`
+	Killed  int      `json:"killed"`
+	// Unknown runs are in none of the other figures.
+	Unknown       int     `json:"unknown,omitempty"`
+	MedianSeconds float64 `json:"median_seconds"`
+	MedianDeaths  float64 `json:"median_deaths"`
 }
 
 // SummarizeBoss groups runs by boss, spawn event and exact effect list, ordered by boss
@@ -158,6 +163,10 @@ func SummarizeBoss(recs []BossRecord) []BossSummary {
 			g = &group{sum: BossSummary{Boss: r.Boss, Event: r.Event, Effects: effects}}
 			groups[key] = g
 			keys = append(keys, key)
+		}
+		if r.Outcome == BossUnknown {
+			g.sum.Unknown++
+			continue
 		}
 		g.sum.Runs++
 		if r.Outcome == BossKilled {

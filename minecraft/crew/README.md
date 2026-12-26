@@ -1804,6 +1804,12 @@ perches were read.
 - The dragon flies far from the island, so 320 by 320 blocks around it are kept
   loaded by four ticking areas, `crew-dragon-0` to `3`. A server that does not
   take all four stops the test.
+- A dragon outside every loaded chunk is counted as none, so a run is `killed`
+  only if the exit portal read dark while the dragon lived and lit after it
+  was gone. Otherwise it is `unknown`: a summoned dragon always is, as the
+  server relights the portal around it. `--summary` counts those apart, in
+  `unknown`, and they score nothing. `seconds` ends when the dragon is gone,
+  not when the portal lights.
 - A dragon the last fight left alive is killed on the way out. A fight that
   fails partway is logged as `aborted`; a warrior that cannot be sent back
   counts as down and is sent again.
