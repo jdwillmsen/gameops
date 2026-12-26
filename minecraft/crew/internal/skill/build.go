@@ -859,6 +859,14 @@ func (b *Build) giveUp(a Actuator, err error) outcome {
 		b.stage = bsPick
 		return next
 	}
+	// The block it leans on may be one the server has yet to take. The waits
+	// are bounded, as two refused cells can lean on each other.
+	if errors.Is(err, act.ErrNoSupport) && b.waits[b.cur] < maxWaits && b.leansOnRefused() {
+		b.wait()
+		b.deferred = append(b.deferred, b.cur)
+		b.stage = bsPick
+		return next
+	}
 	// A turn lost for want of a way there was no wait for a support.
 	if b.unreached[b.cur] && errors.Is(err, act.ErrNoSupport) {
 		b.unreached[b.cur] = false

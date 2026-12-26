@@ -199,6 +199,14 @@ func standLevel(world path.Blocks, t protocol.BlockPos, pose act.Pose) (protocol
 // maxWaits bounds how often a cell waits for the cell it is clicked against.
 const maxWaits = 2
 
+// wait counts a turn the current cell has waited for its support.
+func (b *Build) wait() {
+	if b.waits == nil {
+		b.waits = map[int]int{}
+	}
+	b.waits[b.cur]++
+}
+
 func (b *Build) pending(at protocol.BlockPos) bool {
 	cells := slices.Concat(b.queue, b.deferred, b.last)
 	if b.perch != nil {
@@ -268,10 +276,7 @@ func (b *Build) clickCell(a Actuator, c BuildCell, r place.Recipe) outcome {
 			// A support that is itself still waiting is worth another turn,
 			// but only so often: two cells can wait on each other.
 			if b.waits[b.cur] < maxWaits && b.pending(at) {
-				if b.waits == nil {
-					b.waits = map[int]int{}
-				}
-				b.waits[b.cur]++
+				b.wait()
 				if b.perched() {
 					b.perch.held = append(b.perch.held, b.cur)
 				} else {
