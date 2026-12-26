@@ -738,7 +738,10 @@ absent. `offhand` is the offhand stack when it holds one, and
 `inventory` counts only without it, on a unit that is in the world. `grid_held`
 says whether a craft left something in a crafting grid, which `inventory` does
 not list and the server destroys if the unit leaves; it is absent from a unit
-that cannot say.
+that cannot say. A placement that got no answer counts as held until a crafting
+table opens, when the server lists every cell of both grids. A death does not
+empty either grid: on Bedrock 1.26.60.6 their items are neither dropped nor
+destroyed, and the unit can take them back after it respawns.
 
 ## Task API
 

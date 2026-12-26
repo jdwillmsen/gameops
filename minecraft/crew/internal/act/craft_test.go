@@ -1115,10 +1115,17 @@ func TestACraftThatSucceedsLateLeavesNothingNoted(t *testing.T) {
 	}
 }
 
-func TestADeathDuringACraftLeavesNothingNoted(t *testing.T) {
+// A death neither drops nor destroys what a grid holds, so the note has to
+// outlive it and the next craft has to take it back.
+func TestADeathDuringACraftKeepsTheGridNoted(t *testing.T) {
 	inv := []belief.Item{{Slot: 3, Name: "oak_log", Count: 12, StackNetworkID: 41}}
 	a, s := newCrafter(inv)
-	defer stopAnswering(startAnswering(a, s, StatusOK, unanswered))
+	// Nor can it give the log back while it is dead.
+	dead := []uint8{StatusOK, unanswered}
+	for range giveBackTries {
+		dead = append(dead, StatusOccupied)
+	}
+	defer stopAnswering(startAnswering(a, s, dead...))
 
 	done := make(chan error)
 	go func() {
@@ -1132,11 +1139,105 @@ func TestADeathDuringACraftLeavesNothingNoted(t *testing.T) {
 	if err := <-done; err == nil {
 		t.Fatal("craft succeeded across a death")
 	}
+	wantGrid(t, a, "after the death", true, false)
+	before := len(gridReturns(s))
 
 	if _, err := a.Craft("oak_planks", 1); err != nil {
 		t.Fatal(err)
 	}
-	if back := gridReturns(s); len(back) != 0 {
-		t.Errorf("give-backs = %+v, want none after a death", back)
+	if back := gridReturns(s)[before:]; len(back) != 1 || back[0].Source.Slot != playerGridBase {
+		t.Errorf("give-backs = %+v, want the stranded log taken back", back)
 	}
+}
+
+// uiCell is the server's word on one cell of either grid.
+func uiCell(a *Actuator, slot, count int) {
+	it := protocol.ItemInstance{}
+	if count > 0 {
+		it = protocol.ItemInstance{StackNetworkID: 90, Stack: protocol.ItemStack{ItemType: protocol.ItemType{NetworkID: 5}, Count: uint16(count)}}
+	}
+	a.Apply(&packet.InventorySlot{WindowID: protocol.WindowIDUI, Slot: uint32(slot), NewItem: it})
+}
+
+func wantGrid(t *testing.T, a *Actuator, when string, own, table bool) {
+	t.Helper()
+	if o, tb := a.GridHeld(); o != own || tb != table {
+		t.Errorf("%s: held own=%v table=%v, want %v %v", when, o, tb, own, table)
+	}
+}
+
+func TestAPlacementWithNoAnswerCountsAsHeldUntilATableSaysOtherwise(t *testing.T) {
+	inv := []belief.Item{{Slot: 3, Name: "oak_log", Count: 12, StackNetworkID: 41}}
+	a, s := newCrafter(inv)
+	defer stopAnswering(startAnswering(a, s, unanswered))
+
+	done := make(chan error)
+	go func() {
+		_, err := a.Craft("oak_planks", 1)
+		done <- err
+	}()
+	for len(placements(s)) == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	wantGrid(t, a, "while the placement is awaited", true, false)
+	// An answer may still come, so nothing else settles it yet.
+	uiCell(a, playerGridBase, 0)
+	wantGrid(t, a, "after the cell was said to be empty meanwhile", true, false)
+	if err := <-done; err == nil {
+		t.Fatal("craft succeeded with its placement unanswered")
+	}
+	wantGrid(t, a, "once given up on", false, true)
+
+	uiCell(a, playerGridBase, 0)
+	wantGrid(t, a, "after a table said the cell is empty", false, false)
+}
+
+func TestARefusedPlacementIsNotHeld(t *testing.T) {
+	inv := []belief.Item{{Slot: 3, Name: "oak_log", Count: 12, StackNetworkID: 41}}
+	a, s := newCrafter(inv)
+	defer stopAnswering(startAnswering(a, s, StatusOccupied))
+
+	if _, err := a.Craft("oak_planks", 1); err == nil {
+		t.Fatal("craft succeeded with its placement refused")
+	}
+	wantGrid(t, a, "after the refusal", false, false)
+}
+
+func TestACraftThatFailsAndCannotGiveBackIsHeld(t *testing.T) {
+	inv := []belief.Item{{Slot: 3, Name: "oak_log", Count: 12, StackNetworkID: 41}}
+	a, s := newCrafter(inv)
+	refused := []uint8{StatusOK, StatusSlotOutOfRange}
+	for range giveBackTries {
+		refused = append(refused, StatusOccupied)
+	}
+	defer stopAnswering(startAnswering(a, s, refused...))
+
+	if _, err := a.Craft("oak_planks", 1); !errors.Is(err, ErrRejected) {
+		t.Fatalf("err = %v, want ErrRejected", err)
+	}
+	wantGrid(t, a, "after the failed craft", true, false)
+}
+
+func TestTheServersWordOnTheGridsIsTaken(t *testing.T) {
+	a, _ := newCrafter(nil)
+	content := make([]protocol.ItemInstance, tableGridBase+tableGridWidth*tableGridWidth+1)
+	full := protocol.ItemInstance{StackNetworkID: 90, Stack: protocol.ItemStack{ItemType: protocol.ItemType{NetworkID: 5}, Count: 2}}
+	content[playerGridBase], content[tableGridBase] = full, full
+	// Outside both grids.
+	content[0], content[len(content)-1] = full, full
+	a.Apply(&packet.InventoryContent{WindowID: protocol.WindowIDUI, Content: content})
+	wantGrid(t, a, "both grids filled", true, true)
+
+	uiCell(a, playerGridBase, 0)
+	wantGrid(t, a, "the 2x2 emptied", false, true)
+	uiCell(a, tableGridBase, 0)
+	wantGrid(t, a, "both emptied", false, false)
+}
+
+func TestADeathKeepsBothGrids(t *testing.T) {
+	a, _ := newCrafter(nil)
+	uiCell(a, playerGridBase, 1)
+	uiCell(a, tableGridBase, 1)
+	a.Died()
+	wantGrid(t, a, "after a death", true, true)
 }

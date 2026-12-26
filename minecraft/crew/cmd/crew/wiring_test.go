@@ -95,6 +95,15 @@ func TestSessionWiresTasksToTheReadLoop(t *testing.T) {
 	if held := tracker.GridHeld(); held == nil || *held {
 		t.Fatalf("grid held = %v for a unit that has crafted nothing, want false", held)
 	}
+	// Either grid counts.
+	for _, cell := range []uint32{28, 32} {
+		for count, want := range map[uint16]bool{1: true, 0: false} {
+			u.apply(&packet.InventorySlot{WindowID: protocol.WindowIDUI, Slot: cell, NewItem: protocol.ItemInstance{Stack: protocol.ItemStack{Count: count}}})
+			if held := tracker.GridHeld(); held == nil || *held != want {
+				t.Fatalf("cell %d holding %d: grid held = %v, want %v", cell, count, held, want)
+			}
+		}
+	}
 
 	u.apply(&packet.ContainerOpen{WindowID: 3, ContainerPosition: protocol.BlockPos{1, 2, 3}})
 	if open, id, _ := u.actuator().Container(); !open || id != 3 {

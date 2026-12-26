@@ -255,7 +255,7 @@ func TestOnlyALabUnitServesTacticsOnState(t *testing.T) {
 		"no squad":         {config.Config{Role: "striker", TacticsControlDir: dir}, false},
 	} {
 		rec := httptest.NewRecorder()
-		statusHandler(tracker, "dev", statusapi.Unit{}, nil, nil, "", statusOptions(lf, tacticsView(c.cfg, lf), false)...).
+		statusHandler(tracker, "dev", statusapi.Unit{}, nil, nil, "", statusOptions(lf, tacticsView(c.cfg, lf), false, tracker)...).
 			ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/state", nil))
 		var body map[string]json.RawMessage
 		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
@@ -271,7 +271,7 @@ func TestEveryUnitServesItsCorrectionCountOnState(t *testing.T) {
 	tracker := belief.New(time.Now)
 	lf := life.New(life.Config{}, blocks.New(noNames{}, 4), tracker.Snapshot, nopLog{}, rand.New(rand.NewSource(1)))
 	rec := httptest.NewRecorder()
-	statusHandler(tracker, "dev", statusapi.Unit{}, nil, nil, "", statusOptions(lf, nil, false)...).
+	statusHandler(tracker, "dev", statusapi.Unit{}, nil, nil, "", statusOptions(lf, nil, false, tracker)...).
 		ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/state", nil))
 	var body struct {
 		Movement *struct {
@@ -280,5 +280,24 @@ func TestEveryUnitServesItsCorrectionCountOnState(t *testing.T) {
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body.Movement == nil || body.Movement.Corrections == nil || *body.Movement.Corrections != 0 {
 		t.Fatalf("movement = %+v (%v) in %s", body.Movement, err, rec.Body.String())
+	}
+}
+
+// Without this on /v1/state nothing can tell that an empty inventory is not
+// all a unit carries.
+func TestEveryUnitServesWhetherItsGridHoldsSomethingOnState(t *testing.T) {
+	tracker := belief.New(time.Now)
+	tracker.SetGrid(func() bool { return true })
+	lf := life.New(life.Config{}, blocks.New(noNames{}, 4), tracker.Snapshot, nopLog{}, rand.New(rand.NewSource(1)))
+	rec := httptest.NewRecorder()
+	statusHandler(tracker, "dev", statusapi.Unit{}, nil, nil, "", statusOptions(lf, nil, false, tracker)...).
+		ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/state", nil))
+	var body struct {
+		State struct {
+			GridHeld *bool `json:"grid_held"`
+		} `json:"state"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body.State.GridHeld == nil || !*body.State.GridHeld {
+		t.Fatalf("grid_held = %v (%v) in %s", body.State.GridHeld, err, rec.Body.String())
 	}
 }

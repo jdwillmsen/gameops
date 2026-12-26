@@ -360,7 +360,7 @@ func (a *Actuator) Died() {
 	a.takenStack = [hotbarSlots]int32{}
 	a.slotUse = [hotbarSlots]uint64{}
 	a.move = 0
-	a.crafts = newCraftState()
+	a.crafts = a.crafts.afterDeath()
 	a.leap.drop()
 }
 
@@ -383,6 +383,10 @@ func (a *Actuator) applyContainerLocked(pk packet.Packet) {
 		}
 	case *packet.InventoryContent:
 		switch {
+		case p.WindowID == protocol.WindowIDUI:
+			for i, it := range p.Content {
+				a.crafts.noteCellLocked(i, it)
+			}
 		case p.WindowID == 0:
 			a.inv = [inventorySlots]protocol.ItemInstance{}
 			for i := 0; i < len(p.Content) && i < inventorySlots; i++ {
@@ -393,6 +397,8 @@ func (a *Actuator) applyContainerLocked(pk packet.Packet) {
 		}
 	case *packet.InventorySlot:
 		switch {
+		case p.WindowID == protocol.WindowIDUI:
+			a.crafts.noteCellLocked(int(p.Slot), p.NewItem)
 		case p.WindowID == 0 && p.Slot < inventorySlots:
 			a.inv[p.Slot] = p.NewItem
 		case a.cont.open && p.WindowID == uint32(a.cont.window) && int(p.Slot) < len(a.cont.slots):
