@@ -22,7 +22,10 @@ func TestTransitionTable(t *testing.T) {
 		{Kitting, Ready}, {Kitting, Joining}, {Kitting, Failed},
 		{Ready, Working}, {Ready, Joining}, {Ready, Draining}, {Ready, Failed},
 		{Working, Ready}, {Working, Joining}, {Working, Draining}, {Working, Failed},
-		{Draining, Ready}, {Draining, Offboarding}, {Draining, Failed},
+		{Draining, Ready}, {Draining, Offboarding}, {Draining, Failed}, {Draining, Provisioning},
+		// A drain can be asked for however far a unit has got, and a lost one
+		// comes back to it.
+		{Requested, Draining}, {Provisioning, Draining}, {Joining, Draining}, {Kitting, Draining}, {Failed, Draining},
 		{Offboarding, Retired}, {Offboarding, Failed},
 		{Failed, Provisioning}, {Failed, Joining}, {Failed, Kitting}, {Failed, Offboarding}, {Failed, Retired},
 	} {
