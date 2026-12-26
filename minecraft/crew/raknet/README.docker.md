@@ -32,12 +32,19 @@ The same as `minecraft-crew`.
 minecraft/crew/raknet/go.sh test ./minecraft/crew/...
 ```
 
-`go.sh` also builds `go-raknet` from a copy patched with `go-raknet-wrap.patch`.
-The library numbers packets with 24 bits and stops working when a counter starts
-again at zero, about 42 hours into a busy connection. `testdata/wrap_test.go` is
-copied into the library to test that. The build refuses any other `go-raknet`
-version than the one the patch was written for. Delete the patch, the test and the step
-once a released `go-raknet` handles the wrap.
+`go.sh` also builds `go-raknet` from a patched copy, and refuses any version
+other than the one the patches were written for:
+
+- `go-raknet-wrap.patch`: the library numbers packets with 24 bits and stops
+  working when a counter starts again at zero, about 42 hours into a busy
+  connection.
+- `go-raknet-split.patch`: the library keeps a resent fragment of a large
+  message it already delivered. When the server gives that split ID to a new
+  message, hours later, the message never completes, nothing after it is
+  delivered and the unit's memory grows until it is killed.
+
+`testdata/` is copied into the library to test both. Delete a patch and its test
+once a released `go-raknet` handles the case.
 
 If a dependency bump needs a newer library than a pin allows, CI fails here.
 Pin that dependency back too, or delete this directory once no server is left

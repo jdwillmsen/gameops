@@ -32,9 +32,10 @@ func pair(t *testing.T) (a, b *Conn) {
 		c := newConn(socks[i], socks[1-i].LocalAddr(), 1400, dialerConnectionHandler{})
 		t.Cleanup(c.closeImmediately)
 		c.mu.Lock()
-		c.seq, c.orderIndex = beforeTop, beforeTop
+		c.seq, c.orderIndex, c.messageIndex = beforeTop, beforeTop, beforeTop
 		c.mu.Unlock()
 		c.win.lowest, c.win.highest = beforeTop, beforeTop
+		c.messages.lowest, c.messages.highest = beforeTop, beforeTop
 		c.packetQueue.lowest, c.packetQueue.highest = beforeTop, beforeTop
 		conns[i] = c
 	}

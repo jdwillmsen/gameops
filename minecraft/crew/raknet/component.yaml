@@ -9,7 +9,7 @@ depends:
   - minecraft/internal/
 tasks:
   build: CGO_ENABLED=0 minecraft/crew/raknet/go.sh build -o /dev/null ./minecraft/crew/...
-  test: minecraft/crew/raknet/check-dockerfile.sh && minecraft/crew/raknet/go.sh test -race ./minecraft/crew/... && minecraft/crew/raknet/go.sh test -race -run Wrap github.com/sandertv/go-raknet
+  test: minecraft/crew/raknet/check-dockerfile.sh && minecraft/crew/raknet/go.sh test -race ./minecraft/crew/... && minecraft/crew/raknet/go.sh test -race -run 'Wrap|SplitDuplicate' github.com/sandertv/go-raknet
   lint: minecraft/crew/raknet/go.sh vet ./minecraft/crew/...
 release:
   tag: crew-raknet
