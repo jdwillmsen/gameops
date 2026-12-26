@@ -23,7 +23,7 @@ services:
   # Skips, and still exits 0, while the world does not exist yet. The server
   # reads the pack list only as it starts.
   install-pack:
-    image: ghcr.io/jdwillmsen/minecraft-map:1.60.4
+    image: ghcr.io/jdwillmsen/minecraft-map:1.60.5
     command: ["install-pack"]
     cap_drop: [ALL]
     depends_on:
@@ -97,7 +97,7 @@ services:
       - world:/data:ro
 
   map:
-    image: ghcr.io/jdwillmsen/minecraft-map:1.60.4
+    image: ghcr.io/jdwillmsen/minecraft-map:1.60.5
     depends_on:
       bridge:
         condition: service_started
