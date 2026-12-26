@@ -187,6 +187,14 @@ declares it in (`squad_mismatch`), and may not set a profile or a duel
 `_trainer`, which can read and tune the squads declared in its own world and use
 no other unit route.
 
+A token is good for as long as its unit is declared and its world's key is
+held. A unit marked `stopped` or `retire` keeps a working one, since a draining
+unit still has to report, and an id reused later gets the same token again.
+Rotating the key is what ends a token.
+
+Until the shared token is withdrawn it still names no one: whoever holds it, a
+compromised unit pod included, can act as any unit or as the trainer.
+
 Each unit's kind is logged as `unit_token_kind` when first seen after a start
 and whenever it changes. The shared token can be withdrawn once every unit
 reads `unit`.

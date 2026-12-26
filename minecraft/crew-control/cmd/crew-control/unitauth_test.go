@@ -19,8 +19,10 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/internal/unitauth"
 )
 
-// Who may call each route under /v1/units and /v1/squads. A route missing here
-// fails the test, so that a new one a unit calls cannot go unchecked.
+// Who may call each route with "units" or "squads" in its pattern. One missing
+// here fails the test. Only the unit, squad and trainer labels are then tried;
+// the operator and public ones are a claim made by hand, and a route a unit
+// calls under a path naming neither word is not seen at all.
 const (
 	byUnit     = "unit"     // the unit comes from the token
 	bySquad    = "squad"    // only the unit's own squad
@@ -54,11 +56,19 @@ var unitRoutes = map[string]string{
 	"GET /v1/units/{id}/lifecycle":         byAnyone,
 	"GET /v1/units/{id}/explain":           byOperator,
 	"GET /v1/units/{id}/inventory/changes": byOperator,
+
+	// The read-only camera proxy to the units' own pages.
+	"/units/{id}/camera":     byAnyone,
+	"/units/{id}/v1/state":   byAnyone,
+	"/units/{id}/v1/camera/": byAnyone,
 }
 
 func TestEveryUnitRouteIsClassified(t *testing.T) {
-	// Every pattern written out in the sources that serve these paths.
-	pattern := regexp.MustCompile(`"((?:GET|POST|PUT|DELETE|PATCH) /v1/(?:units|squads)[^"]*)"`)
+	// A pattern written out with a method, or handed to a mux without one.
+	patterns := []*regexp.Regexp{
+		regexp.MustCompile(`"((?:GET|POST|PUT|DELETE|PATCH) /[^" ]*(?:units|squads)[^" ]*)"`),
+		regexp.MustCompile(`Handle(?:Func|Unit)?\(\s*"([^"]*(?:units|squads)[^"]*)"`),
+	}
 	found := map[string]bool{}
 	for _, root := range []string{"../..", "../../../internal"} {
 		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -75,8 +85,10 @@ func TestEveryUnitRouteIsClassified(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			for _, m := range pattern.FindAllStringSubmatch(string(src), -1) {
-				found[m[1]] = true
+			for _, pattern := range patterns {
+				for _, m := range pattern.FindAllStringSubmatch(string(src), -1) {
+					found[m[1]] = true
+				}
 			}
 			return nil
 		})
@@ -110,6 +122,8 @@ units:
   - {id: crew-01, name: Agate, world: crew-lab, url: "http://crew-01:8080", role: warrior, squad: lab-alpha}
   - {id: crew-02, name: Basalt, world: crew-lab, url: "http://crew-02:8080", role: warrior, squad: lab-bravo}
   - {id: crew-03, name: Cobble, world: second-lab, url: "http://crew-03:8080", role: warrior, squad: lab-charlie}
+  - {id: crew-04, name: Dusty, world: crew-lab, url: "http://crew-04:8080", role: warrior, squad: lab-mixed}
+  - {id: crew-05, name: Ember, world: second-lab, url: "http://crew-05:8080", role: warrior, squad: lab-mixed}
 `
 
 type unitServer struct {
@@ -140,15 +154,16 @@ func newUnitServer(t *testing.T, shared string, keyFiles map[string]string) unit
 	os.Stdout, os.Stderr = out, out
 	log := logging.New("info")
 	os.Stdout, os.Stderr = stdout, stderr
-	auth := unitAuthFor(shared, dir, snap.Roster, log)
+	// Configured and mounted as main does it.
+	t.Setenv("WORK_TOKEN", shared)
+	t.Setenv("UNIT_KEYS_DIR", dir)
+	auth := unitAuthFromEnv(snap.Roster, log)
 	mux := http.NewServeMux()
-	api := work.RoutesWith(mux, work.NewMemory(), snap.Roster, auth, nil)
+	api, _ := mountUnitRoutes(mux, work.NewMemory(), squad.NewStore(), snap.Roster, auth, nil)
 	tracker := lifecycle.New(func(lifecycle.Change) {})
 	(&lifecycle.UnitAPI{Tracker: tracker, Declared: func(id string) (lifecycle.Declaration, bool) {
 		return declarationOf(snap, id)
 	}}).Mount(api)
-	store := squad.NewStore()
-	squad.RoutesWith(mux, store, snap.Roster, auth)
 	return unitServer{mux, func() string {
 		raw, err := os.ReadFile(out.Name())
 		if err != nil {
@@ -260,6 +275,17 @@ func TestSquadReportTakesTheUnitFromTheToken(t *testing.T) {
 	}
 	if got, code := s.call("POST /v1/squads/{id}/callout", "", "lab-alpha", `{"kind":"need_heal"}`, own); got != http.StatusNoContent {
 		t.Fatalf("callout = %d %q", got, code)
+	}
+}
+
+// A squad with units in two worlds belongs to neither world's trainer.
+func TestNoTrainerForASquadAcrossWorlds(t *testing.T) {
+	s := newUnitServer(t, "", map[string]string{"crew-lab": currentKey, "second-lab": secondKey})
+	for world, key := range map[string]string{"crew-lab": currentKey, "second-lab": secondKey} {
+		trainer := unitauth.Token(key, world, unitauth.Trainer)
+		if got, code := s.call("GET /v1/squads/{id}/profile", "", "lab-mixed", "", trainer); got != 403 || code != unitauth.CodeWorldMismatch {
+			t.Errorf("%s trainer: got %d %q", world, got, code)
+		}
 	}
 }
 
