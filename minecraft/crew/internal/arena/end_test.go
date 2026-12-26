@@ -1001,7 +1001,7 @@ func TestDragonDoesNotStartWhileAMarkedDragonIsOutOfReach(t *testing.T) {
 	if !errors.Is(err, ErrDragonLeft) || len(recs) != 0 || !strings.Contains(err.Error(), "scoreboard objectives remove crew_dragon") {
 		t.Fatalf("Run = %+v, %v; want a refusal that says how to clear it", recs, err)
 	}
-	for _, hint := range []string{"in the End", "tickingarea add", "testfor @e[type=ender_dragon]"} {
+	for _, hint := range []string{"in the End", "tickingarea add", "testfor @e[type=ender_dragon]", "tickingarea remove find"} {
 		if !strings.Contains(err.Error(), hint) {
 			t.Errorf("the refusal does not mention %q: %v", hint, err)
 		}

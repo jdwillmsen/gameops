@@ -107,6 +107,8 @@ type Director struct {
 	cleaning   bool
 	// fought is every mob type this run's waves summon.
 	fought []string
+	// sofar is the types of the waves started, any of which may still be about.
+	sofar []string
 
 	// Resolved in prepare from the wave book, which keeps an explicit zero
 	// meaningful: zero disables rallies instead of falling back to a default.
@@ -418,6 +420,7 @@ func (d *Director) run() (Result, error) {
 		if err != nil {
 			return result, err
 		}
+		d.sofar = append(d.sofar, wave.mobTypes()...)
 		d.logf("arena: wave %d/%d %s (%d mobs, tier %d)", wi+1, len(waves), wave.Name, len(pending), wave.MaxTier())
 
 		outcome, cleared, err := d.runWave(wave, pending, start, waveStart, alive, &result)
@@ -426,7 +429,7 @@ func (d *Director) run() (Result, error) {
 			return result, err
 		}
 		if outcome == OutcomeWipe || outcome == OutcomeTimeout {
-			changed, err := d.turned(d.fought)
+			changed, err := d.turned(d.sofar)
 			if err != nil {
 				result.Outcome = OutcomeError
 				return result, err
@@ -524,7 +527,7 @@ func (d *Director) runWave(wave Wave, pending []spawn, runStart, waveStart time.
 			}
 		}
 
-		if err := d.holdChanges(d.fought); err != nil {
+		if err := d.holdChanges(d.sofar); err != nil {
 			return "", false, err
 		}
 
@@ -559,7 +562,7 @@ func (d *Director) runWave(wave Wave, pending []spawn, runStart, waveStart time.
 			// Only trust the miss after a count that found the boss; a summon
 			// that failed must not read as an instant win.
 			if bossSeen && n == 0 {
-				left, err := d.survivors(bossMark, wave.mobTypes())
+				left, err := d.survivors(bossMark, d.sofar)
 				if err != nil {
 					return "", false, err
 				}
@@ -598,7 +601,7 @@ func (d *Director) runWave(wave Wave, pending []spawn, runStart, waveStart time.
 			if len(pending) > 0 {
 				continue
 			}
-			left, err := d.survivors(waveMark, wave.mobTypes())
+			left, err := d.survivors(waveMark, d.sofar)
 			if err != nil {
 				return "", false, err
 			}

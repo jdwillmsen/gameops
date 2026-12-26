@@ -427,7 +427,7 @@ func (b *BossTest) fight(ctx context.Context, d *Director, run int) (BossRecord,
 				return BossRecord{}, err
 			}
 		}
-		if _, changes := turnsInto[b.Mob]; changes {
+		if _, _, ok := changes(b.Mob); ok {
 			if _, err := d.exec(holdCommand(b.bossSelector())); err != nil {
 				return BossRecord{}, err
 			}
@@ -445,7 +445,7 @@ func (b *BossTest) fight(ctx context.Context, d *Director, run int) (BossRecord,
 		case strings.Contains(reply, "Found "+b.Name):
 			seen = true
 			// The change loses the entry, so the new mob needs its own.
-			if _, changes := turnsInto[b.Mob]; changes {
+			if _, _, ok := changes(b.Mob); ok {
 				if _, err := d.exec(markCommand(b.bossSelector(), bossMark)); err != nil {
 					return BossRecord{}, err
 				}
