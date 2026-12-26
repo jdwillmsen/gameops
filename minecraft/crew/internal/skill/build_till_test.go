@@ -3,6 +3,7 @@ package skill
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"testing"
 
 	"github.com/go-gl/mathgl/mgl32"
@@ -14,16 +15,18 @@ import (
 )
 
 const (
-	idHoe      int32 = 230
-	idBucket   int32 = 231
-	idStoneHoe int32 = 232
+	idHoe        int32 = 230
+	idBucket     int32 = 231
+	idStoneHoe   int32 = 232
+	idDiamondHoe int32 = 233
 )
 
 func init() {
 	itemTable = append(itemTable,
 		protocol.ItemEntry{Name: "minecraft:wooden_hoe", RuntimeID: int16(idHoe)},
 		protocol.ItemEntry{Name: "minecraft:bucket", RuntimeID: int16(idBucket)},
-		protocol.ItemEntry{Name: "minecraft:stone_hoe", RuntimeID: int16(idStoneHoe)})
+		protocol.ItemEntry{Name: "minecraft:stone_hoe", RuntimeID: int16(idStoneHoe)},
+		protocol.ItemEntry{Name: "minecraft:diamond_hoe", RuntimeID: int16(idDiamondHoe)})
 }
 
 // tillSite is a farm site worked by a unit outside creative mode from a chest.
@@ -59,7 +62,7 @@ func newTillSite(t *testing.T, name string, rotation int, without ...string) *ti
 			return false
 		}
 		u, ok := tx.TransactionData.(*protocol.UseItemTransactionData)
-		if !ok || u.HeldItem.Stack.NetworkID != idHoe && u.HeldItem.Stack.NetworkID != idStoneHoe {
+		if !ok || !slices.Contains([]int32{idHoe, idStoneHoe, idDiamondHoe}, u.HeldItem.Stack.NetworkID) {
 			return false
 		}
 		at := u.BlockPosition
@@ -510,7 +513,8 @@ func (s *tillSite) wornHoe(uses int) {
 	s.wear, s.fresh = uses, 59
 	s.r.give(0, idHoe, 1)
 	worn := instance(s.r.inv[0])
-	worn.Stack.NBTData = map[string]any{"Damage": int32(59 - uses)}
+	// The click that takes the damage past 59 is the one that breaks it.
+	worn.Stack.NBTData = map[string]any{"Damage": int32(60 - uses)}
 	s.r.send(&packet.InventorySlot{WindowID: 0, Slot: 0, NewItem: worn})
 }
 
@@ -656,6 +660,49 @@ func TestBuildInSurvivalTillsABedSetAgainstAChest(t *testing.T) {
 	s.w[protocol.BlockPos{6, 2, 5}] = "chest"
 	rep := s.run(t)
 	if wrong := s.wrong(s.cells); len(wrong) > 0 || rep.Placed != 2 {
+		t.Fatalf("wrong %v, report %+v", wrong, rep)
+	}
+}
+
+// A hoe on its last uses still has them, whatever its share of wear rounds to.
+func TestBuildInSurvivalUsesAHoeToItsLast(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		damage int32
+	}{{"wooden_hoe", 59}, {"diamond_hoe", 1561}} {
+		s := newTillSite(t, "wheat_field", 0, "wooden_hoe")
+		bed := protocol.BlockPos{5, 1, 5}
+		s.lay([]BuildCell{{Pos: bed, Block: "farmland"}, {Pos: above(bed), Block: "wheat"}},
+			slotStack{idDirt, 1, 601}, slotStack{idWheatSeeds, 1, 603})
+		s.w[bed] = "oak_planks"
+		s.r.give(0, itemID(t, tc.name), 1)
+		worn := instance(s.r.inv[0])
+		worn.Stack.NBTData = map[string]any{"Damage": tc.damage}
+		s.r.send(&packet.InventorySlot{WindowID: 0, Slot: 0, NewItem: worn})
+		rep := s.run(t)
+		if wrong := s.wrong(s.cells); len(wrong) > 0 || len(rep.Lacking) != 0 {
+			t.Errorf("%s: wrong %v, report %+v", tc.name, wrong, rep)
+		}
+	}
+}
+
+// The dirt a fruit leaves under itself is a finished bed, and takes no use of
+// the hoe.
+func TestBuildInSurvivalKeepsNoHoeUseForBedsUnderFruit(t *testing.T) {
+	s := newTillSite(t, "wheat_field", 0, "wooden_hoe")
+	var cells []BuildCell
+	for i := range int32(3) {
+		at := protocol.BlockPos{5 + i, 1, 7}
+		s.w[at], s.w[above(at)] = "dirt", "pumpkin"
+		cells = append(cells, BuildCell{Pos: at, Block: "farmland"}, BuildCell{Pos: above(at), Block: "pumpkin"})
+	}
+	bed := protocol.BlockPos{5, 1, 5}
+	cells = append(cells, BuildCell{Pos: bed, Block: "farmland"}, BuildCell{Pos: above(bed), Block: "wheat"})
+	s.lay(cells, slotStack{idDirt, 1, 601}, slotStack{idWheatSeeds, 1, 603})
+	s.w[bed] = "oak_planks"
+	s.wornHoe(3)
+	rep := s.run(t)
+	if wrong := s.wrong(s.cells[6:]); len(wrong) > 0 || len(rep.Lacking) != 0 {
 		t.Fatalf("wrong %v, report %+v", wrong, rep)
 	}
 }

@@ -73,3 +73,22 @@ func TestItemComesFromTheCalibrationTable(t *testing.T) {
 		}
 	}
 }
+
+// The list asks for no seed a unit has no click to plant.
+func TestOnlyACropAUnitCanPlantIsSupplied(t *testing.T) {
+	for _, tc := range []struct {
+		block  string
+		states map[string]any
+		want   bool
+	}{
+		{"wheat", nil, true},
+		{"wheat", map[string]any{"growth": float64(7)}, true},
+		{"melon_stem", map[string]any{"growth": float64(7)}, true},
+		{"melon_stem", map[string]any{"growth": float64(7), "facing_direction": float64(2)}, false},
+		{"pumpkin_stem", map[string]any{"facing_direction": float64(4)}, false},
+	} {
+		if got := Supplied(Block{Name: tc.block, States: tc.states}); got != tc.want {
+			t.Errorf("%s %v: supplied %v, want %v", tc.block, tc.states, got, tc.want)
+		}
+	}
+}

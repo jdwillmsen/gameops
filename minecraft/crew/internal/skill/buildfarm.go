@@ -10,10 +10,10 @@ import (
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/blueprint"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/inventory"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/place"
-	"github.com/jdwillmsen/gameops/minecraft/pkg/playerdata"
 )
 
 // sow plants a crop: a click on top of the farmland under it. It does not come
@@ -84,27 +84,34 @@ func (b *Build) carries(item string) bool {
 }
 
 // hoeSpent says the hoes carried have no use left for one more bed, after the
-// soil already waiting for them, so nothing should be broken to make one. A hoe
-// whose wear cannot be read is taken to have enough.
+// soil already waiting for them, so nothing should be broken to make one.
 func (b *Build) hoeSpent() bool {
 	uses := 0
 	for _, it := range b.self().Inventory {
-		if inventory.ToolKind(it.Name) != "hoe" {
-			continue
+		if inventory.ToolKind(it.Name) == "hoe" {
+			uses += hoeUses(it)
 		}
-		if it.DurabilityPct == nil {
-			return false
-		}
-		// Rounded up, which undoes the rounding down that made the percentage.
-		uses += (*it.DurabilityPct*playerdata.MaxDamage(it.Name) + 99) / 100
 	}
 	waiting := 0
 	for _, c := range b.spec.Cells {
-		if c.Block == "farmland" && b.soil(c.Pos) {
+		// The dirt under a fruit is a finished bed.
+		if c.Block == "farmland" && b.soil(c.Pos) && !b.matches(c) {
 			waiting++
 		}
 	}
 	return waiting >= uses
+}
+
+// hoeUses is the tills a hoe has left. It breaks on the one that takes its
+// damage past what it can take, so a hoe with all of that taken still has one.
+// Where the damage cannot be read only that one is counted: a bed left standing
+// costs less than a block taken down for a bed never made.
+func hoeUses(it belief.Item) int {
+	taken, limit, ok := belief.Damage(it)
+	if !ok {
+		return 1
+	}
+	return limit - taken + 1
 }
 
 // replaceHoe fetches a second hoe for a bed the carried one cannot till, and
