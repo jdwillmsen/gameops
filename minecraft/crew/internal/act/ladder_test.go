@@ -112,8 +112,23 @@ func TestAJumpIntoALadderCellStopsSendingTheJump(t *testing.T) {
 
 func TestAStepOnALadderIsHeldToTheCreep(t *testing.T) {
 	a, _ := newAct(ladderColumn(30), Pose{Feet: mgl32.Vec3{0.5, 20, 3.2}, Carry: mgl32.Vec2{0.4, 0}})
+	a.pose.climbed = true
 	_ = a.Tick(Input{})
 	near(t, "sideways step", float64(a.Pose().Feet.X()-0.5), 0.15, 1e-4)
+}
+
+// A unit arriving fast is not held on its first tick in the cell.
+func TestAStepIntoALadderCellIsHeldFromTheSecondTickThere(t *testing.T) {
+	a, _ := newAct(ladderColumn(30), Pose{Feet: mgl32.Vec3{0.5, 20, 2.9}})
+	a.pose.OnGround, a.pose.Carry = false, mgl32.Vec2{0, 0.2}
+	step := func() float64 {
+		from := a.Pose().Feet.Z()
+		_ = a.Tick(Input{})
+		return float64(a.Pose().Feet.Z() - from)
+	}
+	near(t, "step into the cell", step(), 0.2, 1e-4)
+	near(t, "first step in it", step(), 0.2*airDrag, 1e-4)
+	near(t, "second step in it", step(), ladderCreep, 1e-4)
 }
 
 // A diagonal walk that steps up and is still stopped by a wall has pushed into
