@@ -1032,7 +1032,8 @@ func (r *rig) onTake(id int32, tk *protocol.TakeStackRequestAction) {
 	case chestClosedFor(r) || src.count == 0 || src.id != tk.Source.StackNetworkID || src.count < n:
 		reply(act.StatusBadSource)
 		return
-	case dst.count > 0 && (dst.item != src.item || dst.id != tk.Destination.StackNetworkID || dst.count+n > 64):
+	// A tool never stacks.
+	case dst.count > 0 && (dst.item != src.item || dst.id != tk.Destination.StackNetworkID || dst.count+n > 64 || src.item == idHoe):
 		reply(act.StatusOccupied)
 		return
 	}

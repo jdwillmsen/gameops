@@ -28,9 +28,10 @@ type tillSite struct {
 	*farmSite
 	cells []BuildCell
 	chest protocol.BlockPos
-	// wear is the tills each hoe has in it.
-	wear, used int
-	broke      bool
+	// wear is the tills each hoe has in it, and fresh those in any after the
+	// first when that one is worn.
+	wear, fresh, used int
+	broke             bool
 	// events is the beds tilled and the crops planted, in order.
 	events []protocol.BlockPos
 }
@@ -67,6 +68,9 @@ func newTillSite(t *testing.T, name string, rotation int, without ...string) *ti
 			s.events = append(s.events, at)
 			if s.used++; s.used >= s.wear {
 				s.used, s.broke = 0, true
+				if s.fresh > 0 {
+					s.wear = s.fresh
+				}
 			}
 		}
 		return true
@@ -457,6 +461,39 @@ func TestBuildInSurvivalEndsWellWhenTheEmptiesCannotGoBack(t *testing.T) {
 		rep := s.run(t)
 		if wrong := s.wrong(s.cells); len(wrong) > 0 || rep.Placed != rep.Total || s.r.have("bucket") != kept {
 			t.Errorf("chest gone %v: wrong %v, %d buckets, report %+v", gone, wrong, s.r.have("bucket"), rep)
+		}
+	}
+}
+
+// wornHoe puts a wooden hoe with uses left in the unit's first slot.
+func (s *tillSite) wornHoe(uses int) {
+	s.wear, s.fresh = uses, 59
+	s.r.give(0, idHoe, 1)
+	worn := instance(s.r.inv[0])
+	worn.Stack.NBTData = map[string]any{"Damage": int32(59 - uses)}
+	s.r.send(&packet.InventorySlot{WindowID: 0, Slot: 0, NewItem: worn})
+}
+
+func TestBuildInSurvivalReplacesNoMoreBedsThanTheHoeCanTill(t *testing.T) {
+	for _, spare := range []bool{false, true} {
+		s := newTillSite(t, "wheat_field", 0, "wooden_hoe")
+		for _, bed := range bedCells(s.cells) {
+			s.w[bed] = "oak_planks"
+		}
+		s.wornHoe(3)
+		if spare {
+			s.r.chestFor(s.chest)[26] = slotStack{idHoe, 1, 700}
+		}
+		rep := s.run(t)
+		tilled := 3
+		if spare {
+			tilled = 42
+		}
+		if left := s.count("oak_planks"); left != 42-tilled || s.count("farmland") != tilled || rep.Cleared != tilled {
+			t.Errorf("spare %v: %d planks left, %d beds, %+v", spare, left, s.count("farmland"), rep)
+		}
+		if !spare && rep.Lacking["wooden_hoe"] != 78 {
+			t.Errorf("report %+v", rep)
 		}
 	}
 }

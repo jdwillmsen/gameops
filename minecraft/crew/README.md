@@ -1580,7 +1580,8 @@ it puts `dirt` in the cell with the other blocks, or keeps the `dirt` or
 `grass_block` already there, and once the water is in it hoes each bed and plants
 that bed's crop before going on to the next. A blueprint's `materials` lists
 `wooden_hoe` for this (any hoe does, and another is fetched when one breaks), the
-dirt and the seeds. A farm cell whose hoe, dirt, seed or bucket the chest cannot
+dirt and the seeds. A block standing where a bed goes is replaced only while the
+hoes carried, or one more from the chest, have a use left to till it. A farm cell whose hoe, dirt, seed or bucket the chest cannot
 supply is left as it is, and the stamp builds the rest: the report counts it
 under `skipped_state` (`skipped_item` for water) and, by what was missing, under
 `lacking`. Beds left out wall no channel, so their water may count under
