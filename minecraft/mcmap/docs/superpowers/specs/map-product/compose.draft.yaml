@@ -23,7 +23,7 @@ services:
   # Skips, and still exits 0, while the world does not exist yet. The server
   # reads the pack list only as it starts.
   install-pack:
-    image: ghcr.io/jdwillmsen/minecraft-map:1.60.0
+    image: ghcr.io/jdwillmsen/minecraft-map:1.60.1
     command: ["install-pack"]
     cap_drop: [ALL]
     depends_on:
@@ -82,7 +82,7 @@ services:
     tty: true
 
   bridge:
-    image: ghcr.io/jdwillmsen/mc-console-bridge:0.12.11
+    image: ghcr.io/jdwillmsen/mc-console-bridge:0.12.12
     # Same network as the server, so the console never leaves loopback.
     network_mode: "service:server-net"
     depends_on: [bds]
@@ -97,7 +97,7 @@ services:
       - world:/data:ro
 
   map:
-    image: ghcr.io/jdwillmsen/minecraft-map:1.60.0
+    image: ghcr.io/jdwillmsen/minecraft-map:1.60.1
     depends_on:
       bridge:
         condition: service_started
