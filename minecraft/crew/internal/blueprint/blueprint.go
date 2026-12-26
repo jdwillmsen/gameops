@@ -336,8 +336,22 @@ const Hoe = "wooden_hoe"
 // Supplied says a chest gives something for the cell: the blocks a unit places,
 // and what it tills, sows and pours.
 func Supplied(block Block) bool {
-	return Takes(block) || block.Name == "farmland" || Crop(block.Name) ||
+	return Takes(block) || block.Name == "farmland" || sows(block) ||
 		block.Name == "water" && len(block.States) == 0
+}
+
+// sows says a unit can plant the crop: with a bare seed click, or a recipe for
+// the states left to choose.
+func sows(block Block) bool {
+	if !Crop(block.Name) {
+		return false
+	}
+	states := Chosen(block.Name, block.States)
+	if len(states) == 0 {
+		return true
+	}
+	_, ok := Recipe(block.Name, states)
+	return ok
 }
 
 func materials(counts map[string]int) []Material {

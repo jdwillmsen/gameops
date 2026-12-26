@@ -18,21 +18,32 @@ type ArmourPiece struct {
 // without one, or a stack whose Damage is not a plain in-range number, has
 // no percentage rather than a guessed one.
 func durabilityPct(name string, wire *protocol.ItemStack) *int {
-	limit := playerdata.MaxDamage(name)
-	if limit == 0 || wire == nil {
+	damage, limit, ok := wear(name, wire)
+	if !ok {
 		return nil
 	}
-	damage := 0
+	pct := (limit - damage) * 100 / limit
+	return &pct
+}
+
+// Damage is the wear an item has taken and the most it can take, which a
+// percentage is too coarse to give back. ok follows DurabilityPct.
+func Damage(it Item) (taken, limit int, ok bool) { return wear(it.Name, it.Wire) }
+
+func wear(name string, wire *protocol.ItemStack) (taken, limit int, ok bool) {
+	limit = playerdata.MaxDamage(name)
+	if limit == 0 || wire == nil {
+		return 0, 0, false
+	}
 	// A pristine stack carries no Damage tag at all.
 	if raw, present := wire.NBTData["Damage"]; present {
 		d, ok := wholeNumber(raw)
 		if !ok || d < 0 || d > limit {
-			return nil
+			return 0, 0, false
 		}
-		damage = d
+		taken = d
 	}
-	pct := (limit - damage) * 100 / limit
-	return &pct
+	return taken, limit, true
 }
 
 // wholeNumber reads the integer widths the NBT decoder can produce.

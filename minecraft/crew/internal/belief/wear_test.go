@@ -94,3 +94,14 @@ func TestAnEndedSessionForgetsTheArmour(t *testing.T) {
 		t.Errorf("armour = %+v after a reset", got)
 	}
 }
+
+func TestDamageGivesBackWhatAPercentageRounds(t *testing.T) {
+	name := "diamond_hoe"
+	taken, limit, ok := Damage(Item{Name: name, Wire: &protocol.ItemStack{NBTData: map[string]any{"Damage": int32(1551)}}})
+	if !ok || taken != 1551 || limit != 1561 {
+		t.Fatalf("%d of %d, %v", taken, limit, ok)
+	}
+	if _, _, ok := Damage(Item{Name: name}); ok {
+		t.Fatal("damage read from a stack with no data")
+	}
+}
