@@ -86,6 +86,7 @@ type Fell struct {
 	self  func() belief.Snapshot
 	mine  *Mine
 	log   Logger
+	drops DropSource
 
 	phase   fellPhase
 	pillars int
@@ -127,11 +128,15 @@ type Fell struct {
 	// Logs the pillars have cut, and the item count the pickups should bring
 	// the unit to. Counted from breaks, not the inventory, because a ground
 	// drop can still be on the way when a pillar is planned.
-	felled    int
-	expect    int
-	matBase   int
-	cols      []protocol.BlockPos
-	colsInit  bool
+	felled   int
+	expect   int
+	matBase  int
+	cols     []protocol.BlockPos
+	colsInit bool
+	// The logs whose drops are being collected, and the cells the unit has gone
+	// to for one it saw lying elsewhere.
+	fallen    []protocol.BlockPos
+	visited   map[protocol.BlockPos]bool
 	collected int
 	colWait   int
 }
@@ -145,7 +150,7 @@ func NewFell(world ChestWorld, self func() belief.Snapshot, block, item, tool st
 		f(&o)
 	}
 	return &Fell{
-		world: world, self: self, log: o.log, ruled: map[protocol.BlockPos]bool{},
+		world: world, self: self, log: o.log, drops: o.drops, ruled: map[protocol.BlockPos]bool{},
 		mine: newFellMine(NewMineBlockWith(world, self, block, item, tool, qty, radius, mineOpts...).(*Mine)),
 	}
 }
@@ -810,11 +815,27 @@ func (f *Fell) collect(a Actuator, p act.Pose) outcome {
 		f.colsInit = true
 		f.initCollect()
 	}
-	if len(f.cols) == 0 || f.pickedUp() {
+	if f.pickedUp() {
 		return f.back(a)
+	}
+	if len(f.cols) == 0 {
+		// The pillar's blocks alone being short is no reason to go looking.
+		if count(f.self(), f.mine.item) >= f.expect {
+			return f.back(a)
+		}
+		cell, ok := f.stray(a, p)
+		if !ok {
+			return f.back(a)
+		}
+		f.visited[cell], f.cols = true, []protocol.BlockPos{cell}
+		f.emit("fell_stray", map[string]any{"cells": len(f.visited)})
+		return next
 	}
 	if f.nav == nil && f.colWait == 0 {
 		f.nav = newNavigator(f.world, f.cols[0], 0.4)
+		// A drop can lie anywhere, unlike a column under a cut log, and the
+		// unit must be able to walk back from it.
+		f.nav.careful = len(f.visited) > 0
 	}
 	if f.nav != nil {
 		st, err := f.nav.step(a)
@@ -864,6 +885,7 @@ func (f *Fell) initCollect() {
 	for _, b := range f.mine.felled {
 		add(b.X(), b.Z(), b.Y())
 	}
+	f.fallen = f.mine.felled
 	f.felled += len(f.mine.felled)
 	f.expect = f.mine.baseline + f.mine.broken + f.felled
 	f.mine.felled = nil
@@ -876,10 +898,45 @@ func (f *Fell) initCollect() {
 	f.cols = cols
 }
 
+// stray picks the nearest cell not yet tried from which to collect a log
+// lying near the ones cut: a log that falls from a height can bounce out of
+// reach of every column under it. Only logs about level with the pillar's foot
+// count.
+func (f *Fell) stray(a Actuator, p act.Pose) (best protocol.BlockPos, found bool) {
+	if f.drops == nil {
+		return best, false
+	}
+	level := func(c protocol.BlockPos) bool { return max(c.Y()-f.ground.Y(), f.ground.Y()-c.Y()) <= 1 }
+	names := itemNames(a.ItemTable())
+	bestD := float32(math.MaxFloat32)
+	for _, b := range f.fallen {
+		for _, d := range f.drops.DroppedNear(centre(b), dropReportRadius) {
+			rest := cellOf(d.Pos)
+			if names[d.Item] != f.mine.item || !level(rest) {
+				continue
+			}
+			cell, ok := rest, path.Standable(f.world, rest)
+			if !ok {
+				cell, ok = pickupCellAt(f.world, rest, p)
+			}
+			if !ok || !level(cell) || f.visited[cell] {
+				continue
+			}
+			if d := centre(cell).Sub(p.Feet).LenSqr(); d < bestD {
+				best, bestD, found = cell, d, true
+			}
+		}
+	}
+	if found && f.visited == nil {
+		f.visited = map[protocol.BlockPos]bool{}
+	}
+	return best, found
+}
+
 // back returns to mining from the ground, or ends if the pillar's cut failed.
 func (f *Fell) back(a Actuator) outcome {
 	f.emit("fell_collected", map[string]any{"pillars": f.pillars})
-	f.colsInit, f.colWait, f.nav = false, 0, nil
+	f.colsInit, f.colWait, f.nav, f.visited = false, 0, nil, nil
 	f.offPillar, f.returned = false, false
 	f.ground, f.target = protocol.BlockPos{}, protocol.BlockPos{}
 	f.mine.hold = false

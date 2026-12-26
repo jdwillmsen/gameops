@@ -7,6 +7,8 @@ import (
 	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 )
 
 const (
@@ -450,4 +452,236 @@ func TestFellCollectsPillarCutLogsOnALoadedServer(t *testing.T) {
 		t.Error("no pillar was built, yet the only log is above ground reach")
 	}
 	onGround(t, r)
+}
+
+// rigDrops reports the drops lying in the rig as item entities.
+type rigDrops struct{ r *rig }
+
+func (s rigDrops) DroppedNear(pos mgl32.Vec3, radius float64) []belief.Dropped {
+	var out []belief.Dropped
+	for i, d := range s.r.drops {
+		if math.Hypot(float64(d.at.X()-pos.X()), float64(d.at.Z()-pos.Z())) <= radius {
+			out = append(out, belief.Dropped{ID: uint64(i), Item: d.item, Count: 1, Pos: d.at})
+		}
+	}
+	return out
+}
+
+// aside runs a chopper after one log too high to reach from the ground until it
+// is down from the pillar, then lays that log's drop at each place given.
+// prepare shapes the ground before the unit starts.
+func aside(t *testing.T, prepare func(simWorld), at ...mgl32.Vec3) (*rig, *Fell, *capture) {
+	t.Helper()
+	w := oak(7)
+	w.fill("air", treeX, 1, treeZ, treeX, 6, treeZ)
+	// Ground thick enough to dig holes in.
+	w.fill("stone", 0, -4, 0, 17, -1, 17)
+	if prepare != nil {
+		prepare(w)
+	}
+	r := fellRig(t, w, 3)
+	out := &capture{}
+	f := NewFell(w, r.self, "oak_log", "oak_log", "axe", 1, 0, nil, WithDrops(rigDrops{r}), WithLogger(out)).(*Fell)
+	stepUntil(t, r, f, func() bool { return f.phase == fCut })
+	r.refusePickups = true
+	stepUntil(t, r, f, func() bool { return f.phase == fCollect })
+	var rest []drop
+	var log drop
+	for _, d := range r.drops {
+		if d.item == idOakLog {
+			log = d
+		} else {
+			rest = append(rest, d)
+		}
+	}
+	if log.item != idOakLog {
+		t.Fatal("no log lying after the cut")
+	}
+	for _, p := range at {
+		log.at = p
+		rest = append(rest, log)
+	}
+	r.drops = rest
+	r.refusePickups = false
+	return r, f, out
+}
+
+func strayVisits(c *capture) (n int) {
+	for _, l := range c.lines {
+		if l.event == "fell_stray" {
+			n++
+		}
+	}
+	return n
+}
+
+// lying is where an item rests on the floor of the cell at (x, y, z).
+func lying(x, y, z int) mgl32.Vec3 {
+	return mgl32.Vec3{float32(x) + 0.5, float32(y) + 0.125, float32(z) + 0.5}
+}
+
+// A log cut high up can land clear of both the trunk's column and the
+// pillar's foot, and with no tree left nothing else makes up the count.
+func TestFellGoesAfterALogThatLandedAside(t *testing.T) {
+	t.Parallel()
+	hole := func(depth int32) func(simWorld) {
+		return func(w simWorld) { w.fill("air", treeX, 1-depth, treeZ-3, treeX, 0, treeZ-3) }
+	}
+	for _, tt := range []struct {
+		name    string
+		prepare func(simWorld)
+		at      mgl32.Vec3
+		fetched bool
+	}{
+		{"on the ground", nil, lying(treeX, 1, treeZ-3), true},
+		{"in a hole one deep", hole(1), lying(treeX, 0, treeZ-3), true},
+		{"in a hole two deep", hole(2), lying(treeX, -1, treeZ-3), false},
+		{"in a hole three deep", hole(3), lying(treeX, -2, treeZ-3), false},
+		{"far below", func(w simWorld) { w.fill("air", treeX, -3, treeZ-3, treeX, -2, treeZ-3) }, lying(treeX, -3, treeZ-3), false},
+		{"beyond the radius", nil, lying(treeX, 1, treeZ-8), false},
+		{"where the unit cannot stand", func(w simWorld) { w[protocol.BlockPos{treeX, 2, treeZ - 3}] = "stone" }, lying(treeX, 1, treeZ-3), true},
+		{"two steps down", func(w simWorld) {
+			w.fill("air", treeX, 0, treeZ+3, treeX, 0, treeZ+4)
+			w[protocol.BlockPos{treeX, -1, treeZ + 4}] = "air"
+		}, lying(treeX, -1, treeZ+4), false},
+		{"two steps up", func(w simWorld) {
+			w[protocol.BlockPos{treeX, 1, treeZ + 3}] = "stone"
+			w.fill("stone", treeX, 1, treeZ+4, treeX, 2, treeZ+4)
+		}, lying(treeX, 3, treeZ+4), false},
+		{"past a drop of two on the way", func(w simWorld) {
+			w.fill("air", 0, -1, treeZ+3, 17, 0, treeZ+4)
+			w.fill("air", 0, 0, treeZ+5, 17, 0, treeZ+5)
+		}, lying(treeX, 1, treeZ+6), false},
+		{"two up, over a cell that is level enough", func(w simWorld) {
+			w[protocol.BlockPos{treeX, 1, treeZ + 3}] = "stone"
+			w.fill("stone", treeX, 1, treeZ+4, treeX, 2, treeZ+4)
+			w[protocol.BlockPos{treeX, 4, treeZ + 4}] = "stone"
+		}, lying(treeX, 3, treeZ+4), false},
+		{"level, beside only a cell two down", func(w simWorld) {
+			w.fill("air", 0, 0, treeZ+3, 17, 0, treeZ+5)
+			w.fill("air", 0, -1, treeZ+4, 17, -1, treeZ+4)
+			w.fill("stone", 0, 1, treeZ+5, 17, 1, treeZ+5)
+		}, lying(treeX, 0, treeZ+5), false},
+		{"past a trench it would leap", func(w simWorld) { w.fill("air", 0, -4, treeZ+3, 17, 0, treeZ+3) }, lying(treeX, 1, treeZ+4), false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			r, f, _ := aside(t, tt.prepare, tt.at)
+			st, err := r.run(f, 4000)
+			if tt.fetched && (st != Done || r.have("oak_log") != 1) {
+				t.Errorf("status %v, err %v, oak_log %d; want the log collected", st, err, r.have("oak_log"))
+			}
+			if !tt.fetched && (st != Failed || r.have("oak_log") != 0) {
+				t.Errorf("status %v, err %v, oak_log %d; want it left", st, err, r.have("oak_log"))
+			}
+			onGround(t, r)
+		})
+	}
+}
+
+// Drops a full pack refuses are gone to once a cell, however many lie there.
+func TestFellTriesEachStrayCellOnce(t *testing.T) {
+	t.Parallel()
+	one, two := lying(treeX, 1, treeZ-3), lying(treeX, 1, treeZ+3)
+	r, f, out := aside(t, nil, one, one, one, two)
+	r.refusePickups = true
+	stepUntil(t, r, f, func() bool { return f.phase != fCollect })
+	if got := strayVisits(out); got != 2 {
+		t.Errorf("%d walks to strays, want one to each of 2 cells", got)
+	}
+}
+
+func TestFellDoesNotSetOffForAStrayThatHasGone(t *testing.T) {
+	t.Parallel()
+	r, f, out := aside(t, nil, lying(treeX, 1, treeZ-3), lying(treeX, 1, treeZ+3))
+	r.refusePickups = true
+	stepUntil(t, r, f, func() bool { return strayVisits(out) == 1 })
+	r.drops = nil
+	stepUntil(t, r, f, func() bool { return f.phase != fCollect })
+	if got := strayVisits(out); got != 1 {
+		t.Errorf("%d walks to strays, want none after the other had gone", got)
+	}
+}
+
+func TestFellWithItsLogsDoesNotLookForMoreOverShortDirt(t *testing.T) {
+	t.Parallel()
+	r, f, out := aside(t, nil, lying(treeX, 1, treeZ), lying(treeX, 1, treeZ-5))
+	// The pillar's block is lost, so the pickups never all come back.
+	var kept []drop
+	for _, d := range r.drops {
+		if d.item == idOakLog {
+			kept = append(kept, d)
+		}
+	}
+	r.drops = kept
+	f.matBase = 4
+	if st, err := r.run(f, 4000); st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if got := strayVisits(out); got != 0 {
+		t.Errorf("%d walks to strays, want none with the logs complete", got)
+	}
+}
+
+// What was visited belongs to one pillar: a drop from the next may land where
+// an earlier one did.
+func TestFellForgetsVisitedStrayCellsBetweenPillars(t *testing.T) {
+	t.Parallel()
+	_, f, _ := aside(t, nil)
+	f.visited = map[protocol.BlockPos]bool{{1, 1, 1}: true}
+	f.back(nil)
+	if f.visited != nil {
+		t.Errorf("visited = %v after collecting, want it cleared", f.visited)
+	}
+}
+
+// The column under a cut log is walked to however deep it lies: only a drop
+// seen lying somewhere else is held to a way the unit can walk back.
+func TestFellStillDropsIntoTheColumnUnderALog(t *testing.T) {
+	t.Parallel()
+	w := oak(7)
+	w.fill("air", treeX, 1, treeZ, treeX, 6, treeZ)
+	w.fill("stone", 0, -4, 0, 17, -1, 17)
+	// Two deep under the log, with a step out on the far side.
+	w.fill("air", treeX, -1, treeZ, treeX, 0, treeZ)
+	w[protocol.BlockPos{treeX, 0, treeZ + 1}] = "air"
+	r := fellRig(t, w, 3)
+	if st, err := r.run(newFell(w, r, 1), 4000); st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if got := r.have("oak_log"); got != 1 {
+		t.Errorf("oak_log = %d, want 1", got)
+	}
+}
+
+// Logs are gone after only around the pillar that cut them.
+func TestFellKeepsOnlyTheLatestPillarsLogs(t *testing.T) {
+	t.Parallel()
+	_, f, _ := aside(t, nil)
+	first, second := protocol.BlockPos{1, 7, 1}, protocol.BlockPos{12, 7, 12}
+	for _, log := range []protocol.BlockPos{first, second} {
+		f.mine.felled = []protocol.BlockPos{log}
+		f.initCollect()
+	}
+	if len(f.fallen) != 1 || f.fallen[0] != second {
+		t.Errorf("fallen = %v, want only %v", f.fallen, second)
+	}
+}
+
+func TestRiskyRefusesLeapsAndDeepDrops(t *testing.T) {
+	from := protocol.BlockPos{0, 5, 0}
+	for _, tt := range []struct {
+		name string
+		plan []protocol.BlockPos
+		want bool
+	}{
+		{"level and one down", []protocol.BlockPos{{1, 5, 0}, {2, 4, 0}, {3, 5, 0}}, false},
+		{"two down", []protocol.BlockPos{{1, 3, 0}}, true},
+		{"two down later", []protocol.BlockPos{{1, 5, 0}, {2, 3, 0}}, true},
+		{"a leap", []protocol.BlockPos{{2, 5, 0}}, true},
+	} {
+		if got := risky(simWorld{}, from, 5, tt.plan); got != tt.want {
+			t.Errorf("%s: risky = %v, want %v", tt.name, got, tt.want)
+		}
+	}
 }

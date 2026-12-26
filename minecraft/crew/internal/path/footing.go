@@ -296,6 +296,9 @@ func (v *view) footingOf(c protocol.BlockPos) (float32, bool) {
 // false if it cannot stand there.
 func Footing(b Blocks, c protocol.BlockPos) (float32, bool) { return newView(b).footing(c) }
 
+// CanJumpBack says a jump takes the unit back up a drop of this height.
+func CanJumpBack(drop float32) bool { return drop <= jumpRise+slack }
+
 // around lists the boxes a unit at (x, z), standing at feet height y, can meet
 // walking to the centre of cell (tx, tz): everything in reach of the cells it
 // crosses, from the deepest drop to the highest ledge and the room a jump

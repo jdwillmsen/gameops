@@ -115,6 +115,38 @@ func TestNavigateRefusesALedgeThatLeavesNoHeadroom(t *testing.T) {
 	}
 }
 
+// A bottom slab stands the unit half a block up, so the cell below is one cell
+// down and one and a half blocks of fall, more than it can jump back up.
+func TestCarefulWalkRefusesAHoleSteppedIntoFromASlab(t *testing.T) {
+	for _, careful := range []bool{false, true} {
+		w := newStated(12)
+		// A corridor along x=5 whose last cell is a hole, entered off a slab.
+		for z := int32(2); z <= 7; z++ {
+			for y := int32(1); y <= 3; y++ {
+				w.put(4, y, z, "stone", nil)
+				w.put(6, y, z, "stone", nil)
+				w.put(5, y, 7, "stone", nil)
+			}
+		}
+		w.put(5, 1, 5, "stone_slab", map[string]any{"minecraft:vertical_half": "bottom"})
+		w.put(5, -1, 6, "stone", nil)
+		w.put(5, 0, 6, "air", nil)
+		r := rigOn(t, w, feetAt(5, 1, 2))
+		nav := newNavigator(w, protocol.BlockPos{5, 0, 6}, 0.4)
+		nav.careful = careful
+		st, err := Running, error(nil)
+		for i := 0; i < 400 && st == Running; i++ {
+			st, err = nav.step(r)
+		}
+		switch {
+		case !careful && st != Done:
+			t.Errorf("plain walk: status %v, err %v, want it to reach the hole", st, err)
+		case careful && (st != Failed || r.Pose().Feet.Y() < 1):
+			t.Errorf("careful walk: status %v, err %v, feet at %v, want it refused", st, err, r.Pose().Feet.Y())
+		}
+	}
+}
+
 // walk steps a skill like rig.run, but reports a skill still running as
 // Running instead of ending the test.
 func walk(r *rig, s Skill, maxTicks int) (Status, error) {
