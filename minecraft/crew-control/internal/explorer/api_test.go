@@ -621,3 +621,39 @@ func TestTailOpenedDuringAnOutageSeesHeldEvents(t *testing.T) {
 	}
 	take(t, ch, 1)
 }
+
+// slowRead is a database read during which the operator signs out.
+type slowRead struct {
+	Source
+	gate *liveGate
+}
+
+func (s slowRead) After(ctx context.Context, m events.Mark, limit int) ([]events.Event, error) {
+	out, err := s.Source.After(ctx, m, limit)
+	if len(out) > 0 {
+		s.gate.out.Store(true)
+	}
+	return out, err
+}
+
+func TestSignOutDuringAReadSendsNothing(t *testing.T) {
+	mem := events.NewMemory()
+	g := &liveGate{gate: gate{"owner"}}
+	a := NewAPI(slowRead{StoreSource{mem}, g}, NewMemoryViews(), g)
+	a.now = func() time.Time { return t0.Add(time.Hour) }
+	a.every = 10 * time.Millisecond
+	mux := http.NewServeMux()
+	a.Mount(mux)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	ch := frames(t, srv, "/v1/explorer/tail?after=0")
+	put(t, mem, ev(0, "crew-03", "died", "crit", 5*time.Second, `{}`))
+	select {
+	case f, ok := <-ch:
+		if ok {
+			t.Fatalf("sent after sign-out: %+v", f)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the tail stayed open after sign-out")
+	}
+}
