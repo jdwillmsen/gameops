@@ -13,14 +13,16 @@ import (
 )
 
 const (
-	idHoe    int32 = 230
-	idBucket int32 = 231
+	idHoe      int32 = 230
+	idBucket   int32 = 231
+	idStoneHoe int32 = 232
 )
 
 func init() {
 	itemTable = append(itemTable,
 		protocol.ItemEntry{Name: "minecraft:wooden_hoe", RuntimeID: int16(idHoe)},
-		protocol.ItemEntry{Name: "minecraft:bucket", RuntimeID: int16(idBucket)})
+		protocol.ItemEntry{Name: "minecraft:bucket", RuntimeID: int16(idBucket)},
+		protocol.ItemEntry{Name: "minecraft:stone_hoe", RuntimeID: int16(idStoneHoe)})
 }
 
 // tillSite is a farm site worked by a unit outside creative mode from a chest.
@@ -56,7 +58,7 @@ func newTillSite(t *testing.T, name string, rotation int, without ...string) *ti
 			return false
 		}
 		u, ok := tx.TransactionData.(*protocol.UseItemTransactionData)
-		if !ok || u.HeldItem.Stack.NetworkID != idHoe {
+		if !ok || u.HeldItem.Stack.NetworkID != idHoe && u.HeldItem.Stack.NetworkID != idStoneHoe {
 			return false
 		}
 		at := u.BlockPosition
@@ -243,6 +245,16 @@ func TestBuildInSurvivalWithoutAHoeLeavesTheBeds(t *testing.T) {
 	}
 	if rep.Uncontained != 7 || rep.Placed != rep.Total-91 || s.count("water") != 0 || s.count("dirt") != 0 {
 		t.Fatalf("report %+v, dirt %d", rep, s.count("dirt"))
+	}
+}
+
+// Water that would run off is left dry for that reason, with or without a
+// bucket to pour it from.
+func TestBuildInSurvivalAsksNoBucketForWaterItWillNotPour(t *testing.T) {
+	s := newTillSite(t, "wheat_field", 0, "wooden_hoe", "water_bucket")
+	rep := s.run(t)
+	if rep.Uncontained != 7 || rep.Lacking["water_bucket"] != 0 || len(rep.SkippedItem) != 0 {
+		t.Fatalf("report %+v", rep)
 	}
 }
 
@@ -462,6 +474,33 @@ func TestBuildInSurvivalEndsWellWhenTheEmptiesCannotGoBack(t *testing.T) {
 		if wrong := s.wrong(s.cells); len(wrong) > 0 || rep.Placed != rep.Total || s.r.have("bucket") != kept {
 			t.Errorf("chest gone %v: wrong %v, %d buckets, report %+v", gone, wrong, s.r.have("bucket"), rep)
 		}
+	}
+}
+
+func TestBuildInSurvivalClearsNoCropCellItHasNoSeedFor(t *testing.T) {
+	s := newTillSite(t, "wheat_field", 0, "wheat_seeds")
+	bed := bedCells(s.cells)[8]
+	s.w[bed], s.w[above(bed)] = "grass_block", "oak_planks"
+	rep := s.run(t)
+	if s.w[above(bed)] != "oak_planks" || rep.Cleared != 0 {
+		t.Fatalf("broke what it had nothing to put back: %s, %+v", s.w[above(bed)], rep)
+	}
+}
+
+// The hoe already carried is one of the kinds a farm needs, whatever it is made
+// of, so it costs no room twice.
+func TestBuildInSurvivalCountsTheHoeAlreadyCarried(t *testing.T) {
+	s := newTillSite(t, "wheat_field", 0)
+	s.r.give(0, idStoneHoe, 1)
+	// Room for the five other kinds the field takes, and not one slot more.
+	for slot := 1; slot < inventorySlots; slot++ {
+		if slot < 4 || slot >= hotbarSlots {
+			s.r.give(slot, idCoal, 1)
+		}
+	}
+	rep := s.run(t)
+	if wrong := s.wrong(s.cells); len(wrong) > 0 || rep.Placed != rep.Total {
+		t.Fatalf("wrong %v, report %+v", wrong, rep)
 	}
 }
 
