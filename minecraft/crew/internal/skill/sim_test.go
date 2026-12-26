@@ -1033,7 +1033,7 @@ func (r *rig) onTake(id int32, tk *protocol.TakeStackRequestAction) {
 		reply(act.StatusBadSource)
 		return
 	// A tool never stacks.
-	case dst.count > 0 && (dst.item != src.item || dst.id != tk.Destination.StackNetworkID || dst.count+n > 64 || src.item == idHoe):
+	case dst.count > 0 && (dst.item != src.item || dst.id != tk.Destination.StackNetworkID || dst.count+n > 64 || src.item == idHoe || src.item == idStoneHoe):
 		reply(act.StatusOccupied)
 		return
 	}
