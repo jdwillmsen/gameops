@@ -30,7 +30,7 @@ func (w shaped) Shape(p protocol.BlockPos) []shape.Box {
 
 func (w shaped) Solid(p protocol.BlockPos) bool { return len(w.Shape(p)) > 0 }
 
-func (w shaped) Climbable(p protocol.BlockPos) bool { return w[p].name == "ladder" }
+func (w shaped) Climbable(p protocol.BlockPos) bool { return shape.Climbable(w[p].name) }
 
 // southward walks the +z direction from the middle of block (0, 0, 0).
 func southward(t *testing.T, w Solid, ticks int, jump bool) (*Actuator, *sink, []Pose) {
