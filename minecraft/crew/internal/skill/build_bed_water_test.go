@@ -150,7 +150,7 @@ func TestBuildClearsGrassOffADriedBedWithNoCrop(t *testing.T) {
 			bed = p
 		}
 	}
-	for _, over := range []string{"short_grass", "poppy"} {
+	for _, over := range []string{"short_grass", "tall_grass", "fern", "large_fern", "poppy"} {
 		s.w[bed], s.w[above(bed)] = "dirt", over
 		open := s.opened(bed)
 		rep := s.build(t, cells)
