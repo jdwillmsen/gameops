@@ -19,7 +19,8 @@ type picky struct {
 	*Memory
 	refuse  func([]Event) error
 	slow    time.Duration
-	largest int
+
+	smallest, largest, largestBytes, cutOff int
 }
 
 func (p *picky) Append(ctx context.Context, ev []Event) error {
@@ -31,9 +32,17 @@ func (p *picky) Append(ctx context.Context, ev []Event) error {
 	select {
 	case <-time.After(p.slow):
 	case <-ctx.Done():
+		p.cutOff++
 		return ctx.Err()
 	}
-	p.largest = max(p.largest, len(ev))
+	bytes := 0
+	for _, e := range ev {
+		bytes += size(e)
+	}
+	if p.smallest == 0 || len(ev) < p.smallest {
+		p.smallest = len(ev)
+	}
+	p.largest, p.largestBytes = max(p.largest, len(ev)), max(p.largestBytes, bytes)
 	return p.Memory.Append(ctx, ev)
 }
 
@@ -164,6 +173,98 @@ func TestADatabaseThatComesBackMidwayCostsNoEvents(t *testing.T) {
 	}
 	if n := len(units(t, db)); !back || n != 24 || f.Lost() != 0 || f.Degraded() {
 		t.Fatalf("stored %d, lost %d, degraded=%v", n, f.Lost(), f.Degraded())
+	}
+}
+
+// The newest event can be as bad as the oldest, so older ones are tried too.
+func TestABadNewestEventDoesNotHideABadOldestOne(t *testing.T) {
+	ev := numbered(0, 20)
+	ev[0].Unit = "bad-oldest"
+	f := held(t, ev)
+	db := &picky{Memory: NewMemory(), refuse: func(ev []Event) error {
+		for _, e := range ev {
+			if strings.HasPrefix(e.Unit, "bad") {
+				return &pgconn.PgError{Code: "XX000"}
+			}
+		}
+		return nil
+	}}
+	f.SetPrimary(db)
+	for range 6 {
+		if err := f.Append(ctx, []Event{{Unit: "bad-newest", At: time.Now(), Kind: "online", Severity: SevOK}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := len(units(t, db)); n != 19 {
+		t.Fatalf("stored %d of 19 good events", n)
+	}
+}
+
+// Only failures in a row count against the database taking a whole piece.
+func TestAStoredPieceForgetsEarlierFailures(t *testing.T) {
+	f := held(t, numbered(0, 2*replayChunk))
+	calls := 0
+	db := &picky{Memory: NewMemory(), refuse: func([]Event) error {
+		calls++
+		if calls == 3 || calls > 5 {
+			return nil
+		}
+		return errors.New("gone")
+	}}
+	f.SetPrimary(db)
+	for i := range 5 {
+		if err := f.Append(ctx, numbered(100+2*i, 2)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if f.Degraded() || db.smallest < 2 {
+		t.Fatalf("degraded=%v, smallest write %d", f.Degraded(), db.smallest)
+	}
+}
+
+func TestReplayPiecesAreBoundedByBytes(t *testing.T) {
+	big := numbered(0, 8)
+	for i := range big {
+		big[i].Payload = []byte(`"` + strings.Repeat("x", 400<<10) + `"`)
+	}
+	f := held(t, big)
+	db := &picky{Memory: NewMemory()}
+	f.SetPrimary(db)
+	if err := f.Append(ctx, numbered(9000, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(units(t, db)); n != 9 || db.largestBytes > replayChunkBytes {
+		t.Fatalf("stored %d, largest write %d bytes", n, db.largestBytes)
+	}
+}
+
+func TestNoPieceIsStartedThatTheBudgetWouldCutOff(t *testing.T) {
+	defer func(d time.Duration) { replayBudget = d }(replayBudget)
+	replayBudget = time.Second
+	f := held(t, numbered(0, 8*replayChunk))
+	db := &picky{Memory: NewMemory(), slow: 300 * time.Millisecond}
+	f.SetPrimary(db)
+	if err := f.Append(ctx, numbered(9000, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if db.cutOff != 0 || !f.Degraded() {
+		t.Fatalf("%d writes cut off, degraded=%v", db.cutOff, f.Degraded())
+	}
+}
+
+func TestADatabaseThatHangsIsGivenUpOn(t *testing.T) {
+	defer func(d time.Duration) { replayBudget = d }(replayBudget)
+	replayBudget = 100 * time.Millisecond
+	f := held(t, numbered(0, 20))
+	f.SetPrimary(&picky{Memory: NewMemory(), slow: time.Hour})
+	bounded, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	start := time.Now()
+	if err := f.Append(bounded, numbered(100, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("the call took %v", d)
 	}
 }
 
