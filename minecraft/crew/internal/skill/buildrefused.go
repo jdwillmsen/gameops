@@ -3,6 +3,7 @@ package skill
 import (
 	"errors"
 	"fmt"
+	"slices"
 )
 
 // The server refuses a block for a cell something is standing in without a
@@ -72,4 +73,17 @@ func (b *Build) waitRefused(a Actuator) outcome {
 	}
 	b.stage = bsRead
 	return next
+}
+
+// leansOnRefused says a refused cell still to come is beside this one, which
+// therefore cannot be judged for want of a support yet. Cells held back for
+// last are not looked at: they come only once this one is done. Water holds
+// nothing up.
+func (b *Build) leansOnRefused() bool {
+	at := b.cell().Pos
+	return slices.ContainsFunc(slices.Concat(b.queue, b.deferred), func(i int) bool {
+		c := b.spec.Cells[i]
+		apart := abs32(c.Pos.X()-at.X()) + abs32(c.Pos.Y()-at.Y()) + abs32(c.Pos.Z()-at.Z())
+		return b.refused[i] > 0 && apart == 1 && c.Block != "water"
+	})
 }

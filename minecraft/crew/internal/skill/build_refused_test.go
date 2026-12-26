@@ -156,3 +156,45 @@ func TestBuildPoursWaterBesideACellPutOff(t *testing.T) {
 		t.Errorf("report %+v, the water cell is %q", rep, s.w[water])
 	}
 }
+
+// Glass listed before the block under it has spent its wait for a support by
+// the time that block is refused.
+func TestBuildHoldsACellBehindTheRefusedOneItLeansOn(t *testing.T) {
+	t.Parallel()
+	w := flatWorld(14)
+	r := creativeRig(t, w, 1, 1, 1)
+	under := protocol.BlockPos{8, 1, 8}
+	refusing(r, map[protocol.BlockPos]int{under: 4})
+	b := NewBuild(w, r.self, BuildSpec{Cells: []BuildCell{
+		{Pos: protocol.BlockPos{8, 2, 8}, Block: "glass"},
+		{Pos: under, Block: "oak_planks"},
+	}})
+	if st, err := r.run(b, 4000); st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if rep := b.Report(); rep.Placed != 2 {
+		t.Errorf("report %+v", rep)
+	}
+}
+
+// Two refused cells whose support is then taken away lean on each other.
+func TestBuildDoesNotLetTwoCellsWaitForEachOther(t *testing.T) {
+	t.Parallel()
+	w := flatWorld(14)
+	below := []protocol.BlockPos{{6, 1, 5}, {7, 1, 5}}
+	for _, p := range below {
+		w[p] = "stone"
+	}
+	r := creativeRig(t, w, 1, 1, 1)
+	a, c := protocol.BlockPos{6, 2, 5}, protocol.BlockPos{7, 2, 5}
+	refusing(r, map[protocol.BlockPos]int{a: -1, c: -1})
+	b := NewBuild(w, r.self, BuildSpec{Cells: planks(a, c)})
+	r.onTick = func() {
+		if b.refused[0] > 0 && b.refused[1] > 0 {
+			w[below[0]], w[below[1]] = "air", "air"
+		}
+	}
+	if st, err := r.run(b, 4000); st != Failed || err == nil || !strings.Contains(err.Error(), "no solid neighbour") {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+}
