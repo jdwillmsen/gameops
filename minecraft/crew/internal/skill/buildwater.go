@@ -41,10 +41,10 @@ func holdsWater(name string) bool {
 	return false
 }
 
-// pours says the cell is water the unit can put there itself. A carried bucket
-// empties on the first pour, so only a creative unit pours.
+// pours says the cell is water the unit can put there itself: from the
+// creative inventory, or with a bucket a cell from the materials chest.
 func (b *Build) pours(c BuildCell) bool {
-	return c.Block == "water" && len(c.States) == 0 && b.self().Creative
+	return c.Block == "water" && len(c.States) == 0 && (b.self().Creative || b.spec.Materials != nil)
 }
 
 // downAndSides are the ways water leaves a cell.

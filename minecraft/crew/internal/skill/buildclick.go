@@ -223,7 +223,7 @@ func (b *Build) clickCell(a Actuator, c BuildCell, r place.Recipe) outcome {
 	// crop already up is left to be counted.
 	if blueprint.Crop(c.Block) && !b.matches(c) {
 		if again := b.lost(); len(again) > 0 {
-			b.queue = append(append(again, b.cur), b.queue...)
+			b.queue = append(b.bedByBed(append(again, b.cur)), b.queue...)
 			b.stage = bsPick
 			return next
 		}

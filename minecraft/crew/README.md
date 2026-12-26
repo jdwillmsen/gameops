@@ -1568,8 +1568,9 @@ never there, the block is the second half of a two-part one, or the world cannot
 read states back.
 A block with no item of its own name is counted under `skipped_item`, as is
 `reeds`. `water` is poured from a bucket after all the other blocks but the
-crops, doors first, and only by a creative unit; a unit in survival counts it under
-`skipped_item`. A cell is poured only when the block below it and beside it,
+crops, doors first. A unit in survival fetches one `water_bucket` a cell from
+the materials chest, keeps the emptied bucket, and counts the cell under
+`skipped_item` when the chest has none. A cell is poured only when the block below it and beside it,
 and below and beside every planned water cell it reaches, stands and keeps
 water in (stone, planks, logs, dirt, farmland, glass and the like), so a
 stamp whose walls were left out stays dry and counts its water under
@@ -1590,20 +1591,28 @@ checked until it reaches them. The report is on the task
 record only, not in crew-control's events. A cell with no solid neighbour yet is
 tried again after the others, then fails the task naming only the block.
 
-Farmland and crops are laid only by a creative unit; a unit in survival, which
-has no farmland to carry and no hoe step, counts them under `skipped_state`
-unless the cell already holds them. Farmland's `moisturized_amount` and a
-crop's `growth` are set by the game, so they are neither asked of a click nor
-judged: farmland goes in dry and wets beside water, a seed is clicked onto the
-top of the farmland and grows, and a crop at any stage is left standing. Crops
-are planted after the water. Dry farmland turns back to dirt within a few
-minutes, and a fall tramples bed and crop, so the build looks at both again
-before a seed goes in and whenever it runs out of cells, the last time at its
-end. A creative unit lays what was lost again, at most three times a cell;
-otherwise, and in survival, it is left as it is and counted under
-`skipped_state`. Dirt under a `pumpkin` or `melon_block` where farmland is
-planned counts as right, as a fruit turns the soil it grows on to dirt.
+A creative unit lays farmland from its inventory. A unit in survival makes it:
+it puts `dirt` in the cell with the other blocks, or keeps the `dirt` or
+`grass_block` already there, and once the water is in it hoes each bed and plants
+that bed's crop before going on to the next. A blueprint's `materials` lists
+`wooden_hoe` for this (any hoe does, and another is fetched when one breaks), the
+dirt and the seeds. A farm cell whose hoe, dirt, seed or bucket the chest cannot
+supply is left as it is, and the stamp builds the rest: the report counts it
+under `skipped_state` (`skipped_item` for water) and, by what was missing, under
+`lacking`. Beds left out wall no channel, so their water may count under
+`uncontained`. The list has no spares, so stock a few extra seeds: one can be
+lost to a trampled crop.
 
+Farmland's `moisturized_amount` and a crop's `growth` are set by the game, so
+they are neither asked of a click nor judged: farmland goes in dry and wets
+beside water, a seed is clicked onto the top of the farmland and grows, and a
+crop at any stage is left standing. Crops are planted after the water. Dry
+farmland turns back to dirt within a few minutes, and a fall tramples bed and
+crop, so the build looks at both again before a seed goes in and whenever it runs
+out of cells, the last time at its end. What was lost is laid again, at most
+three times a cell; after that it is counted under `skipped_state`. Dirt under a
+`pumpkin` or `melon_block` where farmland is planned counts as right, as a fruit
+turns the soil it grows on to dirt.
 
 `repair_build` is for a `mender` unit in creative mode (any other role gets
 409). It diffs an area of the larger Colosseum against the generator's plan
@@ -2173,7 +2182,9 @@ comparators, levers, buttons, pressure plates, rails, carpets, signs, vines,
 trapdoors, plants, snow layers, flower pots), and the validator's support check runs against that derived
 order. An explicit `build_order` overrides it — every `{x,y,z}` cell exactly
 once, bottom-up — and is validated the same way. `materials` is checked
-against the blocks (air is omitted and a two-part door counts once). Sizes
+against the blocks (air is omitted and a two-part door counts once; farmland
+counts as `dirt` and adds one `wooden_hoe`, a crop as its seed, and a water
+cell as a `water_bucket`). Sizes
 are limited to 48 blocks per axis and the compact palette to 64 entries.
 
 `internal/blueprint/library_test.go` holds every file in `blueprints/` to more

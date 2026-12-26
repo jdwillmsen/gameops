@@ -31,15 +31,10 @@ var unholdable = set(
 	"suspicious_gravel", "suspicious_sand",
 )
 
-// unbuilt lists, by blueprint, the cells no materials chest supplies: water is
-// poured, and farmland and crops are laid, only by a creative unit, and cane is
-// placed by none. A blueprint not listed is one a chest supplies whole.
+// unbuilt lists, by blueprint, the cells no materials chest supplies: cane is
+// placed by no unit. A blueprint not listed is one a chest supplies whole.
 var unbuilt = map[string]map[string]int{
-	"auto_crop_farm": {"farmland": 5, "water": 1, "wheat": 5},
-	"carrot_field":   {"carrots": 42, "farmland": 42, "water": 7},
-	"pumpkin_melon":  {"farmland": 34, "melon_stem": 7, "pumpkin_stem": 7, "water": 7},
-	"sugar_cane":     {"reeds": 70, "water": 14},
-	"wheat_field":    {"farmland": 42, "water": 7, "wheat": 42},
+	"sugar_cane": {"reeds": 70},
 }
 
 // stops lists, by blueprint and rotation, where a build gives up: what would
@@ -262,7 +257,7 @@ func stamp(bp *blueprint.Blueprint, rotation int) (stopped string, stranded map[
 func skipped(bp *blueprint.Blueprint, rotation int) map[string]int {
 	out := map[string]int{}
 	for _, c := range bp.Cells(rotation) {
-		if !blueprint.Takes(c.Block) {
+		if !blueprint.Supplied(c.Block) {
 			out[c.Block.Name]++
 		}
 	}
@@ -387,7 +382,7 @@ func TestLibraryChecksCatchBrokenBlueprints(t *testing.T) {
 		want  string
 	}{
 		{"bedrock", one([]blueprint.Block{{Name: "bedrock"}}, 1, 1, 1, "0"), obtainable, "cannot be had"},
-		{"farmland in a chest", one([]blueprint.Block{{Name: "farmland"}}, 1, 1, 1, "0"), obtainable, "asks a chest for farmland"},
+		{"a path in a chest", one([]blueprint.Block{{Name: "dirt_path"}}, 1, 1, 1, "0"), obtainable, "asks a chest for dirt_path"},
 		{"block in mid air", one([]blueprint.Block{{Name: "air"}, {Name: "stone"}}, 1, 2, 1, "0", "1"), stops0, "stone at {0 1 0} after 0 of 1"},
 		// The finished wall is sound; the build is not, because the block
 		// that would hold the third placed one is laid after its one more turn.
@@ -411,7 +406,7 @@ func TestLibraryChecksCatchBrokenBlueprints(t *testing.T) {
 		{"flower_pot over air", overAir("flower_pot"), at0(supported), "nothing under it"},
 		{"stateless torch on a chest beside a wall", one([]blueprint.Block{{Name: "chest"}, {Name: "stone"}, {Name: "torch"}}, 2, 2, 1, "01", "21"), at0(supported), "onto a wall"},
 		{"lone upper door", one([]blueprint.Block{{Name: "stone"}, {Name: "wooden_door", States: door(true)}}, 1, 2, 1, "0", "1"), halves, "no other half"},
-		{"water", one([]blueprint.Block{{Name: "stone"}, {Name: "water"}}, 2, 1, 1, "01"), counts(skipped), "map[water:1]"},
+		{"cane", one([]blueprint.Block{{Name: "stone"}, {Name: "reeds"}}, 2, 1, 1, "01"), counts(skipped), "map[reeds:1]"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := tc.check(tc.bp)

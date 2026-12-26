@@ -326,12 +326,28 @@ func (b *Blueprint) blockAt(y, x, z int) Block {
 // its two cells.
 func listed(block Block) bool {
 	upper := strings.Contains(block.Name, "door") && block.States["upper_block_bit"] == true
-	return !upper && Takes(block)
+	return !upper && Supplied(block)
+}
+
+// Hoe is what the materials list for farmland, which is tilled where it lies.
+// Any hoe does.
+const Hoe = "wooden_hoe"
+
+// Supplied says a chest gives something for the cell: the blocks a unit places,
+// and what it tills, sows and pours.
+func Supplied(block Block) bool {
+	return Takes(block) || block.Name == "farmland" || Crop(block.Name) ||
+		block.Name == "water" && len(block.States) == 0
 }
 
 func materials(counts map[string]int) []Material {
 	items := map[string]int{}
 	for block, n := range counts {
+		if block == "farmland" {
+			items["dirt"] += n
+			items[Hoe] = 1
+			continue
+		}
 		items[Item(block)] += n
 	}
 	out := make([]Material, 0, len(items))

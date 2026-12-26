@@ -57,11 +57,15 @@
   "materials": [
     {
       "item": "dirt",
-      "count": 8
+      "count": 42
     },
     {
       "item": "melon_block",
       "count": 4
+    },
+    {
+      "item": "melon_seeds",
+      "count": 7
     },
     {
       "item": "oak_log",
@@ -72,8 +76,20 @@
       "count": 4
     },
     {
+      "item": "pumpkin_seeds",
+      "count": 7
+    },
+    {
       "item": "torch",
       "count": 2
+    },
+    {
+      "item": "water_bucket",
+      "count": 7
+    },
+    {
+      "item": "wooden_hoe",
+      "count": 1
     }
     
   ]

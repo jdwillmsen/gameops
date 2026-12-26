@@ -41,12 +41,28 @@
   ],
   "materials": [
     {
+      "item": "carrot",
+      "count": 42
+    },
+    {
+      "item": "dirt",
+      "count": 42
+    },
+    {
       "item": "oak_log",
       "count": 32
     },
     {
       "item": "torch",
       "count": 4
+    },
+    {
+      "item": "water_bucket",
+      "count": 7
+    },
+    {
+      "item": "wooden_hoe",
+      "count": 1
     }
     
   ]

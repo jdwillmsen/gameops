@@ -196,20 +196,26 @@ func TestBuildLeavesTheSoilUnderAFruit(t *testing.T) {
 	}
 }
 
-// Farmland is tilled, not carried, so a unit outside creative mode asks its
-// chest for none of it and for no seed to put on it.
-func TestBuildLeavesFarmsToCreativeUnits(t *testing.T) {
-	w := flatWorld(22)
-	w.fill("air", 0, 1, 0, 21, 6, 21)
-	cells := farmCells(t, "wheat_field", 0)
-	r := newRig(t, w, feetAt(1, 1, 1))
+// Farmland is tilled, not carried: with no chest to take a hoe, soil and seed
+// from, only a creative unit lays a farm.
+func TestBuildDryRunCountsAFarmAUnitCanMake(t *testing.T) {
 	chest := protocol.BlockPos{0, 1, 0}
-	b := NewBuild(clickWorld{w, map[protocol.BlockPos]map[string]any{}}, r.self, BuildSpec{Cells: cells, DryRun: true, Materials: &chest})
-	if st, err := r.run(b, 10); st != Done || err != nil {
-		t.Fatalf("%v, %v", st, err)
-	}
-	if rep := b.Report(); rep.SkippedState["farmland"] != 42 || rep.SkippedState["wheat"] != 42 {
-		t.Fatalf("report %+v", rep)
+	for _, materials := range []*protocol.BlockPos{nil, &chest} {
+		w := flatWorld(22)
+		w.fill("air", 0, 1, 0, 21, 6, 21)
+		cells := farmCells(t, "wheat_field", 0)
+		r := newRig(t, w, feetAt(1, 1, 1))
+		b := NewBuild(clickWorld{w, map[protocol.BlockPos]map[string]any{}}, r.self, BuildSpec{Cells: cells, DryRun: true, Materials: materials})
+		if st, err := r.run(b, 10); st != Done || err != nil {
+			t.Fatalf("%v, %v", st, err)
+		}
+		rep, skipped := b.Report(), 42
+		if materials != nil {
+			skipped = 0
+		}
+		if rep.SkippedState["farmland"] != skipped || rep.SkippedState["wheat"] != skipped || rep.ToPlace != rep.Total-sum(rep.SkippedState)-sum(rep.SkippedItem) {
+			t.Fatalf("chest %v: report %+v", materials != nil, rep)
+		}
 	}
 }
 
