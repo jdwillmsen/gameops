@@ -84,6 +84,12 @@ func TestAUnitInADuelIsFighting(t *testing.T) {
 			t.Fatalf("a unit named by %s is not fighting", body)
 		}
 	}
+	real := r.store.now
+	r.store.now = func() time.Time { return real().Add(duelTTL + time.Second) }
+	if r.store.Fighting("crew-18") {
+		t.Fatal("a lapsed duel still holds its units")
+	}
+	r.store.now = real
 	r.do(t, "PUT", "/v1/squads/lab-red/duel", `{"state":"idle"}`, nil)
 	if r.store.Fighting("crew-18") {
 		t.Fatal("still fighting after the duel")
