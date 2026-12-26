@@ -47,8 +47,10 @@ func TestOperatorRoutes(t *testing.T) {
 		t.Fatalf("signed out = %d", got)
 	}
 	expect("nobody/drain", http.StatusNotFound)
-	// The rig's hello claims no capability.
+	// The rig's hello claims no capability, which alone refuses it.
+	chests = []Chest{{1, 2, 3}}
 	expect("u1/drain", http.StatusConflict)
+	chests = nil
 	if _, err := r.c.Tracker.Hello("u1", "s1", lifecycle.PhaseReady, "",
 		lifecycle.Facts{Capabilities: []string{lifecycle.CapabilityDrain}}, r.now); err != nil {
 		t.Fatal(err)
