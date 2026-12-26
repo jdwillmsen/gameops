@@ -786,6 +786,22 @@ unit only ever breaks blocks inside it and fails with `no reachable <block> in
 the area` if none is left. Without it, the unit may break any matching block
 within 24 blocks, so set it wherever other blocks of that kind matter.
 
+A unit that gathers blocks and can reach none from where it stands walks back to
+the work before failing. It goes first to where it last broke one, while a block
+is still in reach there. Otherwise, with an `area`, it looks for a cell it can
+work a block in the area from (for a chopper, also the foot of a pillar), passing
+over blocks buried too deep; with no area it goes back to the last spot, if that
+is more than 12 blocks off. This covers a unit carried off by a retreat, and also
+needs no fight at all: a unit walks to a far part of its area once the near part
+is used up. The search is spread over ticks, so a unit can still fight during it;
+a very large area takes up to half a minute. The walk goes no more than 96 blocks,
+has a minute in all, tries at most three cells, and is not repeated until a block
+breaks or a fight interrupts. A chopper with logs within 12 blocks deals with them
+from where it is, and a chancy item with `search` set (saplings, sticks) never
+walks back, as it explores instead. Logged once as `mine_walk_back`; a gather
+that then gives up logs `mine_no_source` with `why`: `too_far`, `none_left`,
+`no_way` or `not_loaded`.
+
 `search` is optional and makes the unit find the block itself when none is
 loaded near it. It is a wider box in the same shape as `area`, up to 400 blocks
 on an axis and wholly inside the lab square (x and z -500 to 499). Before it

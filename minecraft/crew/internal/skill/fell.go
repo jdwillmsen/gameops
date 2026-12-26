@@ -146,8 +146,13 @@ func NewFell(world ChestWorld, self func() belief.Snapshot, block, item, tool st
 	}
 	return &Fell{
 		world: world, self: self, log: o.log, ruled: map[protocol.BlockPos]bool{},
-		mine: NewMineBlockWith(world, self, block, item, tool, qty, radius, mineOpts...).(*Mine),
+		mine: newFellMine(NewMineBlockWith(world, self, block, item, tool, qty, radius, mineOpts...).(*Mine)),
 	}
+}
+
+func newFellMine(m *Mine) *Mine {
+	m.climb, m.quietNoSource = maxPillar, true
+	return m
 }
 
 func (f *Fell) Name() string { return "fell_tree" }
@@ -209,6 +214,9 @@ func (f *Fell) Resume() {
 func (f *Fell) enterCut() {
 	f.phase, f.dug = fCut, false
 	f.mine.hold = true
+	// Logs cut from a pillar are worked from its foot.
+	foot := f.ground
+	f.mine.spot = &foot
 	f.mine.Resume()
 }
 
@@ -332,6 +340,10 @@ func (f *Fell) plan(a Actuator, p act.Pose) outcome {
 
 // finish ends the skill on the ground, which is where plan runs from.
 func (f *Fell) finish(a Actuator, err error) outcome {
+	var ns noSourceError
+	if errors.As(err, &ns) {
+		f.mine.logNoSource()
+	}
 	st, err := f.fail(a, err)
 	return outcome{st: st, err: err}
 }
