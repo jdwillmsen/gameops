@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/drain"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/sessionid"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/task"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/unitevent"
@@ -169,6 +170,8 @@ type Client struct {
 	life    *Lifecycle
 	kit     Kit
 	rehello atomic.Bool
+	// drain is nil for a client that cannot be drained.
+	leaving *drain.Switch
 }
 
 func New(base *url.URL, unit, token string, r Runner, log Logger) *Client {
@@ -212,6 +215,10 @@ func (b *backoff) next() time.Duration {
 }
 
 func (b *backoff) reset() { b.cur = 0 }
+
+// Drain has the client hand what the controller says about draining to s. It
+// must be called before Run.
+func (c *Client) Drain(s *drain.Switch) { c.leaving = s }
 
 // Run polls until ctx ends.
 func (c *Client) Run(ctx context.Context) {
@@ -346,6 +353,15 @@ func (c *Client) poll(ctx context.Context, kinds string) (*workItem, error) {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		resp.Body.Close()
 	}()
+	// Only an answer from the controller says anything: an error page without
+	// the header must not take a parked unit back into the world.
+	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNoContent {
+		value := resp.Header.Get(drain.Header)
+		if value == "" {
+			value = drain.Off
+		}
+		c.leaving.Apply(value)
+	}
 	switch resp.StatusCode {
 	case http.StatusNoContent:
 		return nil, nil
@@ -365,6 +381,12 @@ func (c *Client) handle(item workItem) (bool, bool) {
 		return c.submit(item), false
 	case item.Kind == "command" && item.Command != nil && item.Command.Name == "stop":
 		return true, c.stop(item.ID)
+	case item.Kind == "command" && item.Command != nil && item.Command.Name == "leave" && c.leaving != nil:
+		if !c.seenCommand(item.ID) {
+			c.leaving.Apply(drain.Leave)
+		}
+		c.enqueue(event{ID: item.ID, State: task.Done})
+		return true, false
 	case item.Kind == "command" && item.Command != nil && item.Command.Name == "cancel_task":
 		c.cancelTask(item.ID, item.Command.Task)
 		return true, false

@@ -123,6 +123,9 @@ const (
 // Life is driven by the runner once per tick, and fed every packet by the
 // read loop.
 type Life struct {
+	// leaving says the unit is being taken out of service; nil never does.
+	leaving func() bool
+
 	// misses and worked carry task outcomes to the stepping goroutine.
 	misses atomic.Int32
 	worked atomic.Bool
@@ -276,6 +279,13 @@ func New(cfg Config, world path.Blocks, self func() belief.Snapshot, log skill.L
 	}
 	return l
 }
+
+// Leaving tells the unit how to know it is being taken out of service, while
+// which it takes nothing more from a chest, sheds nothing and stands where it
+// is when idle. It must be called before the unit is stepped.
+func (l *Life) Leaving(f func() bool) { l.leaving = f }
+
+func (l *Life) isLeaving() bool { return l.leaving != nil && l.leaving() }
 
 // Spawn starts a session for the unit with the runtime ID. It leaves the
 // fight and walk state alone, which belongs to the goroutine that steps the

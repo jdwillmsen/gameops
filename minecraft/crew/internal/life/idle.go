@@ -64,7 +64,8 @@ func (l *Life) Idle(ctx context.Context, a skill.Actuator) error {
 		st.lookYaw, st.lookPitch, st.lookLeft = p.Yaw, p.Pitch, 0
 	}
 	st.lastTick = l.tick
-	if !l.cfg.Wander {
+	// A walk would pick up what lies about, after the unit has given up its own.
+	if !l.cfg.Wander || l.isLeaving() {
 		return l.still(a)
 	}
 

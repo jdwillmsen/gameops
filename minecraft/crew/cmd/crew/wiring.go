@@ -357,7 +357,7 @@ func identityOf(cfg config.Config) control.Identity {
 // factsOf is what the hello says of this build and the server it joined.
 func factsOf(cfg config.Config, serverVersion string, protocolID int32, uniqueID int64) control.Facts {
 	// What this build can do; the controller cuts it to what the role allows.
-	caps := []string{"mine", "fell", "haul", "shaft", "deposit", "fight", "repair", "build"}
+	caps := []string{"mine", "fell", "haul", "shaft", "deposit", "fight", "repair", "build", "drain"}
 	if cfg.CameraEnabled {
 		caps = append(caps, "camera")
 	}

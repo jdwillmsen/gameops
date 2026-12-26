@@ -36,6 +36,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/config"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/control"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/dnsevict"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/drain"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/life"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/memory"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/scaffold"
@@ -172,6 +173,15 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 		})
 	}
 	task.EnableHarness(cfg.Harness)
+	// Only a unit that answers to crew-control can be drained. What it was
+	// last told is read before anything can start work or join the world.
+	var draining *drain.Switch
+	if cfg.ControlURL != nil && !cfg.Idle() {
+		draining = drain.Open(cfg.DrainFile, func(err error) {
+			log.Error("drain_record_failed", logging.Fields{"error": err.Error()})
+		})
+		lf.Leaving(draining.Draining)
+	}
 	// Before anything that waits on the network: the liveness probe hits this
 	// server, and a unit whose sign-in or control-plane lookup is slow would
 	// otherwise be restarted before it ever answered. /readyz stays 503 until
@@ -180,6 +190,7 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 	// The planner is made after the status server, which must not wait for it.
 	var planner atomic.Pointer[task.Planner]
 	options := planOptions(scaffoldOptions(statusOptions(lf, tactView, cfg.Harness), journal, tracker), cfg, &planner)
+	options = append(options, statusapi.WithPhase(draining.Phase))
 	srv := &http.Server{Addr: cfg.StatusAddr, Handler: statusHandler(tracker, version, unitInfo(cfg), hub, runner, cfg.TasksToken, options...), ReadHeaderTimeout: 5 * time.Second}
 	var statusFailed atomic.Bool
 	go func() {
@@ -224,6 +235,7 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 	// SetSquad must precede the runner's first tick, and the client's
 	// goroutines are the unit's own, so they end with the signal context.
 	if sc := newSquadClient(cfg, tracker.Snapshot, logAdapter{log}); sc != nil {
+		sc.SetQuiet(draining.Parked)
 		go sc.Run(ctx)
 		lf.SetSquad(sc)
 		if ps := newProfileSync(cfg, sc, lf, logAdapter{log}); ps != nil {
@@ -252,6 +264,8 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 		lc = control.NewLifecycle(identityOf(cfg))
 		client := control.New(cfg.ControlURL, cfg.UnitID, cfg.ControlToken, runner, logAdapter{log})
 		client.Report(lc, lf)
+		lc.Drain(draining)
+		client.Drain(draining)
 		if standing != nil {
 			standing.Gate = lc.PlanAllowed
 		}
@@ -275,6 +289,11 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 	}
 
 	gate, runPresence := presenceGate(cfg, logAdapter{log})
+	// Presence is for idle units alone, which are never drained, so the two
+	// gates never stand in each other's way.
+	if draining != nil {
+		gate = draining
+	}
 	if runPresence != nil {
 		go runPresence(ctx)
 	}

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/drain"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/sessionid"
 )
 
@@ -19,6 +20,7 @@ const (
 	phaseJoining = "joining"
 	phaseKitting = "kitting"
 	phaseReady   = "ready"
+	phaseParked  = "parked"
 
 	reportEvery = time.Second
 	// kitWait is how long a unit may be kept from checking its kit, by a task,
@@ -86,7 +88,13 @@ type Lifecycle struct {
 	// open lifts the standing plan's gate for a controller that will never
 	// hear this unit out.
 	open bool
+	// drain says the unit is being taken out of service.
+	drain *drain.Switch
 }
+
+// Drain has the lifecycle stop the standing plan, and say the unit is parked,
+// as s says. It must be called before the lifecycle is shared.
+func (l *Lifecycle) Drain(s *drain.Switch) { l.drain = s }
 
 func NewLifecycle(id Identity) *Lifecycle { return &Lifecycle{id: id, now: time.Now} }
 
@@ -108,7 +116,7 @@ func (l *Lifecycle) Left() {
 func (l *Lifecycle) PlanAllowed() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.ready || l.open
+	return (l.ready || l.open) && !l.drain.Draining()
 }
 
 // check makes a spawned unit ready once its kit is settled, or once it has
@@ -152,6 +160,9 @@ func (l *Lifecycle) snapshot() (phase, degraded string, facts *Facts) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	switch {
+	// A unit still in the world has not finished leaving it.
+	case l.facts == nil && l.drain.Parked():
+		return phaseParked, "", nil
 	case l.facts == nil:
 		return phaseJoining, "", nil
 	case l.ready:
