@@ -223,3 +223,122 @@ func TestAUnitThatPicksSomethingUpIsNotSentAway(t *testing.T) {
 	r.c.Signal("u1")
 	r.want(lifecycle.Failed, lifecycle.SignalDrain)
 }
+
+// commands counts the cancels waiting for the unit.
+func (r *rig) commands() (n int) {
+	r.t.Helper()
+	open, err := r.store.Open(context.Background(), "u1")
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	for _, it := range open {
+		if it.Kind == work.KindCommand {
+			n++
+		}
+	}
+	return n
+}
+
+func TestASilentUnitIsAskedOnceToCancel(t *testing.T) {
+	r := newRig(t)
+	r.queue(`{"template":"goto"}`)
+	r.take()
+	r.drain()
+	r.now = r.now.Add(DrainTimeout)
+	for range 20 {
+		r.step()
+	}
+	if n := r.commands(); n != 1 {
+		t.Fatalf("%d cancels, want 1", n)
+	}
+}
+
+func TestADrainOutOfTimeEndsItsWork(t *testing.T) {
+	r := newRig(t)
+	r.queue(`{"template":"goto"}`)
+	r.take()
+	r.drain()
+	r.now = r.now.Add(DrainLimit)
+	for range 20 {
+		r.step()
+	}
+	if n := r.commands(); n != 1 {
+		t.Fatalf("%d cancels, want 1", n)
+	}
+}
+
+// A unit scaled away cannot be marked stuck, and must not be asked for ever.
+func TestAStoppedUnitIsAskedOnceToCancel(t *testing.T) {
+	r := newRig(t)
+	r.queue(`{"template":"goto"}`)
+	r.take()
+	r.drain()
+	stopped := unit
+	stopped.Stopped = true
+	r.c.Tracker.Tick(r.now, []lifecycle.Unit{stopped}, true, nil)
+	r.now = r.now.Add(DrainLimit)
+	for range 20 {
+		r.step()
+	}
+	if rec, _ := r.c.Tracker.Get("u1"); rec.State == lifecycle.Failed {
+		t.Error("a stopped unit was marked stuck")
+	}
+	if n := r.commands(); n != 1 {
+		t.Fatalf("%d cancels, want 1", n)
+	}
+}
+
+func TestATaskHandedOutDuringOffboardingIsTimedOut(t *testing.T) {
+	r := newRig(t)
+	r.drain()
+	r.step()
+	r.queue(`{"template":"goto"}`)
+	r.take()
+	r.now = r.now.Add(DrainTimeout)
+	r.step()
+	if n := r.commands(); n != 1 {
+		t.Fatalf("%d cancels, want 1", n)
+	}
+}
+
+func TestAReturnAlreadyQueuedIsAdopted(t *testing.T) {
+	r := newRig(t)
+	r.drain()
+	r.step()
+	r.queue(`{"template":"return_inventory","chests":[{"x":1,"y":2,"z":3}]}`)
+	r.step()
+	r.step()
+	if open, _ := r.store.Open(context.Background(), "u1"); len(open) != 1 {
+		t.Fatalf("open = %d, want the one return", len(open))
+	}
+}
+
+func TestAnUnknownInventoryProvesNothing(t *testing.T) {
+	r := newRig(t)
+	r.drain()
+	r.step()
+	r.step()
+	it := r.take()
+	r.report(it, work.Done)
+	r.step()
+	r.holding = Holding{At: r.now.Add(time.Second), Empty: true}
+	r.step()
+	r.want(lifecycle.Offboarding, lifecycle.SignalDrain)
+}
+
+func TestAParkedUnitFoundHoldingItemsIsNotReadyToRemove(t *testing.T) {
+	r := newRig(t)
+	r.drain()
+	r.step()
+	r.returnRun(work.Done, true)
+	r.c.Tracker.Beat("u1", "s1", lifecycle.PhaseParked, "", r.now)
+	if rec, _ := r.c.Tracker.Get("u1"); !rec.Parked {
+		t.Fatal("not parked")
+	}
+	r.holding = Holding{At: r.now, Known: true}
+	r.step()
+	if rec, _ := r.c.Tracker.Get("u1"); rec.Parked {
+		t.Error("still ready to remove with items")
+	}
+	r.want(lifecycle.Offboarding, lifecycle.SignalDrain)
+}
