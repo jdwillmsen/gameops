@@ -844,7 +844,7 @@ func (b *Build) cell() BuildCell { return b.spec.Cells[b.cur] }
 // then fails the stamp on its second refusal. A cell the server refuses is
 // given longer.
 func (b *Build) giveUp(a Actuator, err error) outcome {
-	if errors.Is(err, errUnconfirmed) {
+	if errors.Is(err, errUnconfirmed) || errors.Is(err, errNotPlaced) {
 		return b.refusedCell(a, err)
 	}
 	// Nothing fails from on top of a pillar: the cell waits until the unit is
@@ -1118,7 +1118,7 @@ func (b *Build) placeCell(a Actuator) outcome {
 			}
 			return b.giveUp(a, err)
 		}
-		if errors.Is(err, errUnconfirmed) && !b.atOnce {
+		if errors.Is(err, errUnconfirmed) && !b.atOnce && b.unfilled(c.Pos) {
 			return b.giveUp(a, err)
 		}
 		return outcome{st: Failed, err: fmt.Errorf("placing %s: %w", c.Block, err)}
