@@ -164,6 +164,9 @@ type Build struct {
 	soiled map[int]bool
 	noBed  map[protocol.BlockPos]string
 	lacks  map[string]bool
+	// seekHoe asks the next trip for a second hoe, once a build, when the one
+	// carried has too few uses to clear another bed for.
+	seekHoe, soughtHoe bool
 	// returned says the carried scaffolding has been taken back already, and
 	// after is the stage that trip, or one with the empties, leads on to.
 	returned bool
@@ -566,7 +569,7 @@ func (b *Build) supply(a Actuator) outcome {
 		opts := []Option{WithLogger(b.log)}
 		// One hoe does every bed, and any will do. Water buckets do not stack,
 		// so one is carried at a time.
-		if want[blueprint.Hoe] > 0 && !b.carries(blueprint.Hoe) {
+		if want[blueprint.Hoe] > 0 && !b.carries(blueprint.Hoe) || b.seekHoe {
 			opts = append(opts, OneOf(1, hoes...))
 		}
 		delete(want, blueprint.Hoe)
@@ -595,7 +598,7 @@ func (b *Build) supply(a Actuator) outcome {
 	if w, ok := b.fetch.(*Withdraw); ok {
 		full = w.Full()
 	}
-	b.fetch, b.handedBack = nil, false
+	b.fetch, b.handedBack, b.seekHoe = nil, false, false
 	for _, item := range needs {
 		switch {
 		case b.carries(item):
@@ -910,6 +913,8 @@ func (b *Build) read(a Actuator) outcome {
 		} else {
 			b.stage = bsStepOff
 		}
+	case known && b.tills(c) && b.hoeSpent():
+		return b.replaceHoe(c)
 	case !b.approached:
 		b.stage = bsApproach
 	case !known:

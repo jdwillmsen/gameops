@@ -13,6 +13,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/blueprint"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/inventory"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/place"
+	"github.com/jdwillmsen/gameops/minecraft/pkg/playerdata"
 )
 
 // sow plants a crop: a click on top of the farmland under it. It does not come
@@ -63,6 +64,46 @@ func (b *Build) carries(item string) bool {
 		return ok
 	}
 	return count(b.self(), item) > 0
+}
+
+// hoeSpent says the hoes carried have no use left for one more bed, after the
+// soil already waiting for them, so nothing should be broken to make one. A hoe
+// whose wear cannot be read is taken to have enough.
+func (b *Build) hoeSpent() bool {
+	uses := 0
+	for _, it := range b.self().Inventory {
+		if inventory.ToolKind(it.Name) != "hoe" {
+			continue
+		}
+		if it.DurabilityPct == nil {
+			return false
+		}
+		// Rounded up, which undoes the rounding down that made the percentage.
+		uses += (*it.DurabilityPct*playerdata.MaxDamage(it.Name) + 99) / 100
+	}
+	waiting := 0
+	for _, c := range b.spec.Cells {
+		if c.Block == "farmland" && b.soil(c.Pos) {
+			waiting++
+		}
+	}
+	return waiting >= uses
+}
+
+// replaceHoe fetches a second hoe for a bed the carried one cannot till, and
+// leaves the bed as it stands when the chest has none.
+func (b *Build) replaceHoe(c BuildCell) outcome {
+	switch {
+	case b.soughtHoe:
+		return b.leaveOut(c, blueprint.Hoe)
+	// Fetching from a pillar would mean walking off it.
+	case b.perched():
+		b.perch.held = append(b.perch.held, b.cur)
+		b.stage = bsPick
+	default:
+		b.seekHoe, b.soughtHoe, b.stage = true, true, bsSupply
+	}
+	return next
 }
 
 func (b *Build) lack(item string) {
