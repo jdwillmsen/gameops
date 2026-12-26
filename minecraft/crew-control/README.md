@@ -106,7 +106,7 @@ Removals still count, from every unit served since the start, so the fourth is r
 
 A retired unit's id and name are not given out again. The history that says so is its `lifecycle` rows, so a refusal lasts as long as they do (a year).
 
-- The same id **under the same name** declared again within **24 hours** of its `retired` event (`UndoWindow` in `internal/registry`) is an undo: it is accepted and starts over at `requested`. Nothing can drain a unit yet, so a unit dropped by mistake is retired like any other, and this is how a rollback gets it back. A clock that has stepped back counts as inside the window.
+- The same id **under the same name** declared again within **24 hours** of its `retired` event (`UndoWindow` in `internal/registry`) is an undo: it is accepted and starts over at `requested`. A unit dropped without being drained is retired like any other, and this is how a rollback gets it back. A clock that has stepped back counts as inside the window.
 - After that, or under another name, the id is refused. The name is refused at once on any other id.
 - A refusal leaves out that unit alone (a unit that was only renamed keeps its old name instead); the rest of the declaration is in force. `registry_invalid` names the unit in `units` and says how to fix it, and `crew_registry_valid` reads 0. To fix it, remove the unit from the registry and give its replacement a new id and name; no other way brings a refused id back.
 - A unit already being served under its name is never put out by a refusal, and one renamed to a name it may not have keeps the name it has, across a restart too.
@@ -252,6 +252,24 @@ be drained, and only in a world with a return chest.
 |---|---|
 | `GET /v1/units/{id}/drain` | signed in: where the drain has got to, what it waits on, the last failed return |
 | `POST /v1/units/{id}/drain`, `/undrain`, `/retry`, `/offboard/abandon-return` | signed in, with `X-Crew-Request`; 202, or 409 with why not |
+
+A draining unit is given no new task: the work routes answer 409, and it is
+handed only the return and commands. A task it already holds, at any stage, is
+cancelled once the drain is 10 minutes old.
+
+`return_incomplete` and `drain_timeout` raise the failed-unit alert at once and
+wait for an operator. Abandoning records what the unit last reported having.
+
+A parked unit stays parked: undrain is refused once offboarding has started. To
+bring it back, take it out of the declaration and declare it again, with the
+same id and name, within 24 hours. A parked unit found in the world holding
+items (after a rollback of crew-control, say) is no longer ready to remove and
+is sent back to return them.
+
+Not done yet: `retire: true` starts no drain, a parked unit's camera sockets
+stay open, its alerts are not resolved as retired and its plot is not recorded
+as vacant.
+
 
 ## Alerts
 

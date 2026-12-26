@@ -1,4 +1,4 @@
-import { h } from './kit/dom.js';
+import { h, keepFocus } from './kit/dom.js';
 import { confirmDialog } from './kit/confirm.js';
 import { CONFIRM, describe } from './offboard.js';
 
@@ -31,8 +31,8 @@ export function initOffboard({ api, unit, visible, say }) {
     drawn = key;
     root.hidden = !shown.lines.length && !shown.actions.length;
     lines.replaceChildren(...shown.lines.map(text => h('p', { text })));
-    buttons.replaceChildren(...shown.actions.map(([action, label]) =>
-      h('button', { type: 'button', text: label, class: action === 'undrain' || action === 'retry' ? '' : 'danger', on: { click: () => act(id, action) } })));
+    keepFocus(buttons, () => buttons.replaceChildren(...shown.actions.map(([action, label]) =>
+      h('button', { type: 'button', text: label, 'data-focus-key': `drain-${action}`, class: action === 'undrain' || action === 'retry' ? '' : 'danger', on: { click: () => act(id, action) } }))));
   }
 
   const timer = setInterval(refresh, EVERY);

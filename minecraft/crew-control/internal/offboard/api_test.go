@@ -57,8 +57,23 @@ func TestOperatorRoutes(t *testing.T) {
 	expect("u1/retry", http.StatusConflict)
 	expect("u1/offboard/abandon-return", http.StatusConflict)
 	expect("u1/drain", http.StatusAccepted)
+	// Asking again changes nothing, even with the chest since gone.
+	chests = nil
 	expect("u1/drain", http.StatusAccepted)
 	r.want(lifecycle.Draining, lifecycle.SignalDrain)
 	expect("u1/undrain", http.StatusAccepted)
 	r.want(lifecycle.Ready, lifecycle.SignalOff)
+}
+
+func TestDrainStatusIsForOperatorsOnly(t *testing.T) {
+	r := newRig(t)
+	for signedIn, want := range map[bool]int{false: http.StatusUnauthorized, true: http.StatusOK} {
+		mux := http.NewServeMux()
+		(&API{Tracker: r.c.Tracker}).MountOperator(mux, gate{signedIn})
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/v1/units/u1/drain", nil))
+		if w.Code != want {
+			t.Errorf("signed in %v: %d, want %d", signedIn, w.Code, want)
+		}
+	}
 }
