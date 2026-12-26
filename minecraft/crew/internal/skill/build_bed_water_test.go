@@ -131,3 +131,26 @@ func TestBuildEndsWhenCreativeModeGoesOverADriedBed(t *testing.T) {
 	}
 }
 
+
+func TestOnlyThePlansWaterAtASideHoldsABed(t *testing.T) {
+	at := protocol.BlockPos{6, 1, 6}
+	for _, side := range [][2]int32{{1, 0}, {-1, 0}, {0, 1}, {0, -1}} {
+		n := protocol.BlockPos{at.X() + side[0], at.Y(), at.Z() + side[1]}
+		for _, c := range []struct {
+			planned, stands string
+			want            bool
+		}{
+			{"water", "water", true},
+			{"water", "flowing_water", true},
+			{"water", "air", false},
+			{"oak_log", "water", false},
+		} {
+			w := flatWorld(14)
+			w[n] = c.stands
+			b := NewBuild(w, nil, BuildSpec{Cells: []BuildCell{{Pos: at, Block: "farmland"}, {Pos: n, Block: c.planned}}})
+			if got := b.besideWater(at); got != c.want {
+				t.Errorf("side %v, %s planned, %s there: %v", side, c.planned, c.stands, got)
+			}
+		}
+	}
+}
