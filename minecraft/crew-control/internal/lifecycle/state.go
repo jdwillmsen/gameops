@@ -34,18 +34,18 @@ var States = []State{Requested, Provisioning, Joining, Kitting, Ready, Working, 
 var transitions = map[State][]State{
 	// Straight to ready adopts a unit already at work when tracking begins.
 	none:      {Requested, Ready},
-	Requested: {Provisioning, Failed, Retired},
+	Requested: {Provisioning, Failed, Retired, Draining},
 	// Ready from here and from joining is for a unit that never says hello,
 	// whose presence in the world is all there is to go on.
-	Provisioning: {Joining, Ready, Failed},
-	Joining:      {Kitting, Ready, Failed},
-	Kitting:      {Ready, Joining, Failed},
+	Provisioning: {Joining, Ready, Failed, Draining},
+	Joining:      {Kitting, Ready, Failed, Draining},
+	Kitting:      {Ready, Joining, Failed, Draining},
 	Ready:        {Working, Joining, Draining, Failed},
 	Working:      {Ready, Joining, Draining, Failed},
-	Draining:     {Ready, Offboarding, Failed},
+	Draining:     {Ready, Provisioning, Offboarding, Failed},
 	Offboarding:  {Retired, Failed},
 	// A retry restarts the step that failed.
-	Failed:  {Provisioning, Joining, Kitting, Offboarding, Retired},
+	Failed:  {Provisioning, Joining, Kitting, Draining, Offboarding, Retired},
 	Retired: nil,
 }
 

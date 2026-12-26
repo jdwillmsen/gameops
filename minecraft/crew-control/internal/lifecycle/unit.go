@@ -127,7 +127,14 @@ func (t *Tracker) newSession(r *Record, session string, now time.Time) {
 // so it lasts through the reconnects in between.
 func (t *Tracker) apply(r *Record, phase Phase, degraded string, now time.Time) {
 	switch r.State {
-	case Retired, Draining, Offboarding:
+	case Offboarding:
+		// Only a unit that was told to leave is believed to have left.
+		if phase == PhaseParked && !r.Parked && r.drain != nil && r.drain.emptied() {
+			r.Parked = true
+			t.save(r, now)
+		}
+		return
+	case Retired, Draining:
 		return
 	}
 	r.phase = phase
@@ -135,6 +142,10 @@ func (t *Tracker) apply(r *Record, phase Phase, degraded string, now time.Time) 
 		r.Degraded = degraded
 	}
 	if r.State == Failed {
+		// Only an operator ends this one.
+		if r.Reason == ReasonReturnIncomplete {
+			return
+		}
 		// A unit that was only lost is back by being heard, parked or not. One
 		// that failed to join or kit is believed once it says it has managed it.
 		if limited(r.Reason) && phase != PhaseReady {
