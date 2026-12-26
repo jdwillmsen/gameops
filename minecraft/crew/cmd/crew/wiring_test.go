@@ -97,7 +97,9 @@ func TestSessionWiresTasksToTheReadLoop(t *testing.T) {
 	}
 	// Either grid counts.
 	for _, cell := range []uint32{28, 32} {
-		for count, want := range map[uint16]bool{1: true, 0: false} {
+		// Filled first, then emptied, so no cell is left holding for the next one.
+		for _, count := range []uint16{1, 0} {
+			want := count > 0
 			u.apply(&packet.InventorySlot{WindowID: protocol.WindowIDUI, Slot: cell, NewItem: protocol.ItemInstance{Stack: protocol.ItemStack{Count: count}}})
 			if held := tracker.GridHeld(); held == nil || *held != want {
 				t.Fatalf("cell %d holding %d: grid held = %v, want %v", cell, count, held, want)
