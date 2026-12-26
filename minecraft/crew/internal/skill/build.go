@@ -16,6 +16,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/blueprint"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/inventory"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/place"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/scaffold"
@@ -79,6 +80,9 @@ type BuildReport struct {
 	// Uncontained counts the water cells left dry because the water would have
 	// run out of the plan.
 	Uncontained int `json:"uncontained,omitempty"`
+	// Lacking counts, by the item a unit outside creative mode could get none
+	// of, the farm cells left out for want of it.
+	Lacking map[string]int `json:"lacking,omitempty"`
 	// Unbreakable counts, by block name, what stands in the stamp's cells that
 	// a unit outside creative mode cannot break. A stamp that finds any does
 	// not start.
@@ -154,6 +158,12 @@ type Build struct {
 	sown   []int
 	tended map[int]*int
 	relaid map[int]int
+	// A unit outside creative mode lays a bed's soil on one turn and tills it on
+	// a later one, once the water is in. soiled marks the beds past their first,
+	// noBed says why a bed was left out, and lacks names what could not be had.
+	soiled map[int]bool
+	noBed  map[protocol.BlockPos]string
+	lacks  map[string]bool
 	// returned says the carried scaffolding has been taken back already, and
 	// after is the stage that trip leads on to.
 	returned bool
@@ -475,11 +485,17 @@ func (b *Build) holdable() error {
 	}
 	kinds := map[string]bool{}
 	for _, i := range b.queue {
-		kinds[blueprint.Item(b.spec.Cells[i].Block)] = true
+		for _, name := range b.needs(b.spec.Cells[i]) {
+			kinds[name] = true
+		}
 	}
 	free, hand := inventorySlots, hotbarSlots
 	for _, it := range b.self().Inventory {
-		if it.Slot < inventorySlots && !kinds[it.Name] {
+		name := it.Name
+		if inventory.ToolKind(name) == "hoe" {
+			name = blueprint.Hoe
+		}
+		if it.Slot < inventorySlots && !kinds[name] {
 			free--
 			if it.Slot < hotbarSlots {
 				hand--
@@ -499,24 +515,35 @@ func (b *Build) holdable() error {
 // supply fetches what the cells still to do need beyond what is carried. A
 // load bigger than the inventory is taken in trips.
 func (b *Build) supply(a Actuator) outcome {
-	item := blueprint.Item(b.cell().Block)
+	needs := b.needs(b.cell())
 	if b.fetch == nil {
 		world, ok := b.world.(ChestWorld)
 		if !ok {
 			return outcome{st: Failed, err: errors.New("the world cannot open a chest")}
 		}
-		want := map[string]int{item: 1}
-		for _, i := range b.queue {
-			want[blueprint.Item(b.spec.Cells[i].Block)]++
+		want := map[string]int{}
+		for _, name := range needs {
+			want[name]++
 		}
-		for _, i := range slices.Concat(b.deferred, b.last) {
-			want[blueprint.Item(b.spec.Cells[i].Block)]++
+		for _, i := range slices.Concat(b.queue, b.deferred, b.last, b.sown) {
+			for _, name := range b.needs(b.spec.Cells[i]) {
+				want[name]++
+			}
 		}
 		s := b.self()
+		opts := []Option{WithLogger(b.log)}
+		// One hoe does every bed, and any will do. Water buckets do not stack,
+		// so one is carried at a time.
+		if want[blueprint.Hoe] > 0 && !b.carries(blueprint.Hoe) {
+			opts = append(opts, OneOf(1, hoes...))
+		}
+		delete(want, blueprint.Hoe)
+		if bucket := blueprint.Item("water"); want[bucket] > 1 {
+			want[bucket] = 1
+		}
 		for name := range want {
 			want[name] -= count(s, name)
 		}
-		opts := []Option{WithLogger(b.log)}
 		// Scaffolding is fetched with the first load: a unit that has walled
 		// itself in by the time it needs a pillar cannot get back to the chest.
 		if name, ok := b.scaffoldBlock(a); ok && b.mayClimb() && count(s, name) < scaffoldLoad {
@@ -537,11 +564,17 @@ func (b *Build) supply(a Actuator) outcome {
 		full = w.Full()
 	}
 	b.fetch = nil
-	if count(b.self(), item) == 0 {
-		if full {
+	for _, item := range needs {
+		switch {
+		case b.carries(item):
+		case full:
 			return outcome{st: Failed, err: fmt.Errorf("no room in the inventory for %s", item)}
+		// A farm cell is left out; anything else ends the stamp.
+		case b.farming(b.cell()):
+			b.lack(item)
+		default:
+			return outcome{st: Failed, err: fmt.Errorf("the materials chest has no %s", item)}
 		}
-		return outcome{st: Failed, err: fmt.Errorf("the materials chest has no %s", item)}
 	}
 	// The trip left the unit at the chest, so the cell is approached afresh.
 	b.nav, b.approached, b.stage = nil, false, bsRead
@@ -660,6 +693,7 @@ func (b *Build) finish() outcome {
 			"cleared": b.rep.Cleared, "skipped_state": sum(b.rep.SkippedState), "skipped_item": sum(b.rep.SkippedItem),
 			"unbreakable": sum(b.rep.Unbreakable),
 			"uncontained": b.rep.Uncontained,
+			"lacking":     b.rep.Lacking,
 			"dry_run":     b.rep.DryRun,
 		})
 	}
@@ -695,7 +729,7 @@ func (b *Build) pick() outcome {
 	if len(b.queue) == 0 {
 		// Beds and crops are looked at whenever the queue runs out: before the
 		// crops, when the water is in and a bed laid again stays, and at the end.
-		b.queue, b.sown = append(b.lost(), b.sown...), nil
+		b.queue, b.sown = b.bedByBed(append(b.lost(), b.sown...)), nil
 	}
 	if len(b.queue) == 0 {
 		return b.finish()
@@ -807,6 +841,13 @@ func (b *Build) read(a Actuator) outcome {
 	if stuck, is := b.unbreakable(c); is {
 		return outcome{st: Failed, err: cannotBreak(map[string]int{stuck: 1})}
 	}
+	// Judged before anything is broken: what a farm's cell takes is in hand, or
+	// the cell is left as it is.
+	if known && b.farming(c) && !b.matches(c) && !(b.pours(c) && !b.contained(c.Pos)) {
+		if o, done := b.equip(c); done {
+			return o
+		}
+	}
 	switch {
 	case known && b.matches(c):
 		b.rep.AlreadyCorrect++
@@ -817,11 +858,13 @@ func (b *Build) read(a Actuator) outcome {
 	case known && b.pours(c) && !b.contained(c.Pos):
 		b.rep.Uncontained++
 		b.stage = bsPick
+	case known && b.tills(c) && b.soil(c.Pos):
+		return b.workSoil(c)
 	case known && (name == "air" || name == "water" || name == "flowing_water"):
 		if b.judgeWater(c) {
 			return next
 		}
-		if b.survival() && count(b.self(), blueprint.Item(c.Block)) == 0 {
+		if b.survival() && !b.farming(c) && count(b.self(), blueprint.Item(c.Block)) == 0 {
 			// Fetching from a pillar would mean walking off it.
 			if b.perched() {
 				b.perch.held = append(b.perch.held, b.cur)
@@ -968,8 +1011,16 @@ func (b *Build) placeCell(a Actuator) outcome {
 	if r, ok := b.recipes[b.cur]; ok {
 		return b.clickCell(a, c, r)
 	}
+	// A placement under way is its soil going in, which shows before it is done.
+	if b.place == nil && b.tills(c) && (b.soil(c.Pos) || b.matches(c)) {
+		return b.tillBed(a, c)
+	}
 	if b.place == nil {
-		b.place = newPlaceAs(b.world, b.self, c.Pos, blueprint.Item(c.Block), c.Block, WithLogger(b.log))
+		item, block := blueprint.Item(c.Block), c.Block
+		if b.tills(c) {
+			item, block = "dirt", "dirt"
+		}
+		b.place = newPlaceAs(b.world, b.self, c.Pos, item, block, WithLogger(b.log))
 		if b.perched() {
 			b.place.(*Place).ap.reach, b.place.(*Place).ap.stay = placeReach, true
 		}
@@ -1013,6 +1064,11 @@ func (b *Build) verify(c BuildCell) outcome {
 		b.cb = cellBreak{pos: c.Pos, name: c.Block}
 		b.stage = bsBreak
 		return next
+	}
+	// Only the soil is in: the bed is counted once it is tilled.
+	if b.tills(c) && !b.matches(c) {
+		b.approached, b.place = false, nil
+		return b.workSoil(c)
 	}
 	b.rep.Placed++
 	b.tend(b.cur, &b.rep.Placed)

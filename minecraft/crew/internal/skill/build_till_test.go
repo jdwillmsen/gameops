@@ -1,0 +1,349 @@
+package skill
+
+import (
+	"maps"
+	"testing"
+
+	"github.com/sandertv/gophertunnel/minecraft/protocol"
+	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew/blueprints"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/blueprint"
+)
+
+const (
+	idHoe    int32 = 230
+	idBucket int32 = 231
+)
+
+func init() {
+	itemTable = append(itemTable,
+		protocol.ItemEntry{Name: "minecraft:wooden_hoe", RuntimeID: int16(idHoe)},
+		protocol.ItemEntry{Name: "minecraft:bucket", RuntimeID: int16(idBucket)})
+}
+
+// tillSite is a farm site worked by a unit outside creative mode from a chest.
+type tillSite struct {
+	*farmSite
+	cells []BuildCell
+	chest protocol.BlockPos
+	// wear is the tills each hoe has in it.
+	wear, used int
+	broke      bool
+	// events is the beds tilled and the crops planted, in order.
+	events []protocol.BlockPos
+}
+
+var tillChest = protocol.BlockPos{0, 1, 0}
+
+// newTillSite stocks the chest with what the blueprint lists and no more,
+// spread as a server would: tools and buckets one to a slot.
+func newTillSite(t *testing.T, name string, rotation int, without ...string) *tillSite {
+	t.Helper()
+	cells := farmCells(t, name, rotation)
+	w := flatWorld(22)
+	w.fill("air", 0, 1, 0, 21, 6, 21)
+	w[tillChest] = "chest"
+	s := &tillSite{
+		farmSite: &farmSite{w: w, cw: clickWorld{w, map[protocol.BlockPos]map[string]any{}}},
+		cells:    cells, chest: tillChest, wear: 1000,
+	}
+	s.r = newRig(t, w, feetAt(1, 1, 1))
+	s.r.alsoPlaces = map[int32]string{idOakLog: "oak_log", idWheatSeeds: "wheat_seeds"}
+	bp, err := blueprint.LoadFS(blueprints.Files, name+".json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	slot, stack := 0, int32(600)
+	put := func(item string, n int) {
+		stack++
+		s.r.chestFor(tillChest)[slot] = slotStack{itemID(t, item), n, stack}
+		slot++
+	}
+	for _, m := range bp.Materials {
+		left := m.Count
+		for _, skip := range without {
+			if m.Item == skip {
+				left = 0
+			}
+		}
+		for one := m.Item == "water_bucket" || m.Item == "wooden_hoe"; left > 0; {
+			n := min(left, 64)
+			if one {
+				n = 1
+			}
+			put(m.Item, n)
+			left -= n
+		}
+	}
+	readBack(s.r, s.cw, w, cells, func(BuildCell) {})
+	read := s.r.onPlaced
+	s.r.onPlaced = func(u *protocol.UseItemTransactionData, at protocol.BlockPos, yaw float32) {
+		s.order = append(s.order, at)
+		read(u, at, yaw)
+		if w[at] == "water" {
+			s.cw.states[at] = map[string]any{"liquid_depth": int32(0)}
+		}
+		if blueprint.Crop(w[at]) {
+			s.events = append(s.events, at)
+		}
+		if s.after != nil {
+			s.after(at)
+		}
+	}
+	s.r.onWrite = func(pk packet.Packet) bool {
+		tx, ok := pk.(*packet.InventoryTransaction)
+		if !ok {
+			return false
+		}
+		u, ok := tx.TransactionData.(*protocol.UseItemTransactionData)
+		if !ok || u.HeldItem.Stack.NetworkID != idHoe {
+			return false
+		}
+		at := u.BlockPosition
+		if w[at] != "dirt" && w[at] != "grass_block" {
+			return false
+		}
+		if u.BlockFace == 1 && w[above(at)] == "air" {
+			w[at] = "farmland"
+			s.events = append(s.events, at)
+			if s.used++; s.used >= s.wear {
+				s.used, s.broke = 0, true
+			}
+		}
+		return true
+	}
+	// The broken hoe goes once the click that broke it has left the actuator.
+	s.r.onTick = func() {
+		if !s.broke {
+			return
+		}
+		s.broke = false
+		for slot, held := range s.r.inv {
+			if held.item == idHoe && held.count > 0 {
+				s.r.give(slot, 0, 0)
+				return
+			}
+		}
+	}
+	return s
+}
+
+func itemID(t *testing.T, name string) int32 {
+	t.Helper()
+	for _, e := range itemTable {
+		if e.Name == "minecraft:"+name {
+			return int32(e.RuntimeID)
+		}
+	}
+	t.Fatalf("no item %q in the rig", name)
+	return 0
+}
+
+func (s *tillSite) run(t *testing.T) BuildReport {
+	t.Helper()
+	chest := s.chest
+	b := NewBuild(s.cw, s.r.self, BuildSpec{Cells: s.cells, Materials: &chest}, WithScaffold(record(t)))
+	if st, err := s.r.run(b, 120000); st != Done || err != nil {
+		t.Fatalf("%v, %v, %+v", st, err, b.Report())
+	}
+	return b.Report()
+}
+
+func (s *tillSite) stock(item int32) int {
+	n := 0
+	for _, held := range s.r.chestFor(s.chest) {
+		if held.item == item {
+			n += held.count
+		}
+	}
+	return n
+}
+
+func (s *tillSite) count(block string) int {
+	n := 0
+	for _, c := range s.cells {
+		if s.w[c.Pos] == block {
+			n++
+		}
+	}
+	return n
+}
+
+func TestBuildInSurvivalTillsAndPlantsTheLibraryFarms(t *testing.T) {
+	for _, name := range farms {
+		for _, rotation := range []int{90, 180} {
+			s := newTillSite(t, name, rotation)
+			// The automatic farm's channel ends at the edge of its plan.
+			dry := 0
+			if name == "auto_crop_farm" {
+				dry = 1
+			}
+			rep := s.run(t)
+			if wrong := s.wrong(s.cells); len(wrong) != dry || rep.Placed != rep.Total-dry || rep.Cleared != 0 || len(rep.Lacking) != 0 {
+				t.Fatalf("%s turned %d: wrong %v, report %+v", name, rotation, wrong, rep)
+			}
+			// Water goes in before any bed is tilled, and each crop follows its
+			// own bed.
+			for i, at := range s.events {
+				if s.w[at] == "farmland" {
+					continue
+				}
+				if bed := (protocol.BlockPos{at.X(), at.Y() - 1, at.Z()}); i == 0 || s.events[i-1] != bed {
+					t.Fatalf("%s turned %d: the crop at %v did not follow its bed: %v", name, rotation, at, s.events[max(0, i-3):i+1])
+				}
+			}
+			again := s.run(t)
+			if again.Placed != 0 || again.Cleared != 0 || again.AlreadyCorrect != again.Total-dry {
+				t.Errorf("%s turned %d: a finished farm was worked again: %+v", name, rotation, again)
+			}
+		}
+	}
+}
+
+func TestBuildInSurvivalTillsTheSoilAlreadyThere(t *testing.T) {
+	s := newTillSite(t, "wheat_field", 0, "dirt")
+	for i, bed := range bedCells(s.cells) {
+		s.w[bed] = []string{"grass_block", "dirt"}[i%2]
+	}
+	rep := s.run(t)
+	if wrong := s.wrong(s.cells); len(wrong) > 0 || rep.Placed != rep.Total || rep.Cleared != 0 {
+		t.Fatalf("wrong %v, report %+v", wrong, rep)
+	}
+}
+
+// Without a hoe no bed or crop is touched, nor what stands in their cells, and
+// the channel the beds would have walled stays dry.
+func TestBuildInSurvivalWithoutAHoeLeavesTheBeds(t *testing.T) {
+	s := newTillSite(t, "wheat_field", 0, "wooden_hoe")
+	beds := bedCells(s.cells)
+	s.w[beds[0]], s.w[beds[1]], s.w[above(beds[2])] = "stone", "grass_block", "oak_planks"
+	rep := s.run(t)
+	if s.w[beds[0]] != "stone" || s.w[beds[1]] != "grass_block" || s.w[above(beds[2])] != "oak_planks" || rep.Cleared != 0 {
+		t.Fatalf("broke what it could not replace: %s, %s, %s, %+v", s.w[beds[0]], s.w[beds[1]], s.w[above(beds[2])], rep)
+	}
+	if !maps.Equal(rep.SkippedState, map[string]int{"farmland": 42, "wheat": 42}) || !maps.Equal(rep.Lacking, map[string]int{"wooden_hoe": 84}) {
+		t.Fatalf("report %+v", rep)
+	}
+	if rep.Uncontained != 7 || rep.Placed != rep.Total-91 || s.count("water") != 0 || s.count("dirt") != 0 {
+		t.Fatalf("report %+v, dirt %d", rep, s.count("dirt"))
+	}
+}
+
+func TestBuildInSurvivalFetchesAnotherHoe(t *testing.T) {
+	s := newTillSite(t, "wheat_field", 0)
+	s.wear = 30
+	s.r.chestFor(s.chest)[26] = slotStack{idHoe, 1, 700}
+	rep := s.run(t)
+	if wrong := s.wrong(s.cells); len(wrong) > 0 || rep.Placed != rep.Total || len(rep.Lacking) != 0 || s.stock(idHoe) != 0 {
+		t.Fatalf("wrong %v, report %+v", wrong, rep)
+	}
+}
+
+// A hoe that breaks with no other in the chest ends the build with the beds it
+// made planted, and nothing broken.
+func TestBuildInSurvivalSaysTheHoeGaveOut(t *testing.T) {
+	s := newTillSite(t, "wheat_field", 0)
+	s.wear = 10
+	rep := s.run(t)
+	if s.count("farmland") != 10 || s.count("wheat") != 10 || rep.Cleared != 0 {
+		t.Fatalf("%d beds, %d crops, %+v", s.count("farmland"), s.count("wheat"), rep)
+	}
+	if !maps.Equal(rep.SkippedState, map[string]int{"farmland": 32, "wheat": 32}) || !maps.Equal(rep.Lacking, map[string]int{"wooden_hoe": 64}) {
+		t.Fatalf("report %+v", rep)
+	}
+}
+
+func TestBuildInSurvivalWithoutSeedsBreaksNoStandingCrop(t *testing.T) {
+	s := newTillSite(t, "wheat_field", 0, "wheat_seeds")
+	bed := bedCells(s.cells)[3]
+	s.w[bed], s.w[above(bed)] = "farmland", "carrots"
+	rep := s.run(t)
+	if s.w[above(bed)] != "carrots" || rep.Cleared != 0 {
+		t.Fatalf("crop %s, %+v", s.w[above(bed)], rep)
+	}
+	if s.count("farmland") != 42 || !maps.Equal(rep.SkippedState, map[string]int{"wheat": 42}) || !maps.Equal(rep.Lacking, map[string]int{"wheat_seeds": 42}) {
+		t.Fatalf("report %+v", rep)
+	}
+}
+
+func TestBuildInSurvivalWithoutBucketsStillPlants(t *testing.T) {
+	s := newTillSite(t, "wheat_field", 0, "water_bucket")
+	channel := protocol.BlockPos{}
+	for _, c := range s.cells {
+		if c.Block == "water" {
+			channel = c.Pos
+		}
+	}
+	s.w[channel] = "stone"
+	rep := s.run(t)
+	if s.w[channel] != "stone" || rep.Cleared != 0 || s.count("wheat") != 42 {
+		t.Fatalf("channel %s, %+v", s.w[channel], rep)
+	}
+	if !maps.Equal(rep.SkippedItem, map[string]int{"water": 7}) || !maps.Equal(rep.Lacking, map[string]int{"water_bucket": 7}) {
+		t.Fatalf("report %+v", rep)
+	}
+}
+
+// Short grass over a bed stops a hoe, and the seed takes its place.
+func TestBuildInSurvivalClearsWhatStandsWhereACropGoes(t *testing.T) {
+	s := newTillSite(t, "wheat_field", 0)
+	bed := bedCells(s.cells)[8]
+	s.w[bed], s.w[above(bed)] = "grass_block", "short_grass"
+	rep := s.run(t)
+	if wrong := s.wrong(s.cells); len(wrong) > 0 || rep.Placed != rep.Total || rep.Cleared != 1 {
+		t.Fatalf("wrong %v, report %+v", wrong, rep)
+	}
+}
+
+// A bed that reverts is tilled again before its crop goes in, whether found so
+// under the seed or after the crop was trampled off it.
+func TestBuildInSurvivalTillsAgainABedThatTurned(t *testing.T) {
+	for _, trampled := range []bool{false, true} {
+		s := newTillSite(t, "wheat_field", 0)
+		bed := bedCells(s.cells)[10]
+		if trampled {
+			// The list has no seed to spare for the one the fall knocked out.
+			s.r.chestFor(s.chest)[26] = slotStack{idWheatSeeds, 1, 700}
+			sown := 0
+			s.after = func(at protocol.BlockPos) {
+				if s.w[at] == "wheat" {
+					if sown++; sown == 42 {
+						s.w[bed], s.w[above(bed)] = "dirt", "air"
+					}
+				}
+			}
+		} else {
+			s.refuse(bed, 1)
+		}
+		rep := s.run(t)
+		if wrong := s.wrong(s.cells); len(wrong) > 0 || rep.Placed != rep.Total || rep.Cleared != 0 {
+			t.Errorf("trampled %v: wrong %v, report %+v", trampled, wrong, rep)
+		}
+	}
+}
+
+func TestBuildInSurvivalRetriesAHoeClickAndGivesUpTheBed(t *testing.T) {
+	for _, ignored := range []int{1, 1000} {
+		s := newTillSite(t, "wheat_field", 0)
+		bed := bedCells(s.cells)[10]
+		next, left := s.r.onWrite, ignored
+		s.r.onWrite = func(pk packet.Packet) bool {
+			if tx, ok := pk.(*packet.InventoryTransaction); ok && left > 0 {
+				if u, ok := tx.TransactionData.(*protocol.UseItemTransactionData); ok && u.BlockPosition == bed && u.HeldItem.Stack.NetworkID == idHoe {
+					left--
+					return true
+				}
+			}
+			return next(pk)
+		}
+		rep := s.run(t)
+		given := 0
+		if ignored > 1 {
+			given = 1
+		}
+		if rep.SkippedState["farmland"] != given || rep.SkippedState["wheat"] != given || rep.Placed != rep.Total-2*given {
+			t.Errorf("ignored %d: report %+v", ignored, rep)
+		}
+	}
+}

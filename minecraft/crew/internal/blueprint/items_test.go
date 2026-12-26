@@ -18,7 +18,7 @@ var serverItems = strings.Fields(`
 	pumpkin_seeds quartz_block red_concrete redstone redstone_lamp
 	redstone_torch repeater sea_lantern smooth_stone spruce_planks sticky_piston
 	stone stone_bricks sugar_cane torch water_bucket wheat_seeds white_concrete
-	wooden_door`)
+	wooden_door wooden_hoe`)
 
 func TestEveryShippedBlockHasAnItemAChestCanHold(t *testing.T) {
 	known := map[string]bool{}

@@ -47,6 +47,10 @@
     {
       "item": "torch",
       "count": 2
+    },
+    {
+      "item": "water_bucket",
+      "count": 14
     }
     
   ]

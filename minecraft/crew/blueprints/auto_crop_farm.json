@@ -57,6 +57,10 @@
   ],
   "materials": [
     {
+      "item": "dirt",
+      "count": 5
+    },
+    {
       "item": "dispenser",
       "count": 1
     },
@@ -75,6 +79,18 @@
     {
       "item": "stone_bricks",
       "count": 21
+    },
+    {
+      "item": "water_bucket",
+      "count": 1
+    },
+    {
+      "item": "wheat_seeds",
+      "count": 5
+    },
+    {
+      "item": "wooden_hoe",
+      "count": 1
     }
     
   ],
