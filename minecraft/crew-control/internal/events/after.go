@@ -41,15 +41,12 @@ var (
 func (m *Memory) After(_ context.Context, mark Mark, limit int) ([]Event, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var out []Event
-	for _, e := range m.events {
-		if e.ID > mark.ID {
-			out = append(out, e)
-		}
+	// The slice is in id order: appends add to its end and nothing reorders it.
+	from, found := slices.BinarySearchFunc(m.events, mark.ID, func(e Event, id int64) int { return cmp.Compare(e.ID, id) })
+	if found {
+		from++
 	}
-	// A trim leaves the slice in time order.
-	slices.SortFunc(out, func(a, b Event) int { return cmp.Compare(a.ID, b.ID) })
-	return out[:min(limit, len(out))], nil
+	return slices.Clone(m.events[from:min(from+max(limit, 0), len(m.events))]), nil
 }
 
 func (m *Memory) LastID(context.Context) (int64, error) {
