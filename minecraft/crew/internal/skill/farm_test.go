@@ -150,7 +150,6 @@ func report(s Skill) string {
 }
 
 func TestFarmHarvestsOnlyRipeCropsInThePlotAndReplants(t *testing.T) {
-	t.Parallel()
 	f := newFarmSim(t)
 	f.crop(9, 10, 7)
 	f.crop(12, 11, 7)
