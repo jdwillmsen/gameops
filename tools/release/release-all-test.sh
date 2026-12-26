@@ -13,7 +13,7 @@ cat > "$work/sr" <<'STUB'
 #!/usr/bin/env bash
 echo "$RELEASE_COMPONENT $*" >> "$CALLS"
 cat > /dev/null
-[[ "$RELEASE_COMPONENT" != afkbot ]]
+[[ "$RELEASE_COMPONENT" != agent ]]
 STUB
 chmod +x "$work/sr"
 
@@ -22,7 +22,7 @@ CALLS="$work/calls" SEMANTIC_RELEASE="$work/sr" tools/release/release-all.sh
 status=$?
 
 fail=0
-for c in afkbot agent bridge; do
+for c in agent bridge crew; do
   if grep -q "^$c --tag-format $c-v\${version}$" "$work/calls" 2>/dev/null; then
     echo "ok   $c ran"
   else
@@ -30,7 +30,7 @@ for c in afkbot agent bridge; do
   fi
 done
 if [[ $status -eq 0 ]]; then
-  echo "FAIL release-all exited 0 although afkbot failed"; fail=1
+  echo "FAIL release-all exited 0 although agent failed"; fail=1
 else
   echo "ok   release-all exited $status"
 fi

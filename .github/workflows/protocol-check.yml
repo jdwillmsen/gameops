@@ -1,9 +1,10 @@
 name: Protocol Check
 
-# Dispatched hourly by the jdw-deployments cluster's version-check CronJob,
-# which is the only thing that knows the production server's current
-# version — this repo's GitHub-hosted runner has no network path to the
-# LAN-only server itself.
+# Dispatched by the jdw-deployments cluster's version-check CronJob, which is
+# the only thing that knows the production server's current version — this
+# repo's GitHub-hosted runner has no network path to the LAN-only server
+# itself. That CronJob is switched off, so this runs only when dispatched by
+# hand.
 on:
   workflow_dispatch:
     inputs:
@@ -49,7 +50,7 @@ jobs:
           PRODUCTION_VERSION: ${{ inputs.production_version }}
           UPSTREAM_VERSION: ${{ steps.upstream.outputs.version }}
         run: |
-          go run ./minecraft/afkbot/cmd/protocolcheck \
+          go run ./tools/protocolcheck \
             -production-version "$PRODUCTION_VERSION" \
             -upstream-version "$UPSTREAM_VERSION"
 

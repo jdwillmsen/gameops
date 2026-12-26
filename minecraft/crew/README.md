@@ -131,7 +131,7 @@ What a unit needs from its chart for NetherNet:
 - Egress from the unit to the signaling TCP port and to the server's NetherNet
   UDP range: signaling only exchanges the connection offer, and the game traffic
   then flows over ICE/DTLS on UDP, which a TCP-only egress rule would block.
-- A connect budget of 45 s rather than 30 s (60 s in idle mode, afkbot's) is applied automatically: signaling,
+- A connect budget of 45 s rather than 30 s (60 s in idle mode) is applied automatically: signaling,
   ICE, DTLS and SCTP all finish before a NetherNet connection is handed over.
 
 The camera's atlas version, the protocol the unit announces and the connect all
@@ -147,7 +147,7 @@ would give it work or turn a behaviour on is refused at start, and its reflex
 cannot fight, swim or tend. With `PRESENCE_URL` it asks the server agent
 whether to be in the world, so players can `!park` it; a park leaves at once
 and the unit rejoins without a backoff on `!unpark`. It logs `ride_link`,
-`seat_link` and `chunk_radius_granted` as afkbot did. Design and cutover:
+`seat_link` and `chunk_radius_granted`. Design and cutover:
 `docs/idle-mode.md`.
 
 ## Idle life and defence

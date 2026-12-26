@@ -1,6 +1,8 @@
 # Crew idle mode: replacing afkbot
 
-Status: design, 2026-11-27. Epic JDW-375, this design JDW-376.
+Status: design, 2026-11-27. Epic JDW-375, this design JDW-376. Both FWB bots
+run idle mode since 2026-12-24 and `minecraft/afkbot` is deleted; what follows
+describes it as it was at design time.
 
 ## Why
 
