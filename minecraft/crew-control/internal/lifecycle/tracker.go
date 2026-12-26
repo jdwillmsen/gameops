@@ -448,7 +448,7 @@ func (t *Tracker) step(r *Record, in Reading, worldUp bool, now time.Time) {
 		// longer than the budget would leave the fleet failed for good.
 		case settled, !r.Hello && in.Reached && (r.Reason == ReasonHeartbeatLost || r.Reason == ReasonPodUnreachable):
 			t.move(r, Provisioning, ReasonRetry, now)
-		case r.Reason != ReasonReturnIncomplete && limited(r.Reason) && r.attempts < attemptsMax && !now.Before(r.retryAt):
+		case !heldReason(r.Reason) && limited(r.Reason) && r.attempts < attemptsMax && !now.Before(r.retryAt):
 			to := r.failedFrom
 			if !Allowed(Failed, to) {
 				to = Provisioning

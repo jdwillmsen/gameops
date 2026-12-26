@@ -188,3 +188,20 @@ func TestAQueuedJobStepIsLeftToTheScheduler(t *testing.T) {
 	r.step()
 	r.want(lifecycle.Offboarding, lifecycle.SignalDrain)
 }
+
+// A unit that never ends its task, as a warrior in a fight that goes on, must
+// not leave the drain open for ever.
+func TestADrainAlwaysEnds(t *testing.T) {
+	r := newRig(t)
+	r.queue(`{"template":"goto"}`)
+	r.take()
+	r.drain()
+	r.step()
+	r.now = r.now.Add(DrainLimit)
+	r.step()
+	r.want(lifecycle.Failed, lifecycle.SignalDrain)
+	rec, _ := r.c.Tracker.Get("u1")
+	if rec.Draining().Stuck == "" {
+		t.Fatal("no reason shown")
+	}
+}
