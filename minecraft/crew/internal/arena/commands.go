@@ -234,9 +234,10 @@ func (s spawn) commands(recipe Tier) []string {
 		s.tagCommand(markerTag),
 		"tag @e[tag=" + markerTag + "] add " + waveTag,
 		fmt.Sprintf("tag @e[tag=%s] add %s_t%d", markerTag, waveTag, s.Tier),
+		markCommand("@e[tag="+markerTag+"]", waveMark),
 	}
 	if s.Boss {
-		cmds = append(cmds, "tag @e[tag="+markerTag+"] add "+bossTag)
+		cmds = append(cmds, "tag @e[tag="+markerTag+"] add "+bossTag, markCommand("@e[tag="+markerTag+"]", bossMark))
 	}
 	for _, e := range recipe.Effects {
 		cmds = append(cmds, fmt.Sprintf("effect @e[tag=%s] %s %d %d", markerTag, e.ID, e.Seconds, e.Amplifier))

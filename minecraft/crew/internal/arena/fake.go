@@ -11,10 +11,17 @@ type FakeConsole struct {
 
 func (f *FakeConsole) Exec(cmd string) (string, error) {
 	f.Cmds = append(f.Cmds, cmd)
-	if f.Respond == nil {
-		return "", nil
+	var out string
+	var err error
+	if f.Respond != nil {
+		out, err = f.Respond(cmd)
 	}
-	return f.Respond(cmd)
+	// Unless a script says otherwise the scoreboard is empty: every mob that
+	// went out of sight died.
+	if out == "" && err == nil && strings.HasPrefix(cmd, "scoreboard players test ") {
+		out = "There are no tracked players on the scoreboard"
+	}
+	return out, err
 }
 
 // Count returns how many recorded commands contain sub, for assertions.
