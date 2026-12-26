@@ -29,6 +29,7 @@ crew-control; it never calls them to command them.
 | `CREW_XBOX_ACCOUNTS` | unset | JSON list `[{"operator":"owner","xuid":"2535..."}]`, at most 16: which Xbox account (by XUID) is which operator. Every operator id must be in `CREW_OPERATORS`; an empty list with Xbox on stops the start |
 | `DATA_DIR` | `/data` | Persistent volume for `session.key`, `passkeys.json`, `passkey-lineage.json`, `invites-used.json` and `appearance.json` |
 | `WORK_TOKEN` | unset | Shared bearer token for the unit work routes; unset leaves them out entirely (404) |
+| `UNIT_KEYS_DIR` | unset | Directory of per-world keys for [unit tokens](#unit-tokens); unset accepts only `WORK_TOKEN` |
 | `PG_HOST`, `PG_PORT`, `PG_DATABASE`, `PG_USERNAME`, `PG_PASSWORD` | unset, `5432` | Postgres holding the queue (`minecraft.crew_work`, `minecraft.crew_work_event`), the world ledger (`minecraft.crew_place`, `minecraft.crew_stock`), jobs (`minecraft.crew_job`, `minecraft.crew_job_step`) and the unit event history (`minecraft.crew_event`), over `sslmode=require` |
 | `WORK_STORE` | unset | `memory` keeps the queue, ledger and jobs in memory when `PG_HOST` is unset; development only, it is lost on restart |
 | `CREW_PLACES` | unset | JSON list of named chests and areas, `[{"id","name","kind","box":{"min":{x,y,z},"max":{x,y,z}},"items":[]}]`; seeded at start, replacing earlier seeded places but never ones added by hand. `[]` removes every seeded place; unset or blank seeds nothing |
@@ -149,7 +150,7 @@ Not yet acted on: `server`, `level`, `world_db` (unit detail still reads `CREW_W
 - `GET /v1/units/{id}/explain?from=&to=`: rule-derived causes of the unit's failed tasks in the window (RFC3339, default the last hour); event ids and sentences only, no positions, so it is not signed-in only. Each call scans the event log, so anonymous callers get at most a 1 h window, bounds snapped to whole minutes, and a 10 s shared cache; signed-in operators get up to 24 h, uncached. `truncated` is true when the history was longer than one answer reads and the newest events are missing
 - `GET /v1/metrics/query?metric=&range=&step=&unit=`: a metric's history from Prometheus, signed-in only; see [Metric history](#metric-history)
 - `GET /v1/capacity?window=`: Little's-law load per task type over a trailing window (`1m` to `24h`, default `1h`; anonymous callers `1h` at most in whole minutes, with the same 10 s cache and `truncated` flag as explain); no positions
-- `GET /v1/units/{id}/work?wait=25s[&kinds=command]`, `POST /v1/units/{id}/events`: unit-facing, `Authorization: Bearer <WORK_TOKEN>`, cluster-only
+- `GET /v1/units/{id}/work?wait=25s[&kinds=command]`, `POST /v1/units/{id}/events`: unit-facing, `Authorization: Bearer <token>` ([unit tokens](#unit-tokens)), cluster-only
 - `POST /v1/units/{id}/hello`: unit-facing like the route above. `{"session_id","name","phase"}` and optionally `world`, `role`, `squad`, `crew_version`, `build`, `kit_rev`, `capabilities`, `server` (`version`, `protocol`) and `player` (`unique_id`); unknown fields are ignored. A claim that contradicts the registry is refused, `403 {"reason_code":"world_mismatch"}` or `409 {"reason_code":"declaration_mismatch","field"}`, logged as `hello_refused`, and changes nothing. Capabilities are cut to what the role allows. Repeating it for a session is harmless. Answers `{"state","world","heartbeat_s","drain","registry_rev","was_ready"}`; `503` until the lifecycle has read its history
 - `POST /v1/units/{id}/phase`: `{"session_id","phase"}`, optionally `reason_code`, the same answer; `409` when no hello was accepted for that session, which the unit answers with a new hello
 - `POST /v1/units/{id}/unit-events`: unit-facing like the route above; a unit's own account of `kit_failed` or `session_error` (`kind`, `at`, `reason_code`, `reason`, `session_id`, `crew_version`, `attempt`), validated and stored in the event history, where a later failed task on that unit within 30 minutes links to it as its cause. Deaths and respawns are not posted: the poller already records them. 204 on success, 400 for a refused event
@@ -163,6 +164,40 @@ Any other path, method, unknown unit or unclean path under `/units/` gets 404
 without an upstream request. Only the `r` query (1 to 3 digits) and the `wire` query (1 or 2
 digits, the camera format the page asks for) are forwarded, and only on `ws`.
 Cookies, `Authorization` and client `X-Forwarded-*` headers are dropped.
+
+## Unit tokens
+
+The routes a unit calls accept two kinds of bearer token, side by side:
+
+- the shared `WORK_TOKEN`, which names no unit;
+- a unit's own, `crew1.<world>.<unit>.<hex HMAC-SHA256(world key, "<world>/<unit>")>`.
+  The unit and its world come from the token. Naming another unit in the path or
+  body is a 403 (`unit_mismatch`), a world the registry does not declare the unit
+  in is a 403 (`world_mismatch`), and anything else that does not verify is a 401
+  (`token_rejected`).
+
+`UNIT_KEYS_DIR` holds one file per world, named for it, and `<world>.previous`
+while a key is rotated; both keys are accepted. Keys are at least 32 characters
+and are read at start-up, so a change needs a restart. A file that cannot be used
+is logged (`unit_keys_unreadable`) and its tokens are rejected.
+
+A unit's own token may use a squad's routes only for the squad the registry
+declares it in (`squad_mismatch`), and may not set a profile or a duel
+(`not_allowed`). The training tools do that with a token whose unit is
+`_trainer`, which can read and tune the squads declared in its own world and use
+no other unit route.
+
+A token is good for as long as its unit is declared and its world's key is
+held. A unit marked `stopped` or `retire` keeps a working one, since a draining
+unit still has to report, and an id reused later gets the same token again.
+Rotating the key is what ends a token.
+
+Until the shared token is withdrawn it still names no one: whoever holds it, a
+compromised unit pod included, can act as any unit or as the trainer.
+
+Each unit's kind is logged as `unit_token_kind` when first seen after a start
+and whenever it changes. The shared token can be withdrawn once every unit
+reads `unit`.
 
 ## Unit lifecycle
 
