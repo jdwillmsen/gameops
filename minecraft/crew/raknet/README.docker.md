@@ -41,7 +41,9 @@ other than the one the patches were written for:
 - `go-raknet-split.patch`: the library keeps a resent fragment of a large
   message it already delivered. When the server gives that split ID to a new
   message, hours later, the message never completes, nothing after it is
-  delivered and the unit's memory grows until it is killed.
+  delivered and the unit's memory grows until it is killed. A stale fragment
+  can also corrupt the new message, or raise "split index out of range", which a
+  zero `raknet.Dialer{}` never logs.
 
 `testdata/` is copied into the library to test both. Delete a patch and its test
 once a released `go-raknet` handles the case.
