@@ -271,6 +271,10 @@ A draining unit is given no new task: the work routes answer 409, and it is
 handed only the return and commands. A task it already holds, at any stage, is
 cancelled once the drain is 10 minutes old.
 
+A unit counts as emptied only when its return ended done and its report shows
+nothing. What a craft left in a crafting table's grid is in no inventory, and is
+destroyed when the unit leaves, so abandoning a return that reported it loses it.
+
 `return_incomplete` and `drain_timeout` raise the failed-unit alert at once and
 wait for an operator. Abandoning records what the unit last reported having.
 

@@ -312,8 +312,8 @@ func (c *Controller) returnItems(ctx context.Context, r lifecycle.Record, d *lif
 		return c.Tracker.ReturnFinished(r.ID, d.Task, false, "the return task has no record", now)
 	}
 	it, err := c.Work.Get(ctx, id)
-	// One pruned from the queue finished long ago; the inventory still says
-	// how it went.
+	// One pruned from the queue is read as not done, since nothing says how it
+	// went.
 	if err != nil && !errors.Is(err, work.ErrNotFound) {
 		return err
 	}
@@ -337,11 +337,18 @@ func (c *Controller) returnItems(ctx context.Context, r lifecycle.Record, d *lif
 		return nil
 	}
 	delete(c.ended, r.ID)
+	// The report does not cover everything a unit can hold, a crafting table's
+	// grid among it, so a return that did not end done has emptied nothing.
+	emptied := it.State == work.Done && h.Empty
 	why := it.Reason
-	if why == "" && !h.Empty {
+	switch {
+	case why != "" || emptied:
+	case !h.Empty:
 		why = "the unit still reports items"
+	default:
+		why = "the return task did not finish"
 	}
-	return c.Tracker.ReturnFinished(r.ID, d.Task, h.Empty, why, now)
+	return c.Tracker.ReturnFinished(r.ID, d.Task, emptied, why, now)
 }
 
 // queueReturn adopts a return already open, which a restart between queueing

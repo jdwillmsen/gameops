@@ -183,9 +183,9 @@ func (t *Tracker) ReturnQueued(id, task string, now time.Time) error {
 	return nil
 }
 
-// ReturnFinished records how the queued return went. emptied is the unit's own
-// inventory report, not what the task said. Only the queued task counts, so
-// hearing of it twice is one attempt.
+// ReturnFinished records how the queued return went. emptied needs both the
+// task to have ended done and the unit's own report to show nothing. Only the
+// queued task counts, so hearing of it twice is one attempt.
 func (t *Tracker) ReturnFinished(id, task string, emptied bool, why string, now time.Time) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()

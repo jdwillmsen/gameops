@@ -27,6 +27,14 @@ test('a retried return shows what the last one said without a count', () => {
   assert.ok(describe(s).lines.includes('Last return: return incomplete: no path'));
 });
 
+test('abandoning says a crafting grid is destroyed when one is known to hold something', () => {
+  const stuck = over => draining({ state: 'failed', offboarding: true, reason_code: 'return_incomplete', ...over });
+  const confirm = s => describe(s).actions.find(a => a[0] === 'offboard/abandon-return')[2];
+  assert.match(confirm(stuck({ carried: 'items in a crafting grid' })).message, /destroyed/);
+  assert.match(confirm(stuck({ last_return: 'items are left in a crafting table\'s grid' })).message, /destroyed/);
+  assert.equal(confirm(stuck({ carried: '5 cobblestone' })), undefined);
+});
+
 test('a parked unit reads ready to remove with the change to make', () => {
   const { lines, actions: a } = describe(draining({ state: 'offboarding', offboarding: true, returned: true, ready_to_remove: true }));
   assert.equal(lines[0], 'Ready to remove');
