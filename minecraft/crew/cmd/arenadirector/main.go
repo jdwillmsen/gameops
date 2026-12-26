@@ -522,8 +522,12 @@ func endFight(recs []arena.BossRecord, err error) {
 	switch {
 	case errors.As(err, &busy):
 		verb := "refused"
-		if len(recs) > 0 && recs[len(recs)-1].Outcome == arena.BossAborted {
-			verb = "aborted"
+		if len(recs) > 0 {
+			// The last run finished if its record says so.
+			verb = "stopped"
+			if recs[len(recs)-1].Outcome == arena.BossAborted {
+				verb = "aborted"
+			}
 		}
 		fmt.Fprintln(os.Stderr, "arenadirector: "+verb+": "+err.Error())
 		exit(2)
