@@ -79,6 +79,10 @@ type Snapshot struct {
 	// InventoryUnknown says the server has not sent the inventory, so an empty
 	// report says nothing about what is carried.
 	InventoryUnknown bool `json:"inventory_unknown,omitempty"`
+	// ContentsSent counts the times the server has sent the whole of the
+	// inventory, the armour and the offhand, so that a caller can tell what
+	// it was told since a given moment from what it only remembers.
+	ContentsSent [3]uint32 `json:"-"`
 	// Env is the day phase, biome and rain as the server announced them.
 	Env Env `json:"env"`
 	// SpawnPoint is where the server says the unit respawns, from a

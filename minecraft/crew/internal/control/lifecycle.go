@@ -165,7 +165,9 @@ func (l *Lifecycle) snapshot() (phase, degraded string, facts *Facts) {
 		return phaseParked, "", nil
 	case l.facts == nil:
 		return phaseJoining, "", nil
-	case l.ready:
+	// A draining unit is given no kit, so it must not have to wait for one to
+	// be handed the task that empties it.
+	case l.ready || l.drain.Draining() && !l.drain.Parked():
 		return phaseReady, l.degraded, l.facts
 	}
 	return phaseKitting, "", l.facts

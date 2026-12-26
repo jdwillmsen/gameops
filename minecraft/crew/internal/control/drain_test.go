@@ -114,3 +114,23 @@ func TestADrainStopsTheStandingPlanAndAParkedUnitSaysSo(t *testing.T) {
 		t.Errorf("phase %q, want joining", phase)
 	}
 }
+
+// Its kit visit is over and failed, or never to be made, and it must still be
+// handed the task that empties it.
+func TestADrainingUnitIsReadyWithoutItsKit(t *testing.T) {
+	sw := drain.Open("", nil)
+	l := NewLifecycle(Identity{})
+	l.Drain(sw)
+	l.Spawned(Facts{})
+	if phase, _, _ := l.snapshot(); phase != phaseKitting {
+		t.Fatalf("phase %q, want kitting", phase)
+	}
+	sw.Apply(drain.Drain)
+	if phase, _, _ := l.snapshot(); phase != phaseReady {
+		t.Errorf("phase %q, want ready", phase)
+	}
+	sw.Apply(drain.Off)
+	if phase, _, _ := l.snapshot(); phase != phaseKitting {
+		t.Errorf("phase %q after an undrain, want kitting", phase)
+	}
+}
