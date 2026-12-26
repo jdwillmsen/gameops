@@ -1,6 +1,7 @@
 package skill
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
@@ -104,5 +105,41 @@ func TestBuildClearsAnotherBlockThatTurnedUpWhileItWaited(t *testing.T) {
 	}
 	if rep := b.Report(); rep.Placed != 1 || rep.Cleared != 1 || w[at] != "oak_planks" || clicks[at] != 3 {
 		t.Errorf("report %+v, %s in the cell, %d clicks", rep, w[at], clicks[at])
+	}
+}
+
+// A fight between two asks gives back neither the cell's time nor the build's.
+func TestBuildResumeKeepsWhatRefusalsCost(t *testing.T) {
+	w := flatWorld(14)
+	r := creativeRig(t, w, 1, 1, 1)
+	b := NewBuild(w, r.self, BuildSpec{Cells: planks(protocol.BlockPos{6, 1, 5})})
+	b.charge(silentTicks)
+	b.stage, b.pause = bsWait, refusedPause
+	b.Resume()
+	if b.refused[0] != silentTicks || b.stalled != silentTicks {
+		t.Errorf("the cell is charged %d, the build %d", b.refused[0], b.stalled)
+	}
+}
+
+// Leaving the cell for the others would mean another pillar to come back to it.
+func TestBuildWaitsOutARefusalOnItsPillar(t *testing.T) {
+	w := flatWorld(14)
+	r := creativeRig(t, w, 1, 1, 1)
+	b := NewBuild(w, r.self, BuildSpec{Cells: planks(protocol.BlockPos{3, 1, 1}, protocol.BlockPos{5, 1, 1})})
+	b.queue, b.perch = []int{1}, &perch{up: true}
+	b.giveUp(r, errUnconfirmed)
+	if b.stage != bsWait || len(b.deferred) != 0 {
+		t.Errorf("stage %v, deferred %v", b.stage, b.deferred)
+	}
+}
+
+// An early try goes back to its own turn, also when no other cell is left.
+func TestBuildPutsARefusedEarlyRetryBackInItsTurn(t *testing.T) {
+	w := flatWorld(14)
+	r := creativeRig(t, w, 1, 1, 1)
+	b := earlyTry(t, w, r, planks(protocol.BlockPos{3, 1, 1})...)
+	b.giveUp(r, errUnconfirmed)
+	if b.stage != bsPick || !slices.Equal(b.deferred, []int{0}) {
+		t.Errorf("stage %v, deferred %v", b.stage, b.deferred)
 	}
 }
