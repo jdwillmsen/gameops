@@ -867,12 +867,15 @@ schema, so a new one is code in the producer and no migration. The SQL is
 (see `migrations/README.md`). Nothing is written under `DATA_DIR`.
 
 **When Postgres is away.** Unset, unreachable or without its table, the
-history does not go dark: a memory store (the newest 20,000 events) takes the
-writes and answers queries, `event_store_degraded` is logged once per outage,
-and `crew_event_store_degraded` is 1. When a write succeeds again the held
-events are written back, oldest first. During an outage the console sees only
-what memory holds, and a restart loses it. Queries and appends are cut off
-after 5 s so a hung database cannot hold the writer.
+history does not go dark: a memory store (the newest 20,000 events, or 16 MiB
+of them) takes the writes and answers queries, `event_store_degraded` is logged
+once per outage, and `crew_event_store_degraded` is 1. Each later write first
+sends held events back, oldest first, 500 at a time for about 2 s, and new
+events wait behind them until none are left. An event the database calls bad
+data, or refuses three times over while it takes another, is dropped alone,
+logged as `event_replay_rejected` and counted as lost. During an outage the
+console sees only what memory holds, and a restart loses it. Queries and
+appends are cut off after 5 s so a hung database cannot hold the writer.
 
 **Which world.** Every event the poller derives has `world` (the unit's roster slug) and, when the unit's position was known at that poll, `dim` (`overworld`, `nether`, `end` or `other`), on the public feed and as keys in the stored payload. They are payload keys, not columns, so no migration is needed and history from before them reads with neither; a filter by world is not available until they become a column.
 
