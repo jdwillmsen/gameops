@@ -66,10 +66,15 @@ func (d *Director) turnedSelectors(mobs []string) []string {
 		if !ok {
 			continue
 		}
-		sel := "@e[type=" + into + "]"
-		if c, r := d.Layout.Center, d.Layout.OuterRadius; r > 0 {
-			sel = fmt.Sprintf("@e[type=%s,x=%d,y=%d,z=%d,r=%d]", into, c.X, c.Y, c.Z, r)
+		c, r := d.Layout.Center, d.Layout.OuterRadius
+		if r <= 0 {
+			r = d.Layout.FloorRadius
 		}
+		// With no bound, one stray mob anywhere would void every fight.
+		if r <= 0 {
+			continue
+		}
+		sel := fmt.Sprintf("@e[type=%s,x=%d,y=%d,z=%d,r=%d]", into, c.X, c.Y, c.Z, r)
 		if !slices.Contains(out, sel) {
 			out = append(out, sel)
 		}
@@ -89,13 +94,24 @@ func (d *Director) turned(mobs []string) (bool, error) {
 	return false, nil
 }
 
-// killTurned clears changed mobs, which the cleanup by tag cannot reach and
-// which would hold every later fight's result open. A layout with no outer
-// radius gives no bounds to kill inside, so nothing is killed.
-func (d *Director) killTurned(mobs []string) {
-	if d.Layout.OuterRadius <= 0 {
-		return
+// changed reports whether one of the mobs has turned into something else during
+// this fight. It stays so once seen, as the new mob can die before the fight
+// ends, and the reason is logged once.
+func (d *Director) changed(mobs []string) (bool, error) {
+	if d.sawChange {
+		return true, nil
 	}
+	found, err := d.turned(mobs)
+	if found {
+		d.sawChange = true
+		d.logf("arena: a mob changed type before a hold reached it, so this fight is not scored")
+	}
+	return found, err
+}
+
+// killTurned clears changed mobs, which the cleanup by tag cannot reach and
+// which would hold every later fight's result open.
+func (d *Director) killTurned(mobs []string) {
 	for _, sel := range d.turnedSelectors(mobs) {
 		_, _ = d.exec("kill " + sel)
 	}
@@ -107,7 +123,7 @@ func (d *Director) survivors(objective string, mobs []string) (bool, error) {
 	if err != nil || left {
 		return left, err
 	}
-	return d.turned(mobs)
+	return d.changed(mobs)
 }
 
 // resetMarks empties both objectives, so a mob an earlier fight lost cannot

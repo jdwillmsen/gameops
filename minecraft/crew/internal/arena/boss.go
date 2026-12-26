@@ -365,7 +365,11 @@ func bossDown(reply, name string) bool {
 // player outside the crew comes online during it.
 func (b *BossTest) fight(ctx context.Context, d *Director, run int) (BossRecord, error) {
 	d.lastPlaced = nil
+	d.sawChange = false
 	b.killBoss()
+	// A changed mob left by an earlier fight would void this one.
+	d.killTurned([]string{b.Mob})
+	defer d.killTurned([]string{b.Mob})
 	// The boss goes before the caller unloads its chunks, on every way out.
 	defer b.killBoss()
 
@@ -431,6 +435,9 @@ func (b *BossTest) fight(ctx context.Context, d *Director, run int) (BossRecord,
 			if _, err := d.exec(holdCommand(b.bossSelector())); err != nil {
 				return BossRecord{}, err
 			}
+			if _, err := d.changed([]string{b.Mob}); err != nil {
+				return BossRecord{}, err
+			}
 		}
 		wiped, err := d.checkWarriors(states, &res)
 		if err != nil {
@@ -482,6 +489,15 @@ func (b *BossTest) fight(ctx context.Context, d *Director, run int) (BossRecord,
 		case b.now().Sub(startTS) >= b.Timeout:
 			outcome = BossTimeout
 		}
+	}
+
+	// However it ended, a changed boss was not the boss under test.
+	changed, err := d.changed([]string{b.Mob})
+	if err != nil {
+		return BossRecord{}, err
+	}
+	if changed && outcome != BossAborted {
+		outcome = BossUnknown
 	}
 
 	rec := BossRecord{

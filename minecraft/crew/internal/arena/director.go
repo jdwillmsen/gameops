@@ -109,6 +109,8 @@ type Director struct {
 	fought []string
 	// sofar is the types of the waves started, any of which may still be about.
 	sofar []string
+	// sawChange is set once a mob of this fight has turned into another type.
+	sawChange bool
 
 	// Resolved in prepare from the wave book, which keeps an explicit zero
 	// meaningful: zero disables rallies instead of falling back to a default.
@@ -349,6 +351,7 @@ func (d *Director) run() (Result, error) {
 	if err := d.resetMarks(); err != nil {
 		return result, err
 	}
+	d.sawChange, d.sofar, d.fought = false, nil, nil
 	for _, w := range waves {
 		d.fought = append(d.fought, w.mobTypes()...)
 	}
@@ -429,7 +432,7 @@ func (d *Director) run() (Result, error) {
 			return result, err
 		}
 		if outcome == OutcomeWipe || outcome == OutcomeTimeout {
-			changed, err := d.turned(d.sofar)
+			changed, err := d.changed(d.sofar)
 			if err != nil {
 				result.Outcome = OutcomeError
 				return result, err
@@ -528,6 +531,9 @@ func (d *Director) runWave(wave Wave, pending []spawn, runStart, waveStart time.
 		}
 
 		if err := d.holdChanges(d.sofar); err != nil {
+			return "", false, err
+		}
+		if _, err := d.changed(d.sofar); err != nil {
 			return "", false, err
 		}
 

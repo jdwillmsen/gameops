@@ -331,6 +331,7 @@ func TestWaveRunHoldsItsMobsAndScoresNothingOnceTheyChanged(t *testing.T) {
 		return s.Exec(cmd)
 	}}
 	d := newDirector(f, testBook(wave("One", "hoglin", 1, 1, 1)), newFakeClock())
+	d.Layout.OuterRadius = 40
 	d.WaveTimeout = 10 * time.Second
 	result, err := d.Run()
 	if err != nil {
@@ -384,19 +385,21 @@ func TestLaterWaveAndBossSearchForEarlierWavesByType(t *testing.T) {
 			s.bossPolls = 1
 			// The changed mob turns up only once the second wave is in.
 			summons := 0
-			f := &FakeConsole{Respond: func(cmd string) (string, error) {
+			f := &FakeConsole{}
+			f.Respond = func(cmd string) (string, error) {
 				if strings.Contains(cmd, " summon ") {
 					summons++
 				}
 				if strings.HasPrefix(cmd, "testfor @e[type=zoglin") {
-					if summons > 1 {
+					if summons > 1 && strings.HasPrefix(sentBefore(f), "scoreboard players test ") {
 						return "Found Zoglin", nil
 					}
 					return "ERROR: No targets matched selector", nil
 				}
 				return s.Exec(cmd)
-			}}
+			}
 			d := newDirector(f, testBook(wave("One", "hoglin", 1, 1, 1), last), newFakeClock())
+			d.Layout.OuterRadius = 40
 			result, err := d.Run()
 			if err != nil {
 				t.Fatal(err)
@@ -421,4 +424,214 @@ func TestChangedMobsAreNotKilledWithoutBounds(t *testing.T) {
 	if len(f.Cmds) != 1 || !strings.Contains(f.Cmds[0], "r=40]") {
 		t.Errorf("sent %q, want one bounded kill", f.Cmds)
 	}
+}
+
+// becomes answers the search for a changed type once ready says so.
+func becomes(next func(string) (string, error), into string, ready func(cmd string) bool) func(string) (string, error) {
+	seen := false
+	return func(cmd string) (string, error) {
+		seen = seen || ready(cmd)
+		if seen && strings.HasPrefix(cmd, "testfor @e[type="+into+",") {
+			seen = false
+			return "Found Zoglin", nil
+		}
+		return next(cmd)
+	}
+}
+
+func TestBossThatChangedTypeIsUnknownEvenOnceKilled(t *testing.T) {
+	s := newBossSim()
+	f := &FakeConsole{}
+	// Seen as something else once, during the fight, and gone again after.
+	once := false
+	f.Respond = func(cmd string) (string, error) {
+		// Only while the boss still stands, so the check after the fight finds nothing.
+		if strings.HasPrefix(cmd, "testfor @e[type=zoglin,") && !once && s.bossPolls <= s.aliveFor {
+			once = true
+			return "Found Zoglin", nil
+		}
+		return s.Exec(cmd)
+	}
+	b, _ := newBossTest(f, newFakeClock())
+	b.Mob = "hoglin"
+	var out strings.Builder
+	b.Out = &out
+	got, err := b.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Outcome != BossUnknown {
+		t.Errorf("records = %+v, want unknown", got)
+	}
+	if n := strings.Count(out.String(), "changed type"); n != 1 {
+		t.Errorf("the reason was logged %d times:\n%s", n, out.String())
+	}
+}
+
+func TestScenarioSaysWhyAChangedFightIsNotScored(t *testing.T) {
+	sf, f := changedScenario(t, "hoglin", "zoglin")
+	var out strings.Builder
+	sf.Out = &out
+	if _, err := sf.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(out.String(), "changed type"); n != 1 {
+		t.Errorf("the reason was logged %d times:\n%s%q", n, out.String(), f.Cmds)
+	}
+}
+
+// A wipe after a later wave still has to find what an earlier one's mobs became.
+func TestWaveWipedAfterAChangeIsUnknown(t *testing.T) {
+	s := newSim()
+	s.countStep = 0
+	s.warriorUp["Rusty"] = true
+	s.warriorOff["Rusty"] = 4
+	summons := 0
+	f := &FakeConsole{Respond: func(cmd string) (string, error) {
+		if strings.Contains(cmd, " summon ") {
+			summons++
+		}
+		if strings.HasPrefix(cmd, "testfor @e[type=zoglin") && s.warriorHit["Rusty"] >= 4 {
+			return "Found Zoglin", nil
+		}
+		return s.Exec(cmd)
+	}}
+	d := newDirector(f, testBook(wave("One", "hoglin", 1, 1, 1)), newFakeClock())
+	d.Layout.OuterRadius = 40
+	d.Warriors, d.WarriorMisses = []string{"Rusty"}, 1
+	result, err := d.Run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Outcome != OutcomeUnknown || result.WarriorDeaths == 0 {
+		t.Errorf("result = %+v, want a wipe scored as unknown", result)
+	}
+}
+
+func TestTimeoutSearchesEveryWaveFoughtSoFar(t *testing.T) {
+	s := newSim()
+	s.countStep = 0
+	summons := 0
+	f := &FakeConsole{}
+	f.Respond = func(cmd string) (string, error) {
+		if strings.Contains(cmd, " summon ") {
+			summons++
+			if summons == 2 {
+				s.countStep = 0
+			}
+		}
+		if strings.HasPrefix(cmd, "testfor @e[type=zoglin") && summons > 1 {
+			return "Found Zoglin", nil
+		}
+		if cmd == countCommand() && summons == 1 && f.Count(countCommand()) > 2 {
+			s.live = 0
+		}
+		return s.Exec(cmd)
+	}
+	d := newDirector(f, testBook(wave("One", "hoglin", 1, 1, 1), wave("Two", "zombie", 1, 1, 2)), newFakeClock())
+	d.Layout.OuterRadius = 40
+	d.WaveTimeout = 20 * time.Second
+	result, err := d.Run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.WavesCleared != 1 || result.Outcome != OutcomeUnknown {
+		t.Errorf("result = %+v, want the second wave's timeout unknown", result)
+	}
+}
+
+func TestChangedMobsAreSearchedAndKilledOnlyInsideTheArena(t *testing.T) {
+	for name, tt := range map[string]struct {
+		outer, floor int
+		want         string
+	}{
+		"the outer radius":      {40, 30, "r=40]"},
+		"the floor without one": {0, 30, "r=30]"},
+		"no radius to bound by": {0, 0, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &FakeConsole{}
+			d := newDirector(f, testBook(wave("One", "hoglin", 1, 1, 1)), newFakeClock())
+			d.Layout.OuterRadius, d.Layout.FloorRadius = tt.outer, tt.floor
+			d.killTurned([]string{"hoglin"})
+			if _, err := d.turned([]string{"hoglin"}); err != nil {
+				t.Fatal(err)
+			}
+			if tt.want == "" {
+				if len(f.Cmds) != 0 {
+					t.Errorf("sent %q", f.Cmds)
+				}
+				return
+			}
+			for _, cmd := range f.Cmds {
+				if !strings.Contains(cmd, tt.want) {
+					t.Errorf("%q is not bounded by %s", cmd, tt.want)
+				}
+			}
+		})
+	}
+}
+
+// The changed mob can be killed before the wave is empty, so it has to be
+// noticed while it stands.
+func TestWaveChangedMobKilledMidFightIsStillUnknown(t *testing.T) {
+	s := newSim()
+	once := false
+	f := &FakeConsole{Respond: func(cmd string) (string, error) {
+		if strings.HasPrefix(cmd, "testfor @e[type=zoglin,") && !once && s.live > 0 {
+			once = true
+			return "Found Zoglin", nil
+		}
+		return s.Exec(cmd)
+	}}
+	d := newDirector(f, testBook(wave("One", "hoglin", 3, 1, 1)), newFakeClock())
+	d.Layout.OuterRadius = 40
+	result, err := d.Run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Outcome != OutcomeUnknown {
+		t.Errorf("outcome = %q, want unknown", result.Outcome)
+	}
+}
+
+// A mob that changes after the last poll of a timed-out later wave is only
+// found by the check at the end, which must cover the earlier waves' types.
+func TestTimeoutChecksEarlierTypesAfterItsLastPoll(t *testing.T) {
+	s := newSim()
+	s.countStep = 0
+	summons := 0
+	f := &FakeConsole{}
+	f.Respond = func(cmd string) (string, error) {
+		if strings.Contains(cmd, " summon ") {
+			summons++
+		}
+		if cmd == countCommand() && summons == 1 && f.Count(countCommand()) > 2 {
+			s.live = 0
+		}
+		// The end check is the one search that follows another search.
+		if searchesZoglin(cmd) && summons > 1 && searchesZoglin(sentBefore(f)) {
+			return "Found Zoglin", nil
+		}
+		return s.Exec(cmd)
+	}
+	d := newDirector(f, testBook(wave("One", "hoglin", 1, 1, 1), wave("Two", "zombie", 1, 1, 2)), newFakeClock())
+	d.Layout.OuterRadius, d.WaveTimeout = 40, 20*time.Second
+	result, err := d.Run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.WavesCleared != 1 || result.Outcome != OutcomeUnknown {
+		t.Errorf("result = %+v, want the second wave's timeout unknown", result)
+	}
+}
+
+func searchesZoglin(cmd string) bool { return strings.HasPrefix(cmd, "testfor @e[type=zoglin,") }
+
+// sentBefore is the command sent ahead of the one now being answered.
+func sentBefore(f *FakeConsole) string {
+	if len(f.Cmds) < 2 {
+		return ""
+	}
+	return f.Cmds[len(f.Cmds)-2]
 }
