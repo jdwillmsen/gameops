@@ -807,6 +807,11 @@ func (r *rig) onPlace(u *protocol.UseItemTransactionData) {
 	stack.count--
 	if stack.count == 0 {
 		*stack = slotStack{}
+		// A poured bucket stays in its slot, empty.
+		if !r.creative && blocks[u.HeldItem.Stack.NetworkID] == "water_bucket" {
+			r.nextID++
+			*stack = slotStack{idBucket, 1, r.nextID}
+		}
 	}
 	r.send(&packet.InventorySlot{WindowID: 0, Slot: uint32(u.HotBarSlot), NewItem: instance(*stack)})
 }

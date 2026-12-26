@@ -1551,8 +1551,10 @@ read states back.
 A block with no item of its own name is counted under `skipped_item`, as is
 `reeds`. `water` is poured from a bucket after all the other blocks but the
 crops, doors first. A unit in survival fetches one `water_bucket` a cell from
-the materials chest, keeps the emptied bucket, and counts the cell under
-`skipped_item` when the chest has none. A cell is poured only when the block below it and beside it,
+the materials chest, takes each emptied bucket back there on its next trip and
+when the build ends (a bucket it already carried stays with it; a chest that is
+full or gone leaves the empties on the unit, and so does a build stopped before
+that trip), and counts the cell under `skipped_item` when the chest has none. A cell is poured only when the block below it and beside it,
 and below and beside every planned water cell it reaches, stands and keeps
 water in (stone, planks, logs, dirt, farmland, glass and the like), so a
 stamp whose walls were left out stays dry and counts its water under
