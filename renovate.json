@@ -23,6 +23,12 @@
       "matchUpdateTypes": ["major", "minor"],
       "groupName": null,
       "automerge": false
+    },
+    {
+      "description": "The map product's draft compose file sits in the map's own folder, so a bump of the map's image there releases the map again, and that release raises the next bump.",
+      "matchFileNames": ["minecraft/mcmap/docs/**"],
+      "matchPackageNames": ["ghcr.io/jdwillmsen/minecraft-map"],
+      "enabled": false
     }
   ],
   "platformAutomerge": true
