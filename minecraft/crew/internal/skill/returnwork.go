@@ -217,7 +217,7 @@ func (m *Mine) startReturn() bool {
 	if m.hold || m.seek != nil || m.returned || m.returnSpent >= returnTicks || m.area == nil && m.spot == nil || m.climb > 0 && m.nearest <= float32(m.radius)/2 {
 		return false
 	}
-	m.phase, m.nav, m.search = mSearch, nil, nil
+	m.phase, m.nav = mSearch, nil
 	return true
 }
 
