@@ -9,6 +9,9 @@ export const CONFIRM = {
   'offboard/abandon-return': { label: 'Abandon the return?', message: 'The unit leaves the world keeping what it could not return. This is recorded against you and cannot be undone.', confirmLabel: 'Abandon' },
 };
 
+// What is in a crafting grid does not survive the unit leaving, unlike the rest.
+const GRID_LOST = 'The unit leaves the world keeping what it could not return, but what is in a crafting grid is destroyed. This is recorded against you and cannot be undone.';
+
 // describe returns the lines to show and the actions to offer.
 export function describe(s) {
   if (!s) return { lines: [], actions: [] };
@@ -32,7 +35,10 @@ export function describe(s) {
   if (s.abandoned_by) lines.push(`Return abandoned by ${s.abandoned_by}; the unit kept ${s.left || 'what was left'}.`);
   if (s.state === 'failed') {
     actions.push(['retry', 'Retry']);
-    if (HELD.includes(s.reason_code) && !s.abandoned_by) actions.push(['offboard/abandon-return', 'Abandon return']);
+    if (HELD.includes(s.reason_code) && !s.abandoned_by) {
+      const grid = /crafting/.test(`${s.carried || ''} ${s.last_return || ''}`);
+      actions.push(['offboard/abandon-return', 'Abandon return', grid ? { ...CONFIRM['offboard/abandon-return'], message: GRID_LOST } : undefined]);
+    }
   }
   if (!s.offboarding) actions.push(['undrain', 'Undrain']);
   return { lines, actions };

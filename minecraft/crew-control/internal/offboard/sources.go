@@ -22,6 +22,9 @@ func HoldingOf(l telemetry.Live) Holding {
 		if l.Offhand != nil {
 			items = append(items, "offhand "+l.Offhand.Name)
 		}
+		if l.GridHeld {
+			items = append(items, "items in a crafting grid")
+		}
 	}
 	return Holding{At: l.At, Known: known, Items: strings.Join(items, ", "),
 		Empty: known && len(items) == 0}

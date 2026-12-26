@@ -12,8 +12,8 @@ export function initOffboard({ api, unit, visible, say }) {
   const root = h('section', { id: 'drain', hidden: true }, h('h3', { text: 'Service' }), lines, buttons);
   let drawn = '';
 
-  const act = async (id, action) => {
-    if (CONFIRM[action] && !await confirmDialog(CONFIRM[action])) return;
+  const act = async (id, action, confirm = CONFIRM[action]) => {
+    if (confirm && !await confirmDialog(confirm)) return;
     const r = await api('POST', `/v1/units/${encodeURIComponent(id)}/${action}`, {});
     say(r.ok ? '' : (r.data && r.data.error) || `Failed (${r.status}).`);
     refresh();
@@ -31,8 +31,8 @@ export function initOffboard({ api, unit, visible, say }) {
     drawn = key;
     root.hidden = !shown.lines.length && !shown.actions.length;
     lines.replaceChildren(...shown.lines.map(text => h('p', { text })));
-    keepFocus(buttons, () => buttons.replaceChildren(...shown.actions.map(([action, label]) =>
-      h('button', { type: 'button', text: label, 'data-focus-key': `drain-${action}`, class: action === 'undrain' || action === 'retry' ? '' : 'danger', on: { click: () => act(id, action) } }))));
+    keepFocus(buttons, () => buttons.replaceChildren(...shown.actions.map(([action, label, confirm]) =>
+      h('button', { type: 'button', text: label, 'data-focus-key': `drain-${action}`, class: action === 'undrain' || action === 'retry' ? '' : 'danger', on: { click: () => act(id, action, confirm) } }))));
   }
 
   const timer = setInterval(refresh, EVERY);

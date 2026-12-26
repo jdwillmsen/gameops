@@ -42,3 +42,10 @@ func TestHoldingNamesWhatTheUnitHas(t *testing.T) {
 		t.Errorf("items %q, want %q", got.Items, want)
 	}
 }
+
+func TestAHeldGridIsNotAnEmptyUnit(t *testing.T) {
+	h := HoldingOf(telemetry.Live{Online: true, Spawned: true, GridHeld: true})
+	if h.Empty || h.Items != "items in a crafting grid" {
+		t.Errorf("empty %v, items %q", h.Empty, h.Items)
+	}
+}

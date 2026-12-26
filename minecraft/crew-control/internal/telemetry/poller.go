@@ -136,6 +136,9 @@ type Live struct {
 	// sent the inventory, so an empty one means nothing.
 	Offhand          *LiveItem
 	InventoryUnknown bool
+	// GridHeld is the unit saying a craft left something in a grid, which its
+	// inventory does not list. False also from a unit that does not say.
+	GridHeld bool
 	// Env carries the biome, which Status leaves out.
 	Env     LiveEnv
 	Effects []LiveEffect
@@ -185,6 +188,7 @@ type stateResponse struct {
 		Offhand   *LiveItem    `json:"offhand"`
 		// From a unit that predates it, false.
 		InventoryUnknown bool         `json:"inventory_unknown"`
+		GridHeld         bool         `json:"grid_held"`
 		Effects          []LiveEffect `json:"effects"`
 		Env              LiveEnv      `json:"env"`
 		UniqueID         string       `json:"unique_id"`
@@ -434,7 +438,7 @@ func (p *Poller) tick(ctx context.Context) {
 				ID: p.units[i].ID, Online: true, Dead: s.Dead, At: res.at,
 				Spawned: s.Spawned, SessionID: res.st.SessionID,
 				Health: next.Health, Hunger: next.Hunger,
-				Inventory: s.Inventory, Armour: s.Armour, Offhand: s.Offhand, InventoryUnknown: s.InventoryUnknown, Effects: s.Effects, Env: env, PlayerID: s.UniqueID,
+				Inventory: s.Inventory, Armour: s.Armour, Offhand: s.Offhand, InventoryUnknown: s.InventoryUnknown, GridHeld: s.GridHeld, Effects: s.Effects, Env: env, PlayerID: s.UniqueID,
 			}
 		} else {
 			p.failures[i]++

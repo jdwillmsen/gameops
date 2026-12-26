@@ -384,3 +384,19 @@ func TestAParkedUnitFoundHoldingItemsIsNotReadyToRemove(t *testing.T) {
 	}
 	r.want(lifecycle.Offboarding, lifecycle.SignalDrain)
 }
+
+// The inventory report cannot see what a craft left in a table's grid, so a
+// return that failed has not emptied the unit however empty it reports being.
+func TestAFailedReturnIsNotEmptiedByAnEmptyReport(t *testing.T) {
+	r := newRig(t)
+	r.drain()
+	r.step()
+	r.returnRun(work.Failed, true)
+	r.want(lifecycle.Offboarding, lifecycle.SignalDrain)
+	r.returnRun(work.Failed, true)
+	r.want(lifecycle.Failed, lifecycle.SignalDrain)
+	rec, _ := r.c.Tracker.Get("u1")
+	if d := rec.Draining(); d.Returned || d.LastReturn == "" {
+		t.Errorf("returned %v, last return %q", d.Returned, d.LastReturn)
+	}
+}
