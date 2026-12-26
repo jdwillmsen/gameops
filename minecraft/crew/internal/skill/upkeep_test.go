@@ -72,6 +72,16 @@ type shop struct {
 	shut bool
 	// mute keeps a slot change from being told yet.
 	mute bool
+	// late has the table list its grid only after its window is seen open,
+	// as the server does: until then there is nothing to take.
+	late, unlisted, sawOpen bool
+}
+
+func (s *shop) Tick(in act.Input) error {
+	if s.sawOpen {
+		s.unlisted, s.sawOpen = false, false
+	}
+	return s.rig.Tick(in)
 }
 
 func newShop(r *rig) *shop {
@@ -122,6 +132,7 @@ func (s *shop) OpenChest(pos protocol.BlockPos, face int32, hotbar int, held bel
 	if s.world[pos] == "crafting_table" {
 		if !s.shut {
 			s.atTable, s.table = true, pos
+			s.unlisted = s.late
 		}
 		return nil
 	}
@@ -130,6 +141,7 @@ func (s *shop) OpenChest(pos protocol.BlockPos, face int32, hotbar int, held bel
 
 func (s *shop) Container() (bool, byte, protocol.BlockPos) {
 	if s.atTable {
+		s.sawOpen = true
 		return true, 99, s.table
 	}
 	return s.rig.Container()
@@ -713,7 +725,7 @@ func (s *shop) EmptyGrid() {
 	if s.atTable {
 		held = &s.tableGrid
 	}
-	if s.stuck {
+	if s.stuck || s.atTable && s.unlisted {
 		return
 	}
 	for _, st := range *held {

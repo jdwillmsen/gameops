@@ -1241,3 +1241,56 @@ func TestADeathKeepsBothGrids(t *testing.T) {
 	a.Died()
 	wantGrid(t, a, "after a death", true, true)
 }
+
+// lostIn is a placement into a cell whose answer nothing waits for any more.
+func lostIn(a *Actuator, id int32, cell byte) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.crafts.gridReqs[id] = gridReq{cell: cell, lost: true}
+}
+
+func TestACellsListingSettlesOnlyThatCellsPlacements(t *testing.T) {
+	a, _ := newCrafter(nil)
+	lostIn(a, -3, playerGridBase)
+	lostIn(a, -5, playerGridBase+1)
+	uiCell(a, playerGridBase, 0)
+	wantGrid(t, a, "one of the two cells listed", false, true)
+	uiCell(a, playerGridBase+1, 0)
+	wantGrid(t, a, "both listed", false, false)
+}
+
+func TestAPlacementStillAwaitedCountsForItsOwnGrid(t *testing.T) {
+	for cell, want := range map[byte][2]bool{playerGridBase: {true, false}, tableGridBase: {false, true}} {
+		a, _ := newCrafter(nil)
+		a.crafts.gridReqs[-3] = gridReq{cell: cell}
+		wantGrid(t, a, fmt.Sprintf("placing into cell %d", cell), want[0], want[1])
+	}
+}
+
+// Nothing waits for an answer across a death, so a table has to be asked.
+func TestADeathKeepsPendingPlacementsAsLost(t *testing.T) {
+	a, _ := newCrafter(nil)
+	a.crafts.gridReqs[-3] = gridReq{cell: playerGridBase}
+	a.Died()
+	wantGrid(t, a, "after a death", false, true)
+	uiCell(a, playerGridBase, 0)
+	wantGrid(t, a, "once a table listed the cell empty", false, false)
+}
+
+func TestAGiveBackAnsweredAfterADeathStillEmptiesItsCell(t *testing.T) {
+	a, _ := newCrafter(nil)
+	uiCell(a, playerGridBase, 1)
+	a.crafts.returns[-3] = playerGridBase
+	a.Died()
+	a.Apply(&packet.ItemStackResponse{Responses: []protocol.ItemStackResponse{{Status: StatusOK, RequestID: -3}}})
+	wantGrid(t, a, "after the late answer", false, false)
+}
+
+// What a listing puts on record is what a give-back has to quote.
+func TestAListedCellKeepsItsStack(t *testing.T) {
+	a, _ := newCrafter(nil)
+	uiCell(a, tableGridBase, 3)
+	if got, want := a.crafts.inGrid[tableGridBase], (gridCell{id: 90, count: 3, item: 5}); got != want {
+		t.Errorf("cell = %+v, want %+v", got, want)
+	}
+}
