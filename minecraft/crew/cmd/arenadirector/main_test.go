@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -86,5 +88,28 @@ func TestDefaultLogPathIsUnderTheStateDirectory(t *testing.T) {
 	got, err := defaultLogPath()
 	if err != nil || got != "/home/crewtest/.local/state/arena-runs.jsonl" {
 		t.Errorf("defaultLogPath = %q, %v", got, err)
+	}
+}
+
+func TestEndFightExitCodes(t *testing.T) {
+	busy := &arena.NotAloneError{}
+	for name, tt := range map[string]struct {
+		err  error
+		code int
+	}{
+		"a player":                       {busy, 2},
+		"a player and a dragon left":     {errors.Join(busy, fmt.Errorf("arena: %w", arena.ErrDragonLeft)), 1},
+		"a dragon left":                  {arena.ErrDragonLeft, 1},
+		"nothing wrong, nothing to exit": {nil, -1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			code, was := -1, exit
+			exit = func(c int) { code = c }
+			defer func() { exit = was }()
+			endFight(nil, tt.err)
+			if code != tt.code {
+				t.Errorf("exit = %d, want %d", code, tt.code)
+			}
+		})
 	}
 }

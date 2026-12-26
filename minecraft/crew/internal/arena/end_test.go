@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -1000,6 +1001,15 @@ func TestDragonDoesNotStartWhileAMarkedDragonIsOutOfReach(t *testing.T) {
 	if !errors.Is(err, ErrDragonLeft) || len(recs) != 0 || !strings.Contains(err.Error(), "scoreboard objectives remove crew_dragon") {
 		t.Fatalf("Run = %+v, %v; want a refusal that says how to clear it", recs, err)
 	}
+	for _, hint := range []string{"in the End", "tickingarea add", "testfor @e[type=ender_dragon]"} {
+		if !strings.Contains(err.Error(), hint) {
+			t.Errorf("the refusal does not mention %q: %v", hint, err)
+		}
+	}
+	// One kill and one more with the End loaded again, and none on the way out.
+	if n := f.Count("kill @e[type=ender_dragon]"); n != 2 {
+		t.Errorf("%d kills, want 2", n)
+	}
 	if f.Count("testfor @e[type=ender_dragon]") != 0 || len(s.placed) != 0 {
 		t.Errorf("a refused run went on to the fight:\n%s", strings.Join(f.Cmds, "\n"))
 	}
@@ -1051,4 +1061,49 @@ func TestDragonFightsNothingItCannotKeepTrackOf(t *testing.T) {
 			assertHome(t, s)
 		})
 	}
+}
+
+func TestDragonScoreboardReplies(t *testing.T) {
+	for reply, want := range map[string]struct{ marked, readable bool }{
+		"Score 1 is in range 1 to 1":                        {true, true},
+		"No crew_dragon score for director found":           {false, true},
+		"There are no tracked players on the scoreboard":    {false, true},
+		"No objective was found by the name 'crew_dragon'":  {false, true},
+		"Syntax error: Unexpected \"test\"":                 {false, false},
+		"No objective was found by the name 'some_other_1'": {false, false},
+	} {
+		d := newDragonTest(&FakeConsole{Respond: func(string) (string, error) { return reply, nil }})
+		marked, err := d.marked()
+		if marked != want.marked || (err == nil) != want.readable {
+			t.Errorf("%q: marked = %v, %v", reply, marked, err)
+		}
+	}
+}
+
+func TestDragonAddsItsObjectiveBeforeMarking(t *testing.T) {
+	s := newEndSim()
+	s.natural = 1
+	f := &FakeConsole{Respond: s.Exec}
+	if _, err := newDragonTest(f).Run(context.Background()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	add := slices.Index(f.Cmds, "scoreboard objectives add crew_dragon dummy")
+	set := slices.Index(f.Cmds, "scoreboard players set @e[type=ender_dragon] crew_dragon 1")
+	if add < 0 || set < add {
+		t.Errorf("objective added at %d and dragon marked at %d", add, set)
+	}
+}
+
+// With the dragon also on file, a refusal still does not try the kill again on
+// the way out.
+func TestDragonRefusalOfAFiledLeftoverKillsOnlyOnce(t *testing.T) {
+	d, f, _, _ := outlasted(t, 1, never)
+	before := f.Count("kill @e[type=ender_dragon]")
+	if _, err := d.Run(context.Background()); !errors.Is(err, ErrDragonLeft) {
+		t.Fatalf("Run = %v, want a refusal", err)
+	}
+	if n := f.Count("kill @e[type=ender_dragon]") - before; n != 2 {
+		t.Errorf("%d kills in the refused run, want 2", n)
+	}
+	assertLeftover(t, d.StateFile, true)
 }

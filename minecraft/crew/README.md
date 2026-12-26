@@ -1834,8 +1834,9 @@ perches were read.
 - Each fought dragon is put on the scoreboard objective `crew_dragon`, whose
   entry stays while the dragon is unloaded and goes when it dies. A `kill` that
   leaves the entry gets the End loaded again and a second try. If it is still
-  there the run fails, and no later run fights until it is gone: deal with the
-  dragon, then `scoreboard objectives remove crew_dragon`.
+  there the run fails, and no later run fights until it is gone. It may be
+  outside the loaded areas, so have somebody in the End near it, load the area,
+  deal with the dragon, then `scoreboard objectives remove crew_dragon`.
 - A dragon the last fight left alive is killed on the way out. A fight that
   fails partway is logged as `aborted`; a warrior that cannot be sent back
   counts as down and is sent again.
