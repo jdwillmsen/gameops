@@ -24,7 +24,7 @@ const { initExplorer } = await import('./explorer-ui.js');
 
 const ev = (id, o = {}) => ({ id, unit: 'crew-01', at: '2026-10-20T12:00:00Z', kind: 'online', severity: 'ok', payload: { text: `event ${id}` }, ...o });
 
-function boot({ signedIn = true, events = [], total = events.length } = {}) {
+function boot({ signedIn = true, events = [], total = events.length, next = '', heads: served = null } = {}) {
   doc.body.replaceChildren();
   doc.activeElement = null;
   streams.length = 0;
@@ -40,7 +40,8 @@ function boot({ signedIn = true, events = [], total = events.length } = {}) {
     api: async (method, path) => {
       calls.push(path);
       if (path.startsWith('/v1/explorer/views')) return { ok: true, status: 200, data: { views: [] } };
-      return { ok: true, status: 200, data: { events, total, next: '', head: events.length ? events[0].id : 0 } };
+      const head = served ? served.shift() : events.length ? events[0].id : 0;
+      return { ok: true, status: 200, data: { events, total, next, head } };
     },
   };
   const ui = initExplorer(host);
@@ -200,4 +201,25 @@ test('unmounting closes the tail', async () => {
   await settle();
   ui.unmount();
   assert.equal(streams[0].readyState, 2);
+});
+
+test('loading older rows leaves the tail where it had read to', async () => {
+  const { root } = boot({ events: [ev(2)], next: 'c', heads: [2, 9] });
+  await settle();
+  click(all(root, n => n.className === 'ex-more')[0]);
+  await settle();
+  assert.match(streams.at(-1).url, /after=2$/);
+});
+
+test('a history answer with no head opens a tail that starts from now', async () => {
+  boot({ events: [ev(1)], heads: [undefined] });
+  await settle();
+  assert.doesNotMatch(streams[0].url, /after=/);
+});
+
+test('a late event takes its place by time', async () => {
+  const { root } = boot({ events: [ev(1)] });
+  await settle();
+  streams[0].emit('events', { head: 2, events: [ev(2, { kind: 'died', at: '2026-10-20T11:00:00Z' })] });
+  assert.deepEqual(bodyRows(root).map(r => r.children[3].textContent), ['online', 'died']);
 });

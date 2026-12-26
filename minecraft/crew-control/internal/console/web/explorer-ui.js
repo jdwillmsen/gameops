@@ -31,7 +31,8 @@ export function initExplorer(host) {
   let rows = [];
   let total = 0;
   let next = '';
-  let head = 0;
+  // Unknown until the server says; the tail then starts from now.
+  let head = null;
   let truncated = false;
   let loading = false;
   let error = '';
@@ -79,7 +80,8 @@ export function initExplorer(host) {
     rows = more ? [...rows, ...d.events.filter(e => !rows.some(r => r.id === e.id))] : d.events;
     total = d.total;
     next = d.next || '';
-    head = d.head || 0;
+    // Older pages say nothing about what the tail has read.
+    if (!more) head = d.head ?? null;
     truncated = !!d.truncated;
     pending = 0;
     openTail();
@@ -99,12 +101,12 @@ export function initExplorer(host) {
     const my = token;
     // Rebuilt from the newest id seen on any error, so the browser's own retry
     // (which would reuse the stale address) never replays or skips rows.
-    tail = openStream(() => `/v1/explorer/tail?${toServerQuery(filter)}&after=${head}`, {
+    tail = openStream(() => `/v1/explorer/tail?${toServerQuery(filter, { after: head })}`, {
       events(ev) {
         if (my !== token) return;
         let d;
         try { d = JSON.parse(ev.data); } catch { return; }
-        head = Math.max(head, d.head || 0);
+        if (d.head) head = Math.max(head ?? 0, d.head);
         incoming(d.events || []);
       },
     }, {
@@ -125,8 +127,9 @@ export function initExplorer(host) {
       paintBar();
       return;
     }
-    const m = mergeRows(rows, [...batch].sort((a, b) => b.id - a.id));
-    rows = m.rows;
+    const m = mergeRows(rows, batch);
+    // A late event arrives after ones that happened since.
+    rows = sortRows(m.rows, filter);
     total += m.added.length;
     paint();
   }
