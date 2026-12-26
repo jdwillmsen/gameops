@@ -21,7 +21,9 @@ type API struct {
 	Holding func(unit string) (Holding, bool)
 	// Wake ends the unit's held poll, which carries the new signal.
 	Wake func(unit string)
-	Log  *logging.Logger
+	// Fighting reports a unit in a duel, which is not drained until it ends.
+	Fighting func(unit string) bool
+	Log      *logging.Logger
 }
 
 // MountOperator registers the routes. The gate turns away anyone not signed
@@ -129,6 +131,7 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) {
 var (
 	errCannotDrain = errors.New("this unit's build does not report that it can be drained")
 	errNoChest     = errors.New("this unit's world has no return chest")
+	errInDuel      = errors.New("this unit is in a duel: drain it when the duel is over")
 )
 
 // drain refuses what could not be finished, rather than leaving a unit out of
@@ -139,6 +142,9 @@ func (a *API) drain(r *http.Request, u lifecycle.Record, op string) error {
 	}
 	if !u.Capable(lifecycle.CapabilityDrain) {
 		return errCannotDrain
+	}
+	if a.Fighting != nil && a.Fighting(u.ID) {
+		return errInDuel
 	}
 	chests, err := a.Chests(r.Context(), u.World)
 	if err != nil {
@@ -152,7 +158,7 @@ func (a *API) drain(r *http.Request, u lifecycle.Record, op string) error {
 
 func refuse(w http.ResponseWriter, err error) {
 	status, msg := http.StatusServiceUnavailable, "unavailable"
-	for _, known := range []error{errCannotDrain, errNoChest, lifecycle.ErrOffboarding,
+	for _, known := range []error{errCannotDrain, errNoChest, errInDuel, lifecycle.ErrOffboarding,
 		lifecycle.ErrNotFailed, lifecycle.ErrAwaitsReturn} {
 		if errors.Is(err, known) {
 			status, msg = http.StatusConflict, known.Error()

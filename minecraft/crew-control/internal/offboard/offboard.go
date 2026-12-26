@@ -65,8 +65,10 @@ type Controller struct {
 	Chests  func(ctx context.Context, world string) ([]Chest, error)
 	Holding func(unit string) (Holding, bool)
 	// Wake ends the unit's held poll, so what was queued goes out at once.
-	Wake    func(unit string)
-	Timeout time.Duration
+	Wake func(unit string)
+	// Fighting reports a unit in a duel, which is not drained until it ends.
+	Fighting func(unit string) bool
+	Timeout  time.Duration
 
 	// ended is when each unit's return was first seen to have finished, which
 	// an inventory report has to be newer than.

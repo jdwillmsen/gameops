@@ -183,6 +183,30 @@ func (st *Store) LabCrew() []string {
 	return out
 }
 
+// Fighting reports a unit named by a duel still in force, between its rounds
+// included.
+func (st *Store) Fighting(unit string) bool {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	now := st.now()
+	st.prune(now)
+	if st.nameOf == nil {
+		return false
+	}
+	name, ok := st.nameOf(unit)
+	if !ok {
+		return false
+	}
+	for _, sq := range st.squads {
+		d := sq.duel
+		if d != nil && d.State != duelIdle && now.Sub(sq.duelAt) <= duelTTL &&
+			(slices.Contains(d.Fighters, name) || slices.Contains(d.Enemies, name)) {
+			return true
+		}
+	}
+	return false
+}
+
 func sameDuel(a, b duelWire) bool {
 	return a.State == b.State && a.Round == b.Round && slices.Equal(a.Fighters, b.Fighters) &&
 		slices.Equal(a.Enemies, b.Enemies) && slices.Equal(a.Eliminated, b.Eliminated)
