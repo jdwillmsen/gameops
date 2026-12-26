@@ -106,6 +106,8 @@ export function initExplorer(host) {
         if (my !== token) return;
         let d;
         try { d = JSON.parse(ev.data); } catch { return; }
+        // Rows were skipped to catch up; a paused list reads them on Resume.
+        if (d.gap && !paused) { load(); return; }
         if (d.head) head = Math.max(head ?? 0, d.head);
         incoming(d.events || []);
       },
