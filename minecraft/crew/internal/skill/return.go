@@ -86,6 +86,12 @@ type ReturnInventory struct {
 	lead     int
 	regarded bool
 
+	// table is the trip under way to take back what a craft left in a crafting
+	// table, which the server keeps until a table is opened again and destroys
+	// if the unit leaves first. visited keeps it to one trip.
+	table   Skill
+	visited bool
+
 	seen    ChestSeen
 	hasSeen bool
 }
@@ -108,8 +114,10 @@ func (r *ReturnInventory) Seen() (ChestSeen, bool) { return r.seen, r.hasSeen }
 
 // Stop shuts whatever window the skill has open.
 func (r *ReturnInventory) Stop(a Actuator) {
-	if st, ok := r.step.(Stopper); ok {
-		st.Stop(a)
+	for _, step := range []Skill{r.step, r.table} {
+		if st, ok := step.(Stopper); ok {
+			st.Stop(a)
+		}
 	}
 	if open, _, _ := a.Container(); open {
 		_ = a.CloseContainer()
@@ -120,6 +128,10 @@ func (r *ReturnInventory) Stop(a Actuator) {
 // the step under way was counting on.
 func (r *ReturnInventory) Resume() {
 	r.count(r.step)
+	// An interrupted trip to the table is made again.
+	if r.table != nil {
+		r.table, r.visited = nil, false
+	}
 	r.step, r.screen, r.pending, r.settling, r.waited, r.confirmed = nil, false, false, false, 0, false
 }
 
@@ -162,6 +174,14 @@ func (r *ReturnInventory) advance(ctx context.Context, a Actuator) (Status, erro
 	}
 	if r.step != nil {
 		r.advanceStep(ctx, a)
+		return Running, nil
+	}
+	if r.table != nil {
+		if st, _ := r.table.Step(ctx, a); st != Running {
+			r.table.(Stopper).Stop(a)
+			r.table = nil
+			r.recheck()
+		}
 		return Running, nil
 	}
 	if !r.pending && !r.settling {
@@ -223,19 +243,46 @@ func (r *ReturnInventory) finish(a Actuator, snap belief.Snapshot) (Status, erro
 		return Done, nil
 	}
 	own, table := g.GridHeld()
-	if !own && !table {
+	switch {
+	case own && !r.regarded:
+		r.regarded = true
+		g.EmptyGrid()
+	case table && !r.visited:
+		at, found := r.tableAt(a.Pose())
+		if !found {
+			return r.fail(a, errors.New("items are left in a crafting table's grid and no table is near to take them back"))
+		}
+		r.visited = true
+		r.table = &sequence{steps: []Skill{NewNear(r.world, r.self, at, tableStand), &emptyTableGrid{Craft{world: r.world, self: r.self}}}}
+	case own || table:
+		return r.fail(a, errors.New("items are left in the crafting grid"))
+	default:
 		return Done, nil
 	}
-	if r.regarded {
-		return r.fail(a, errors.New("items are left in the crafting grid"))
-	}
-	g.EmptyGrid()
-	// What comes out of the grid was never counted, so it is not a sign of
-	// anything handing it back.
-	r.regarded, r.confirmed, r.waited = true, false, 0
+	r.recheck()
+	return Running, nil
+}
+
+// recheck has the inventory asked for and put away again, after a grid gave
+// something up. What comes out of one was never counted, so it is not a sign of
+// anything handing it back.
+func (r *ReturnInventory) recheck() {
+	r.confirmed, r.waited = false, 0
 	clear(r.had)
 	clear(r.put)
-	return Running, nil
+}
+
+// tableAt is a crafting table within reach, else one near a chest.
+func (r *ReturnInventory) tableAt(p act.Pose) (protocol.BlockPos, bool) {
+	if at, ok := findTable(r.world, p); ok {
+		return at, true
+	}
+	for _, chest := range r.chests {
+		if at, ok := findBlock(r.world, chest, craftingTable, tableSearch); ok {
+			return at, true
+		}
+	}
+	return protocol.BlockPos{}, false
 }
 
 // holding is how much of an item the unit carries, wears and holds.

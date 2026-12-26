@@ -176,6 +176,13 @@ smaller amount of something it put away is taken for a pickup and put away
 too, until as much again as it started with has turned up. A filled armour or
 offhand slot it had emptied fails at once.
 
+The server keeps what a craft left in a crafting table's grid after the table is
+closed: the items are not returned or dropped, and only opening a crafting table
+again gets them back. A return that knows of some walks to a table within reach
+or near a chest and takes them out, and fails if there is none. They are
+destroyed if the unit disconnects first, so abandoning or restarting a unit that
+reported them loses them.
+
 crew-control, not the unit, counts the two attempts. Two limits follow from the
 record living in `DRAIN_FILE`: a unit that loses `/data` while crew-control is
 unreachable goes back to work until the next poll is answered, and a replayed

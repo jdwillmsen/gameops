@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 )
 
 func returnFails(t *testing.T, r *rig, s Skill, want string) {
@@ -340,5 +342,57 @@ func TestDepositTakesNoMoreThanItWasAskedFor(t *testing.T) {
 	st, err := r.run(d, 2000)
 	if got := stored(r.chestFor(chestPos))[idCobblestone]; got != 5 {
 		t.Errorf("the chest took %d, status %v, err %v", got, st, err)
+	}
+}
+
+// The server keeps what was left in a table's grid until a table is opened
+// again, so the return has to make that trip before it can be done.
+func TestReturnTakesBackWhatATableKept(t *testing.T) {
+	for name, c := range map[string]struct {
+		table, stuck bool
+		fails        string
+	}{
+		"a table near the chest": {table: true},
+		"no table":               {fails: "no table is near"},
+		"the server refuses":     {table: true, stuck: true, fails: "crafting grid"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, w := returnRig(t)
+			if c.table {
+				w[protocol.BlockPos{chestPos.X(), chestPos.Y(), chestPos.Z() + 2}] = craftingTable
+			}
+			s := newShop(r)
+			r.onTick = nil
+			s.stuck = c.stuck
+			s.tableGrid = []slotStack{{idCobblestone, 3, 90}}
+			r.give(0, idDirt, 2)
+			skill := NewReturnInventory(w, r.self, []protocol.BlockPos{chestPos})
+			st, err := Running, error(nil)
+			for i := 0; i < 5000 && st == Running; i++ {
+				st, err = skill.Step(context.Background(), s)
+			}
+			if c.fails != "" {
+				if st != Failed || err == nil || !strings.Contains(err.Error(), c.fails) {
+					t.Fatalf("status %v, err %v", st, err)
+				}
+				return
+			}
+			if st != Done || err != nil {
+				t.Fatalf("status %v, err %v, carried %v", st, err, r.carried())
+			}
+			if got := stored(r.chestFor(chestPos))[idCobblestone]; got != 3 {
+				t.Errorf("stored %d cobblestone, want 3", got)
+			}
+		})
+	}
+}
+
+// A pickup on the way to the chest goes in with the rest, so the chests can
+// hold twice what there was to begin with. Nothing of it is carried, so nothing
+// has come back.
+func TestReturnNamesNothingItDoesNotHold(t *testing.T) {
+	r := &ReturnInventory{had: map[string]int{"cobblestone": 1}, put: map[string]int{"cobblestone": 2}}
+	if got := r.cameBack(belief.Snapshot{}); got != "" {
+		t.Errorf("%q came back", got)
 	}
 }
