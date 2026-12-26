@@ -795,8 +795,10 @@ is more than 12 blocks off. This covers a unit carried off by a retreat, and als
 needs no fight at all: a unit walks to a far part of its area once the near part
 is used up. The search is spread over ticks, so a unit can still fight during it;
 a very large area takes up to half a minute. The walk goes no more than 96 blocks,
-has a minute in all, tries at most three cells, and is not repeated until a block
-breaks or a fight interrupts. A chopper with logs within 12 blocks deals with them
+has a minute in all, and is not repeated until a block breaks or a fight
+interrupts; one walk tries at most three cells, and each later fight before a
+block breaks allows one more. It also sets off again if what it walked to had
+gone by the time it arrived. A chopper with logs within 12 blocks deals with them
 from where it is, and a chancy item with `search` set (saplings, sticks) never
 walks back, as it explores instead. Logged once as `mine_walk_back`; a gather
 that then gives up logs `mine_no_source` with `why`: `too_far`, `none_left`,

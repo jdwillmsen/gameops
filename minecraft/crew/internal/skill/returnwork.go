@@ -214,7 +214,7 @@ func (m *Mine) spotCell(p act.Pose) (protocol.BlockPos, bool) {
 // the unit is found away from it.
 func (m *Mine) startReturn() bool {
 	// A unit that climbs has logs near it to deal with from where it is.
-	if m.hold || m.seek != nil || m.returned || m.area == nil && m.spot == nil || m.climb > 0 && m.nearest <= float32(m.radius)/2 {
+	if m.hold || m.seek != nil || m.returned || m.returnSpent >= returnTicks || m.area == nil && m.spot == nil || m.climb > 0 && m.nearest <= float32(m.radius)/2 {
 		return false
 	}
 	m.phase, m.nav, m.search = mSearch, nil, nil
@@ -291,6 +291,12 @@ func (m *Mine) returnStep(a Actuator) outcome {
 			return outcome{st: Running}
 		case st == Done:
 			m.why = ""
+			// What the walk was for may have gone on the way, as to another
+			// unit, so the next loss of reach may set off again.
+			if reached, _ := m.inReachFrom(m.dest, reachOffsets(m.climb)); !reached {
+				m.walkFails, m.phase, m.nav = 0, mFind, nil
+				return next
+			}
 		default:
 			if m.tried = append(m.tried, m.dest); len(m.tried) < maxReturnTries {
 				m.phase, m.nav = mSearch, nil
