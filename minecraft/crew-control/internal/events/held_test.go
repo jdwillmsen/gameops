@@ -1,6 +1,7 @@
 package events
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"testing"
@@ -32,3 +33,34 @@ func TestHeldEventsKeepIDsOfTheirOwn(t *testing.T) {
 		}
 	}
 }
+
+// A database that reads but refuses writes leaves events in memory, and a live
+// reader must still be given them.
+func TestAfterShowsHeldEventsWhileTheDatabaseReads(t *testing.T) {
+	db := NewMemory()
+	f := newFallback()
+	f.SetPrimary(db)
+	if err := f.Append(ctx, batch(time.Now())[:2]); err != nil {
+		t.Fatal(err)
+	}
+	f.SetPrimary(readOnly{db})
+	if err := f.Append(ctx, batch(time.Now())[2:4]); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.After(ctx, Mark{}, 10)
+	if err != nil || len(got) != 4 || Held(got[1].ID) || !Held(got[2].ID) {
+		t.Fatalf("%v %v", ids(got), err)
+	}
+	// Both marks move on their own, and the limit holds across the two.
+	rest, err := f.After(ctx, Mark{ID: got[1].ID, Held: got[2].ID}, 10)
+	if err != nil || len(rest) != 1 || rest[0].ID != got[3].ID {
+		t.Fatalf("%v %v", ids(rest), err)
+	}
+	if few, err := f.After(ctx, Mark{}, 3); err != nil || len(few) != 3 {
+		t.Fatalf("%v %v", ids(few), err)
+	}
+}
+
+type readOnly struct{ *Memory }
+
+func (readOnly) Append(context.Context, []Event) error { return errors.New("read only") }
