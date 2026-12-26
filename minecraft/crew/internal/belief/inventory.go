@@ -25,6 +25,24 @@ var armourNames = [armourSlots]string{"helmet", "chest", "legs", "boots"}
 // hotbarSlots are the first slots of that inventory.
 const hotbarSlots = 9
 
+const (
+	// offhandWindowSlot is the only slot of the offhand window.
+	offhandWindowSlot = 0
+	// offhandIndex is the offhand's place among the body slots.
+	offhandIndex = armourSlots
+)
+
+func (t *Tracker) setBodyLocked(i int, s stackRef) {
+	if i == offhandIndex {
+		t.offhand = s
+	} else {
+		t.armour[i] = s
+	}
+	if !s.empty() {
+		t.lastWorn[i] = s
+	}
+}
+
 // Item is one non-empty inventory stack.
 type Item struct {
 	Slot int    `json:"slot"`
@@ -80,7 +98,14 @@ func (t *Tracker) applyInventoryLocked(pk packet.Packet) bool {
 		if p.WindowID == protocol.WindowIDArmour {
 			t.armour = [armourSlots]stackRef{}
 			for i := 0; i < len(p.Content) && i < armourSlots; i++ {
-				t.armour[i] = refOf(p.Content[i])
+				t.setBodyLocked(i, refOf(p.Content[i]))
+			}
+			return true
+		}
+		if p.WindowID == protocol.WindowIDOffHand {
+			t.offhand = stackRef{}
+			if len(p.Content) > offhandWindowSlot {
+				t.setBodyLocked(offhandIndex, refOf(p.Content[offhandWindowSlot]))
 			}
 			return true
 		}
@@ -100,8 +125,12 @@ func (t *Tracker) applyInventoryLocked(pk packet.Packet) bool {
 	case *packet.InventorySlot:
 		if p.WindowID == protocol.WindowIDArmour {
 			if p.Slot < armourSlots {
-				t.armour[p.Slot] = refOf(p.NewItem)
+				t.setBodyLocked(int(p.Slot), refOf(p.NewItem))
 			}
+			return true
+		}
+		if p.WindowID == protocol.WindowIDOffHand {
+			t.setBodyLocked(offhandIndex, refOf(p.NewItem))
 			return true
 		}
 		if p.WindowID == 0 && p.Slot < inventorySize {
@@ -131,6 +160,7 @@ func (t *Tracker) applyInventoryLocked(pk packet.Packet) bool {
 			// Taken before the slots change: a move may name its destination
 			// after it has named the source it emptied.
 			before := t.inv
+			offBody := t.takenOffLocked(r)
 			t.wearLocked(r)
 			for _, c := range r.ContainerInfo {
 				if c.Container.ContainerID != protocol.ContainerCombinedHotBarAndInventory {
@@ -154,7 +184,11 @@ func (t *Tracker) applyInventoryLocked(pk packet.Packet) bool {
 						// split or renamed one does not.
 						var from protocol.ItemStack
 						chest, ok := t.opened[s.StackNetworkID]
-						if ok {
+						if piece, taken := offBody(s.StackNetworkID); taken {
+							piece.count, piece.stackID = int(s.Count), s.StackNetworkID
+							*cur = piece
+							continue
+						} else if ok {
 							from = chest
 						} else if moved, found := movedFrom(before, r, s.StackNetworkID); found {
 							moved.count, moved.stackID = int(s.Count), s.StackNetworkID
@@ -177,6 +211,67 @@ func (t *Tracker) applyInventoryLocked(pk packet.Packet) bool {
 	return true
 }
 
+// takenOffLocked finds what a response takes off the body or out of the
+// offhand, and clears the offhand slot it empties. The response's inventory
+// slot gives only a stack ID, which the piece keeps or, on some servers, does
+// not; then the one piece the same response emptied is it.
+func (t *Tracker) takenOffLocked(r protocol.ItemStackResponse) func(id int32) (stackRef, bool) {
+	var emptied []stackRef
+	for _, c := range r.ContainerInfo {
+		for _, s := range c.SlotInfo {
+			if s.Count != 0 {
+				continue
+			}
+			switch c.Container.ContainerID {
+			case protocol.ContainerArmor:
+				if int(s.Slot) < armourSlots {
+					emptied = append(emptied, t.lastWorn[s.Slot])
+				}
+			case protocol.ContainerOffhand:
+				emptied = append(emptied, t.lastWorn[offhandIndex])
+				t.offhand = stackRef{}
+			}
+		}
+	}
+	return func(id int32) (stackRef, bool) {
+		if len(emptied) == 0 {
+			return stackRef{}, false
+		}
+		for _, from := range t.lastWorn {
+			if !from.empty() && from.stackID == id {
+				return from, true
+			}
+		}
+		if from := emptied[0]; len(emptied) == 1 && !from.empty() {
+			return from, true
+		}
+		return stackRef{}, false
+	}
+}
+
+func (t *Tracker) itemLocked(slot int, s stackRef) Item {
+	name := t.nameOfLocked(s)
+	return Item{Slot: slot, Name: name, Count: s.count, StackNetworkID: s.stackID, Wire: s.wire, DurabilityPct: durabilityPct(name, s.wire)}
+}
+
+func (t *Tracker) offhandLocked() *Item {
+	if t.offhand.empty() {
+		return nil
+	}
+	it := t.itemLocked(offhandWindowSlot, t.offhand)
+	return &it
+}
+
+func (t *Tracker) wornLocked() []Item {
+	var out []Item
+	for i, s := range t.armour {
+		if !s.empty() {
+			out = append(out, t.itemLocked(i, s))
+		}
+	}
+	return out
+}
+
 // wearLocked folds a piece moved onto the armour slots into belief. The
 // response names the stack by ID alone, and the stack is still in the
 // inventory slot it left until that slot's own info is applied, so the item is
@@ -196,7 +291,7 @@ func (t *Tracker) wearLocked(r protocol.ItemStackResponse) {
 			}
 			if from, ok := t.wornFrom(r, s.StackNetworkID); ok {
 				from.count, from.stackID = int(s.Count), s.StackNetworkID
-				t.armour[s.Slot] = from
+				t.setBodyLocked(int(s.Slot), from)
 			}
 		}
 	}

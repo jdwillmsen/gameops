@@ -25,20 +25,23 @@ const (
 	haulTemplate     = "haul"
 	withdrawTemplate = "withdraw"
 	depositTemplate  = "deposit"
-	shaftTemplate    = "mine_shaft"
-	maxShaftDepth    = 32
-	maxBranches      = 3
-	maxBranchLength  = 32
-	gotoTemplate     = "goto"
-	inspectTemplate  = "inspect"
-	observeTemplate  = "observe_blocks"
-	placeTemplate    = "place_block"
-	plantTemplate    = "plant_trees"
-	farmTemplate     = "farm"
-	bedTemplate      = "use_bed"
-	crystalTemplate  = "place_crystal"
-	craftTemplate    = "craft"
-	shelterTemplate  = "shelter"
+	returnTemplate   = "return_inventory"
+	// A row of chests the returned items go into, filled in order.
+	maxReturnChests = 8
+	shaftTemplate   = "mine_shaft"
+	maxShaftDepth   = 32
+	maxBranches     = 3
+	maxBranchLength = 32
+	gotoTemplate    = "goto"
+	inspectTemplate = "inspect"
+	observeTemplate = "observe_blocks"
+	placeTemplate   = "place_block"
+	plantTemplate   = "plant_trees"
+	farmTemplate    = "farm"
+	bedTemplate     = "use_bed"
+	crystalTemplate = "place_crystal"
+	craftTemplate   = "craft"
+	shelterTemplate = "shelter"
 	// removeScaffoldTemplate is the cleanup a unit starts itself; submitting
 	// it also retries one that was given up.
 	removeScaffoldTemplate = "remove_scaffold"
@@ -150,6 +153,8 @@ type Template struct {
 	Items map[string]int `json:"items,omitempty"`
 	From  []Chest        `json:"from,omitempty"`
 	To    *Chest         `json:"to,omitempty"`
+	// Chests is where return_inventory puts everything, in order.
+	Chests []Chest `json:"chests,omitempty"`
 
 	// Furnace, Ores and Torches are iron_age's and mine_ore's: the cell the
 	// furnace stands in, the ore kinds to take and whether to light the way.
@@ -289,6 +294,8 @@ func ParseTemplate(body []byte) (Template, error) {
 		return parseHaul(body)
 	case withdrawTemplate, depositTemplate:
 		return parseTransfer(body)
+	case returnTemplate:
+		return parseReturn(body)
 	case shaftTemplate:
 		return parseShaft(body)
 	case gotoTemplate:
@@ -843,6 +850,29 @@ func parseTransfer(body []byte) (Template, error) {
 	return Template{Template: raw.Template, Chest: *raw.Chest, Items: raw.Items, Qty: total}, nil
 }
 
+// parseReturn reads {"template":"return_inventory","chests":[{...}]}.
+func parseReturn(body []byte) (Template, error) {
+	var raw struct {
+		Template string  `json:"template"`
+		Chests   []Chest `json:"chests"`
+	}
+	if err := decodeStrict(body, &raw); err != nil {
+		return Template{}, err
+	}
+	if len(raw.Chests) < 1 || len(raw.Chests) > maxReturnChests {
+		return Template{}, fmt.Errorf("chests must list %d to %d chests", 1, maxReturnChests)
+	}
+	for i, c := range raw.Chests {
+		if !c.inLab() {
+			return Template{}, errors.New("chest is outside the allowed area")
+		}
+		if slices.Contains(raw.Chests[:i], c) {
+			return Template{}, errors.New("chests lists a chest twice")
+		}
+	}
+	return Template{Template: raw.Template, Chests: raw.Chests}, nil
+}
+
 // Expand lists the skills a template stands for, in order.
 func Expand(t Template, world skill.ChestWorld, self func() belief.Snapshot, opts ...skill.Option) ([]skill.Skill, error) {
 	if t.Template == removeScaffoldTemplate {
@@ -894,6 +924,13 @@ func Expand(t Template, world skill.ChestWorld, self func() belief.Snapshot, opt
 			out = append(out, skill.NewDepositChest(world, self, chest, n, t.Items[n], opts...))
 		}
 		return out, nil
+	}
+	if t.Template == returnTemplate && len(t.Chests) > 0 {
+		chests := make([]protocol.BlockPos, len(t.Chests))
+		for i, c := range t.Chests {
+			chests[i] = protocol.BlockPos{c.X, c.Y, c.Z}
+		}
+		return []skill.Skill{skill.NewReturnInventory(world, self, chests, opts...)}, nil
 	}
 	if t.Template == inspectTemplate {
 		return []skill.Skill{skill.NewInspect(world, self, protocol.BlockPos{t.Chest.X, t.Chest.Y, t.Chest.Z}, opts...)}, nil

@@ -72,6 +72,13 @@ type Snapshot struct {
 	// Armour is every worn piece in helmet, chest, legs, boots order, the
 	// empty slots left out.
 	Armour []ArmourPiece `json:"armour,omitempty"`
+	// Offhand is what the other hand holds, nil when nothing.
+	Offhand *Item `json:"offhand,omitempty"`
+	// Worn is the armour as stacks a request can name, Slot the armour slot.
+	Worn []Item `json:"-"`
+	// InventoryUnknown says the server has not sent the inventory, so an empty
+	// report says nothing about what is carried.
+	InventoryUnknown bool `json:"inventory_unknown,omitempty"`
 	// Env is the day phase, biome and rain as the server announced them.
 	Env Env `json:"env"`
 	// SpawnPoint is where the server says the unit respawns, from a
@@ -99,8 +106,13 @@ type Tracker struct {
 	self uint64
 	s    Snapshot
 
-	inv       [inventorySize]stackRef
-	armour    [armourSlots]stackRef
+	inv     [inventorySize]stackRef
+	armour  [armourSlots]stackRef
+	offhand stackRef
+	// lastWorn is what each armour slot, and then the offhand, last held. The
+	// server empties a slot before it answers the request that moved the piece,
+	// and the answer names it by stack ID alone.
+	lastWorn  [armourSlots + 1]stackRef
 	env       envState
 	itemNames map[int32]string
 	effects   map[int32]Effect
@@ -130,6 +142,8 @@ func (t *Tracker) Spawn(runtimeID uint64, pos mgl32.Vec3, yaw, pitch float32, di
 	t.spawnedAt = t.now()
 	t.inv = [inventorySize]stackRef{}
 	t.armour = [armourSlots]stackRef{}
+	t.offhand = stackRef{}
+	t.lastWorn = [armourSlots + 1]stackRef{}
 	t.env = envState{}
 	t.opened = nil
 	t.effects = nil
@@ -293,6 +307,8 @@ func (t *Tracker) Reset() {
 	t.self = 0
 	t.inv = [inventorySize]stackRef{}
 	t.armour = [armourSlots]stackRef{}
+	t.offhand = stackRef{}
+	t.lastWorn = [armourSlots + 1]stackRef{}
 	t.env = envState{}
 	t.opened = nil
 	t.effects = nil
@@ -359,6 +375,11 @@ func (t *Tracker) Snapshot() Snapshot {
 	s.Inventory = t.inventoryLocked()
 	s.Chest = t.chestLocked()
 	s.Armour = t.armourLocked()
+	s.Offhand = t.offhandLocked()
+	s.Worn = t.wornLocked()
+	// Unlike InventoryPending this never times out: what the server has not
+	// sent cannot be reported as carried or not.
+	s.InventoryUnknown = t.s.InventoryPending
 	s.Env = t.envLocked()
 	s.Effects = t.effectsLocked()
 	s.UniqueID = t.uniqueID
