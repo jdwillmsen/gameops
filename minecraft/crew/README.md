@@ -1597,7 +1597,10 @@ checked until it reaches them. The report is on the task
 record only, not in crew-control's events. A cell with no solid neighbour yet is
 tried again after the others, then fails the task naming only the block.
 
-A creative unit lays farmland from its inventory. A unit in survival makes it:
+A creative unit lays farmland from its inventory, except where the bed has
+turned to `dirt` or `grass_block` with the plan's water already beside it: it
+hoes that one where it stands, as taking it up would let the water out, and down
+into any hollow under the bed. A unit in survival makes every bed:
 it puts `dirt` in the cell with the other blocks, or keeps the `dirt` or
 `grass_block` already there, and once the water is in it hoes each bed and plants
 that bed's crop before going on to the next. A blueprint's `materials` lists
