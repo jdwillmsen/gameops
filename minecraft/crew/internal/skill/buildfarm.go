@@ -44,6 +44,23 @@ func (b *Build) soil(pos protocol.BlockPos) bool {
 	return known && (name == "dirt" || name == "grass_block")
 }
 
+// lays is what a unit puts in a cell, as item and as block: a bed it will till
+// is laid as dirt.
+func (b *Build) lays(c BuildCell) (item, block string) {
+	if b.tills(c) {
+		return "dirt", "dirt"
+	}
+	return blueprint.Item(c.Block), c.Block
+}
+
+// holds says the items include the one named; for the hoe, any hoe.
+func holds(items map[string]int, item string) bool {
+	if item == blueprint.Hoe {
+		return slices.ContainsFunc(hoes, func(h string) bool { return items[h] > 0 })
+	}
+	return items[item] > 0
+}
+
 // needs is what laying the cell takes from the inventory, as the world stands.
 func (b *Build) needs(c BuildCell) []string {
 	switch {

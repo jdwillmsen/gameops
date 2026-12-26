@@ -1,6 +1,7 @@
 package skill
 
 import (
+	"fmt"
 	"maps"
 	"testing"
 
@@ -534,5 +535,127 @@ func TestBuildInSurvivalReplacesNoMoreBedsThanTheHoeCanTill(t *testing.T) {
 		if !spare && rep.Lacking["wooden_hoe"] != 78 {
 			t.Errorf("report %+v", rep)
 		}
+	}
+}
+
+// pockets the unit's whole stack of an item, as eating or spending it does.
+func (s *tillSite) takeAll(item int32) {
+	for slot, held := range s.r.inv {
+		if held.item == item && held.count > 0 {
+			s.r.give(slot, 0, 0)
+		}
+	}
+}
+
+// The last seed can go between the look for it and the click: eaten by a hungry
+// unit, or spent on a click the world has not yet shown.
+func TestBuildInSurvivalReadsAgainWhenTheSeedIsGone(t *testing.T) {
+	for _, when := range []string{"before the first click", "before the second"} {
+		for _, spare := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, spare %v", when, spare), func(t *testing.T) {
+				s := newTillSite(t, "wheat_field", 0)
+				bed := bedCells(s.cells)[10]
+				gone := false
+				// The chest is empty of seed once the first load is out.
+				restock := func() {
+					gone = true
+					s.takeAll(idWheatSeeds)
+					if spare {
+						s.r.chestFor(s.chest)[26] = slotStack{idWheatSeeds, 42, 700}
+					}
+				}
+				if when == "before the first click" {
+					tick, waited := s.r.onTick, 0
+					s.r.onTick = func() {
+						tick()
+						if !gone && s.w[bed] == "farmland" && s.w[above(bed)] == "air" {
+							if waited++; waited == 2 {
+								restock()
+							}
+						}
+					}
+				} else {
+					next, swallowed := s.r.onWrite, false
+					s.r.onWrite = func(pk packet.Packet) bool {
+						if tx, ok := pk.(*packet.InventoryTransaction); ok && !swallowed {
+							if u, ok := tx.TransactionData.(*protocol.UseItemTransactionData); ok && u.BlockPosition == bed && u.HeldItem.Stack.NetworkID == idWheatSeeds {
+								swallowed = true
+								return true
+							}
+						}
+						return next(pk)
+					}
+					// The actuator is locked while it writes, so the seed goes at
+					// the input after.
+					tick := s.r.onTick
+					s.r.onTick = func() {
+						tick()
+						if swallowed && !gone {
+							restock()
+						}
+					}
+				}
+				rep := s.run(t)
+				if !gone {
+					t.Fatalf("%s: the seed was never taken", when)
+				}
+				planted := 0
+				for _, c := range s.cells {
+					if c.Block == "wheat" && s.w[c.Pos] == "wheat" {
+						planted++
+					}
+				}
+				left := 42 - planted
+				if spare && left != 0 {
+					t.Errorf("%s with more in the chest: %d left, %+v", when, left, rep)
+				}
+				if !spare && (left == 0 || rep.Lacking["wheat_seeds"] != left || rep.SkippedState["wheat"] != left) {
+					t.Errorf("%s: %d left, %+v", when, left, rep)
+				}
+			})
+		}
+	}
+}
+
+// lay gives a site cells of its own, keeping its rig and hoe handling.
+func (s *tillSite) lay(cells []BuildCell, chest ...slotStack) {
+	s.cells = cells
+	*s.r.chestFor(s.chest) = [27]slotStack{}
+	copy(s.r.chestFor(s.chest)[:], chest)
+}
+
+// Room is judged by item: a full inventory for one thing says nothing about
+// another the chest never had.
+func TestBuildInSurvivalLacksWhatTheChestHasNotWhenOtherThingsDoNotFit(t *testing.T) {
+	s := newTillSite(t, "wheat_field", 0)
+	bed := protocol.BlockPos{5, 1, 5}
+	cells := []BuildCell{{Pos: bed, Block: "farmland"}, {Pos: above(bed), Block: "wheat"}}
+	for x := int32(8); x < 18; x++ {
+		for z := int32(5); z < 18; z++ {
+			cells = append(cells, BuildCell{Pos: protocol.BlockPos{x, 1, z}, Block: "oak_log"})
+		}
+	}
+	s.lay(cells, slotStack{idDirt, 1, 601}, slotStack{idOakLog, 64, 602}, slotStack{idOakLog, 64, 603}, slotStack{idOakLog, 2, 604}, slotStack{idWheatSeeds, 1, 605})
+	// Room for one of each kind the cells take, and no hoe in the chest.
+	for slot := 4; slot < inventorySlots; slot++ {
+		s.r.give(slot, idCoal, 1)
+	}
+	rep := s.run(t)
+	if s.count("oak_log") != 130 || rep.Lacking["wooden_hoe"] != 2 {
+		t.Fatalf("%d logs, %+v", s.count("oak_log"), rep)
+	}
+}
+
+// A bed with nothing to be set on but a chest is clicked against it, and takes
+// dirt there as anywhere else.
+func TestBuildInSurvivalTillsABedSetAgainstAChest(t *testing.T) {
+	s := newTillSite(t, "wheat_field", 0)
+	bed := protocol.BlockPos{5, 2, 5}
+	s.lay([]BuildCell{{Pos: bed, Block: "farmland"}, {Pos: above(bed), Block: "wheat"}},
+		slotStack{idDirt, 1, 601}, slotStack{idHoe, 1, 602}, slotStack{idWheatSeeds, 1, 603})
+	s.w[protocol.BlockPos{6, 2, 5}] = "chest"
+	rep := s.run(t)
+	if wrong := s.wrong(s.cells); len(wrong) > 0 || rep.Placed != 2 {
+		t.Fatalf("wrong %v, report %+v", wrong, rep)
 	}
 }
