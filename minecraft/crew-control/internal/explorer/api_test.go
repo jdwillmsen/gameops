@@ -532,3 +532,36 @@ func TestOneOperatorCannotTakeEveryTail(t *testing.T) {
 		t.Fatalf("another operator: %d", code)
 	}
 }
+
+// A burst larger than one push arrives in stored order, each event once,
+// however the events' own times are ordered.
+func TestTailBatchesAreOrderedByID(t *testing.T) {
+	mem := events.NewMemory()
+	_, mux, _ := asDeployed(t, mem)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	es := make([]events.Event, 2*tailBatch+50)
+	for i := range es {
+		es[i] = ev(0, "crew-01", "online", "ok", time.Duration(len(es)-i)*time.Second, `{}`)
+	}
+	ch := frames(t, srv, "/v1/explorer/tail?after=0")
+	put(t, mem, es...)
+	var got []view
+	late := time.After(5 * time.Second)
+	for len(got) < len(es) {
+		select {
+		case f := <-ch:
+			if len(f.Events) > tailBatch || (len(f.Events) > 0 && f.Head != f.Events[len(f.Events)-1].ID) {
+				t.Fatalf("batch of %d, head %d", len(f.Events), f.Head)
+			}
+			got = append(got, f.Events...)
+		case <-late:
+			t.Fatalf("got %d of %d", len(got), len(es))
+		}
+	}
+	for i, e := range got {
+		if e.ID != int64(i+1) {
+			t.Fatalf("position %d holds id %d", i, e.ID)
+		}
+	}
+}
