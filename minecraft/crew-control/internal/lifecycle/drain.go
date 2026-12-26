@@ -2,6 +2,7 @@ package lifecycle
 
 import (
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -12,6 +13,15 @@ const (
 	ReasonReturnIncomplete = "return_incomplete"
 	ReasonReturnAbandoned  = "return_abandoned"
 )
+
+// CapabilityDrain is claimed by a build that understands being drained. One
+// without it would go on working, so it is not asked.
+const CapabilityDrain = "drain"
+
+// Capable reports a capability the unit's hello claimed.
+func (r Record) Capable(c string) bool {
+	return r.facts != nil && slices.Contains(r.facts.Capabilities, c)
+}
 
 // ReturnAttempts is how often a return is tried before an operator decides.
 const ReturnAttempts = 2
