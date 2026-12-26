@@ -37,6 +37,13 @@ type endSim struct {
 	// relights is a server that counts its dragon dead and keeps relighting
 	// the portal.
 	relights bool
+	// outOfReach, when set and true, keeps every command that selects the
+	// dragon from it.
+	outOfReach func() bool
+	// marked is a dragon on the scoreboard, which a killed one leaves only
+	// after lingers more reads.
+	marked  bool
+	lingers int
 	// dieAt kills a warrior on the dragon count of that number.
 	dieAt    map[string][]int
 	stuck    bool
@@ -111,7 +118,23 @@ func (s *endSim) Exec(cmd string) (string, error) {
 			s.onSummon()
 		}
 	case cmd == "kill @e[type=ender_dragon]":
-		s.dragons = 0
+		if s.outOfReach == nil || !s.outOfReach() {
+			s.dragons = 0
+		}
+	case cmd == "scoreboard players set @e[type=ender_dragon] crew_dragon 1":
+		s.marked = s.dragons > 0
+	case cmd == "scoreboard players test * crew_dragon 1 1":
+		if s.marked && s.dragons == 0 {
+			if s.lingers > 0 {
+				s.lingers--
+			} else {
+				s.marked = false
+			}
+		}
+		if s.marked {
+			return "Score 1 is in range 1 to 1", nil
+		}
+		return "There are no tracked players on the scoreboard", nil
 	case cmd == endPortalClear:
 		s.lit = false
 	case strings.Contains(cmd, "testforblock 1 64 0 end_portal"):
@@ -147,7 +170,7 @@ func (s *endSim) Exec(cmd string) (string, error) {
 				s.dying = s.lightsAfter + 1
 			}
 		}
-		if s.dragons == 0 {
+		if s.dragons == 0 || s.outOfReach != nil && s.outOfReach() {
 			return "[2026-10-23 12:00:00:000 ERROR] No targets matched selector", nil
 		}
 		return "Found " + strings.Repeat("Ender Dragon, ", s.dragons-1) + "Ender Dragon", nil
@@ -893,5 +916,139 @@ func TestLabGuardsOfTheDragonRun(t *testing.T) {
 		if ValidateLabTaskHost(host) == nil {
 			t.Errorf("%s accepted", host)
 		}
+	}
+}
+
+// outlasted runs a fight the dragon survives, where reached says whether a
+// command still gets to it once the fight is over.
+func outlasted(t *testing.T, runs int, reached func(f *FakeConsole) bool) (*DragonTest, *FakeConsole, []BossRecord, error) {
+	t.Helper()
+	s := newEndSim()
+	s.natural, s.aliveFor = 1, 1000
+	f := &FakeConsole{}
+	over := false
+	s.outOfReach = func() bool { return over && !reached(f) }
+	f.Respond = func(cmd string) (string, error) {
+		// The first kill comes once the fight has timed out.
+		over = over || cmd == "kill @e[type=ender_dragon]"
+		return s.Exec(cmd)
+	}
+	d := newDragonTest(f)
+	d.Runs, d.StateFile = runs, filepath.Join(t.TempDir(), "homes.json")
+	recs, err := d.Run(context.Background())
+	assertHome(t, s)
+	return d, f, recs, err
+}
+
+func never(*FakeConsole) bool { return false }
+
+func assertLeftover(t *testing.T, state string, want bool) {
+	t.Helper()
+	data, err := os.ReadFile(state)
+	if want {
+		if err != nil || !strings.Contains(string(data), `"leftover_dragon":true`) {
+			t.Fatalf("state = %s, %v; want the dragon kept on file", data, err)
+		}
+		return
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("state = %s, %v; want no file", data, err)
+	}
+}
+
+func TestDragonCleanupThatMissesIsReportedAndKeptOnFile(t *testing.T) {
+	d, f, recs, err := outlasted(t, 1, never)
+	if !errors.Is(err, ErrDragonLeft) || len(recs) != 1 || recs[0].Outcome != BossTimeout {
+		t.Fatalf("Run = %+v, %v; want the timeout and a dragon left", recs, err)
+	}
+	if n := f.Count("kill @e[type=ender_dragon]"); n != 2 {
+		t.Errorf("%d kills, want one before and one after loading the End again", n)
+	}
+	assertLeftover(t, d.StateFile, true)
+}
+
+func TestDragonCleanupLoadsTheEndAgainToReachItsDragon(t *testing.T) {
+	// The dragon is back in reach once the areas have been added a second time.
+	d, _, _, err := outlasted(t, 1, func(f *FakeConsole) bool { return f.Count("0 -1 crew-dragon-0") > 1 })
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	assertLeftover(t, d.StateFile, false)
+}
+
+func TestDragonStopsTheSeriesWhenTheKillBetweenRunsMisses(t *testing.T) {
+	d, f, recs, err := outlasted(t, 3, never)
+	if !errors.Is(err, ErrDragonLeft) || len(recs) != 1 {
+		t.Fatalf("Run = %d records, %v; want the series stopped after one", len(recs), err)
+	}
+	// Twice between the runs, and not again on the way out.
+	if n := f.Count("kill @e[type=ender_dragon]"); n != 2 {
+		t.Errorf("%d kills, want 2", n)
+	}
+	assertLeftover(t, d.StateFile, true)
+}
+
+// The scoreboard alone is enough: no state file knows of this dragon.
+func TestDragonDoesNotStartWhileAMarkedDragonIsOutOfReach(t *testing.T) {
+	s := newEndSim()
+	s.dragons, s.marked = 1, true
+	s.outOfReach = func() bool { return true }
+	f := &FakeConsole{Respond: s.Exec}
+	d := newDragonTest(f)
+	d.Tasks = s
+	recs, err := d.Run(context.Background())
+	if !errors.Is(err, ErrDragonLeft) || len(recs) != 0 || !strings.Contains(err.Error(), "scoreboard objectives remove crew_dragon") {
+		t.Fatalf("Run = %+v, %v; want a refusal that says how to clear it", recs, err)
+	}
+	if f.Count("testfor @e[type=ender_dragon]") != 0 || len(s.placed) != 0 {
+		t.Errorf("a refused run went on to the fight:\n%s", strings.Join(f.Cmds, "\n"))
+	}
+	assertHome(t, s)
+}
+
+func TestDragonClearsAMarkedDragonBeforeItStarts(t *testing.T) {
+	s := newEndSim()
+	s.dragons, s.marked = 1, true
+	f := &FakeConsole{Respond: s.Exec}
+	d := newDragonTest(f)
+	d.Tasks = s
+	recs, err := d.Run(context.Background())
+	if err != nil || len(recs) != 1 || recs[0].Dragon != DragonRespawned {
+		t.Fatalf("Run = %+v, %v; want a fight against a new dragon", recs, err)
+	}
+}
+
+func TestDragonWaitsForAKilledDragonToLeaveTheScoreboard(t *testing.T) {
+	s := newEndSim()
+	s.natural, s.aliveFor, s.lingers = 1, 1000, 5
+	d := newDragonTest(&FakeConsole{Respond: s.Exec})
+	d.StateFile = filepath.Join(t.TempDir(), "homes.json")
+	if _, err := d.Run(context.Background()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	assertLeftover(t, d.StateFile, false)
+}
+
+// A scoreboard that cannot be read, or a mark that did not take, is no
+// ground to fight on.
+func TestDragonFightsNothingItCannotKeepTrackOf(t *testing.T) {
+	for name, reply := range map[string]string{
+		"an unreadable reply":   "Syntax error",
+		"a mark that is absent": "There are no tracked players on the scoreboard",
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newEndSim()
+			s.natural = 1
+			recs, err := newDragonTest(&FakeConsole{Respond: func(cmd string) (string, error) {
+				if strings.HasPrefix(cmd, "scoreboard players test ") {
+					return reply, nil
+				}
+				return s.Exec(cmd)
+			}}).Run(context.Background())
+			if err == nil || len(recs) != 0 {
+				t.Fatalf("Run = %+v, %v; want an error and no run", recs, err)
+			}
+			assertHome(t, s)
+		})
 	}
 }
