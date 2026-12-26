@@ -11,7 +11,7 @@ FWB's Bedrock stack has two automated actors, and both must stay as they are:
 
 | Actor | Job | Stays |
 | --- | --- | --- |
-| `afk-bot-*` | Hold a player slot so farms tick | Minimal: no chat, no LLM, no skills (`minecraft/afkbot/docs/decisions.md`) |
+| `afk-bot-*` | Hold a player slot so farms tick | Minimal: no chat, no LLM, no skills |
 | `agent` | Chat, tools, presence API, optional LLM answers | The interactive brain for players, not a worker |
 
 Missing is a **programmable worker**: a unit that mines, gathers, crafts and

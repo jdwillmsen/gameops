@@ -1,8 +1,8 @@
 # gameops: agent guide
 
 The code behind the owner's Minecraft Bedrock servers: the server agent (`minecraft/agent`), the
-console bridge (`minecraft/bridge`), the AFK bots (`minecraft/afkbot`), the web map
-(`minecraft/mcmap`), the crew worker bots and their console (`minecraft/crew`,
+console bridge (`minecraft/bridge`), the web map
+(`minecraft/mcmap`), the crew worker bots (the AFK bots are crew in idle mode) and their console (`minecraft/crew`,
 `minecraft/crew-control`), and the add-on packs (`packs/`, shipped by
 `minecraft/lab-packs`). The servers themselves are deployed from `jdwillmsen/jdw-deployments`. Jira
 project: `JDW`.
@@ -27,7 +27,7 @@ project: `JDW`.
    `chore(deps)`, `revert` and any breaking (`!`) commit release. The image goes to ghcr.io and is mirrored
    to Docker Hub.
 2. Renovate in jdw-deployments opens the image bump. Minor, patch and digest bumps of the agent,
-   AFK bot, map and crew auto-merge; major bumps do not. The server image, `lab-packs` and the map
+   map and crew auto-merge; major bumps do not. The server image, `lab-packs` and the map
    pack pin in `charts/minecraft-fwb/values-map-pack.yaml` move by hand, and they restart a game
    server.
 3. Argo CD syncs from jdw-deployments. Confirm the new version is live in namespace `jdwillmsen-prd`.
