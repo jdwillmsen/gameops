@@ -77,3 +77,38 @@ func TestAffected_ANestedComponentOwnsItsDirectory(t *testing.T) {
 		})
 	}
 }
+
+// A releasable component's docs/ is in neither its image nor anyone else's,
+// so a change there releases nothing, though CI still tests it.
+func TestAffected_DocsReleaseNothing(t *testing.T) {
+	ms := []Manifest{
+		{Name: "lib", Language: "go", Dir: "minecraft/lib/"},
+		{Name: "map", Language: "go", Dir: "minecraft/map/", Depends: []string{"minecraft/lib/"}, Release: &Release{Tag: "map"}},
+		{Name: "map-checks", Language: "node", Dir: "minecraft/map/e2e/", Depends: []string{"minecraft/map/"}, Release: &Release{Tag: "map-checks"}},
+	}
+	nest(ms)
+	const doc = "minecraft/map/docs/specs/compose.draft.yaml"
+	cases := []struct {
+		name  string
+		paths []string
+		mode  Mode
+		want  []string
+	}{
+		{"own docs, and a dependent's view of them", []string{doc}, ModeRelease, []string{}},
+		{"CI still runs both", []string{doc}, ModeCI, []string{"map", "map-checks"}},
+		{"docs with code still releases", []string{doc, "minecraft/map/main.go"}, ModeRelease, []string{"map", "map-checks"}},
+		{"docs with another component's code", []string{doc, "minecraft/map/e2e/run.mjs"}, ModeRelease, []string{"map-checks"}},
+		{"a nested component's docs", []string{"minecraft/map/e2e/docs/a.md"}, ModeRelease, []string{}},
+		{"only the top docs directory", []string{"minecraft/map/web/docs/index.html"}, ModeRelease, []string{"map", "map-checks"}},
+		{"a name that only starts with docs", []string{"minecraft/map/docs.go"}, ModeRelease, []string{"map", "map-checks"}},
+		{"a library's docs still reach what depends on it", []string{"minecraft/lib/docs/a.md"}, ModeRelease, []string{"lib", "map"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := names(Affected(ms, c.paths, c.mode))
+			if !reflect.DeepEqual(got, c.want) {
+				t.Fatalf("got %v, want %v", got, c.want)
+			}
+		})
+	}
+}

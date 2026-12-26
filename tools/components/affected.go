@@ -23,10 +23,32 @@ var toolchainFiles = map[string][]string{
 var ciOnlyEverything = []string{"tools/", ".github/"}
 
 func Affected(ms []Manifest, paths []string, mode Mode) []Manifest {
+	if mode == ModeRelease {
+		paths = withoutDocs(ms, paths)
+	}
 	out := []Manifest{}
 	for _, m := range ms {
 		if affects(m, paths, mode) {
 			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// A releasable component's docs/ is in no image or binary, so what changes
+// there ships nothing, neither for that component nor for one depending on
+// it. A file that has to ship must live elsewhere.
+func withoutDocs(ms []Manifest, paths []string) []string {
+	docs := []string{}
+	for _, m := range ms {
+		if m.Release != nil {
+			docs = append(docs, m.Dir+"docs/")
+		}
+	}
+	out := []string{}
+	for _, p := range paths {
+		if !within(p, docs) {
+			out = append(out, p)
 		}
 	}
 	return out
