@@ -1287,3 +1287,26 @@ func TestDragonOutwaitsADyingDragonAfterAWipe(t *testing.T) {
 		t.Fatalf("Run = %+v, %v; want the kill", recs, err)
 	}
 }
+
+// spreadplayers moves whoever it names, so it has to leave a draining unit
+// where it is like every other command aimed at a warrior.
+func TestTheDragonTestSpreadsOnlyUnitsThatAreNotDraining(t *testing.T) {
+	s := newEndSim()
+	f := &FakeConsole{Respond: s.Exec}
+	if _, err := newDragonTest(f).Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	spread := 0
+	for _, cmd := range f.Cmds {
+		if !strings.Contains(cmd, "spreadplayers") {
+			continue
+		}
+		spread++
+		if !strings.Contains(cmd, "tag=!"+drainingTag) {
+			t.Errorf("spread a unit without asking whether it is draining: %s", cmd)
+		}
+	}
+	if spread == 0 {
+		t.Error("nobody was spread")
+	}
+}

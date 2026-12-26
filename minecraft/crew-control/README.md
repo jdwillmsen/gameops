@@ -264,6 +264,8 @@ crew-control, so a drain can start during one. Drain arena units between
 matches: one drained mid-match usually cannot walk out and ends stuck holding
 everything, which moving it to the spawn hub and pressing Retry resolves. One
 drained in the End starts its return only once the director has brought it home.
+If the director crashed and left one there, the next dragon test refuses a
+draining unit before reading the saved homes, so teleport it to the hub by hand.
 
 A draining unit is given no new task: the work routes answer 409, and it is
 handed only the return and commands. A task it already holds, at any stage, is

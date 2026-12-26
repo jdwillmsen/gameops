@@ -173,7 +173,7 @@ func (p *SquadPolicy) putBoth(ctx context.Context, state string) error {
 	red, blue := p.bodies(state)
 	began := p.lease.clock()
 	err := errors.Join(p.put(ctx, p.RedSquad, red), p.put(ctx, p.BlueSquad, blue))
-	if err == nil && state == "go" {
+	if err == nil && (state == "armed" || state == "go") {
 		p.lease.renewed(began)
 	}
 	return err
@@ -214,6 +214,9 @@ func (p *SquadPolicy) Go() error {
 		}
 	}
 	p.gone = true
+	// The age of the go signal counts from its own send: a gap while the duel
+	// was only armed cut nobody's fight short.
+	p.lease.reset()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*squadPutWait)
 	defer cancel()
 	return p.putBoth(ctx, "go")
