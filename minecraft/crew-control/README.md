@@ -257,6 +257,11 @@ be drained, and only in a world with a return chest.
 Do not drain arena units until the kit pack that sets the `crew_draining` tag
 is live on their server: without it a match cannot tell them apart.
 
+A drain does not take a unit out of a fight. It goes on attacking until the
+target is gone or it dies, still engages hostiles and bosses it sees, and its
+return waits until the fight lets go of it. What a death drops is up to the
+world's `keepInventory` rule; the drain does not protect it.
+
 A unit named by a duel in force is not drained: the request is a 409. The
 arena director refuses a draining unit and its commands skip one, by the
 `crew_draining` tag the lab's kit pack sets; a mob match is not known to
