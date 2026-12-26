@@ -231,7 +231,9 @@ carries is dropped or destroyed.
 2. **Offboarding.** It is sent `return_inventory` into the chests of the
    world's `return_place`. Only its own report of an empty inventory, armour
    and offhand, taken after the task ended, counts. After two returns that
-   leave something behind it is `failed` with `return_incomplete`.
+   leave something behind it is `failed` with `return_incomplete`. A unit that
+   reports items again before it has left is sent back, which counts as one of
+   the two.
 3. **Leave.** It is told to leave and park. The console then shows **Ready to
    remove**: set its replicas to 0 or remove it from the declaration.
 

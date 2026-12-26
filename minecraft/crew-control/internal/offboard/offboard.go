@@ -87,6 +87,22 @@ func (c *Controller) note(unit, why string) {
 	c.notes[unit] = why
 }
 
+// Signal is what a unit's poll is answered with. One that reports items again
+// is sent back to return them rather than away.
+func (c *Controller) Signal(unit string) string {
+	s := c.Tracker.Signal(unit)
+	if s != lifecycle.SignalLeave {
+		return s
+	}
+	h, ok := c.Holding(unit)
+	if !ok || !h.Known || h.Empty {
+		return s
+	}
+	// An unknown unit has no leave to take back.
+	_ = c.Tracker.Unreturned(unit, "the unit reported items again before it left", time.Now())
+	return c.Tracker.Signal(unit)
+}
+
 // Run takes a step every interval until ctx ends.
 func (c *Controller) Run(ctx context.Context, every time.Duration, report func(error)) {
 	tick := time.NewTicker(every)

@@ -70,7 +70,7 @@ func offboarderFor(life *lifecycle.Tracker, store work.Store, squads *squad.Stor
 // mountDrain gives the unit routes the drain signal and serves the operator's
 // drain routes.
 func mountDrain(mux *http.ServeMux, api *work.API, c *offboard.Controller, gate work.Gate, notify func(string), log *logging.Logger) {
-	api.Signal = c.Tracker.Signal
+	api.Signal = c.Signal
 	c.Wake = func(unit string) {
 		api.Wake(unit)
 		notify(unit)

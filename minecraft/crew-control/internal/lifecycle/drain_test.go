@@ -1,6 +1,7 @@
 package lifecycle
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -216,4 +217,17 @@ func TestAStalledDrainWaitsForAnOperator(t *testing.T) {
 	r.want(Provisioning, SignalOff)
 	r.beat(PhaseReady)
 	r.want(Ready, SignalOff)
+}
+
+// A claim cut from the hello would leave the unit never asked to drain.
+func TestEveryRoleKeepsTheDrainClaim(t *testing.T) {
+	roles := []string{""}
+	for role := range roleCapabilities {
+		roles = append(roles, role)
+	}
+	for _, role := range roles {
+		if !slices.Contains(allowed(role, []string{CapabilityDrain}), CapabilityDrain) {
+			t.Errorf("role %q loses the drain claim", role)
+		}
+	}
 }

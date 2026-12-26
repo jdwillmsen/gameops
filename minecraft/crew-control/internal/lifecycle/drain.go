@@ -209,6 +209,30 @@ func (t *Tracker) ReturnFinished(id, task string, emptied bool, why string, now 
 	return nil
 }
 
+// Unreturned takes back that a unit is empty, which one that has picked
+// something up since is not. It spends an attempt, so pickups cannot keep a
+// drain going for ever.
+func (t *Tracker) Unreturned(id, why string, now time.Time) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	r, err := t.record(id)
+	if err != nil {
+		return err
+	}
+	d := r.drain
+	if d == nil || r.State != Offboarding || !d.Returned || d.AbandonedBy != "" || r.Parked {
+		return nil
+	}
+	d.Returned, d.LastReturn = false, why
+	d.Tries++
+	if d.Tries >= ReturnAttempts {
+		t.move(r, Failed, ReasonReturnIncomplete, now)
+		return nil
+	}
+	t.save(r, now)
+	return nil
+}
+
 // Retry starts a failed unit's step again, with its attempts to spend afresh.
 func (t *Tracker) Retry(id string, now time.Time) error {
 	t.mu.Lock()
