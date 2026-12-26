@@ -1,0 +1,75 @@
+package skill
+
+import (
+	"errors"
+	"fmt"
+)
+
+// The server refuses a block for a cell something is standing in without a
+// word. What is there is not known, but it is usually an animal, which moves
+// on if it is given a while.
+const (
+	// silentTicks is what one refusal costs: two clicks, each waited out.
+	silentTicks = 2 * confirmTicks
+	// refusedPause is the wait before a refused cell is asked for again.
+	refusedPause = 40
+	// cellPatience is what one cell is given in all, about half a minute at 20
+	// ticks a second. An animal still there after that is likely penned in, and
+	// waiting longer only delays saying so.
+	cellPatience = 600
+	// buildPatience is what every refused cell of a build may cost together,
+	// about five minutes, so that many of them cannot hold it for hours.
+	buildPatience = 6000
+)
+
+var errBlocked = errors.New("an animal or something else may be standing in the cell")
+
+// refusedCell puts off a cell the server would not fill. Its first refusal
+// sends it behind the others; after that, or with no others left, the unit
+// waits and asks again until the cell or the build has had its share.
+func (b *Build) refusedCell(a Actuator, err error) outcome {
+	first := b.refused[b.cur] == 0
+	b.charge(silentTicks)
+	b.place, b.nav, b.click, b.settling = nil, nil, clickState{}, 0
+	if b.log != nil {
+		// The block only: the cell is a lab coordinate.
+		b.log.Info("build_cell_refused", map[string]any{"block": b.cell().Block})
+	}
+	if b.refused[b.cur] >= cellPatience || b.stalled >= buildPatience {
+		return outcome{st: Failed, err: fmt.Errorf("placing %s: %w; %w", b.cell().Block, err, errBlocked)}
+	}
+	switch {
+	// Coming back to a cell reached from a pillar would mean another pillar.
+	case b.perched():
+	case b.early:
+		b.putBack()
+		b.stage = bsPick
+		return next
+	case first && len(b.queue)+len(b.deferred) > 0:
+		b.deferred = append(b.deferred, b.cur)
+		b.stage = bsPick
+		return next
+	}
+	b.charge(refusedPause)
+	b.pause, b.stage = refusedPause, bsWait
+	return next
+}
+
+// charge counts ticks a refusal took against the cell and the build.
+func (b *Build) charge(ticks int) {
+	if b.refused == nil {
+		b.refused = map[int]int{}
+	}
+	b.refused[b.cur] += ticks
+	b.stalled += ticks
+}
+
+// waitRefused stands by before a refused cell is read again.
+func (b *Build) waitRefused(a Actuator) outcome {
+	if b.pause > 0 {
+		b.pause--
+		return b.stand(a)
+	}
+	b.stage = bsRead
+	return next
+}

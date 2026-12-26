@@ -385,7 +385,11 @@ func (r *Repair) placeCell(a Actuator) outcome {
 		r.exact = exact && r.clickable(name, states, r.target)
 		if r.exact {
 			// A one-cell stamp aims the click that gives these states.
-			r.place = NewBuild(r.world, r.self, BuildSpec{Cells: []BuildCell{{Pos: r.target, Block: name, States: states}}}, WithLogger(r.log))
+			stamp := NewBuild(r.world, r.self, BuildSpec{Cells: []BuildCell{{Pos: r.target, Block: name, States: states}}}, WithLogger(r.log))
+			// A refused cell fails here as a plain placement does: repair goes on
+			// to the next and a later run can fill it.
+			stamp.atOnce = true
+			r.place = stamp
 		} else {
 			block := baseName(r.want)
 			item, _ := itemFor(block)
