@@ -237,3 +237,108 @@ func TestReturnEmptiesTheCraftingGrid(t *testing.T) {
 		}
 	}
 }
+
+func TestReturnPutsAwayWhatItPicksUpAfterPuttingTheSameAway(t *testing.T) {
+	r, w := returnRig(t)
+	r.give(0, idCobblestone, 64)
+	r.give(1, idDirt, 1)
+	picked := false
+	r.onTick = func() {
+		if !picked && r.inv[0].count == 0 {
+			picked = true
+			r.give(0, idCobblestone, 1)
+		}
+	}
+	st, err := r.run(NewReturnInventory(w, r.self, []protocol.BlockPos{chestPos}), 5000)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v, carried %v", st, err, r.carried())
+	}
+	if got := stored(r.chestFor(chestPos))[idCobblestone]; !picked || got != 65 {
+		t.Errorf("picked %v, stored %d cobblestone, want 65", picked, got)
+	}
+}
+
+// A different piece in an emptied body slot is the server's doing too.
+func TestReturnStopsWhenAnEmptiedBodySlotIsFilled(t *testing.T) {
+	for name, slot := range map[string]int{"armour": 0, "offhand": 4} {
+		t.Run(name, func(t *testing.T) {
+			r, w := returnRig(t)
+			r.wearBody(slot, idIronHelmet)
+			since, filled := 0, false
+			r.onTick = func() {
+				if filled || r.worn[slot].count != 0 {
+					return
+				}
+				if since++; since > 5 {
+					filled = true
+					r.wearBody(slot, idIronBoots)
+				}
+			}
+			returnFails(t, r, NewReturnInventory(w, r.self, []protocol.BlockPos{chestPos}), "came back")
+		})
+	}
+}
+
+func TestReturnNeedsArmourAndOffhandSentAgain(t *testing.T) {
+	for name, window := range map[string]uint32{"armour": protocol.WindowIDArmour, "offhand": protocol.WindowIDOffHand} {
+		t.Run(name, func(t *testing.T) {
+			r, w := returnRig(t)
+			r.unsent = map[uint32]bool{window: true}
+			r.give(0, idCobblestone, 5)
+			returnFails(t, r, NewReturnInventory(w, r.self, []protocol.BlockPos{chestPos}), "did not send the inventory again")
+		})
+	}
+}
+
+func TestReturnTakesArmourOffIntoTheLastFreeSlot(t *testing.T) {
+	r, _ := returnRig(t)
+	r.give(0, idDirt, 1)
+	r.give(mainSlots-1, idDirt, 1)
+	if got, ok := freeSlot(r.self()); !ok || got != mainSlots-2 {
+		t.Errorf("free slot %d, %v", got, ok)
+	}
+}
+
+func TestReturnCountsWhatItPutAwayBeforeAnInterruption(t *testing.T) {
+	r, w := returnRig(t)
+	r.give(0, idCobblestone, 64)
+	r.give(1, idCobblestone, 64)
+	s := NewReturnInventory(w, r.self, []protocol.BlockPos{chestPos}).(*ReturnInventory)
+	for i := 0; ; i++ {
+		if d, ok := s.step.(*Deposit); ok && d.moved > 0 {
+			break
+		}
+		if st, err := s.Step(context.Background(), r); st != Running || i > 1000 {
+			t.Fatalf("status %v, err %v before a stack moved", st, err)
+		}
+	}
+	s.Stop(r)
+	s.Resume()
+	// The stack that went in is back, and one more: as much again as was
+	// held only together with what had already been put away.
+	for slot := range 3 {
+		r.give(slot, idCobblestone, 64)
+	}
+	returnFails(t, r, s, "came back")
+	if got := stored(r.chestFor(chestPos))[idCobblestone]; got > 128 {
+		t.Errorf("the chest took %d", got)
+	}
+}
+
+// A kit handed back while its stack is still going in must not be put away
+// with it.
+func TestDepositTakesNoMoreThanItWasAskedFor(t *testing.T) {
+	r, w := returnRig(t)
+	r.give(0, idCobblestone, 5)
+	d := NewDepositChest(w, r.self, chestPos, "cobblestone", 5)
+	r.onTick = func() {
+		// Fewer than went in, so the inventory still shows the deposit.
+		if r.inv[0].count == 0 && r.inv[1].count == 0 {
+			r.give(1, idCobblestone, 3)
+		}
+	}
+	st, err := r.run(d, 2000)
+	if got := stored(r.chestFor(chestPos))[idCobblestone]; got != 5 {
+		t.Errorf("the chest took %d, status %v, err %v", got, st, err)
+	}
+}

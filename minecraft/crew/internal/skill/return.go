@@ -166,7 +166,7 @@ func (r *ReturnInventory) advance(ctx context.Context, a Actuator) (Status, erro
 	}
 	if !r.pending && !r.settling {
 		if name := r.cameBack(snap); name != "" {
-			return r.fail(a, fmt.Errorf("%s came back after it was put away: something is giving the unit its kit", name))
+			return r.fail(a, fmt.Errorf("%s came back after it was put away: something is giving the unit its kit, or it keeps picking more up", name))
 		}
 	}
 	if r.screen {
@@ -262,8 +262,11 @@ func (r *ReturnInventory) cameBack(s belief.Snapshot) string {
 	if s.Offhand != nil && r.bare[act.OffhandSlot] {
 		return s.Offhand.Name
 	}
+	// Less than was put away is taken for a pickup and put away too. That
+	// stops once as much again as the unit started with has turned up, which
+	// keeps the chests from filling for ever.
 	for name, n := range r.put {
-		if n > 0 && holding(s, name)+n > r.had[name] {
+		if h := holding(s, name); n > 0 && h > 0 && h+n >= 2*r.had[name] {
 			return name
 		}
 	}

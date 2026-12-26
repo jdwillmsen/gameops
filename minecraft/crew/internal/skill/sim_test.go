@@ -254,6 +254,8 @@ type rig struct {
 	// chest send everything carried again, as the server does.
 	worn    [5]slotStack
 	resends bool
+	// unsent is the windows an opened chest does not send again.
+	unsent map[uint32]bool
 }
 
 // timedFill puts a stack in a chest slot once the unit has sent that many
@@ -831,13 +833,19 @@ func (r *rig) openChestNow(pos protocol.BlockPos) {
 		for i, s := range r.inv {
 			own[i] = instance(s)
 		}
-		r.send(&packet.InventoryContent{WindowID: 0, Content: own})
+		if !r.unsent[0] {
+			r.send(&packet.InventoryContent{WindowID: 0, Content: own})
+		}
 		armour := make([]protocol.ItemInstance, 4)
 		for i := range armour {
 			armour[i] = instance(r.worn[i])
 		}
-		r.send(&packet.InventoryContent{WindowID: protocol.WindowIDArmour, Content: armour})
-		r.send(&packet.InventoryContent{WindowID: protocol.WindowIDOffHand, Content: []protocol.ItemInstance{instance(r.worn[4])}})
+		if !r.unsent[protocol.WindowIDArmour] {
+			r.send(&packet.InventoryContent{WindowID: protocol.WindowIDArmour, Content: armour})
+		}
+		if !r.unsent[protocol.WindowIDOffHand] {
+			r.send(&packet.InventoryContent{WindowID: protocol.WindowIDOffHand, Content: []protocol.ItemInstance{instance(r.worn[4])}})
+		}
 	}
 }
 
