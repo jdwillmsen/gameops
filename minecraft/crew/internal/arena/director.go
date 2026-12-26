@@ -425,6 +425,16 @@ func (d *Director) run() (Result, error) {
 			result.Outcome = OutcomeError
 			return result, err
 		}
+		if outcome == OutcomeWipe || outcome == OutcomeTimeout {
+			changed, err := d.turned(d.fought)
+			if err != nil {
+				result.Outcome = OutcomeError
+				return result, err
+			}
+			if changed {
+				outcome = OutcomeUnknown
+			}
+		}
 		if outcome == OutcomeBossDown && wi < len(waves)-1 {
 			// A boss that is not the finale is one more cleared wave; only the
 			// last boss ends the run.
@@ -512,6 +522,10 @@ func (d *Director) runWave(wave Wave, pending []spawn, runStart, waveStart time.
 				}
 				opened = true
 			}
+		}
+
+		if err := d.holdChanges(d.fought); err != nil {
+			return "", false, err
 		}
 
 		if why := d.expired(runStart, waveStart); why != "" {

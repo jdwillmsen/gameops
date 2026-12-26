@@ -427,6 +427,11 @@ func (b *BossTest) fight(ctx context.Context, d *Director, run int) (BossRecord,
 				return BossRecord{}, err
 			}
 		}
+		if _, changes := turnsInto[b.Mob]; changes {
+			if _, err := d.exec(holdCommand(b.bossSelector())); err != nil {
+				return BossRecord{}, err
+			}
+		}
 		wiped, err := d.checkWarriors(states, &res)
 		if err != nil {
 			return BossRecord{}, err

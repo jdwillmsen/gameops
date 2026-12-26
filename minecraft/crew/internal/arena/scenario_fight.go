@@ -193,8 +193,16 @@ func (f *ScenarioFight) Run(ctx context.Context) (FightResult, error) {
 	if f.Timeout > 0 {
 		limit = min(limit, f.Timeout)
 	}
-	finish := func(outcome string) FightResult {
-		return FightResult{Outcome: outcome, Seconds: roundTenth(f.now().Sub(start).Seconds())}
+	// However it ended, a fight against mobs that changed measured nothing.
+	finish := func(outcome string) (FightResult, error) {
+		changed, err := d.turned(f.Scenario.mobTypes())
+		if err != nil {
+			return FightResult{}, err
+		}
+		if changed {
+			outcome = tactics.OutcomeAborted
+		}
+		return FightResult{Outcome: outcome, Seconds: roundTenth(f.now().Sub(start).Seconds())}, nil
 	}
 	var res Result
 	expected, misses := f.Scenario.total(), 0
@@ -212,6 +220,9 @@ func (f *ScenarioFight) Run(ctx context.Context) (FightResult, error) {
 			if err := CheckAlone(f.Console, f.CrewNames); err != nil {
 				return FightResult{}, err
 			}
+		}
+		if err := d.holdChanges(f.Scenario.mobTypes()); err != nil {
+			return FightResult{}, err
 		}
 		wiped, err := d.checkWarriors(states, &res)
 		if err != nil {
@@ -236,11 +247,11 @@ func (f *ScenarioFight) Run(ctx context.Context) (FightResult, error) {
 			}
 			if left {
 				// Aborted is the outcome that measured nothing.
-				return finish(tactics.OutcomeAborted), nil
+				return finish(tactics.OutcomeAborted)
 			}
-			return finish(tactics.OutcomeWin), nil
+			return finish(tactics.OutcomeWin)
 		case wiped:
-			return finish(tactics.OutcomeLoss), nil
+			return finish(tactics.OutcomeLoss)
 		case !seen && live == 0:
 			if misses++; misses >= scenarioSeenMisses {
 				return FightResult{}, fmt.Errorf("arena: scenario %q summoned mobs but counted none", f.Scenario.Name)
@@ -248,9 +259,9 @@ func (f *ScenarioFight) Run(ctx context.Context) (FightResult, error) {
 		}
 		if f.now().Sub(start) >= limit {
 			if f.Scenario.Pass == PassSurvive && !wiped {
-				return finish(tactics.OutcomeWin), nil
+				return finish(tactics.OutcomeWin)
 			}
-			return finish(tactics.OutcomeTimeout), nil
+			return finish(tactics.OutcomeTimeout)
 		}
 	}
 }
