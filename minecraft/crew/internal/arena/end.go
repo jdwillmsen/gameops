@@ -477,7 +477,8 @@ func (t *DragonTest) Run(ctx context.Context) (done []BossRecord, err error) {
 			wounded = false
 			return nil, fmt.Errorf("arena: not starting: %w; it may be outside the loaded areas, so have somebody in the End near it, "+
 				"load where it may be with `execute in the_end run tickingarea add circle <x> 64 <z> 4 find`, "+
-				"and look with `execute in the_end run testfor @e[type=%s]`; once it is dealt with, run `scoreboard objectives remove %s`",
+				"and look with `execute in the_end run testfor @e[type=%s]`; once it is dealt with, remove that area with "+
+				"`execute in the_end run tickingarea remove find` and run `scoreboard objectives remove %s`",
 				ErrDragonLeft, endDragon, dragonMark)
 		}
 		t.d.sleep(t.Settle)

@@ -1860,7 +1860,8 @@ perches were read.
   leaves the entry gets the End loaded again and a second try. If it is still
   there the run fails, and no later run fights until it is gone. It may be
   outside the loaded areas, so have somebody in the End near it, load the area,
-  deal with the dragon, then `scoreboard objectives remove crew_dragon`.
+  deal with the dragon, remove any ticking area added to find it, then
+  `scoreboard objectives remove crew_dragon`.
 - A dragon the last fight left alive is killed on the way out. A fight that
   fails partway is logged as `aborted`; a warrior that cannot be sent back
   counts as down and is sent again.

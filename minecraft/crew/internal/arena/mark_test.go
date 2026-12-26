@@ -248,6 +248,7 @@ func TestWaveWhoseMobsChangedTypeIsUnknown(t *testing.T) {
 		return s.Exec(cmd)
 	}}
 	d := newDirector(f, testBook(wave("One", "hoglin", 2, 1, 1)), newFakeClock())
+	d.Layout.OuterRadius = 40
 	result, err := d.Run()
 	if err != nil {
 		t.Fatal(err)
@@ -276,7 +277,7 @@ func TestBossThatChangesTypeIsMarkedAgainWhileSeen(t *testing.T) {
 func TestScenarioHoldsItsMobsAsSummonedEveryPoll(t *testing.T) {
 	sf, f, _ := scenarioFightRig(t, PassClear, true)
 	sf.Scenario.Family = tactics.FamilyDefault
-	sf.Scenario.Mobs = []ScenarioMob{{Mob: "piglin_brute", Count: 2}, {Mob: "minecraft:hoglin", Count: 1}, {Mob: "zombie", Count: 1}}
+	sf.Scenario.Mobs = []ScenarioMob{{Mob: "piglin_brute", Count: 2}, {Mob: "minecraft:hoglin", Count: 1}, {Mob: "hoglin", Count: 1}, {Mob: "zombie", Count: 1}}
 	sf.Timeout = 30 * time.Second
 	next := f.Respond
 	f.Respond = func(cmd string) (string, error) {
@@ -353,5 +354,71 @@ func TestBossThatWouldChangeIsHeld(t *testing.T) {
 	}
 	if f.Count(holdCommand(b.bossSelector())) == 0 {
 		t.Error("the boss was not held")
+	}
+}
+
+func TestBossGivenWithItsNamespaceIsStillHeldAndMarkedAgain(t *testing.T) {
+	s := newBossSim()
+	f := &FakeConsole{Respond: s.Exec}
+	b, _ := newBossTest(f, newFakeClock())
+	b.Mob = "minecraft:hoglin"
+	if _, err := b.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.Count(markCommand(b.bossSelector(), bossMark)); n != 1+s.aliveFor {
+		t.Errorf("marked %d times, want the summon and each sighting", n)
+	}
+	if f.Count(holdCommand(b.bossSelector())) == 0 {
+		t.Error("the boss was not held")
+	}
+}
+
+// A later wave's clear has to find what an earlier one's mobs became.
+func TestLaterWaveAndBossSearchForEarlierWavesByType(t *testing.T) {
+	for name, last := range map[string]Wave{
+		"a wave":      wave("Two", "zombie", 1, 1, 1),
+		"a boss wave": {Name: "Boss", Boss: true, Mobs: []Mob{{Mob: "warden", Count: 1, Tier: 1}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newSim()
+			s.bossPolls = 1
+			// The changed mob turns up only once the second wave is in.
+			summons := 0
+			f := &FakeConsole{Respond: func(cmd string) (string, error) {
+				if strings.Contains(cmd, " summon ") {
+					summons++
+				}
+				if strings.HasPrefix(cmd, "testfor @e[type=zoglin") {
+					if summons > 1 {
+						return "Found Zoglin", nil
+					}
+					return "ERROR: No targets matched selector", nil
+				}
+				return s.Exec(cmd)
+			}}
+			d := newDirector(f, testBook(wave("One", "hoglin", 1, 1, 1), last), newFakeClock())
+			result, err := d.Run()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.Outcome != OutcomeUnknown || result.WavesCleared != 1 {
+				t.Errorf("result = %+v, want the first wave cleared and the second unknown", result)
+			}
+		})
+	}
+}
+
+func TestChangedMobsAreNotKilledWithoutBounds(t *testing.T) {
+	f := &FakeConsole{}
+	d := newDirector(f, testBook(wave("One", "hoglin", 1, 1, 1)), newFakeClock())
+	d.Layout.OuterRadius = 0
+	d.killTurned([]string{"hoglin"})
+	if len(f.Cmds) != 0 {
+		t.Errorf("sent %q", f.Cmds)
+	}
+	d.Layout.OuterRadius = 40
+	d.killTurned([]string{"hoglin"})
+	if len(f.Cmds) != 1 || !strings.Contains(f.Cmds[0], "r=40]") {
+		t.Errorf("sent %q, want one bounded kill", f.Cmds)
 	}
 }

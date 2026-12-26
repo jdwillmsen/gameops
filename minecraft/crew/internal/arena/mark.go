@@ -39,8 +39,8 @@ func holdCommand(selector string) string {
 func (d *Director) holdChanges(mobs []string) error {
 	sent := map[string]bool{}
 	for _, mob := range mobs {
-		kind := strings.TrimPrefix(mob, "minecraft:")
-		if _, changes := turnsInto[kind]; !changes || sent[kind] {
+		kind, _, ok := changes(mob)
+		if !ok || sent[kind] {
 			continue
 		}
 		sent[kind] = true
@@ -51,11 +51,18 @@ func (d *Director) holdChanges(mobs []string) error {
 	return nil
 }
 
+// changes returns what the Overworld makes of a mob, and its bare type name.
+func changes(mob string) (kind, into string, ok bool) {
+	kind = strings.TrimPrefix(mob, "minecraft:")
+	into, ok = turnsInto[kind]
+	return kind, into, ok
+}
+
 // turnedSelectors finds, inside the arena, what the named mobs may have become.
 func (d *Director) turnedSelectors(mobs []string) []string {
 	var out []string
 	for _, mob := range mobs {
-		into, ok := turnsInto[strings.TrimPrefix(mob, "minecraft:")]
+		_, into, ok := changes(mob)
 		if !ok {
 			continue
 		}
@@ -83,8 +90,12 @@ func (d *Director) turned(mobs []string) (bool, error) {
 }
 
 // killTurned clears changed mobs, which the cleanup by tag cannot reach and
-// which would hold every later fight's result open.
+// which would hold every later fight's result open. A layout with no outer
+// radius gives no bounds to kill inside, so nothing is killed.
 func (d *Director) killTurned(mobs []string) {
+	if d.Layout.OuterRadius <= 0 {
+		return
+	}
 	for _, sel := range d.turnedSelectors(mobs) {
 		_, _ = d.exec("kill " + sel)
 	}
