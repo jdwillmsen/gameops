@@ -17,8 +17,8 @@ import (
 // remembers how it was asked.
 type picky struct {
 	*Memory
-	refuse  func([]Event) error
-	slow    time.Duration
+	refuse func([]Event) error
+	slow   time.Duration
 
 	smallest, largest, largestBytes, cutOff int
 }
