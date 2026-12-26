@@ -70,6 +70,24 @@ func TestCLICommitsKeepsOnlyComponentCommits(t *testing.T) {
 	}
 }
 
+func TestCLICommitsDropsDocsOnlyCommits(t *testing.T) {
+	root, _, _, _, _ := fixture(t)
+	commit := func(msg string, rels ...string) string {
+		for _, rel := range rels {
+			writeFile(t, root, rel, msg)
+		}
+		git(t, root, "add", "-A")
+		git(t, root, "commit", "-qm", msg)
+		return git(t, root, "rev-parse", "HEAD")
+	}
+	docs := commit("docs only", "minecraft/agent/docs/a.yaml")
+	both := commit("docs and code", "minecraft/agent/docs/b.yaml", "minecraft/agent/main.go")
+	got := runCLI(t, root, docs+"\n"+both+"\n", "commits", "-component", "agent")
+	if got != both+"\n" {
+		t.Fatalf("got %q, want %q", got, both+"\n")
+	}
+}
+
 func TestCLIAffectedMatrix(t *testing.T) {
 	root, base, _, _, docs := fixture(t)
 	var rows []map[string]any

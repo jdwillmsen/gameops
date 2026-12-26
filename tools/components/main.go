@@ -141,7 +141,7 @@ func commitsCmd(root string, ms []Manifest, name string, stdin io.Reader, stdout
 		if err != nil {
 			return err
 		}
-		if affects(m, files, ModeRelease) {
+		if _, ok := find(Affected(ms, files, ModeRelease), func(a Manifest) bool { return a.Name == m.Name }); ok {
 			fmt.Fprintln(stdout, sha)
 		}
 	}
