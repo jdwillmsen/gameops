@@ -23,6 +23,9 @@ var sow = place.Recipe{Support: "bottom", Face: "top", Hit: [3]float32{0.5, 1, 0
 // hoes are the items that till, best first.
 var hoes = []string{"netherite_hoe", "diamond_hoe", "iron_hoe", "stone_hoe", "copper_hoe", "golden_hoe", "wooden_hoe"}
 
+// grasses grow back by themselves, so clearing one takes nothing of anyone's.
+var grasses = map[string]bool{"short_grass": true, "tall_grass": true, "fern": true, "large_fern": true}
+
 // creativeOnly says nothing can lay the block for this unit: farmland is tilled
 // rather than carried, and without a chest there is no hoe, soil or seed.
 func (b *Build) creativeOnly(block string) bool {
@@ -221,10 +224,10 @@ func (b *Build) workSoil(c BuildCell) outcome {
 		b.stage = bsApproach
 		return next
 	}
-	// Short grass where the crop goes stops the hoe. It is cleared only with the
-	// seed to put there in hand.
+	// Short grass over the soil stops the hoe. It is cleared with the seed to put
+	// there in hand, and by a creative unit with no crop to plant there too.
 	over := protocol.BlockPos{c.Pos.X(), c.Pos.Y() + 1, c.Pos.Z()}
-	if name, known := b.world.Block(over); known && name != "air" && b.sowsAt(over) {
+	if name, known := b.world.Block(over); known && name != "air" && (b.sowsAt(over) || b.self().Creative && grasses[name]) {
 		b.cb = cellBreak{pos: over, name: name}
 		b.stage = bsBreak
 		return next

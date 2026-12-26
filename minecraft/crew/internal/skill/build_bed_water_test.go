@@ -9,23 +9,29 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 )
 
+// standing is a farm already built, with a creative unit to work on it.
+func standing(t *testing.T, name string) (*farmSite, []BuildCell) {
+	t.Helper()
+	cells := farmCells(t, name, 0)
+	s := newFarmSite(t, cells)
+	for _, c := range cells {
+		s.w[c.Pos], s.cw.states[c.Pos] = c.Block, c.States
+		if c.Block == "water" {
+			s.cw.states[c.Pos] = map[string]any{"liquid_depth": int32(0)}
+		}
+	}
+	return s, cells
+}
+
 // standingWheat is a finished wheat field with a creative unit that can use a
 // hoe on it, over a hollow under its beds if asked. It returns a bed beside the
 // channel.
 func standingWheat(t *testing.T, hollow bool) (*farmSite, []BuildCell, protocol.BlockPos) {
 	t.Helper()
-	cells := farmCells(t, "wheat_field", 0)
-	s := newFarmSite(t, cells)
+	s, cells := standing(t, "wheat_field")
 	water := map[protocol.BlockPos]bool{}
 	for _, c := range cells {
-		s.w[c.Pos] = c.Block
-		switch c.Block {
-		case "torch":
-			s.cw.states[c.Pos] = c.States
-		case "water":
-			water[c.Pos] = true
-			s.cw.states[c.Pos] = map[string]any{"liquid_depth": int32(0)}
-		}
+		water[c.Pos] = c.Block == "water"
 	}
 	var beside []protocol.BlockPos
 	for _, bed := range bedCells(cells) {
@@ -131,6 +137,33 @@ func TestBuildEndsWhenCreativeModeGoesOverADriedBed(t *testing.T) {
 	}
 }
 
+// A stem farm has beds with nothing planned over them, where grass may stand.
+func TestBuildClearsGrassOffADriedBedWithNoCrop(t *testing.T) {
+	s, cells := standing(t, "pumpkin_melon")
+	planned := map[protocol.BlockPos]string{}
+	for _, c := range cells {
+		planned[c.Pos] = c.Block
+	}
+	var bed protocol.BlockPos
+	for _, p := range bedCells(cells) {
+		if planned[above(p)] == "" && planned[protocol.BlockPos{p.X() + 1, p.Y(), p.Z()}] == "water" {
+			bed = p
+		}
+	}
+	for _, over := range []string{"short_grass", "poppy"} {
+		s.w[bed], s.w[above(bed)] = "dirt", over
+		open := s.opened(bed)
+		rep := s.build(t, cells)
+		// A flower is somebody's, and stays with the bed under it.
+		want, left, cleared, skipped := "farmland", "air", 1, 0
+		if over == "poppy" {
+			want, left, cleared, skipped = "dirt", "poppy", 0, 1
+		}
+		if *open || s.w[bed] != want || s.w[above(bed)] != left || rep.Cleared != cleared || rep.SkippedState["farmland"] != skipped {
+			t.Errorf("%s: opened %v, bed %s under %s, report %+v", over, *open, s.w[bed], s.w[above(bed)], rep)
+		}
+	}
+}
 
 func TestOnlyThePlansWaterAtASideHoldsABed(t *testing.T) {
 	at := protocol.BlockPos{6, 1, 6}
