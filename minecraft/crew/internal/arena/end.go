@@ -184,8 +184,8 @@ func (t *DragonTest) locate(name string) (UnitPlace, error) {
 }
 
 func moveCommand(name string, p UnitPlace) string {
-	return fmt.Sprintf("execute as @a[name=%q] in %s run tp @s %.2f %.2f %.2f",
-		name, dimensionNames[p.Dimension], p.Position.X, p.Position.Y, p.Position.Z)
+	return fmt.Sprintf("execute as %s in %s run tp @s %.2f %.2f %.2f",
+		fighter(name), dimensionNames[p.Dimension], p.Position.X, p.Position.Y, p.Position.Z)
 }
 
 // place puts one warrior on the island beside the portal and confirms it
@@ -194,7 +194,7 @@ func (t *DragonTest) place(name string, i int) error {
 	x := squadOffsets[i%len(squadOffsets)]
 	cmds := []string{
 		// Covers the fall between the two teleports.
-		fmt.Sprintf("effect %q slow_falling 5 0 true", name),
+		fmt.Sprintf("effect %s slow_falling 5 0 true", fighter(name)),
 		moveCommand(name, UnitPlace{Dimension: dimEnd, Position: TargetPosition{X: float64(x), Y: endGround, Z: endSquadZ}}),
 		inEnd(fmt.Sprintf("spreadplayers %d %d 0 2 @a[name=%q]", x, endSquadZ, name)),
 	}

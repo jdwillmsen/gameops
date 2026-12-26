@@ -57,7 +57,7 @@ func (d *Director) emptyWarriors() error {
 		if err := d.holdKitPack(name, kitPackHold); err != nil {
 			return err
 		}
-		if _, err := d.exec(fmt.Sprintf("clear %q", name)); err != nil {
+		if _, err := d.exec("clear " + fighter(name)); err != nil {
 			return err
 		}
 	}
