@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -304,7 +303,7 @@ func (a *API) tail(w http.ResponseWriter, r *http.Request) {
 }
 
 // fresh returns the matching events among the next ones stored after the id,
-// and the newest id read whether or not it matched, so a quiet filter does
+// in stored order, and the newest id read whether or not it matched, so a quiet filter does
 // not rescan the same rows forever. A burst larger than one batch is left for
 // the next push.
 func (a *API) fresh(ctx context.Context, f Filter, after int64) ([]events.Event, int64, error) {
@@ -321,7 +320,6 @@ func (a *API) fresh(ctx context.Context, f Filter, after int64) ([]events.Event,
 			out = append(out, e)
 		}
 	}
-	slices.SortFunc(out, Sort{By: ByAt}.compare)
 	return out, head, nil
 }
 

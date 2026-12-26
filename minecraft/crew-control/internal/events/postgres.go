@@ -25,12 +25,22 @@ const (
 	// A table without the analytic columns is rechecked this often, so
 	// applying the migration takes effect without a restart.
 	extProbeEvery = time.Minute
+
+	// Every append holds this advisory lock from before its ids are handed
+	// out until it commits, so rows become visible in id order and a reader
+	// that has passed an id never finds a lower one appear behind it.
+	appendLock int64 = 0x6372657765767400
 )
 
 // A database that hangs rather than refusing connections would otherwise
 // hold a request, and a pool slot, forever instead of answering
 // "unavailable".
 var queryTimeout = 5 * time.Second
+
+// lockWait is how long an append waits behind another before it fails as it
+// would with the database down, well inside queryTimeout so one stuck writer
+// cannot take the whole budget.
+var lockWait = 2 * time.Second
 
 // Postgres keeps the event stream in the shared database. It borrows the
 // work store's pool, so it neither opens nor closes connections.
@@ -111,28 +121,49 @@ func (p *Postgres) Append(ctx context.Context, ev []Event) error {
 	if ext {
 		cols = append(cols, "reason_code", "duration_ms", "attempt", "session_id", "crew_version", "cause_ref", "outcome")
 	}
-	ident := pgx.Identifier{"minecraft", "crew_event"}
-	if !ext || !needsCauseLink(ev) {
-		_, err := p.pool.CopyFrom(ctx, ident, cols, pgx.CopyFromRows(rows))
+	link := ext && needsCauseLink(ev)
+	floor, err := p.insert(ctx, cols, rows, link)
+	if err != nil {
 		return wrap(err)
+	}
+	if !link {
+		return nil
 	}
 	// Ids are assigned by the table, so a failure cannot name its cause
 	// before the batch is in. The batch commits first and the link follows as
 	// its own statement: a link that fails or times out must not turn a
 	// stored batch into a rejected one, which would divert every later batch
-	// to memory. The writer is single, so rows past floor are this batch's.
-	var floor int64
-	if err := p.pool.QueryRow(ctx, `SELECT COALESCE(max(id), 0) FROM `+eventTable).Scan(&floor); err != nil {
-		return wrap(err)
-	}
-	if _, err := p.pool.CopyFrom(ctx, ident, cols, pgx.CopyFromRows(rows)); err != nil {
-		return wrap(err)
-	}
-	// The bound on c.at keeps the lookup inside the window instead of walking
-	// the unit's whole history. An unlinked failure only
-	// loses its explanation, so the error is not returned.
+	// to memory. The bound on c.at keeps the lookup inside the window instead
+	// of walking the unit's whole history. An unlinked failure only loses its
+	// explanation, so the error is not returned.
 	_, _ = p.pool.Exec(ctx, linkCausesSQL, floor, causeKindList(), CauseWindow)
 	return nil
+}
+
+// insert writes the batch under appendLock. With needFloor it also returns the
+// highest id before the batch: no other append can commit meanwhile, so rows
+// past it are this batch's.
+func (p *Postgres) insert(ctx context.Context, cols []string, rows [][]any, needFloor bool) (int64, error) {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	// A no-op after a commit. It must run even when ctx has ended.
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	if _, err := tx.Exec(ctx, fmt.Sprintf(`SET LOCAL lock_timeout = %d; SELECT pg_advisory_xact_lock(%d)`,
+		lockWait.Milliseconds(), appendLock)); err != nil {
+		return 0, err
+	}
+	var floor int64
+	if needFloor {
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(max(id), 0) FROM `+eventTable).Scan(&floor); err != nil {
+			return 0, err
+		}
+	}
+	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"minecraft", "crew_event"}, cols, pgx.CopyFromRows(rows)); err != nil {
+		return 0, err
+	}
+	return floor, tx.Commit(ctx)
 }
 
 // linkCausesSQL points each new failed task at the latest cause-kind event of
