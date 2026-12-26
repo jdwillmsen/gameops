@@ -123,6 +123,7 @@ const (
 	bsTeardown
 	bsStart
 	bsReturn
+	bsWait
 )
 
 // Build stamps a list of blocks into the world. A cell already holding its
@@ -180,6 +181,13 @@ type Build struct {
 	handedBack bool
 	// waits counts the turns a cell has waited for its support.
 	waits map[int]int
+	// refused counts the ticks each cell has cost by being refused, stalled
+	// those of all of them, and pause what is left of the current wait. atOnce
+	// has a refusal end the stamp instead.
+	refused map[int]int
+	stalled int
+	pause   int
+	atOnce  bool
 
 	cur    int
 	nav    *navigator
@@ -281,6 +289,8 @@ func (b *Build) Step(ctx context.Context, a Actuator) (Status, error) {
 			o = b.start()
 		case bsReturn:
 			o = b.giveBack(a)
+		case bsWait:
+			o = b.waitRefused(a)
 		}
 		if !o.again {
 			if o.st == Failed {
@@ -831,8 +841,12 @@ func (b *Build) putBack() {
 func (b *Build) cell() BuildCell { return b.spec.Cells[b.cur] }
 
 // giveUp puts a cell that cannot be done now at the end of the queue, once,
-// then fails the stamp on its second refusal.
+// then fails the stamp on its second refusal. A cell the server refuses is
+// given longer.
 func (b *Build) giveUp(a Actuator, err error) outcome {
+	if errors.Is(err, errUnconfirmed) {
+		return b.refusedCell(a, err)
+	}
 	// Nothing fails from on top of a pillar: the cell waits until the unit is
 	// down again.
 	if b.perched() {
@@ -894,8 +908,13 @@ func (b *Build) read(a Actuator) outcome {
 	}
 	switch {
 	case known && b.matches(c):
-		b.rep.AlreadyCorrect++
-		b.tend(b.cur, &b.rep.AlreadyCorrect)
+		// A refused cell's block can still turn up, and the unit placed it.
+		count := &b.rep.AlreadyCorrect
+		if b.refused[b.cur] > 0 {
+			count = &b.rep.Placed
+		}
+		*count++
+		b.tend(b.cur, count)
 		b.stage = bsPick
 	// Judged before anything is broken: a cell that is to stay dry is left as
 	// it is.
@@ -1064,6 +1083,7 @@ func (b *Build) placeCell(a Actuator) outcome {
 	if b.place == nil {
 		item, block := b.lays(c)
 		b.place = newPlaceAs(b.world, b.self, c.Pos, item, block, WithLogger(b.log))
+		b.place.(*Place).late = b.refused[b.cur] > 0
 		if b.perched() {
 			b.place.(*Place).ap.reach, b.place.(*Place).ap.stay = placeReach, true
 		}
@@ -1088,6 +1108,9 @@ func (b *Build) placeCell(a Actuator) outcome {
 			if !errors.Is(err, errReach) {
 				err = fmt.Errorf("%w: %w", errReach, err)
 			}
+			return b.giveUp(a, err)
+		}
+		if errors.Is(err, errUnconfirmed) && !b.atOnce {
 			return b.giveUp(a, err)
 		}
 		return outcome{st: Failed, err: fmt.Errorf("placing %s: %w", c.Block, err)}

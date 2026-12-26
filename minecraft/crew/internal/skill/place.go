@@ -30,6 +30,10 @@ const (
 
 var errInBody = errors.New("the unit is standing in the target cell")
 
+// errUnconfirmed is a placement the server never answered, which is how it
+// refuses one into a cell something is standing in.
+var errUnconfirmed = errors.New("the server did not confirm the placed block")
+
 type placePhase int
 
 const (
@@ -60,7 +64,9 @@ type Place struct {
 	steered  int
 	waited   int
 	retried  bool
-	placed   bool
+	// late says an earlier click may still be shown, at any point.
+	late   bool
+	placed bool
 }
 
 // NewPlaceBlock places one of item at the target cell.
@@ -104,7 +110,7 @@ func (p *Place) Step(ctx context.Context, a Actuator) (Status, error) {
 		var o outcome
 		// The server can show the first click's block late, while the retry is
 		// still getting into place. A second click would find the cell taken.
-		if p.retried && p.phase != plConfirm && p.stands() {
+		if (p.retried || p.late) && p.phase != plConfirm && p.stands() {
 			return p.done().st, nil
 		}
 		switch p.phase {
@@ -258,7 +264,7 @@ func (p *Place) confirm(a Actuator) outcome {
 	}
 	if p.waited++; p.waited >= confirmTicks {
 		if p.retried {
-			return p.cellFailed(errors.New("the server did not confirm the placed block"))
+			return p.cellFailed(errUnconfirmed)
 		}
 		// Back to the walk, so a unit pushed into the target since is seen.
 		p.retried, p.phase, p.waited = true, plWalk, 0
