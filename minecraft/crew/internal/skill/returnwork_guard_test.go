@@ -80,6 +80,7 @@ func TestMineStartReturnGates(t *testing.T) {
 		"holding on a pillar": {func(m *Mine) { m.hold = true }, false},
 		"seeking":             {func(m *Mine) { m.seek = &seeker{} }, false},
 		"already walked":      {func(m *Mine) { m.returned = true }, false},
+		"walking spent":       {func(m *Mine) { m.returnSpent = returnTicks }, false},
 		"logs near a climber": {func(m *Mine) { m.climb, m.nearest = maxPillar, 8 }, false},
 		"climber far off":     {func(m *Mine) { m.climb, m.nearest = maxPillar, noneSeen }, true},
 	} {
@@ -269,11 +270,12 @@ func TestMineBreakingABlockRenewsTheWalk(t *testing.T) {
 	for _, hold := range []bool{false, true} {
 		r, m, _, _ := lost(t, 7)
 		m.returned, m.walkLogged, m.returnSpent, m.hold = true, true, 100, hold
+		m.tried = []protocol.BlockPos{{40, 1, 40}}
 		for i := 0; i < 400 && len(m.cut) == 0; i++ {
 			stepN(t, r, m, 1)
 		}
-		if len(m.cut) == 0 || m.returned || m.walkLogged || m.returnSpent != 0 {
-			t.Errorf("hold %v: cut %d, returned %v, logged %v, spent %d", hold, len(m.cut), m.returned, m.walkLogged, m.returnSpent)
+		if len(m.cut) == 0 || m.returned || m.walkLogged || m.returnSpent != 0 || len(m.tried) != 0 {
+			t.Errorf("hold %v: cut %d, returned %v, logged %v, spent %d, tried %v", hold, len(m.cut), m.returned, m.walkLogged, m.returnSpent, m.tried)
 		}
 	}
 }
@@ -450,5 +452,41 @@ func TestMineWalksBackAgainAfterAnotherFightOnArrival(t *testing.T) {
 	carry(r, m, feetAt(50, 1, 10))
 	if !walks(t, r, m) {
 		t.Fatal("did not set off again")
+	}
+}
+
+// Another unit in the same quarry can take the block being walked to.
+func TestMinePicksTheNextBlockWhenTheOneItWalksToIsGone(t *testing.T) {
+	t.Parallel()
+	r, m, w, _ := lost(t, 50)
+	m.qty = 2
+	w.fill("stone", 9, 1, 40, 10, 1, 41)
+	area := Area{Min: protocol.BlockPos{8, 1, 8}, Max: protocol.BlockPos{12, 3, 42}}
+	m.area = &area
+	if !walks(t, r, m) || m.dest.Z() > 20 {
+		t.Fatalf("set off for %v, want the near quarry", m.dest)
+	}
+	w.fill("air", 9, 1, 9, 11, 2, 11)
+	if st, err := r.run(m, 3000); st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+}
+
+// A search half done when a fight starts was measured from the wrong place.
+func TestMineSearchesAfreshAfterAFight(t *testing.T) {
+	t.Parallel()
+	w := flatWorld(64)
+	w.fill("stone", 3, 1, 32, 4, 1, 33)
+	w.fill("stone", 61, 1, 32, 62, 1, 33)
+	area := Area{Min: protocol.BlockPos{0, -8, 0}, Max: protocol.BlockPos{63, 3, 63}}
+	r := withPickaxe(newRig(t, w, feetAt(34, 1, 32)))
+	m := NewMineBlockWith(w, r.self, "stone", "cobblestone", "pickaxe", 2, 0, InArea(area)).(*Mine)
+	stepN(t, r, m, 2)
+	if m.phase != mSearch || m.search == nil {
+		t.Fatalf("phase %d, want a search under way", m.phase)
+	}
+	carry(r, m, feetAt(30, 1, 32))
+	if !walks(t, r, m) || m.dest.X() > 30 {
+		t.Fatalf("set off for %v, want the quarry nearer the new place", m.dest)
 	}
 }
