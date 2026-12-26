@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/tactics"
 )
@@ -269,5 +270,88 @@ func TestBossThatChangesTypeIsMarkedAgainWhileSeen(t *testing.T) {
 	}
 	if n := f.Count(markCommand(b.bossSelector(), bossMark)); n != 1+s.aliveFor {
 		t.Errorf("marked %d times, want the summon and each sighting", n)
+	}
+}
+
+func TestScenarioHoldsItsMobsAsSummonedEveryPoll(t *testing.T) {
+	sf, f, _ := scenarioFightRig(t, PassClear, true)
+	sf.Scenario.Family = tactics.FamilyDefault
+	sf.Scenario.Mobs = []ScenarioMob{{Mob: "piglin_brute", Count: 2}, {Mob: "minecraft:hoglin", Count: 1}, {Mob: "zombie", Count: 1}}
+	sf.Timeout = 30 * time.Second
+	next := f.Respond
+	f.Respond = func(cmd string) (string, error) {
+		if strings.HasPrefix(cmd, "testfor @e[type=") {
+			return "ERROR: No targets matched selector", nil
+		}
+		return next(cmd)
+	}
+	if _, err := sf.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	polls := f.Count(countCommand())
+	for _, mob := range []string{"piglin_brute", "hoglin"} {
+		want := "event entity @e[tag=arena_wave,type=" + mob + "] stop_zombification_event"
+		if n := f.Count(want); n == 0 || n != polls {
+			t.Errorf("%q sent %d times over %d polls", want, n, polls)
+		}
+	}
+	if f.Count("type=zombie]") != 0 {
+		t.Error("a mob that does not change was held")
+	}
+}
+
+func TestScenarioLostOrTimedOutAgainstChangedMobsMeasuresNothing(t *testing.T) {
+	sf, f, _ := scenarioFightRig(t, PassClear, true)
+	sf.Scenario.Family = tactics.FamilyDefault
+	sf.Scenario.Mobs = []ScenarioMob{{Mob: "hoglin", Count: 2}}
+	next := f.Respond
+	f.Respond = func(cmd string) (string, error) {
+		if strings.HasPrefix(cmd, "testfor @e[type=zoglin") {
+			return "Found Zoglin", nil
+		}
+		return next(cmd)
+	}
+	res, err := sf.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Outcome != tactics.OutcomeAborted {
+		t.Errorf("outcome = %q, want aborted", res.Outcome)
+	}
+}
+
+func TestWaveRunHoldsItsMobsAndScoresNothingOnceTheyChanged(t *testing.T) {
+	s := newSim()
+	s.countStep = 0
+	f := &FakeConsole{Respond: func(cmd string) (string, error) {
+		if strings.HasPrefix(cmd, "testfor @e[type=zoglin") {
+			return "Found Zoglin", nil
+		}
+		return s.Exec(cmd)
+	}}
+	d := newDirector(f, testBook(wave("One", "hoglin", 1, 1, 1)), newFakeClock())
+	d.WaveTimeout = 10 * time.Second
+	result, err := d.Run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Outcome != OutcomeUnknown {
+		t.Errorf("outcome = %q, want unknown rather than a timeout", result.Outcome)
+	}
+	if f.Count(holdCommand("@e[tag=arena_wave,type=hoglin]")) < 2 {
+		t.Errorf("the hoglin was not held each poll: %q", f.Cmds)
+	}
+}
+
+func TestBossThatWouldChangeIsHeld(t *testing.T) {
+	s := newBossSim()
+	f := &FakeConsole{Respond: s.Exec}
+	b, _ := newBossTest(f, newFakeClock())
+	b.Mob = "hoglin"
+	if _, err := b.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if f.Count(holdCommand(b.bossSelector())) == 0 {
+		t.Error("the boss was not held")
 	}
 }

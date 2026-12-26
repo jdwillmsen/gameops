@@ -28,6 +28,29 @@ var turnsInto = map[string]string{
 	"piglin_brute": "zombie_pigman",
 }
 
+// holdCommand restarts a mob's countdown to that change: the event takes the
+// running timer away, and the mob's own sensor starts a new one of 15 seconds.
+func holdCommand(selector string) string {
+	return "event entity " + selector + " stop_zombification_event"
+}
+
+// holdChanges keeps the fight's mobs as they were summoned. It has to run more
+// often than the countdown; a mob that changes anyway is still found by turned.
+func (d *Director) holdChanges(mobs []string) error {
+	sent := map[string]bool{}
+	for _, mob := range mobs {
+		kind := strings.TrimPrefix(mob, "minecraft:")
+		if _, changes := turnsInto[kind]; !changes || sent[kind] {
+			continue
+		}
+		sent[kind] = true
+		if _, err := d.exec(holdCommand("@e[tag=" + waveTag + ",type=" + kind + "]")); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // turnedSelectors finds, inside the arena, what the named mobs may have become.
 func (d *Director) turnedSelectors(mobs []string) []string {
 	var out []string

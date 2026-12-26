@@ -1803,9 +1803,14 @@ scenario fight), and scores nothing.
 
 The Overworld turns a piglin or brute into a zombified piglin, and a hoglin into
 a zoglin, about 15 seconds after the summon, and the new mob has no tag and no
-entry. A fight that summoned one and finds a changed mob in the arena is
-unproven too, and its cleanup kills them by type. So `brute-boars` scores only
-if the squad kills every mob before it changes.
+entry. Every poll the fight sends those mobs `stop_zombification_event`, which
+restarts the countdown, so they stay as summoned. If one changes anyway, the
+fight scores nothing however it ended, and its cleanup kills changed mobs by
+type.
+
+`brute-boars` scorecards written before the mobs were held are not comparable:
+past about 15 seconds the squad was fighting, or was scored as having killed,
+other mobs than the scenario names.
 
 ### Dragon fight
 
