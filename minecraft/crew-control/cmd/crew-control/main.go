@@ -224,6 +224,7 @@ func main() {
 	// unlike the work store it is ready the moment the process is.
 	squadStore := squad.NewStore()
 	insights := insight.NewTracker()
+	offboarder := offboarderFor(life, store, squadStore, poller, units, &world)
 
 	// No WriteTimeout: it would cut the camera websocket and the status
 	// stream, which are long-lived by design.
@@ -245,6 +246,7 @@ func main() {
 				return ok
 			}, func() map[string]bool { return onlineUnits(poller) })
 			api.Held = held
+			mountDrain(mux, api, offboarder, operators, poller.PublishWork, log)
 			(&lifecycle.API{Tracker: life, History: eventLog.Query, Visible: func(r *http.Request, world string) bool {
 				w, ok := units.Snapshot().World(world)
 				if _, signedIn := operators.Operator(r); signedIn {
@@ -316,6 +318,7 @@ func main() {
 	go release.Run(ctx, store, sched.Load)
 	go units.Run(ctx, registry.ReloadEvery)
 	go restoreLifecycle(ctx, storeReady, life, eventLog, units, log)
+	go offboarder.Run(ctx, drainStepEvery, drainErrors(log))
 
 	pollDone := make(chan struct{})
 	go func() { poller.Run(ctx); close(pollDone) }()
@@ -334,7 +337,7 @@ func main() {
 
 	storeDone := make(chan struct{})
 	go func() {
-		openStore(ctx, release, store, &world, &sched, eventLog, poller, held, places, dsn, os.Getenv("WORK_STORE") == "memory", log, fleet.PruneFinished, func(pool *pgxpool.Pool) {
+		openStore(ctx, release, store, &world, &sched, eventLog, poller, busyFor(held, draining(life)), places, dsn, os.Getenv("WORK_STORE") == "memory", log, fleet.PruneFinished, func(pool *pgxpool.Pool) {
 			worldcol.For(pool).Configure(func(unit string) string { return worldsOf(units)[unit] },
 				func() { log.Info("world_columns_present", nil) })
 			go alerts.Persist(ctx, alertEngine, alerts.NewPostgres(pool), log)
