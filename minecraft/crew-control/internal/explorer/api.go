@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -22,6 +22,9 @@ const (
 	tailEvery = time.Second
 	keepAlive = 15 * time.Second
 	maxTails  = 16
+	// Leaves room for other operators whatever one of them opens.
+	maxTailsPerOperator = 4
+	tailWriteTimeout    = 5 * time.Second
 	// A burst larger than this is cut into the next push.
 	tailBatch = 200
 	maxBody   = 4 << 10
@@ -38,11 +41,14 @@ type API struct {
 	gate  events.Gate
 	now   func() time.Time
 	every time.Duration
-	tails atomic.Int32
+
+	mu sync.Mutex
+	// Open tails by operator id.
+	tails map[string]int
 }
 
 func NewAPI(src Source, views ViewStore, gate events.Gate) *API {
-	return &API{src: src, views: views, gate: gate, now: time.Now, every: tailEvery}
+	return &API{src: src, views: views, gate: gate, now: time.Now, every: tailEvery, tails: map[string]int{}}
 }
 
 // Mount registers the explorer routes.
@@ -158,6 +164,30 @@ func (a *API) query(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, out)
 }
 
+// acquireTail takes a slot for the operator, or says why there is none.
+func (a *API) acquireTail(op string) (release func(), status int, why string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	open := 0
+	for _, n := range a.tails {
+		open += n
+	}
+	switch {
+	case a.tails[op] >= maxTailsPerOperator:
+		return nil, http.StatusTooManyRequests, "too many tails for one operator"
+	case open >= maxTails:
+		return nil, http.StatusServiceUnavailable, "too many tails"
+	}
+	a.tails[op]++
+	return func() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if a.tails[op]--; a.tails[op] == 0 {
+			delete(a.tails, op)
+		}
+	}, 0, ""
+}
+
 // tail streams events stored after the head the client last saw, narrowed by
 // the same filter. It polls the source rather than hooking the writer, so it
 // works unchanged over any store. The session is checked again on every
@@ -177,17 +207,17 @@ func (a *API) tail(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	fl, ok := w.(http.Flusher)
-	if !ok {
+	if _, ok := w.(http.Flusher); !ok {
 		fail(w, http.StatusInternalServerError, "streaming unsupported")
 		return
 	}
-	if a.tails.Add(1) > maxTails {
-		a.tails.Add(-1)
-		fail(w, http.StatusServiceUnavailable, "too many tails")
+	op, _ := a.gate.Operator(r)
+	release, status, why := a.acquireTail(op.ID)
+	if release == nil {
+		fail(w, status, why)
 		return
 	}
-	defer a.tails.Add(-1)
+	defer release()
 
 	// With no head from the client the tail starts from what is stored now,
 	// asked again each tick while the store cannot say.
@@ -207,8 +237,21 @@ func (a *API) tail(w http.ResponseWriter, r *http.Request) {
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte(": tail\n\n"))
-	fl.Flush()
+	// The deadline frees the slot of a client that stopped reading instead of
+	// letting it hold the handler forever, past sign-out and shutdown.
+	rc := http.NewResponseController(w)
+	send := func(b []byte) bool {
+		if err := rc.SetWriteDeadline(time.Now().Add(tailWriteTimeout)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+			return false
+		}
+		if _, err := w.Write(b); err != nil {
+			return false
+		}
+		return rc.Flush() == nil
+	}
+	if !send([]byte(": tail\n\n")) {
+		return
+	}
 
 	tick := time.NewTicker(a.every)
 	defer tick.Stop()
@@ -219,8 +262,9 @@ func (a *API) tail(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case <-quiet.C:
-			_, _ = w.Write([]byte(": keep-alive\n\n"))
-			fl.Flush()
+			if !send([]byte(": keep-alive\n\n")) {
+				return
+			}
 			quiet.Reset(keepAlive)
 		case <-tick.C:
 			if _, ok := a.gate.Operator(r); !ok {
@@ -244,8 +288,9 @@ func (a *API) tail(w http.ResponseWriter, r *http.Request) {
 				Events []view `json:"events"`
 				Head   int64  `json:"head"`
 			}{views(batch), head})
-			_, _ = w.Write(append(append([]byte("event: events\ndata: "), b...), '\n', '\n'))
-			fl.Flush()
+			if !send(append(append([]byte("event: events\ndata: "), b...), '\n', '\n')) {
+				return
+			}
 			after = head
 			if !quiet.Stop() {
 				select {

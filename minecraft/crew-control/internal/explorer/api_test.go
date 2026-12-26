@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -329,12 +330,12 @@ func TestTailCapAndBadAfter(t *testing.T) {
 	if rec := do(mux, "GET", "/v1/explorer/tail?after=-1", ""); rec.Code != 400 {
 		t.Fatal(rec.Code)
 	}
-	a.tails.Store(maxTails)
+	a.tails = map[string]int{"other": maxTails}
 	if rec := do(mux, "GET", "/v1/explorer/tail", ""); rec.Code != 503 {
 		t.Fatal(rec.Code)
 	}
-	if n := a.tails.Load(); n != maxTails {
-		t.Fatalf("rejected tail leaked a slot: %d", n)
+	if len(a.tails) != 1 || a.tails["other"] != maxTails {
+		t.Fatalf("rejected tail leaked a slot: %v", a.tails)
 	}
 }
 
@@ -444,5 +445,90 @@ func TestQueryHeadIsTheNewestStoredID(t *testing.T) {
 	var out struct{ Head *int64 }
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || out.Head == nil || *out.Head != 4 {
 		t.Fatalf("%s", rec.Body)
+	}
+}
+
+// stalled is a client that stopped reading after the first write. A write with
+// a deadline fails as one would when it passed; one without never returns.
+type stalled struct {
+	*httptest.ResponseRecorder
+	writes   int
+	deadline time.Time
+	release  chan struct{}
+}
+
+func (s *stalled) SetWriteDeadline(t time.Time) error { s.deadline = t; return nil }
+
+func (s *stalled) Write(b []byte) (int, error) {
+	if s.writes++; s.writes == 1 {
+		return len(b), nil
+	}
+	if s.deadline.IsZero() {
+		<-s.release
+	}
+	return 0, os.ErrDeadlineExceeded
+}
+
+func TestStalledTailGivesItsSlotBack(t *testing.T) {
+	a, mem, mux := setup(t, "owner")
+	a.every = 10 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	w := &stalled{ResponseRecorder: httptest.NewRecorder(), release: make(chan struct{})}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		mux.ServeHTTP(w, httptest.NewRequest("GET", "/v1/explorer/tail?after=0", nil).WithContext(ctx))
+	}()
+	t.Cleanup(func() { cancel(); close(w.release); <-done })
+	put(t, mem, ev(0, "crew-03", "died", "crit", 5*time.Second, `{}`))
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("a write to a stalled reader never ended")
+	}
+	if d := time.Until(w.deadline); d <= 3*time.Second || d > 5*time.Second {
+		t.Fatalf("deadline %v ahead", d)
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(a.tails) != 0 {
+		t.Fatalf("slots still held: %v", a.tails)
+	}
+}
+
+// named is a gate where the request says who is signed in.
+type named struct{ gate }
+
+func (named) Operator(r *http.Request) (auth.Operator, bool) {
+	return auth.Operator{ID: r.URL.Query().Get("as")}, true
+}
+
+func TestOneOperatorCannotTakeEveryTail(t *testing.T) {
+	a := NewAPI(StoreSource{events.NewMemory()}, NewMemoryViews(), named{})
+	mux := http.NewServeMux()
+	a.Mount(mux)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	open := func(who string) int {
+		req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/v1/explorer/tail?as="+who, nil)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { res.Body.Close() })
+		return res.StatusCode
+	}
+	for i := range 4 {
+		if code := open("owner"); code != 200 {
+			t.Fatalf("tail %d: %d", i, code)
+		}
+	}
+	if code := open("owner"); code != http.StatusTooManyRequests {
+		t.Fatalf("fifth tail of one operator: %d", code)
+	}
+	if code := open("other"); code != 200 {
+		t.Fatalf("another operator: %d", code)
 	}
 }
