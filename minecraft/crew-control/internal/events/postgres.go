@@ -28,7 +28,10 @@ const (
 
 	// Every append holds this advisory lock from before its ids are handed
 	// out until it commits, so rows become visible in id order and a reader
-	// that has passed an id never finds a lower one appear behind it.
+	// that has passed an id never finds a lower one appear behind it. It must
+	// only ever be taken and released within one message to the database: a
+	// lock waiting on the client's next one outlives a client whose node died
+	// until TCP gives up, hours later.
 	appendLock int64 = 0x6372657765767400
 )
 
@@ -109,8 +112,9 @@ func (p *Postgres) Append(ctx context.Context, ev []Event) error {
 			// without a place reads back without one however it was written.
 			pos = [3]*float64{&e.Pos.X, &e.Pos.Y, &e.Pos.Z}
 		}
+		// A byte slice would be written as bytea, which jsonb refuses.
 		row := []any{e.Unit, e.At, e.Kind, e.Severity, e.TaskID, e.JobID,
-			pos[0], pos[1], pos[2], payload}
+			pos[0], pos[1], pos[2], string(payload)}
 		if ext {
 			row = append(row, nullable(e.ReasonCode), e.DurationMS, e.Attempt, nullable(e.SessionID),
 				nullable(e.CrewVersion), e.CauseRef, nullable(e.Outcome))
@@ -122,8 +126,15 @@ func (p *Postgres) Append(ctx context.Context, ev []Event) error {
 		cols = append(cols, "reason_code", "duration_ms", "attempt", "session_id", "crew_version", "cause_ref", "outcome")
 	}
 	link := ext && needsCauseLink(ev)
-	floor, err := p.insert(ctx, cols, rows, link)
-	if err != nil {
+	// Read before the insert, so every row past it is this batch's or a later
+	// one's, and linking a later one again changes nothing.
+	var floor int64
+	if link {
+		if err := p.pool.QueryRow(ctx, `SELECT COALESCE(max(id), 0) FROM `+eventTable).Scan(&floor); err != nil {
+			return wrap(err)
+		}
+	}
+	if err := p.insert(ctx, cols, rows); err != nil {
 		return wrap(err)
 	}
 	if !link {
@@ -140,30 +151,31 @@ func (p *Postgres) Append(ctx context.Context, ev []Event) error {
 	return nil
 }
 
-// insert writes the batch under appendLock. With needFloor it also returns the
-// highest id before the batch: no other append can commit meanwhile, so rows
-// past it are this batch's.
-func (p *Postgres) insert(ctx context.Context, cols []string, rows [][]any, needFloor bool) (int64, error) {
-	tx, err := p.pool.Begin(ctx)
-	if err != nil {
-		return 0, err
-	}
-	// A no-op after a commit. It must run even when ctx has ended.
-	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
-	if _, err := tx.Exec(ctx, fmt.Sprintf(`SET LOCAL lock_timeout = %d; SELECT pg_advisory_xact_lock(%d)`,
-		lockWait.Milliseconds(), appendLock)); err != nil {
-		return 0, err
-	}
-	var floor int64
-	if needFloor {
-		if err := tx.QueryRow(ctx, `SELECT COALESCE(max(id), 0) FROM `+eventTable).Scan(&floor); err != nil {
-			return 0, err
+// insert writes the batch under appendLock as one simple-protocol query, which
+// the database reads whole before running any of it and commits without
+// hearing from the client again. The values are quoted into the text by pgx,
+// which that protocol needs.
+func (p *Postgres) insert(ctx context.Context, cols []string, rows [][]any) error {
+	var sql strings.Builder
+	fmt.Fprintf(&sql, `SET LOCAL lock_timeout = %d; SELECT pg_advisory_xact_lock(%d); INSERT INTO %s (%s) VALUES `,
+		lockWait.Milliseconds(), appendLock, eventTable, strings.Join(cols, ", "))
+	args := []any{pgx.QueryExecModeSimpleProtocol}
+	for i, row := range rows {
+		if i > 0 {
+			sql.WriteByte(',')
 		}
+		for j, v := range row {
+			args = append(args, v)
+			sep := ","
+			if j == 0 {
+				sep = "("
+			}
+			fmt.Fprintf(&sql, "%s$%d", sep, len(args)-1)
+		}
+		sql.WriteByte(')')
 	}
-	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"minecraft", "crew_event"}, cols, pgx.CopyFromRows(rows)); err != nil {
-		return 0, err
-	}
-	return floor, tx.Commit(ctx)
+	_, err := p.pool.Exec(ctx, sql.String(), args...)
+	return err
 }
 
 // linkCausesSQL points each new failed task at the latest cause-kind event of
