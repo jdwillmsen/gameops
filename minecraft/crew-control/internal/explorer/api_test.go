@@ -822,3 +822,34 @@ func TestTailHandsOutNoHeadItDoesNotKnow(t *testing.T) {
 		t.Fatal("nothing sent")
 	}
 }
+
+// The client hears of skipped rows even when its filter wants none of those
+// that are left, and when none are left at all.
+func TestTailSaysItSkippedRowsWithNothingToSend(t *testing.T) {
+	for name, prune := range map[string]bool{"filtered out": false, "pruned": true} {
+		t.Run(name, func(t *testing.T) {
+			mem := events.NewMemory()
+			_, mux, _ := asDeployed(t, mem)
+			es := make([]events.Event, maxBacklog+10)
+			for i := range es {
+				es[i] = ev(0, "crew-01", "online", "ok", 0, `{}`)
+			}
+			put(t, mem, es...)
+			if prune {
+				if _, err := mem.Prune(context.Background(), t0.Add(time.Hour), 0, false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			srv := httptest.NewServer(mux)
+			t.Cleanup(srv.Close)
+			select {
+			case f := <-frames(t, srv, "/v1/explorer/tail?after=0&severity=crit"):
+				if !f.Gap || len(f.Events) != 0 {
+					t.Fatalf("gap=%v events=%d", f.Gap, len(f.Events))
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("nothing sent")
+			}
+		})
+	}
+}
