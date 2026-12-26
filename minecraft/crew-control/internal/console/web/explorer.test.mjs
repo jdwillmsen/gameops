@@ -112,3 +112,12 @@ test('nextSort flips a column, starts text columns ascending and time newest fir
   assert.ok(tailsToTop(emptyFilter()));
   assert.ok(!tailsToTop(u));
 });
+
+test('a row held through a database outage is replaced by its stored copy', () => {
+  const held = row(2 ** 52 + 7, { at: '2026-10-20T12:00:00.123456789Z' });
+  const stored = row(9, { at: '2026-10-20T07:00:00.123456-05:00' });
+  const m = mergeRows([held, row(1)], [stored]);
+  assert.deepEqual(m.rows.map(r => r.id), [9, 1]);
+  assert.equal(m.replaced, 1);
+  assert.equal(mergeRows([held], [row(9, { unit: 'crew-02' })]).rows.length, 2);
+});

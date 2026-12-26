@@ -217,6 +217,15 @@ test('a history answer with no head opens a tail that starts from now', async ()
   assert.doesNotMatch(streams[0].url, /after=/);
 });
 
+test('a replayed event does not count twice', async () => {
+  const { root } = boot({ events: [ev(1)] });
+  await settle();
+  streams[0].emit('events', { head: 1, events: [ev(2 ** 52 + 1, { kind: 'died' })] });
+  streams[0].emit('events', { head: 2, events: [ev(2, { kind: 'died' })] });
+  assert.equal(bodyRows(root).length, 2);
+  assert.match(all(root, n => n.className === 'ex-count')[0].textContent, /^2 events/);
+});
+
 test('a late event takes its place by time', async () => {
   const { root } = boot({ events: [ev(1)] });
   await settle();

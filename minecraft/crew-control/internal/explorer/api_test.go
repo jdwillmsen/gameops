@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -564,4 +565,59 @@ func TestTailBatchesAreOrderedByID(t *testing.T) {
 			t.Fatalf("position %d holds id %d", i, e.ID)
 		}
 	}
+}
+
+// down is a database that stopped answering.
+type down struct{ events.Store }
+
+var errDown = errors.New("connection refused")
+
+func (down) Append(context.Context, []events.Event) error { return errDown }
+func (down) Query(context.Context, events.Query) (events.Page, error) {
+	return events.Page{}, errDown
+}
+
+// A browser that had read up to the database's newest id still sees what is
+// held in memory while the database is away, once each.
+func TestTailCursorSurvivesAnOutage(t *testing.T) {
+	db := events.NewMemory()
+	_, mux, fb := asDeployed(t, db)
+	put(t, db, sample()...)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	ch := frames(t, srv, "/v1/explorer/tail?after=4")
+	fb.SetPrimary(down{db})
+	es := make([]events.Event, tailBatch+10)
+	for i := range es {
+		es[i] = ev(0, "crew-01", "online", "ok", time.Duration(i)*time.Millisecond, `{}`)
+	}
+	if err := fb.Append(context.Background(), es); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[int64]bool{}
+	for _, e := range take(t, ch, len(es)) {
+		seen[e.ID] = true
+	}
+	if len(seen) != len(es) {
+		t.Fatalf("%d distinct of %d", len(seen), len(es))
+	}
+	// Further polls repeat nothing and hand out no held id as the head.
+	select {
+	case f := <-ch:
+		t.Fatalf("sent again: %d events, head %d", len(f.Events), f.Head)
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+func TestTailOpenedDuringAnOutageSeesHeldEvents(t *testing.T) {
+	db := events.NewMemory()
+	_, mux, fb := asDeployed(t, db)
+	fb.SetPrimary(down{db})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	ch := frames(t, srv, "/v1/explorer/tail")
+	if err := fb.Append(context.Background(), []events.Event{ev(0, "crew-03", "died", "crit", 0, `{}`)}); err != nil {
+		t.Fatal(err)
+	}
+	take(t, ch, 1)
 }

@@ -130,7 +130,7 @@ export function initExplorer(host) {
     const m = mergeRows(rows, batch);
     // A late event arrives after ones that happened since.
     rows = sortRows(m.rows, filter);
-    total += m.added.length;
+    total += m.added.length - m.replaced;
     paint();
   }
 

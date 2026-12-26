@@ -159,13 +159,21 @@ export const filterAndSort = (rows, f, now) => sortRows(rows.filter(r => matchRo
 // by time; any other order would need a re-sort the reader did not ask for.
 export const tailsToTop = f => f.sort === 'at' && f.dir === 'desc';
 
+// The server numbers an event from here up while its database is away, and
+// sends it again under its stored id once it is written back.
+const HELD = 2 ** 52;
+const sameEvent = r => `${r.unit}|${r.kind}|${Date.parse(r.at)}`;
+
 // mergeRows adds rows not already present (a reconnected tail repeats some),
 // newest first by id, capped.
 export function mergeRows(rows, incoming, cap = ROW_CAP) {
-  const have = new Set(rows.map(r => r.id));
+  const stored = new Set(incoming.filter(r => r.id < HELD).map(sameEvent));
+  const kept = rows.filter(r => !(r.id >= HELD && stored.has(sameEvent(r))));
+  const replaced = rows.length - kept.length;
+  const have = new Set(kept.map(r => r.id));
   const add = incoming.filter(r => !have.has(r.id));
-  if (!add.length) return { rows, added: [] };
-  return { rows: [...add, ...rows].slice(0, cap), added: add };
+  if (!add.length) return { rows, added: [], replaced: 0 };
+  return { rows: [...add, ...kept].slice(0, cap), added: add, replaced };
 }
 
 // Clicking a header sorts by it; clicking it again flips the direction. A
