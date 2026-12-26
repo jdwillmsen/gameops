@@ -735,7 +735,10 @@ carries the task token, and the task routes below stay token-guarded.
 While draining the state has `phase`, `draining` or `parked`; in service it is
 absent. `offhand` is the offhand stack when it holds one, and
 `inventory_unknown` is true until the server has sent the inventory, so an empty
-`inventory` counts only without it, on a unit that is in the world.
+`inventory` counts only without it, on a unit that is in the world. `grid_held`
+says whether a craft left something in a crafting grid, which `inventory` does
+not list and the server destroys if the unit leaves; it is absent from a unit
+that cannot say.
 
 ## Task API
 

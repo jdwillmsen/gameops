@@ -412,3 +412,23 @@ func TestStateReportsThePlanOnlyOfAUnitThatHasOne(t *testing.T) {
 		t.Errorf("body = %s", with)
 	}
 }
+
+// Whoever decides a unit is empty has to tell a unit with a clear grid from one
+// that cannot say, so false is sent and unknown is left out.
+func TestStateSaysWhetherACraftingGridHoldsSomething(t *testing.T) {
+	yes, no := true, false
+	for name, c := range map[string]struct {
+		opts []Option
+		want string
+	}{
+		"held":       {[]Option{WithGrid(func() *bool { return &yes })}, `"grid_held":true`},
+		"clear":      {[]Option{WithGrid(func() *bool { return &no })}, `"grid_held":false`},
+		"cannot say": {[]Option{WithGrid(func() *bool { return nil })}, ""},
+		"not wired":  {nil, ""},
+	} {
+		body := get(t, Handler(fixed{Spawned: true}, "dev", Unit{}, nil, c.opts...), "/v1/state").Body.String()
+		if c.want == "" && strings.Contains(body, "grid_held") || !strings.Contains(body, c.want) {
+			t.Errorf("%s: %s", name, body)
+		}
+	}
+}

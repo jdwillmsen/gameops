@@ -92,6 +92,9 @@ func TestSessionWiresTasksToTheReadLoop(t *testing.T) {
 	if got := u.actuator().Pose().Feet; got.Sub(mgl32.Vec3{4, 100, 5}).Len() > 0.001 {
 		t.Fatalf("start pose = %v, want the feet under the believed position", got)
 	}
+	if held := tracker.GridHeld(); held == nil || *held {
+		t.Fatalf("grid held = %v for a unit that has crafted nothing, want false", held)
+	}
 
 	u.apply(&packet.ContainerOpen{WindowID: 3, ContainerPosition: protocol.BlockPos{1, 2, 3}})
 	if open, id, _ := u.actuator().Container(); !open || id != 3 {
@@ -103,6 +106,9 @@ func TestSessionWiresTasksToTheReadLoop(t *testing.T) {
 	}
 	waitFor(t, func() bool { return runner.List()[0].State == task.Running })
 	u.end()
+	if held := tracker.GridHeld(); held != nil {
+		t.Errorf("grid held = %v once the session ended, want unknown", *held)
+	}
 	if got := runner.List()[0]; got.State != task.Failed || got.Reason != "session ended" {
 		t.Fatalf("task = %s %q, want failed: session ended", got.State, got.Reason)
 	}
