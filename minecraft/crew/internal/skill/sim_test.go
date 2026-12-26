@@ -190,6 +190,8 @@ type rig struct {
 	refusePickups bool
 	// refuseWear turns every armour request down.
 	refuseWear bool
+	// renumberUnworn gives a piece a new stack ID as it is taken off.
+	renumberUnworn bool
 	// ignoreInventory leaves a request for the inventory screen unanswered.
 	ignoreInventory bool
 	wearRequests    int
@@ -830,6 +832,12 @@ func (r *rig) openChestNow(pos protocol.BlockPos) {
 			own[i] = instance(s)
 		}
 		r.send(&packet.InventoryContent{WindowID: 0, Content: own})
+		armour := make([]protocol.ItemInstance, 4)
+		for i := range armour {
+			armour[i] = instance(r.worn[i])
+		}
+		r.send(&packet.InventoryContent{WindowID: protocol.WindowIDArmour, Content: armour})
+		r.send(&packet.InventoryContent{WindowID: protocol.WindowIDOffHand, Content: []protocol.ItemInstance{instance(r.worn[4])}})
 	}
 }
 
@@ -935,6 +943,10 @@ func (r *rig) onUnequip(id int32, pl *protocol.PlaceStackRequestAction) {
 		return
 	}
 	*dst, r.worn[slot] = r.worn[slot], slotStack{}
+	if r.renumberUnworn {
+		r.nextID++
+		dst.id = r.nextID
+	}
 	r.send(r.bodyUpdate(slot))
 	r.send(&packet.ItemStackResponse{Responses: []protocol.ItemStackResponse{{
 		RequestID: id,

@@ -31,7 +31,10 @@ const (
 	openClicks    = 4
 )
 
-var errChestFull = errors.New("chest is full")
+var (
+	errChestFull   = errors.New("chest is full")
+	errUnknownItem = errors.New("not in the server's item table")
+)
 
 // ChestWorld is the block store a deposit needs: blocks to walk and the chest's
 // network hash to click it with.
@@ -88,8 +91,12 @@ type Deposit struct {
 	pending  bool
 	reqID    int32
 	reqSlot  int
+	reqCount int
 	before   int
 	settling bool
+	// moved counts what the server has agreed to take. It bounds the deposit
+	// when the inventory is filled again as fast as it empties.
+	moved int
 	// merging says the request in flight adds to a stack already there.
 	merging bool
 	// skipRefused tries the next slot whatever the reason a merge was refused
@@ -299,7 +306,7 @@ func (d *Deposit) open(a Actuator, snap belief.Snapshot) outcome {
 		table := a.ItemTable()
 		id, ok := table[d.item]
 		if !ok {
-			return d.failed(a, fmt.Errorf("item %q is not in the server's item table", d.item))
+			return d.failed(a, fmt.Errorf("item %q is %w", d.item, errUnknownItem))
 		}
 		d.itemID = id
 		d.names = itemNames(table)
@@ -383,6 +390,9 @@ func (d *Deposit) move(a Actuator, snap belief.Snapshot, have int) outcome {
 			return d.idle(a)
 		}
 		d.pending = false
+		if status == act.StatusOK {
+			d.moved += d.reqCount
+		}
 		switch status {
 		case act.StatusOK:
 			// What is left is read from belief, which applies the same
@@ -409,7 +419,7 @@ func (d *Deposit) move(a Actuator, snap belief.Snapshot, have int) outcome {
 		d.settling = false
 	}
 
-	remaining := d.qty - (d.base - have)
+	remaining := min(d.qty-(d.base-have), d.qty-d.moved)
 	if remaining <= 0 {
 		return d.finish(a)
 	}
@@ -433,7 +443,7 @@ func (d *Deposit) move(a Actuator, snap belief.Snapshot, have int) outcome {
 	if err != nil {
 		return d.failed(a, err)
 	}
-	d.pending, d.reqID, d.reqSlot, d.before, d.waited = true, id, slot, have, 0
+	d.pending, d.reqID, d.reqSlot, d.reqCount, d.before, d.waited = true, id, slot, n, have, 0
 	d.merging = content[slot].Stack.Count > 0 && content[slot].Stack.NetworkID != 0
 	return d.idle(a)
 }

@@ -287,6 +287,9 @@ func (l *Life) Leaving(f func() bool) { l.leaving = f }
 
 func (l *Life) isLeaving() bool { return l.leaving != nil && l.leaving() }
 
+// Draining says whether the unit knows it is being taken out of service.
+func (l *Life) Draining() bool { return l.isLeaving() }
+
 // Spawn starts a session for the unit with the runtime ID. It leaves the
 // fight and walk state alone, which belongs to the goroutine that steps the
 // life; Reset clears that.

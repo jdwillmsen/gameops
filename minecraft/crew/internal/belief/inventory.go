@@ -96,6 +96,7 @@ func (t *Tracker) applyInventoryLocked(pk packet.Packet) bool {
 		t.window, t.opened = uint32(p.WindowID), map[int32]protocol.ItemStack{}
 	case *packet.InventoryContent:
 		if p.WindowID == protocol.WindowIDArmour {
+			t.s.ContentsSent[1]++
 			t.armour = [armourSlots]stackRef{}
 			for i := 0; i < len(p.Content) && i < armourSlots; i++ {
 				t.setBodyLocked(i, refOf(p.Content[i]))
@@ -103,6 +104,7 @@ func (t *Tracker) applyInventoryLocked(pk packet.Packet) bool {
 			return true
 		}
 		if p.WindowID == protocol.WindowIDOffHand {
+			t.s.ContentsSent[2]++
 			t.offhand = stackRef{}
 			if len(p.Content) > offhandWindowSlot {
 				t.setBodyLocked(offhandIndex, refOf(p.Content[offhandWindowSlot]))
@@ -118,6 +120,7 @@ func (t *Tracker) applyInventoryLocked(pk packet.Packet) bool {
 			return true
 		}
 		t.s.InventoryPending = false
+		t.s.ContentsSent[0]++
 		t.inv = [inventorySize]stackRef{}
 		for i := 0; i < len(p.Content) && i < inventorySize; i++ {
 			t.inv[i] = refOf(p.Content[i])

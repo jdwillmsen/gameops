@@ -38,7 +38,7 @@ func TestASessionNamesTheWorldToTheMemory(t *testing.T) {
 	defer cancel()
 	spawned := false
 	err := session(ctx, cfg, authn{identity: login.IdentityData{DisplayName: "crew-01"}}, tracker, world, nil, runner,
-		nil, remembered, lf, nil, func(context.Context, string) {}, func() { spawned = true; cancel() }, nil, log)
+		nil, remembered, lf, nil, nil, func(context.Context, string) {}, func() { spawned = true; cancel() }, nil, log)
 	if !spawned {
 		t.Fatalf("never spawned: %v", err)
 	}

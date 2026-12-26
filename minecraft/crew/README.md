@@ -159,6 +159,25 @@ Task API), and the command `leave`, which the unit acknowledges with a `done`
 event, parks it just as the header does. Only a unit whose hello lists the
 `drain` capability understands either.
 
+A draining unit needs no kit to be handed a task, even one whose kit visit
+failed.
+
+While draining, the unit plays the built-in waving emote every two seconds. An
+add-on that hands units their kit can watch for it (`playerEmote` in the script
+API) and leave that unit alone; the return waits five seconds before it moves
+anything, to give it time. No command or operator rights are involved.
+
+`return_inventory` is `done` only once the server has sent the inventory,
+armour and offhand again, all empty, after a chest was opened. It fails with
+`return incomplete` and the reason when the chests will not take something,
+when something is left in a crafting grid, or when something it put away comes
+back, so that a server which keeps handing kit out cannot fill the chests.
+
+crew-control, not the unit, counts the two attempts. Two limits follow from the
+record living in `DRAIN_FILE`: a unit that loses `/data` while crew-control is
+unreachable goes back to work until the next poll is answered, and a replayed
+`leave` command parks a unit returned to service until that poll.
+
 The state is kept in `DRAIN_FILE`, so a restart while draining stays draining
 and a parked unit never joins to find out: it keeps polling, with
 `X-Crew-Phase: parked`, and rejoins when the header says `off` or `drain`. A

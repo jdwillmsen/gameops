@@ -20,7 +20,17 @@ const (
 	returnWithin = 4
 	// The inventory's slots, hotbar included.
 	mainSlots = 36
+	// Whatever hands the unit its kit may only just have been told the unit
+	// is emptying itself, so nothing moves until it has had time to stop.
+	returnLead = 100
 )
+
+// gridHolder is implemented by an actuator that can tell what a failed craft
+// left in a crafting grid, which the inventory does not list.
+type gridHolder interface {
+	GridHeld() (own, table bool)
+	EmptyGrid()
+}
 
 // Unequipper is implemented by an actuator that can take off what is worn or
 // held in the offhand. Like Equipper it is apart from Actuator.
@@ -61,8 +71,20 @@ type ReturnInventory struct {
 	kept     [act.OffhandSlot + 1]bool
 
 	// confirmed says a chest has been opened since the last stack moved, which
-	// has the server send everything the unit carries again.
+	// has the server send everything the unit carries again. asked is what it
+	// had sent when that chest was opened.
 	confirmed bool
+	asked     [3]uint32
+
+	// had is how much of each item the unit held before the first of it was
+	// put away, put how much the chests have taken since, and bare the body
+	// slots taken off. Together they show a server that hands things back.
+	had  map[string]int
+	put  map[string]int
+	bare [act.OffhandSlot + 1]bool
+
+	lead     int
+	regarded bool
 
 	seen    ChestSeen
 	hasSeen bool
@@ -74,7 +96,7 @@ func NewReturnInventory(world ChestWorld, self func() belief.Snapshot, chests []
 	for _, f := range opts {
 		f(&o)
 	}
-	return &ReturnInventory{world: world, self: self, chests: chests, opts: opts, log: o.log, next: map[string]int{}, broken: map[int]bool{}}
+	return &ReturnInventory{world: world, self: self, chests: chests, opts: opts, log: o.log, next: map[string]int{}, broken: map[int]bool{}, had: map[string]int{}, put: map[string]int{}}
 }
 
 func (r *ReturnInventory) Name() string { return "return_inventory" }
@@ -97,6 +119,7 @@ func (r *ReturnInventory) Stop(a Actuator) {
 // Resume picks the next stack afresh: a fight may have used up some of what
 // the step under way was counting on.
 func (r *ReturnInventory) Resume() {
+	r.count(r.step)
 	r.step, r.screen, r.pending, r.settling, r.waited, r.confirmed = nil, false, false, false, 0, false
 }
 
@@ -133,9 +156,18 @@ func (r *ReturnInventory) advance(ctx context.Context, a Actuator) (Status, erro
 		}
 		return Running, nil
 	}
+	if r.lead < returnLead {
+		r.lead++
+		return Running, nil
+	}
 	if r.step != nil {
 		r.advanceStep(ctx, a)
 		return Running, nil
+	}
+	if !r.pending && !r.settling {
+		if name := r.cameBack(snap); name != "" {
+			return r.fail(a, fmt.Errorf("%s came back after it was put away: something is giving the unit its kit", name))
+		}
 	}
 	if r.screen {
 		return r.takeOff(a, snap)
@@ -158,7 +190,7 @@ func (r *ReturnInventory) advance(ctx context.Context, a Actuator) (Status, erro
 	}
 	if len(snap.Inventory) == 0 && len(snap.Worn) == 0 && snap.Offhand == nil {
 		if r.confirmed {
-			return Done, nil
+			return r.finish(a, snap)
 		}
 		// What the unit believes it moved is not proof that it did.
 		i := r.chestFor("")
@@ -173,6 +205,77 @@ func (r *ReturnInventory) advance(ctx context.Context, a Actuator) (Status, erro
 		why = errors.New("some items could not be moved")
 	}
 	return r.fail(a, why)
+}
+
+// finish ends a return that believes it is empty, once the server has sent all
+// of it again and no craft has left anything behind.
+func (r *ReturnInventory) finish(a Actuator, snap belief.Snapshot) (Status, error) {
+	for i, n := range snap.ContentsSent {
+		if n == r.asked[i] {
+			if r.waited++; r.waited >= answerTicks {
+				return r.fail(a, errors.New("the server did not send the inventory again"))
+			}
+			return Running, nil
+		}
+	}
+	g, ok := a.(gridHolder)
+	if !ok {
+		return Done, nil
+	}
+	own, table := g.GridHeld()
+	if !own && !table {
+		return Done, nil
+	}
+	if r.regarded {
+		return r.fail(a, errors.New("items are left in the crafting grid"))
+	}
+	g.EmptyGrid()
+	// What comes out of the grid was never counted, so it is not a sign of
+	// anything handing it back.
+	r.regarded, r.confirmed, r.waited = true, false, 0
+	clear(r.had)
+	clear(r.put)
+	return Running, nil
+}
+
+// holding is how much of an item the unit carries, wears and holds.
+func holding(s belief.Snapshot, name string) int {
+	n := count(s, name)
+	for _, it := range s.Worn {
+		if it.Name == name {
+			n += it.Count
+		}
+	}
+	if s.Offhand != nil && s.Offhand.Name == name {
+		n += s.Offhand.Count
+	}
+	return n
+}
+
+// cameBack names something the unit holds again after giving it up, or "".
+func (r *ReturnInventory) cameBack(s belief.Snapshot) string {
+	for _, it := range s.Worn {
+		if r.bare[it.Slot] {
+			return it.Name
+		}
+	}
+	if s.Offhand != nil && r.bare[act.OffhandSlot] {
+		return s.Offhand.Name
+	}
+	for name, n := range r.put {
+		if n > 0 && holding(s, name)+n > r.had[name] {
+			return name
+		}
+	}
+	return ""
+}
+
+// count adds what a deposit got into its chest to what has been put away.
+func (r *ReturnInventory) count(step Skill) {
+	if dep, ok := step.(*Deposit); ok {
+		r.put[dep.item] += dep.moved
+		dep.moved = 0
+	}
 }
 
 func isWeapon(name string) bool {
@@ -224,10 +327,14 @@ func (r *ReturnInventory) begin(a Actuator, item string, n int) {
 func (r *ReturnInventory) atChest(item string, n int) Skill {
 	at := r.chests[r.chest]
 	if item == "" {
+		r.asked = r.self().ContentsSent
 		return NewInspect(r.world, r.self, at, r.opts...)
 	}
 	dep := NewDepositChest(r.world, r.self, at, item, n, r.opts...).(*Deposit)
 	dep.skipRefused = true
+	if _, ok := r.had[item]; !ok {
+		r.had[item] = holding(r.self(), item)
+	}
 	return dep
 }
 
@@ -238,6 +345,7 @@ func (r *ReturnInventory) advanceStep(ctx context.Context, a Actuator) {
 		return
 	}
 	r.step = nil
+	r.count(step)
 	if seer, ok := step.(Seer); ok {
 		if seen, ok := seer.Seen(); ok {
 			r.seen, r.hasSeen = seen, true
@@ -252,11 +360,17 @@ func (r *ReturnInventory) advanceStep(ctx context.Context, a Actuator) {
 		case walk:
 			r.step = r.atChest(r.item, count(r.self(), r.item))
 		case !deposit:
-			r.confirmed = true
+			r.confirmed, r.waited = true, 0
 		}
 		return
 	}
 	r.why = err
+	// An item the server cannot name a request for says nothing against the
+	// chest or the other items.
+	if errors.Is(err, errUnknownItem) {
+		r.next[r.item] = len(r.chests)
+		return
+	}
 	// Anything that stopped the unit before it could move a stack is the
 	// chest's trouble, and would stop the next item the same way.
 	if !deposit || dep.phase != dMove {
@@ -289,8 +403,14 @@ func freeSlot(s belief.Snapshot) (int, bool) {
 			used[it.Slot] = true
 		}
 	}
-	i := slices.Index(used[:], false)
-	return i, i >= 0
+	// The last free slot, since a kit handed out by hotbar slot would replace
+	// a piece put in the first.
+	for i := mainSlots - 1; i >= 0; i-- {
+		if !used[i] {
+			return i, true
+		}
+	}
+	return 0, false
 }
 
 // keepOn leaves what is worn where it is.
@@ -357,7 +477,7 @@ func (r *ReturnInventory) takeOff(a Actuator, snap belief.Snapshot) (Status, err
 			}
 			return Running, nil
 		}
-		r.settling, r.waited = false, 0
+		r.settling, r.waited, r.bare[r.body] = false, 0, true
 	}
 	open, _, _ := a.Container()
 	it, body, more := r.onBody(snap)

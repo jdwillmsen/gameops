@@ -18,6 +18,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/config"
 	"github.com/sandertv/gophertunnel/minecraft"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/login"
+	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 )
 
 // netherNetWorld is a NetherNet server on loopback that refuses a login from a
@@ -35,6 +36,8 @@ type netherNetWorld struct {
 	logins  int
 	refused int
 	left    chan string
+	// onPacket, set before any unit joins, is handed what a spawned one sends.
+	onPacket func(packet.Packet)
 }
 
 // loopbackSignaling serves NetherNet signaling on a port the kernel picks and
@@ -102,6 +105,13 @@ func (w *netherNetWorld) play(conn *minecraft.Conn, name string, delay time.Dura
 	select {
 	case <-time.After(delay):
 		_ = conn.StartGameContext(conn.Context(), minecraft.GameData{})
+		for w.onPacket != nil {
+			pk, err := conn.ReadPacket()
+			if err != nil {
+				break
+			}
+			w.onPacket(pk)
+		}
 	case <-conn.Context().Done():
 	}
 	<-conn.Context().Done()

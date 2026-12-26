@@ -177,10 +177,7 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 	// last told is read before anything can start work or join the world.
 	var draining *drain.Switch
 	if cfg.ControlURL != nil && !cfg.Idle() {
-		draining = drain.Open(cfg.DrainFile, func(err error) {
-			log.Error("drain_record_failed", logging.Fields{"error": err.Error()})
-		})
-		lf.Leaving(draining.Draining)
+		draining = openDrain(cfg.DrainFile, lf, log)
 	}
 	// Before anything that waits on the network: the liveness probe hits this
 	// server, and a unit whose sign-in or control-plane lookup is slow would
@@ -305,12 +302,22 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 		},
 		gate,
 		func(ctx context.Context, spawned func()) error {
-			return session(ctx, cfg, auth, tracker, world, hub, runner, journal, remembered, lf, idle, beginSession, spawned, lc, log)
+			return session(ctx, cfg, auth, tracker, world, hub, runner, journal, remembered, lf, idle, draining, beginSession, spawned, lc, log)
 		},
 		tracker.Reset,
 		logAdapter{log},
 	)
 	return exit(0)
+}
+
+// openDrain reads what the unit was last told about draining and has its life
+// leave its kit and food alone while it is.
+func openDrain(file string, lf *life.Life, log *logging.Logger) *drain.Switch {
+	s := drain.Open(file, func(err error) {
+		log.Error("drain_record_failed", logging.Fields{"error": err.Error()})
+	})
+	lf.Leaving(s.Draining)
+	return s
 }
 
 // presenceGate returns what the connect loop waits on, and the poller to run
@@ -425,7 +432,7 @@ func scaffoldOptions(opts []statusapi.Option, journal *scaffold.Journal, tracker
 	}))
 }
 
-func session(ctx context.Context, cfg config.Config, auth authn, tracker *belief.Tracker, world *blocks.Store, hub *camera.Hub, runner *task.Runner, journal *scaffold.Journal, remembered *memory.Store, lf *life.Life, idle *afk.Reflex, beginSession func(ctx context.Context, addr string), spawned func(), lc *control.Lifecycle, log *logging.Logger) error {
+func session(ctx context.Context, cfg config.Config, auth authn, tracker *belief.Tracker, world *blocks.Store, hub *camera.Hub, runner *task.Runner, journal *scaffold.Journal, remembered *memory.Store, lf *life.Life, idle *afk.Reflex, draining *drain.Switch, beginSession func(ctx context.Context, addr string), spawned func(), lc *control.Lifecycle, log *logging.Logger) error {
 	unitSkin := unitSkinFor(cfg, log)
 	addr := cfg.Address()
 
@@ -461,6 +468,9 @@ func session(ctx context.Context, cfg config.Config, auth authn, tracker *belief
 	defer world.Reset()
 	stats := sessiondiag.NewStats(time.Now)
 	u := newUnit(gd.EntityRuntimeID, tracker, world, hub, runner, lf, stats.Count(conn))
+	markCtx, stopMark := context.WithCancel(ctx)
+	defer stopMark()
+	go markDraining(markCtx, conn.WritePacket, gd.EntityRuntimeID, draining.Draining, markEvery)
 	u.correctionLog = logAdapter{log}
 	u.items = gd.Items
 	if idle != nil {

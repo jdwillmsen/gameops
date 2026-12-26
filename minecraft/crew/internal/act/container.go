@@ -68,6 +68,11 @@ func (a *Actuator) instance(it belief.Item) (protocol.ItemInstance, error) {
 		return protocol.ItemInstance{}, nil
 	}
 	id, ok := a.itemIDs[it.Name]
+	// A stack the table cannot name is still quoted as the server sent it, or
+	// holding one would stop the unit clicking anything at all.
+	if !ok && it.Wire != nil {
+		id, ok = it.Wire.NetworkID, true
+	}
 	if !ok {
 		return protocol.ItemInstance{}, fmt.Errorf("item %q is not in the server's item table", it.Name)
 	}
