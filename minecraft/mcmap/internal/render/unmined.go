@@ -391,12 +391,21 @@ func (u *Unmined) Render(ctx context.Context, world, dimension, out string, topY
 	if run == nil {
 		run = runBinary
 	}
+	// Failing to read the log costs only the edits still in it, which the
+	// renderer draws once the server flushes them.
+	unflushed, err := forgetUnflushed(world, dimension, out)
+	if err != nil {
+		u.Logger.Warn("edits not yet flushed to a table may be drawn late", "dimension", dimension, "error", err)
+	}
 	started := time.Now()
 	output, err := run(ctx, bin, args, env)
 	if err != nil {
 		return fmt.Errorf("rendering %s: %w: %s", dimension, err, tail(output, 30))
 	}
-	return verify(out, started)
+	if err := verify(out, started); err != nil {
+		return err
+	}
+	return unflushed.drawn()
 }
 
 func runBinary(ctx context.Context, bin string, args, env []string) ([]byte, error) {

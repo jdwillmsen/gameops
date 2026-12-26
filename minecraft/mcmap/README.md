@@ -60,7 +60,7 @@ into a directory of its own under `tools/unmined`, and the older ones are
 left there, about 85 MB each. A new build keeps the tiles already drawn and
 draws again only what the world has changed.
 
-Two things about this renderer are handled in `internal/render`:
+Three things about this renderer are handled in `internal/render`:
 
 - Its default image format, JPEG, has crashed after writing blank tiles while
   still exiting 0. The service always asks for WebP, and rejects a render
@@ -70,6 +70,15 @@ Two things about this renderer are handled in `internal/render`:
   renderer's own `NETHER_TOP_Y`, so that an extra level is another call and
   not another renderer; any other value for the overworld or the end is
   refused, so no setting can cut either away.
+- To decide what to draw again it keeps a stamp for each tile, and the stamp
+  leaves out the world's write-ahead log, although the picture does not. An
+  edit still in that log would stay off a tile drawn before until the server
+  next flushed it into a table, so before each render the service drops the
+  stamp of every full-scale tile whose blocks, heights or biomes in the log
+  have changed since the last one that succeeded (`journal-tiles.json` beside
+  the tiles). This reads the renderer's own `metadata` files, so check it
+  again when the pin moves. To draw a whole map again, delete its directory
+  under `DATA_DIR/maps`; no job does that by itself.
 
 Everything else goes through the `Renderer` interface, so a different
 renderer is a new implementation, not a change to its callers.
