@@ -76,6 +76,14 @@ type Wave struct {
 	Mobs   []Mob     `yaml:"mobs"`
 }
 
+func (w Wave) mobTypes() []string {
+	var out []string
+	for _, m := range w.Mobs {
+		out = append(out, m.Mob)
+	}
+	return out
+}
+
 // rallies reports whether the director may pull this wave's mobs to the squad.
 // Rallies are what stop ranged mobs parking outside the warriors' reach; a
 // boss is only dragged in when the book asks for it, so its fight stays put.

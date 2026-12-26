@@ -1782,6 +1782,12 @@ puts every boss and wave mob on the scoreboard objective `crew_arena` or
 with an entry left is `unknown` (a boss test or wave run) or `aborted` (a
 scenario fight), and scores nothing.
 
+The Overworld turns a piglin or brute into a zombified piglin, and a hoglin into
+a zoglin, about 15 seconds after the summon, and the new mob has no tag and no
+entry. A fight that summoned one and finds a changed mob in the arena is
+unproven too, and its cleanup kills them by type. So `brute-boars` scores only
+if the squad kills every mob before it changes.
+
 ### Dragon fight
 
 `lab/arena.sh dragon <lab> --runs 10 --tasks-url <name=url,...> --status-url <url>`

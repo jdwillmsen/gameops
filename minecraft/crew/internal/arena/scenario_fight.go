@@ -135,6 +135,7 @@ func (f *ScenarioFight) Run(ctx context.Context) (FightResult, error) {
 	}
 	defer func() {
 		_, _ = d.exec(killWaveCommand())
+		d.killTurned(f.Scenario.mobTypes())
 		d.removeTickingAreas()
 	}()
 	if err := f.wait(ctx, f.Settle); err != nil {
@@ -154,6 +155,7 @@ func (f *ScenarioFight) Run(ctx context.Context) (FightResult, error) {
 	if _, err := d.exec(killWaveCommand()); err != nil {
 		return FightResult{}, err
 	}
+	d.killTurned(f.Scenario.mobTypes())
 	if err := d.resetMarks(); err != nil {
 		return FightResult{}, err
 	}
@@ -228,7 +230,7 @@ func (f *ScenarioFight) Run(ctx context.Context) (FightResult, error) {
 		}
 		switch {
 		case seen && live == 0:
-			left, err := d.unaccounted(waveMark)
+			left, err := d.survivors(waveMark, f.Scenario.mobTypes())
 			if err != nil {
 				return FightResult{}, err
 			}

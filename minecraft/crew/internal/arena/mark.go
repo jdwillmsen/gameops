@@ -2,6 +2,7 @@ package arena
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -17,6 +18,63 @@ const (
 	// scoreboard: it keeps its entry until its death animation ends.
 	markTries = 10
 )
+
+// turnsInto lists the mobs the Overworld changes into another type some seconds
+// after the summon. The new mob keeps neither the tag nor the scoreboard entry,
+// so only its type shows it is still there.
+var turnsInto = map[string]string{
+	"hoglin":       "zoglin",
+	"piglin":       "zombie_pigman",
+	"piglin_brute": "zombie_pigman",
+}
+
+// turnedSelectors finds, inside the arena, what the named mobs may have become.
+func (d *Director) turnedSelectors(mobs []string) []string {
+	var out []string
+	for _, mob := range mobs {
+		into, ok := turnsInto[strings.TrimPrefix(mob, "minecraft:")]
+		if !ok {
+			continue
+		}
+		sel := "@e[type=" + into + "]"
+		if c, r := d.Layout.Center, d.Layout.OuterRadius; r > 0 {
+			sel = fmt.Sprintf("@e[type=%s,x=%d,y=%d,z=%d,r=%d]", into, c.X, c.Y, c.Z, r)
+		}
+		if !slices.Contains(out, sel) {
+			out = append(out, sel)
+		}
+	}
+	return out
+}
+
+// turned reports whether one of the mobs is now standing in the arena as
+// something else.
+func (d *Director) turned(mobs []string) (bool, error) {
+	for _, sel := range d.turnedSelectors(mobs) {
+		n, err := d.countCmd("testfor "+sel, "changed mobs")
+		if err != nil || n > 0 {
+			return n > 0, err
+		}
+	}
+	return false, nil
+}
+
+// killTurned clears changed mobs, which the cleanup by tag cannot reach and
+// which would hold every later fight's result open.
+func (d *Director) killTurned(mobs []string) {
+	for _, sel := range d.turnedSelectors(mobs) {
+		_, _ = d.exec("kill " + sel)
+	}
+}
+
+// survivors reports whether a count of zero left one of the mobs not dead.
+func (d *Director) survivors(objective string, mobs []string) (bool, error) {
+	left, err := d.unaccounted(objective)
+	if err != nil || left {
+		return left, err
+	}
+	return d.turned(mobs)
+}
 
 // resetMarks empties both objectives, so a mob an earlier fight lost cannot
 // hold this one's result open.

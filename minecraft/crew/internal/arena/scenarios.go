@@ -97,6 +97,14 @@ type Scenario struct {
 	Mobs    []ScenarioMob  `yaml:"mobs"`
 }
 
+func (s Scenario) mobTypes() []string {
+	var out []string
+	for _, m := range s.Mobs {
+		out = append(out, m.Mob)
+	}
+	return out
+}
+
 // SpawnPattern places a scenario's mobs on a ring around the arena centre.
 type SpawnPattern struct {
 	Ring int    `yaml:"ring"`
