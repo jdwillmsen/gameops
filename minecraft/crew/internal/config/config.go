@@ -614,16 +614,22 @@ func positionOptional(name string) (*[3]int32, error) {
 
 // A URL without its token (or the reverse) would leave the unit silently
 // disconnected from the controller that thinks it is managing it.
+//
+// The unit's own token is preferred, and the shared one still stands in for a
+// unit that has not been given its own.
 func controlSettings() (*url.URL, string, error) {
 	raw := strings.TrimSpace(os.Getenv("CONTROL_URL"))
-	token := strings.TrimSpace(os.Getenv("CONTROL_TOKEN"))
+	token := strings.TrimSpace(os.Getenv("CONTROL_UNIT_TOKEN"))
+	if token == "" {
+		token = strings.TrimSpace(os.Getenv("CONTROL_TOKEN"))
+	}
 	switch {
 	case raw == "" && token == "":
 		return nil, "", nil
 	case raw == "":
-		return nil, "", errors.New("CONTROL_TOKEN is set but CONTROL_URL is not")
+		return nil, "", errors.New("a control token is set but CONTROL_URL is not")
 	case token == "":
-		return nil, "", errors.New("CONTROL_URL is set but CONTROL_TOKEN is not")
+		return nil, "", errors.New("CONTROL_URL is set but neither CONTROL_UNIT_TOKEN nor CONTROL_TOKEN is")
 	}
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
