@@ -29,6 +29,7 @@ crew-control; it never calls them to command them.
 | `CREW_XBOX_ACCOUNTS` | unset | JSON list `[{"operator":"owner","xuid":"2535..."}]`, at most 16: which Xbox account (by XUID) is which operator. Every operator id must be in `CREW_OPERATORS`; an empty list with Xbox on stops the start |
 | `DATA_DIR` | `/data` | Persistent volume for `session.key`, `passkeys.json`, `passkey-lineage.json`, `invites-used.json` and `appearance.json` |
 | `WORK_TOKEN` | unset | Shared bearer token for the unit work routes; unset leaves them out entirely (404) |
+| `UNIT_KEYS_DIR` | unset | Directory of per-world keys for [unit tokens](#unit-tokens); unset accepts only `WORK_TOKEN` |
 | `PG_HOST`, `PG_PORT`, `PG_DATABASE`, `PG_USERNAME`, `PG_PASSWORD` | unset, `5432` | Postgres holding the queue (`minecraft.crew_work`, `minecraft.crew_work_event`), the world ledger (`minecraft.crew_place`, `minecraft.crew_stock`), jobs (`minecraft.crew_job`, `minecraft.crew_job_step`) and the unit event history (`minecraft.crew_event`), over `sslmode=require` |
 | `WORK_STORE` | unset | `memory` keeps the queue, ledger and jobs in memory when `PG_HOST` is unset; development only, it is lost on restart |
 | `CREW_PLACES` | unset | JSON list of named chests and areas, `[{"id","name","kind","box":{"min":{x,y,z},"max":{x,y,z}},"items":[]}]`; seeded at start, replacing earlier seeded places but never ones added by hand. `[]` removes every seeded place; unset or blank seeds nothing |
@@ -105,7 +106,7 @@ Removals still count, from every unit served since the start, so the fourth is r
 
 A retired unit's id and name are not given out again. The history that says so is its `lifecycle` rows, so a refusal lasts as long as they do (a year).
 
-- The same id **under the same name** declared again within **24 hours** of its `retired` event (`UndoWindow` in `internal/registry`) is an undo: it is accepted and starts over at `requested`. Nothing can drain a unit yet, so a unit dropped by mistake is retired like any other, and this is how a rollback gets it back. A clock that has stepped back counts as inside the window.
+- The same id **under the same name** declared again within **24 hours** of its `retired` event (`UndoWindow` in `internal/registry`) is an undo: it is accepted and starts over at `requested`. A unit dropped without being drained is retired like any other, and this is how a rollback gets it back. A clock that has stepped back counts as inside the window.
 - After that, or under another name, the id is refused. The name is refused at once on any other id.
 - A refusal leaves out that unit alone (a unit that was only renamed keeps its old name instead); the rest of the declaration is in force. `registry_invalid` names the unit in `units` and says how to fix it, and `crew_registry_valid` reads 0. To fix it, remove the unit from the registry and give its replacement a new id and name; no other way brings a refused id back.
 - A unit already being served under its name is never put out by a refusal, and one renamed to a name it may not have keeps the name it has, across a restart too.
@@ -149,7 +150,7 @@ Not yet acted on: `server`, `level`, `world_db` (unit detail still reads `CREW_W
 - `GET /v1/units/{id}/explain?from=&to=`: rule-derived causes of the unit's failed tasks in the window (RFC3339, default the last hour); event ids and sentences only, no positions, so it is not signed-in only. Each call scans the event log, so anonymous callers get at most a 1 h window, bounds snapped to whole minutes, and a 10 s shared cache; signed-in operators get up to 24 h, uncached. `truncated` is true when the history was longer than one answer reads and the newest events are missing
 - `GET /v1/metrics/query?metric=&range=&step=&unit=`: a metric's history from Prometheus, signed-in only; see [Metric history](#metric-history)
 - `GET /v1/capacity?window=`: Little's-law load per task type over a trailing window (`1m` to `24h`, default `1h`; anonymous callers `1h` at most in whole minutes, with the same 10 s cache and `truncated` flag as explain); no positions
-- `GET /v1/units/{id}/work?wait=25s[&kinds=command]`, `POST /v1/units/{id}/events`: unit-facing, `Authorization: Bearer <WORK_TOKEN>`, cluster-only
+- `GET /v1/units/{id}/work?wait=25s[&kinds=command]`, `POST /v1/units/{id}/events`: unit-facing, `Authorization: Bearer <token>` ([unit tokens](#unit-tokens)), cluster-only
 - `POST /v1/units/{id}/hello`: unit-facing like the route above. `{"session_id","name","phase"}` and optionally `world`, `role`, `squad`, `crew_version`, `build`, `kit_rev`, `capabilities`, `server` (`version`, `protocol`) and `player` (`unique_id`); unknown fields are ignored. A claim that contradicts the registry is refused, `403 {"reason_code":"world_mismatch"}` or `409 {"reason_code":"declaration_mismatch","field"}`, logged as `hello_refused`, and changes nothing. Capabilities are cut to what the role allows. Repeating it for a session is harmless. Answers `{"state","world","heartbeat_s","drain","registry_rev","was_ready"}`; `503` until the lifecycle has read its history
 - `POST /v1/units/{id}/phase`: `{"session_id","phase"}`, optionally `reason_code`, the same answer; `409` when no hello was accepted for that session, which the unit answers with a new hello
 - `POST /v1/units/{id}/unit-events`: unit-facing like the route above; a unit's own account of `kit_failed` or `session_error` (`kind`, `at`, `reason_code`, `reason`, `session_id`, `crew_version`, `attempt`), validated and stored in the event history, where a later failed task on that unit within 30 minutes links to it as its cause. Deaths and respawns are not posted: the poller already records them. 204 on success, 400 for a refused event
@@ -163,6 +164,40 @@ Any other path, method, unknown unit or unclean path under `/units/` gets 404
 without an upstream request. Only the `r` query (1 to 3 digits) and the `wire` query (1 or 2
 digits, the camera format the page asks for) are forwarded, and only on `ws`.
 Cookies, `Authorization` and client `X-Forwarded-*` headers are dropped.
+
+## Unit tokens
+
+The routes a unit calls accept two kinds of bearer token, side by side:
+
+- the shared `WORK_TOKEN`, which names no unit;
+- a unit's own, `crew1.<world>.<unit>.<hex HMAC-SHA256(world key, "<world>/<unit>")>`.
+  The unit and its world come from the token. Naming another unit in the path or
+  body is a 403 (`unit_mismatch`), a world the registry does not declare the unit
+  in is a 403 (`world_mismatch`), and anything else that does not verify is a 401
+  (`token_rejected`).
+
+`UNIT_KEYS_DIR` holds one file per world, named for it, and `<world>.previous`
+while a key is rotated; both keys are accepted. Keys are at least 32 characters
+and are read at start-up, so a change needs a restart. A file that cannot be used
+is logged (`unit_keys_unreadable`) and its tokens are rejected.
+
+A unit's own token may use a squad's routes only for the squad the registry
+declares it in (`squad_mismatch`), and may not set a profile or a duel
+(`not_allowed`). The training tools do that with a token whose unit is
+`_trainer`, which can read and tune the squads declared in its own world and use
+no other unit route.
+
+A token is good for as long as its unit is declared and its world's key is
+held. A unit marked `stopped` or `retire` keeps a working one, since a draining
+unit still has to report, and an id reused later gets the same token again.
+Rotating the key is what ends a token.
+
+Until the shared token is withdrawn it still names no one: whoever holds it, a
+compromised unit pod included, can act as any unit or as the trainer.
+
+Each unit's kind is logged as `unit_token_kind` when first seen after a start
+and whenever it changes. The shared token can be withdrawn once every unit
+reads `unit`.
 
 ## Unit lifecycle
 
@@ -183,6 +218,70 @@ A unit never heard from fails after 5 minutes (`pod_unreachable`) and is retried
 The hello is kept in the `lifecycle` events it causes: `crew_version`, `build`, `kit_rev`, server version and protocol, capabilities and player id. `GET /v1/units/{id}/lifecycle` shows them as `unit`, without the player id. A hello whose kit revision differs from the world's is accepted and logged (`kit_rev_mismatch`).
 
 After a restart each unit resumes from its latest event. Nothing moves until that history can be read, and a database that is away delays it without holding up anything else. A unit removed while crew-control was down is found in that history, and fails and retires 60 s after it is read, as one removed while running does.
+
+## Draining a unit
+
+An operator drains a unit from its panel to take it out of service. Nothing it
+carries is dropped or destroyed.
+
+1. **Draining.** Its queued tasks are cancelled and queued job steps move to
+   other units. The task it is running has 10 minutes, then is cancelled. It
+   holds no squad place from the start, so command passes at once and it is not
+   sent into fights; it still defends itself.
+2. **Offboarding.** It is sent `return_inventory` into the chests of the
+   world's `return_place`. Only its own report of an empty inventory, armour
+   and offhand, taken after the task ended, counts. After two returns that
+   leave something behind it is `failed` with `return_incomplete`. A unit that
+   reports items again before it has left is sent back, which counts as one of
+   the two.
+3. **Leave.** It is told to leave and park only while a report under 10
+   seconds old still shows it holding nothing. The console then shows **Ready to
+   remove**: set its replicas to 0 or remove it from the declaration.
+
+A drain not finished within 45 minutes is `failed` with `drain_timeout`,
+whatever it was doing. Nothing retries either failure: an operator picks
+**Retry**, **Abandon return** (the unit leaves with what it could not return,
+and who chose it is recorded) or **Undrain** (only before offboarding starts).
+
+The request is kept in the `lifecycle` history, so a restart of either side
+carries on where it was. Every work poll is answered with `X-Crew-Drain`:
+`off`, `drain`, `leave`, or `unknown` until the history is read, which a unit
+takes as "no change". Only a unit whose hello lists the `drain` capability can
+be drained, and only in a world with a return chest.
+
+| Route | Who |
+|---|---|
+| `GET /v1/units/{id}/drain` | signed in: where the drain has got to, what it waits on, the last failed return |
+| `POST /v1/units/{id}/drain`, `/undrain`, `/retry`, `/offboard/abandon-return` | signed in, with `X-Crew-Request`; 202, or 409 with why not |
+
+Do not drain arena units until the kit pack that sets the `crew_draining` tag
+is live on their server: without it a match cannot tell them apart.
+
+A unit named by a duel in force is not drained: the request is a 409. The
+arena director refuses a draining unit and its commands skip one, by the
+`crew_draining` tag the lab's kit pack sets; a mob match is not known to
+crew-control, so a drain can start during one. Drain arena units between
+matches: one drained mid-match usually cannot walk out and ends stuck holding
+everything, which moving it to the spawn hub and pressing Retry resolves. One
+drained in the End starts its return only once the director has brought it home.
+
+A draining unit is given no new task: the work routes answer 409, and it is
+handed only the return and commands. A task it already holds, at any stage, is
+cancelled once the drain is 10 minutes old.
+
+`return_incomplete` and `drain_timeout` raise the failed-unit alert at once and
+wait for an operator. Abandoning records what the unit last reported having.
+
+A parked unit stays parked: undrain is refused once offboarding has started. To
+bring it back, take it out of the declaration and declare it again, with the
+same id and name, within 24 hours. A parked unit found in the world holding
+items (after a rollback of crew-control, say) is no longer ready to remove and
+is sent back to return them.
+
+Not done yet: `retire: true` starts no drain, a parked unit's camera sockets
+stay open, its alerts are not resolved as retired and its plot is not recorded
+as vacant.
+
 
 ## Alerts
 

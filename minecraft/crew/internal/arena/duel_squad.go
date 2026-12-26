@@ -219,16 +219,20 @@ func (p *SquadPolicy) Go() error {
 	return p.putBoth(ctx, "go")
 }
 
-// Beat renews the start signal on both squads, which let it lapse when
-// nobody does. It sends nothing before the start signal: an armed duel
-// fires no one, so there is nothing a lapse could leave running.
+// Beat renews the duel on both squads, which let it lapse when nobody
+// does: armed through a long setup, since the lapse would let a duelist be
+// drained with its inventory about to be cleared, and then going.
 func (p *SquadPolicy) Beat() error {
+	state := "go"
 	if !p.gone {
-		return nil
+		if len(p.members) == 0 {
+			return nil
+		}
+		state = "armed"
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), squadBeatWait)
 	defer cancel()
-	return p.putBoth(ctx, "go")
+	return p.putBoth(ctx, state)
 }
 
 // Eliminated takes the named duelist out of both squads' targets. A duelist

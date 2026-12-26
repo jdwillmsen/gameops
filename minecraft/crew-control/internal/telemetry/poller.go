@@ -129,6 +129,10 @@ type Live struct {
 	Health, Hunger *float32
 	Inventory      []LiveItem
 	Armour         []LiveArmour
+	// Offhand is nil when empty. InventoryUnknown says the server has not
+	// sent the inventory, so an empty one means nothing.
+	Offhand          *LiveItem
+	InventoryUnknown bool
 	// Env carries the biome, which Status leaves out.
 	Env     LiveEnv
 	Effects []LiveEffect
@@ -175,9 +179,12 @@ type stateResponse struct {
 		HeldKnown bool         `json:"held_known"`
 		Inventory []LiveItem   `json:"inventory"`
 		Armour    []LiveArmour `json:"armour"`
-		Effects   []LiveEffect `json:"effects"`
-		Env       LiveEnv      `json:"env"`
-		UniqueID  string       `json:"unique_id"`
+		Offhand   *LiveItem    `json:"offhand"`
+		// From a unit that predates it, false.
+		InventoryUnknown bool         `json:"inventory_unknown"`
+		Effects          []LiveEffect `json:"effects"`
+		Env              LiveEnv      `json:"env"`
+		UniqueID         string       `json:"unique_id"`
 	} `json:"state"`
 	Threat *struct {
 		Hostiles int `json:"hostiles"`
@@ -284,6 +291,7 @@ func (p *Poller) Run(ctx context.Context) {
 }
 
 type result struct {
+	at  time.Time
 	st  stateResponse
 	err error
 }
@@ -362,6 +370,9 @@ func (p *Poller) tick(ctx context.Context) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			// Stamped before asking, so that a slow neighbour cannot make this
+			// answer look newer than it is.
+			results[i].at = time.Now()
 			results[i].st, results[i].err = p.fetch(ctx, p.units[i])
 		}()
 	}
@@ -417,10 +428,10 @@ func (p *Poller) tick(ctx context.Context) {
 			}
 			p.lives[i] = Live{
 				PlanDue: s.Spawned && res.st.Plan != nil && res.st.Plan.Due, DoneAt: t.doneAt,
-				ID: p.units[i].ID, Online: true, Dead: s.Dead, At: now,
+				ID: p.units[i].ID, Online: true, Dead: s.Dead, At: res.at,
 				Spawned: s.Spawned, SessionID: res.st.SessionID,
 				Health: next.Health, Hunger: next.Hunger,
-				Inventory: s.Inventory, Armour: s.Armour, Effects: s.Effects, Env: env, PlayerID: s.UniqueID,
+				Inventory: s.Inventory, Armour: s.Armour, Offhand: s.Offhand, InventoryUnknown: s.InventoryUnknown, Effects: s.Effects, Env: env, PlayerID: s.UniqueID,
 			}
 		} else {
 			p.failures[i]++

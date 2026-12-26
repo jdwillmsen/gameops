@@ -33,7 +33,7 @@ func TestWarriorChecksNeedAFloor(t *testing.T) {
 	if result.WarriorDeaths != 0 {
 		t.Errorf("deaths without a floor = %d, want none from normal movement", result.WarriorDeaths)
 	}
-	if got := f.Count(`tp "Vanguard"`); got != 0 {
+	if got := f.Count(`tp @a[name="Vanguard",tag=!crew_draining]`); got != 0 {
 		t.Errorf("warrior teleports without a floor = %d, want none:\n%s", got, strings.Join(f.Cmds, "\n"))
 	}
 }

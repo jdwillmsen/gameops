@@ -202,7 +202,21 @@ type Store struct {
 	// nameOf gives a unit id's in-game name, set once by Routes from the
 	// roster. Nil means duels cannot name anyone.
 	nameOf func(string) (string, bool)
+	// away says a unit is out of service, so it holds no place and leads
+	// nobody.
+	away func(string) bool
 }
+
+// SetAway keeps the units f names out of every squad, from the next read on:
+// command passes at once rather than after the leader's silence. f runs under
+// the store's lock and must not call back.
+func (st *Store) SetAway(f func(unit string) bool) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.away = f
+}
+
+func (st *Store) isAway(unit string) bool { return st.away != nil && st.away(unit) }
 
 func NewStore() *Store {
 	return &Store{
@@ -218,7 +232,7 @@ func NewStore() *Store {
 func (st *Store) prune(now time.Time) {
 	for id, sq := range st.squads {
 		for unit, m := range sq.members {
-			if now.Sub(m.heard) > memberTTL {
+			if now.Sub(m.heard) > memberTTL || st.isAway(unit) {
 				delete(sq.members, unit)
 				if st.unitsOf[unit] == id {
 					delete(st.unitsOf, unit)
@@ -254,6 +268,9 @@ func (st *Store) Hello(h Hello) {
 	defer st.mu.Unlock()
 	now := st.now()
 	st.prune(now)
+	if st.isAway(h.Unit) {
+		return
+	}
 	// A moved member leaves its old squad first, so it cannot sit on two
 	// rosters after a redeploy.
 	if old, ok := st.unitsOf[h.Unit]; ok && old != h.Squad {
@@ -346,7 +363,7 @@ func (st *Store) Callout(c calloutIn, at time.Time) {
 	now := st.now()
 	st.prune(now)
 	sq, ok := st.squads[c.Squad]
-	if !ok {
+	if !ok || st.isAway(c.From) {
 		return
 	}
 	sq.seq++

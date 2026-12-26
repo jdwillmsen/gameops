@@ -74,6 +74,9 @@ func (m *Memory) Next(_ context.Context, unit, kinds string, now time.Time) (Ite
 		}
 		switch it.State {
 		case Queued:
+			if kinds == LaneDrain && it.Kind == KindTask && !IsReturn(it.Item) {
+				continue
+			}
 		case Delivered, Running:
 			// A running item is silent only if its unit died; a live unit
 			// keeps refreshing Updated.
@@ -113,7 +116,7 @@ func (m *Memory) cancelPendingLocked(task *memItem) bool {
 		if c.Unit != task.Unit || terminal(c.State) {
 			continue
 		}
-		if id, ok := cancelTarget(c.Item); ok && id == task.ID {
+		if id, ok := CancelTarget(c.Item); ok && id == task.ID {
 			return true
 		}
 	}
@@ -152,7 +155,7 @@ func (m *Memory) Apply(_ context.Context, unit string, id uuid.UUID, state strin
 		if state == Running && it.ranAt.IsZero() {
 			it.ranAt = it.Updated
 		}
-		if target, ok := cancelTarget(it.Item); ok && state == Done {
+		if target, ok := CancelTarget(it.Item); ok && state == Done {
 			for _, t := range m.items {
 				if t.ID == target && t.Unit == unit && !terminal(t.State) {
 					t.State, t.Reason, t.Updated = Cancelled, "cancelled by operator", m.now()

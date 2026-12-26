@@ -183,9 +183,10 @@ func (t *DragonTest) locate(name string) (UnitPlace, error) {
 	return UnitPlace{}, fmt.Errorf("arena: locate %s: %w", name, unreadable)
 }
 
-func moveCommand(name string, p UnitPlace) string {
-	return fmt.Sprintf("execute as @a[name=%q] in %s run tp @s %.2f %.2f %.2f",
-		name, dimensionNames[p.Dimension], p.Position.X, p.Position.Y, p.Position.Z)
+// moveCommand moves whoever the selector matches.
+func moveCommand(selector string, p UnitPlace) string {
+	return fmt.Sprintf("execute as %s in %s run tp @s %.2f %.2f %.2f",
+		selector, dimensionNames[p.Dimension], p.Position.X, p.Position.Y, p.Position.Z)
 }
 
 // place puts one warrior on the island beside the portal and confirms it
@@ -194,9 +195,9 @@ func (t *DragonTest) place(name string, i int) error {
 	x := squadOffsets[i%len(squadOffsets)]
 	cmds := []string{
 		// Covers the fall between the two teleports.
-		fmt.Sprintf("effect %q slow_falling 5 0 true", name),
-		moveCommand(name, UnitPlace{Dimension: dimEnd, Position: TargetPosition{X: float64(x), Y: endGround, Z: endSquadZ}}),
-		inEnd(fmt.Sprintf("spreadplayers %d %d 0 2 @a[name=%q]", x, endSquadZ, name)),
+		fmt.Sprintf("effect %s slow_falling 5 0 true", fighter(name)),
+		moveCommand(fighter(name), UnitPlace{Dimension: dimEnd, Position: TargetPosition{X: float64(x), Y: endGround, Z: endSquadZ}}),
+		inEnd(fmt.Sprintf("spreadplayers %d %d 0 2 %s", x, endSquadZ, fighter(name))),
 	}
 	for range endPlaceTries {
 		for _, cmd := range cmds {
@@ -281,6 +282,9 @@ func (t *DragonTest) Run(ctx context.Context) (done []BossRecord, err error) {
 		return nil, err
 	}
 	if err := CheckAlone(t.Console, t.CrewNames); err != nil {
+		return nil, err
+	}
+	if err := refuseDraining(t.Console, t.Warriors); err != nil {
 		return nil, err
 	}
 	t.d = &Director{Console: t.Console, Out: t.Out, Now: t.Now, Sleep: t.Sleep, Interrupt: ctx}
@@ -425,7 +429,7 @@ func (t *DragonTest) restore(h homesFile) error {
 		home := h.Homes[name]
 		err := fmt.Errorf("arena: %s is not back where it was", name)
 		for range endPlaceTries {
-			if _, e := t.d.exec(moveCommand(name, home)); e != nil {
+			if _, e := t.d.exec(moveCommand(anyState(name), home)); e != nil {
 				err = e
 				t.d.sleep(time.Second)
 				continue

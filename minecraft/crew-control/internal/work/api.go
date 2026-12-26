@@ -3,19 +3,17 @@ package work
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"regexp"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/roster"
+	"github.com/jdwillmsen/gameops/minecraft/internal/unitauth"
 )
 
 const (
@@ -35,12 +33,12 @@ const (
 // in an observation's palette.
 var seenItemName = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
 
-// API serves the routes a unit calls. They are not public: the token is a
-// shared secret and a request that came through the ingress is refused.
+// API serves the routes a unit calls. They are not public: every caller shows a
+// token and a request that came through the ingress is refused.
 type API struct {
 	store  Store
 	units  roster.View
-	token  [sha256.Size]byte
+	auth   *unitauth.Auth
 	notify func(unit string)
 	now    func() time.Time
 
@@ -67,6 +65,13 @@ type API struct {
 	// Held reports a unit that is to be handed no tasks, only commands. Nil
 	// holds nothing.
 	Held func(unit string) bool
+	// Draining reports a unit being taken out of service, which is given no
+	// new task but the one that empties it. Nil drains nothing.
+	Draining func(unit string) bool
+	// Signal is what a unit is told about being drained on every poll answer,
+	// with work and without. Nil says nothing, which a unit takes as not
+	// draining.
+	Signal func(unit string) string
 	// OnPoll receives the session, phase and kit failure a unit put on a poll,
 	// all empty from a unit that sends none.
 	OnPoll func(unit, session, phase, degraded string)
@@ -74,18 +79,26 @@ type API struct {
 	mux   *http.ServeMux
 	mu    sync.Mutex
 	waits map[string]chan struct{}
+	// sent is the drain signal each unit was last answered with.
+	sent map[string]string
 }
 
+// Routes mounts the unit routes for the one token all units share.
 func Routes(mux *http.ServeMux, s Store, units roster.View, token string, notify func(unit string)) *API {
+	return RoutesWith(mux, s, units, unitauth.New(unitauth.Config{Shared: token}), notify)
+}
+
+// RoutesWith mounts the unit routes behind auth.
+func RoutesWith(mux *http.ServeMux, s Store, units roster.View, auth *unitauth.Auth, notify func(unit string)) *API {
 	if notify == nil {
 		notify = func(string) {}
 	}
-	a := &API{store: s, units: units, token: sha256.Sum256([]byte(token)), notify: notify, now: time.Now, waits: map[string]chan struct{}{}}
+	a := &API{store: s, units: units, auth: auth, notify: notify, now: time.Now, waits: map[string]chan struct{}{}, sent: map[string]string{}}
 	a.mux = mux
 	// With no token configured the routes do not exist, rather than existing
 	// to refuse; a deployment that lost its secret looks like one without
 	// the feature.
-	if token == "" {
+	if !auth.Enabled() {
 		return a
 	}
 	mux.HandleFunc("GET /v1/units/{id}/work", a.guard(a.poll))
@@ -97,7 +110,7 @@ func Routes(mux *http.ServeMux, s Store, units roster.View, token string, notify
 // HandleUnit mounts another route a unit calls, behind the same checks as the
 // work routes and, like them, only when a token is configured.
 func (a *API) HandleUnit(pattern string, h func(http.ResponseWriter, *http.Request, string)) {
-	if a.token == sha256.Sum256(nil) {
+	if !a.auth.Enabled() {
 		return
 	}
 	a.mux.HandleFunc(pattern, a.guard(h))
@@ -126,22 +139,26 @@ func (a *API) waiter(unit string) <-chan struct{} {
 	return ch
 }
 
+// guard hands next the unit the caller may speak as, which for a unit's own
+// token is only itself.
 func (a *API) guard(next func(http.ResponseWriter, *http.Request, string)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		// Only the cluster-internal path is meant to reach these routes.
-		if r.Header.Get("X-Forwarded-For") != "" {
-			http.NotFound(w, r)
-			return
-		}
-		got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		sum := sha256.Sum256([]byte(got))
-		if !ok || subtle.ConstantTimeCompare(sum[:], a.token[:]) != 1 {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+		caller, ok := a.auth.Authenticate(w, r)
+		if !ok {
 			return
 		}
 		id := r.PathValue("id")
+		if caller.Kind != unitauth.KindShared && caller.Unit != id {
+			// Refused before the roster is asked, so a unit learns nothing
+			// about which other ids exist.
+			a.auth.Speak(w, caller, id)
+			return
+		}
 		if _, ok := a.units.Get(id); !ok {
 			http.NotFound(w, r)
+			return
+		}
+		if !a.auth.Speak(w, caller, id) {
 			return
 		}
 		next(w, r, id)
@@ -174,6 +191,39 @@ type wireItem struct {
 	Command  json.RawMessage `json:"command,omitempty"`
 }
 
+// drainHeader is read by the unit under the same name.
+const drainHeader = "X-Crew-Drain"
+
+func (a *API) signal(w http.ResponseWriter, unit string) {
+	if a.Signal == nil {
+		return
+	}
+	s := a.Signal(unit)
+	w.Header().Set(drainHeader, s)
+	a.mu.Lock()
+	a.sent[unit] = s
+	a.mu.Unlock()
+}
+
+// signalChanged reports a unit that was last told something else about being
+// drained, so that its poll is answered now rather than when the wait ends.
+func (a *API) signalChanged(unit string) bool {
+	if a.Signal == nil {
+		return false
+	}
+	// Never having been told anything is the same as being in service.
+	said := func(s string) string {
+		if s == "" {
+			return "off"
+		}
+		return s
+	}
+	s := a.Signal(unit)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return s != "unknown" && said(s) != said(a.sent[unit])
+}
+
 func (a *API) poll(w http.ResponseWriter, r *http.Request, unit string) {
 	kinds, ok := pollKinds(r)
 	if !ok {
@@ -189,6 +239,9 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, unit string) {
 	for {
 		woken := a.waiter(unit)
 		lane := kinds
+		if a.Draining != nil && a.Draining(unit) && lane == "" {
+			lane = LaneDrain
+		}
 		if a.Held != nil && a.Held(unit) {
 			lane = "command"
 		}
@@ -198,6 +251,7 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, unit string) {
 			return
 		}
 		if ok {
+			a.signal(w, unit)
 			wi := wireItem{ID: it.ID.String(), Kind: it.Kind}
 			if it.Kind == KindCommand {
 				wi.Command = it.Body
@@ -207,6 +261,11 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, unit string) {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(wi)
 			a.notify(unit)
+			return
+		}
+		if a.signalChanged(unit) {
+			a.signal(w, unit)
+			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		// An item delivered earlier may fall due again before the wait ends.
@@ -222,6 +281,7 @@ func (a *API) poll(w http.ResponseWriter, r *http.Request, unit string) {
 		case <-woken:
 		case <-redeliver:
 		case <-timer.C:
+			a.signal(w, unit)
 			w.WriteHeader(http.StatusNoContent)
 			return
 		case <-r.Context().Done():
@@ -340,7 +400,7 @@ func (a *API) event(w http.ResponseWriter, r *http.Request, unit string) {
 		if it.JobID != nil && terminal(it.State) {
 			a.OnTerminal(it)
 		}
-		if target, ok := cancelTarget(it); ok && it.State == Done {
+		if target, ok := CancelTarget(it); ok && it.State == Done {
 			// Best effort: the wake is only a hint, and the cancel is stored.
 			if t, err := a.store.Get(r.Context(), target); err == nil && t.JobID != nil && t.State == Cancelled {
 				a.OnTerminal(t)

@@ -205,7 +205,7 @@ func TestDragonRunsKillTheNaturalDragonThenRespawnIt(t *testing.T) {
 	if want := `Rusty {"template":"place_crystal","block":{"x":3,"y":64,"z":0}}`; s.placed[0] != want {
 		t.Errorf("first placement = %s, want %s", s.placed[0], want)
 	}
-	if f.Count("fill -3 65 -3 3 65 3 air replace fire") != 2 || f.Count(`effect "Rusty" resistance 0`) != 2 {
+	if f.Count("fill -3 65 -3 3 65 3 air replace fire") != 2 || f.Count(`effect @a[name="Rusty",tag=!crew_draining] resistance 0`) != 2 {
 		t.Errorf("the rim was not cleared of fire, or crystals were left:\n%s", strings.Join(f.Cmds, "\n"))
 	}
 	if f.Count("tickingarea add") != 4 || f.Count("tickingarea remove") != 8 {
@@ -392,7 +392,7 @@ func TestDragonDoesNotStrandAWarriorOverASilentConsole(t *testing.T) {
 	s.dieAt["Slate"] = []int{2}
 	moves := 0
 	f := &FakeConsole{Respond: func(cmd string) (string, error) {
-		if s.fighting && s.counts >= 2 && strings.Contains(cmd, `execute as @a[name="Slate"] in the_end`) {
+		if s.fighting && s.counts >= 2 && strings.Contains(cmd, `execute as @a[name="Slate",tag=!crew_draining] in the_end`) {
 			moves++
 		}
 		// The dead warrior is sent back, and the check of it goes unheard.
@@ -625,7 +625,7 @@ func TestDragonCountsAWarriorThatCannotBeSentBackAsDown(t *testing.T) {
 	fought := false
 	f := &FakeConsole{Respond: func(cmd string) (string, error) {
 		fought = fought || strings.Contains(cmd, "testfor @e[type=ender_dragon]")
-		if fought && strings.Contains(cmd, `execute as @a[name="Slate"] in the_end`) {
+		if fought && strings.Contains(cmd, `execute as @a[name="Slate",tag=!crew_draining] in the_end`) {
 			return "", nil
 		}
 		return s.Exec(cmd)
@@ -683,14 +683,14 @@ func TestDragonProtectsThePlacingUnitOnlyWhileItPlaces(t *testing.T) {
 			}
 			on, off := -1, -1
 			for i, cmd := range f.Cmds {
-				if cmd == `effect "Rusty" resistance 60 255 true` {
+				if cmd == `effect @a[name="Rusty",tag=!crew_draining] resistance 60 255 true` {
 					on = i
 				}
-				if cmd == `effect "Rusty" resistance 0` {
+				if cmd == `effect @a[name="Rusty",tag=!crew_draining] resistance 0` {
 					off = i
 				}
 			}
-			if on < 0 || off < on || f.Count(`clear "Rusty" end_crystal`) < 2 {
+			if on < 0 || off < on || f.Count(`clear @a[name="Rusty",tag=!crew_draining] end_crystal`) < 2 {
 				t.Errorf("resistance on at %d, off at %d:\n%s", on, off, strings.Join(f.Cmds, "\n"))
 			}
 		})

@@ -135,7 +135,7 @@ func squadPlaceCommand(name string, p Point) (string, error) {
 	if err := validateWarriorName(name); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("tp %q %d %d %d", name, p.X, p.Y, p.Z), nil
+	return fmt.Sprintf("tp %s %d %d %d", fighter(name), p.X, p.Y, p.Z), nil
 }
 
 // rallyOffsets is the ring survivors are pulled to, one round at a time. Every

@@ -315,8 +315,23 @@ func (l *Lazy) Prune(ctx context.Context, before time.Time) (int, error) {
 	return s.Prune(ctx, before)
 }
 
-// cancelTarget returns the task a cancel_task command names.
-func cancelTarget(it Item) (uuid.UUID, bool) {
+// LaneDrain is the lane of a draining unit: commands, the return of its items,
+// and whatever it was already given.
+const LaneDrain = "drain"
+
+// ReturnTemplate is the task that empties a draining unit.
+const ReturnTemplate = "return_inventory"
+
+// IsReturn reports the task that empties a draining unit.
+func IsReturn(it Item) bool {
+	var b struct {
+		Template string `json:"template"`
+	}
+	return it.Kind == KindTask && json.Unmarshal(it.Body, &b) == nil && b.Template == ReturnTemplate
+}
+
+// CancelTarget returns the task a cancel_task command names.
+func CancelTarget(it Item) (uuid.UUID, bool) {
 	if it.Kind != KindCommand {
 		return uuid.Nil, false
 	}

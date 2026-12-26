@@ -218,14 +218,12 @@ func main() {
 		poller.PublishAllWork()
 		readyOnce.Do(func() { close(storeReady) })
 	})
-	workToken := os.Getenv("WORK_TOKEN")
-	if workToken == "" {
-		log.Warn("work_token_unset", logging.Fields{"effect": "unit work routes are not registered"})
-	}
+	unitAuth := unitAuthFromEnv(units, log)
 	// Squad state is in-memory only and rebuilt from units' hellos, so
 	// unlike the work store it is ready the moment the process is.
 	squadStore := squad.NewStore()
 	insights := insight.NewTracker()
+	offboarder := offboarderFor(life, store, squadStore, poller, units, &world)
 
 	// No WriteTimeout: it would cut the camera websocket and the status
 	// stream, which are long-lived by design.
@@ -240,13 +238,14 @@ func main() {
 	srv := &http.Server{
 		Addr: addr,
 		Handler: newHandler(units, poller, saves, operators.Operator, log, operators.Mount, func(mux *http.ServeMux) {
-			api := work.Routes(mux, store, units, workToken, poller.PublishWork)
+			api, squadMount := mountUnitRoutes(mux, store, squadStore, units, unitAuth, poller.PublishWork)
 			api.MountOperator(mux, operators)
 			units.MountWorlds(mux, func(r *http.Request) bool {
 				_, ok := operators.Operator(r)
 				return ok
 			}, func() map[string]bool { return onlineUnits(poller) })
 			api.Held = held
+			mountDrain(mux, api, offboarder, operators, poller.PublishWork, log)
 			(&lifecycle.API{Tracker: life, History: eventLog.Query, Visible: func(r *http.Request, world string) bool {
 				w, ok := units.Snapshot().World(world)
 				if _, signedIn := operators.Operator(r); signedIn {
@@ -267,7 +266,6 @@ func main() {
 			api.OnPoll = func(unit, session, phase, degraded string) {
 				life.Beat(unit, events.CleanSession(session), lifecycle.Phase(phase), lifecycle.Code(degraded), time.Now())
 			}
-			squadMount := squad.Routes(mux, squadStore, units, workToken)
 			squadMount.MountOperator(mux, squadGate{operators})
 
 			alerts.NewAPI(alertEngine).MountOperator(mux, operators)
@@ -319,6 +317,7 @@ func main() {
 	go release.Run(ctx, store, sched.Load)
 	go units.Run(ctx, registry.ReloadEvery)
 	go restoreLifecycle(ctx, storeReady, life, eventLog, units, log)
+	go offboarder.Run(ctx, drainStepEvery, drainErrors(log))
 
 	pollDone := make(chan struct{})
 	go func() { poller.Run(ctx); close(pollDone) }()
@@ -337,7 +336,7 @@ func main() {
 
 	storeDone := make(chan struct{})
 	go func() {
-		openStore(ctx, release, store, &world, &sched, eventLog, poller, held, places, dsn, os.Getenv("WORK_STORE") == "memory", log, fleet.PruneFinished, func(pool *pgxpool.Pool) {
+		openStore(ctx, release, store, &world, &sched, eventLog, poller, busyFor(held, draining(life)), places, dsn, os.Getenv("WORK_STORE") == "memory", log, fleet.PruneFinished, func(pool *pgxpool.Pool) {
 			go alerts.Persist(ctx, alertEngine, alerts.NewPostgres(pool), log)
 			positions.SetPrimary(replay.NewPostgres(pool))
 			auditPool.Store(pool)

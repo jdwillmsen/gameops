@@ -58,6 +58,8 @@ type Change struct {
 	EverReady bool
 	// Degraded is the kit failure a unit went back to work with, if any.
 	Degraded string
+	// Drain is set while the unit is being taken out of service.
+	Drain *Drain
 }
 
 // Persisted reports whether the change is worth a history row. A unit moves
@@ -103,6 +105,20 @@ type Record struct {
 	// need not keep it out again.
 	EverReady bool
 	Degraded  string
+	// drain is replaced or changed only under the tracker's lock; copies of a
+	// record must read it through Draining.
+	drain *Drain
+}
+
+// Draining is the unit's drain request, nil when it has none.
+func (r Record) Draining() *Drain { return r.drain.clone() }
+
+func (d *Drain) clone() *Drain {
+	if d == nil {
+		return nil
+	}
+	c := *d
+	return &c
 }
 
 // Held reports a unit to be handed no tasks: one that failed, or one that says
@@ -119,7 +135,17 @@ func (r Record) Held() bool {
 
 // Exhausted reports whether a failed unit will not be retried.
 func (r Record) Exhausted() bool {
-	return r.State == Failed && limited(r.Reason) && r.attempts >= attemptsMax
+	return r.State == Failed && (heldReason(r.Reason) || limited(r.Reason) && r.attempts >= attemptsMax)
+}
+
+// retryTo is the state a failed unit is tried again from. One undrained since
+// it failed has no drain to go back to.
+func (r *Record) retryTo() State {
+	to := r.failedFrom
+	if r.drain == nil && (to == Draining || to == Offboarding) || !Allowed(Failed, to) {
+		return Provisioning
+	}
+	return to
 }
 
 func limited(reason string) bool { return reason != ReasonHeartbeatLost && reason != ReasonSessionLost }
@@ -157,11 +183,17 @@ func (t *Tracker) Restore(latest []Change, now time.Time) {
 			Unit:  Unit{ID: c.Unit, Name: c.Name, World: c.World},
 			State: c.To, Reason: c.Reason, SessionID: c.SessionID, Since: c.At,
 			Hello: c.Hello, Parked: c.Parked, attempts: c.Attempts, seenAt: now, beatAt: now, budgetFrom: now,
-			facts: c.Facts, Degraded: c.Degraded,
+			facts: c.Facts, Degraded: c.Degraded, drain: c.Drain.clone(),
 			EverReady: c.EverReady || c.From.InService() || c.To.InService(),
 		}
 		if c.To == Failed {
 			r.failedFrom = c.From
+			if c.From == Failed && c.Drain != nil {
+				r.failedFrom = Draining
+				if c.Drain.Offboarding {
+					r.failedFrom = Offboarding
+				}
+			}
 		}
 		if old, ok := t.recs[c.Unit]; ok {
 			r.declared, r.Unit = old.declared, old.Unit
@@ -184,6 +216,16 @@ func (t *Tracker) Started() bool {
 
 // move is the only way a state changes.
 func (t *Tracker) move(r *Record, to State, reason string, now time.Time) bool {
+	// A unit being taken out of service comes back to that, not to work.
+	if r.drain != nil {
+		switch to {
+		case Provisioning, Joining, Kitting, Ready, Working:
+			to = Draining
+			if r.drain.Offboarding {
+				to = Offboarding
+			}
+		}
+	}
 	if !Allowed(r.State, to) {
 		return false
 	}
@@ -206,11 +248,22 @@ func (t *Tracker) move(r *Record, to State, reason string, now time.Time) bool {
 		r.Parked = false
 	}
 	r.State, r.Reason, r.Since, r.budgetFrom = to, reason, now, now
-	c.Parked, c.Attempts = r.Parked, r.attempts
+	c.Parked, c.Attempts, c.Drain = r.Parked, r.attempts, r.drain.clone()
 	if c.Persisted() && t.emit != nil {
 		t.emit(c)
 	}
 	return true
+}
+
+// save stores what changed about a unit that stayed in its state, since the
+// latest change is all a restart has.
+func (t *Tracker) save(r *Record, now time.Time) {
+	if t.emit == nil || r.State == none {
+		return
+	}
+	t.emit(Change{Unit: r.ID, Name: r.Name, World: r.World, From: r.State, To: r.State, Reason: r.Reason,
+		SessionID: r.SessionID, At: now, Hello: r.Hello, Facts: r.facts, EverReady: r.EverReady,
+		Degraded: r.Degraded, Parked: r.Parked, Attempts: r.attempts, Drain: r.drain.clone()})
 }
 
 func backoff(attempt int) time.Duration {
@@ -296,9 +349,15 @@ func (t *Tracker) Tick(now time.Time, units []Unit, complete bool, readings map[
 // unit's in all but name. One with history is left as asked for, which gives it
 // that long to come up and lets it be retired; nothing is recorded.
 func (t *Tracker) stop(r *Record, now time.Time) {
-	was := r.State
-	*r = Record{Unit: r.Unit, declared: true, stoppedAt: now}
-	if was != none {
+	was, drain := *r, r.drain
+	*r = Record{Unit: r.Unit, declared: true, stoppedAt: now, drain: drain}
+	switch {
+	case drain != nil && drain.Offboarding:
+		// Scaling a parked unit away is one way of removing it, and must not
+		// bring it back to be drained again.
+		r.State, r.Reason, r.Since, r.Parked = was.State, was.Reason, was.Since, was.Parked
+		r.failedFrom, r.Hello = was.failedFrom, was.Hello
+	case was.State != none:
 		r.State, r.Since = Requested, now
 	}
 }
@@ -395,16 +454,14 @@ func (t *Tracker) step(r *Record, in Reading, worldUp bool, now time.Time) {
 		}
 	case Failed:
 		switch {
+		// Only an operator ends these, however well the unit looks.
+		case heldReason(r.Reason):
 		// Seeing the unit at work outweighs any retry budget, or an outage
 		// longer than the budget would leave the fleet failed for good.
 		case settled, !r.Hello && in.Reached && (r.Reason == ReasonHeartbeatLost || r.Reason == ReasonPodUnreachable):
 			t.move(r, Provisioning, ReasonRetry, now)
 		case limited(r.Reason) && r.attempts < attemptsMax && !now.Before(r.retryAt):
-			to := r.failedFrom
-			if !Allowed(Failed, to) {
-				to = Provisioning
-			}
-			t.move(r, to, ReasonRetry, now)
+			t.move(r, r.retryTo(), ReasonRetry, now)
 		}
 	}
 }

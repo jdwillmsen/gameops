@@ -210,6 +210,10 @@ func (a *API) queueGoto(w http.ResponseWriter, r *http.Request, unit, op string)
 	a.enqueueTask(w, r, unit, op, body)
 }
 
+var errDraining = errors.New("unit is being drained and takes no new task")
+
+func (a *API) draining(unit string) bool { return a.Draining != nil && a.Draining(unit) }
+
 func (a *API) enqueueTask(w http.ResponseWriter, r *http.Request, unit, op string, body []byte) {
 	// The message names the rule, never the value: coordinates stay out of
 	// responses that may be logged by a proxy.
@@ -219,6 +223,10 @@ func (a *API) enqueueTask(w http.ResponseWriter, r *http.Request, unit, op strin
 	}
 	if err := a.checkRole(unit, body); err != nil {
 		opError(w, http.StatusConflict, err.Error())
+		return
+	}
+	if a.draining(unit) {
+		opError(w, http.StatusConflict, errDraining.Error())
 		return
 	}
 	it, err := a.store.Enqueue(r.Context(), unit, KindTask, body, op)

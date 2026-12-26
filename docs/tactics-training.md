@@ -73,8 +73,14 @@ default profile back within one poll (5 s) without asking the server. Prefer
 To train, with the switch on, run the trainer with the bridge as its evaluator
 and a squad route for the sink:
 
+`CONTROL_TOKEN` is the trainer token of the squads' world, a
+[unit token](../minecraft/crew-control/README.md#unit-tokens) that reads and tunes
+that world's squads and does nothing else. The crew-lab chart keeps it in Secret
+`crew-trainer-token`, under the world's name. Where unit tokens are not set up,
+it is crew-control's shared token instead.
+
 ```sh
-export CONTROL_TOKEN=...   # the shared crew-control token; never put it in an argument
+export CONTROL_TOKEN=...   # the trainer token (below); never put it in an argument
 trainer run --family zombie --scenario <name> --store <store> \
   --evaluator "cmd:trainbridge --lab crew-lab --layout <layout.json> \
     --squad-url http://<crew-control> --squad lab-alpha --warriors A,B,C"
@@ -180,7 +186,7 @@ in the trainer store and wait for approval as above.
 Every cap is mandatory, so an overnight run cannot start unbounded. The example is a short first run: a lab fight takes minutes, so raise the caps only after watching one finish.
 
 ```sh
-export CONTROL_TOKEN=...   # the shared crew-control token; never put it in an argument
+export CONTROL_TOKEN=...   # the trainer token (below); never put it in an argument
 trainloop overnight \
   --families zombie,skeleton --scenarios /path/to/scenarios.yaml \
   --store ~/.local/share/crew-tactics-store --control-dir "$TACTICSCTL_DIR" \

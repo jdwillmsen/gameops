@@ -307,7 +307,7 @@ func (d *Duel) placeCommand(name, side string, slot int) (string, error) {
 	if side == SideBlue {
 		yaw = 180
 	}
-	return fmt.Sprintf("tp %q %d %d %d %d 0", name, p.X, p.Y, p.Z, yaw), nil
+	return fmt.Sprintf("tp %s %d %d %d %d 0", fighter(name), p.X, p.Y, p.Z, yaw), nil
 }
 
 // Run checks the server is crew-only, loads the arena and fights Rounds
@@ -418,10 +418,21 @@ func (d *Duel) round(ctx context.Context, h *Director, round int, runStart time.
 			return DuelRound{}, fmt.Errorf("arena: duelist %s is not in the world", n)
 		}
 	}
-	if err := d.setup(ctx, red, blue); err != nil {
+	// Asked before arming too: a draining unit has left its squad, so arming
+	// would refuse it without saying why.
+	if err := refuseDraining(d.Console, everyone); err != nil {
 		return DuelRound{}, err
 	}
+	// Armed before anything is cleared: the squads refuse a duel naming a
+	// unit that is draining, and a drain asked for from here on is refused.
 	if err := d.Policy.Arm(roster); err != nil {
+		return DuelRound{}, err
+	}
+	if d.signal.lease != nil {
+		d.signal.beat = d.Policy.Beat
+		defer func() { d.signal.beat = nil }()
+	}
+	if err := d.setup(ctx, red, blue); err != nil {
 		return DuelRound{}, err
 	}
 	if err := d.wait(ctx, d.Countdown); err != nil {
@@ -435,10 +446,6 @@ func (d *Duel) round(ctx context.Context, h *Director, round int, runStart time.
 		return DuelRound{}, err
 	}
 	startTS := d.now()
-	if d.signal.lease != nil {
-		d.signal.beat = d.Policy.Beat
-		defer func() { d.signal.beat = nil }()
-	}
 	d.logf("arena: duel round %d: %v (red) against %v (blue)", round, red.names, blue.names)
 
 	units := map[string]*duelUnit{}
@@ -591,6 +598,9 @@ func (d *Duel) outOfArena(h *Director, name string) bool {
 // setup puts both lines on their marks, then clears and kits the duelists
 // slot by slot, red then blue, so the two sides' timing is the same.
 func (d *Duel) setup(ctx context.Context, red, blue duelSide) error {
+	if err := refuseDraining(d.Console, append(slices.Clone(red.names), blue.names...)); err != nil {
+		return err
+	}
 	for slot := range red.names {
 		for _, s := range []duelSide{red, blue} {
 			cmd, err := d.placeCommand(s.names[slot], s.side, slot)
@@ -609,7 +619,7 @@ func (d *Duel) setup(ctx context.Context, red, blue duelSide) error {
 		d.hold.start(everyone)
 		for _, s := range []duelSide{red, blue} {
 			for _, n := range s.names {
-				if err := d.run(fmt.Sprintf("clear %q", n), "clear "+n); err != nil {
+				if err := d.run("clear "+fighter(n), "clear "+n); err != nil {
 					return err
 				}
 			}
@@ -618,7 +628,7 @@ func (d *Duel) setup(ctx context.Context, red, blue duelSide) error {
 			for _, s := range []duelSide{red, blue} {
 				n := s.names[slot]
 				kit := d.kitOf(d.slotInTeam(n))
-				if err := d.run(fmt.Sprintf("execute as @a[name=%q] at @s run function kits/%s", n, kit), "kit "+n); err != nil {
+				if err := d.run(fmt.Sprintf("execute as %s at @s run function kits/%s", fighter(n), kit), "kit "+n); err != nil {
 					return err
 				}
 				d.logf("arena: kitted %s with %s", n, kit)
@@ -629,13 +639,13 @@ func (d *Duel) setup(ctx context.Context, red, blue duelSide) error {
 		}
 	}
 	for _, n := range append(slices.Clone(red.names), blue.names...) {
-		if err := d.run(fmt.Sprintf("effect %q clear", n), "reset "+n); err != nil {
+		if err := d.run(fmt.Sprintf("effect %s clear", fighter(n)), "reset "+n); err != nil {
 			return err
 		}
-		if err := d.run(fmt.Sprintf("effect %q instant_health 1 10 true", n), "heal "+n); err != nil {
+		if err := d.run(fmt.Sprintf("effect %s instant_health 1 10 true", fighter(n)), "heal "+n); err != nil {
 			return err
 		}
-		if err := d.run(fmt.Sprintf("effect %q saturation 5 10 true", n), "feed "+n); err != nil {
+		if err := d.run(fmt.Sprintf("effect %s saturation 5 10 true", fighter(n)), "feed "+n); err != nil {
 			return err
 		}
 	}
@@ -670,6 +680,6 @@ func (d *Duel) endRound(names []string) {
 		d.logf("arena: disarm: %v", err)
 	}
 	for _, n := range names {
-		_, _ = d.Console.Exec(fmt.Sprintf("effect %q clear", n))
+		_, _ = d.Console.Exec(fmt.Sprintf("effect %s clear", fighter(n)))
 	}
 }

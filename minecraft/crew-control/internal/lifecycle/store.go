@@ -31,6 +31,7 @@ type payload struct {
 	// latest one is read to restore a unit.
 	EverReady bool   `json:"ever_ready,omitempty"`
 	Degraded  string `json:"degraded,omitempty"`
+	Drain     *Drain `json:"drain,omitempty"`
 }
 
 // Event is a change as history stores it. It has no position.
@@ -40,7 +41,7 @@ func Event(c Change) events.Event {
 		sev = events.SevWarn
 	}
 	body, _ := json.Marshal(payload{From: c.From, To: c.To, Name: c.Name, World: c.World, Hello: c.Hello, Parked: c.Parked, Attempts: c.Attempts, Facts: c.Facts,
-		EverReady: c.EverReady, Degraded: c.Degraded})
+		EverReady: c.EverReady, Degraded: c.Degraded, Drain: c.Drain})
 	e := events.Event{Unit: c.Unit, At: c.At, Kind: Kind, Severity: sev, ReasonCode: c.Reason,
 		SessionID: c.SessionID, Payload: body}
 	if c.Facts != nil {
@@ -56,7 +57,7 @@ func changeOf(e events.Event) (Change, bool) {
 	}
 	return Change{Unit: e.Unit, Name: p.Name, World: p.World, From: p.From, To: p.To, Reason: e.ReasonCode,
 		SessionID: e.SessionID, At: e.At, Hello: p.Hello, Parked: p.Parked, Attempts: p.Attempts, Facts: p.Facts,
-		EverReady: p.EverReady, Degraded: p.Degraded}, true
+		EverReady: p.EverReady, Degraded: p.Degraded, Drain: p.Drain}, true
 }
 
 // Latest reads the latest change of each of units, and of every unit ever

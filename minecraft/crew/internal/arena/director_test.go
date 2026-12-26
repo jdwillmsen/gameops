@@ -1159,9 +1159,9 @@ func TestSquadPlacedOnTheFloorBeforeWaveOne(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 	want := []string{
-		`tp "Vanguard" 0 65 -785`,
-		`tp "Striker" 3 65 -785`,
-		`tp "Ranger" -3 65 -785`,
+		`tp @a[name="Vanguard",tag=!crew_draining] 0 65 -785`,
+		`tp @a[name="Striker",tag=!crew_draining] 3 65 -785`,
+		`tp @a[name="Ranger",tag=!crew_draining] -3 65 -785`,
 	}
 	for _, cmd := range want {
 		if !hasCommand(f.Cmds, cmd) {
@@ -1198,11 +1198,11 @@ func TestRespawnedWarriorReturnsToItsStartCell(t *testing.T) {
 	if _, err := d.Run(); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	want := `tp "Vanguard" 0 65 -785`
+	want := `tp @a[name="Vanguard",tag=!crew_draining] 0 65 -785`
 	if got := f.Count(want); got != 2 {
 		t.Errorf("Vanguard placements = %d, want start plus respawn:\n%s", got, strings.Join(f.Cmds, "\n"))
 	}
-	if got := f.Count(`tp "Striker" 3 65 -785`); got != 1 {
+	if got := f.Count(`tp @a[name="Striker",tag=!crew_draining] 3 65 -785`); got != 1 {
 		t.Errorf("Striker placements = %d, want only the start placement", got)
 	}
 }
@@ -1224,14 +1224,14 @@ func TestFarWarriorReturnsToItsStartCell(t *testing.T) {
 	if _, err := d.checkWarriors(states, &result); err != nil {
 		t.Fatalf("checkWarriors: %v", err)
 	}
-	if got := f.Count(`tp "Vanguard"`); got != 0 {
+	if got := f.Count(`tp @a[name="Vanguard",tag=!crew_draining]`); got != 0 {
 		t.Fatalf("placed a warrior already on the floor %d times", got)
 	}
 	s.place("Vanguard", 0, 65, -400)
 	if _, err := d.checkWarriors(states, &result); err != nil {
 		t.Fatalf("checkWarriors: %v", err)
 	}
-	if got := f.Count(`tp "Vanguard" 0 65 -785`); got != 1 {
+	if got := f.Count(`tp @a[name="Vanguard",tag=!crew_draining] 0 65 -785`); got != 1 {
 		t.Errorf("stray warrior placements = %d, want 1:\n%s", got, strings.Join(f.Cmds, "\n"))
 	}
 }
@@ -1272,7 +1272,7 @@ func TestPlacedWarriorIsNotReplacedAgainWithinFiveSeconds(t *testing.T) {
 		}
 	}
 	cycle()
-	placed := f.Count(`tp "Vanguard"`)
+	placed := f.Count(`tp @a[name="Vanguard",tag=!crew_draining]`)
 	if placed != 1 {
 		t.Fatalf("placements after the first respawn = %d, want 1", placed)
 	}
@@ -1280,12 +1280,12 @@ func TestPlacedWarriorIsNotReplacedAgainWithinFiveSeconds(t *testing.T) {
 		clock.Sleep(time.Second)
 		cycle()
 	}
-	if got := f.Count(`tp "Vanguard"`); got != placed {
+	if got := f.Count(`tp @a[name="Vanguard",tag=!crew_draining]`); got != placed {
 		t.Errorf("placements within five seconds = %d, want %d", got, placed)
 	}
 	clock.Sleep(time.Second)
 	cycle()
-	if got := f.Count(`tp "Vanguard"`); got != placed+1 {
+	if got := f.Count(`tp @a[name="Vanguard",tag=!crew_draining]`); got != placed+1 {
 		t.Errorf("placements after five seconds = %d, want %d", got, placed+1)
 	}
 }
@@ -1505,10 +1505,10 @@ func TestWarriorKitsHandedOutAfterPlacement(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 	for i, want := range []string{
-		`execute as @a[name="Rusty"] at @s run function kits/vanguard/t5`,
-		`execute as @a[name="Tinder"] at @s run function kits/ranger/t5`,
+		`execute as @a[name="Rusty",tag=!crew_draining] at @s run function kits/vanguard/t5`,
+		`execute as @a[name="Tinder",tag=!crew_draining] at @s run function kits/ranger/t5`,
 	} {
-		if !before(f.Cmds, []string{`tp "Rusty"`, `tp "Tinder"`}[i], want) ||
+		if !before(f.Cmds, []string{`tp @a[name="Rusty",tag=!crew_draining]`, `tp @a[name="Tinder",tag=!crew_draining]`}[i], want) ||
 			!before(f.Cmds, want, "execute positioned 10 64 -760 run summon zombie ~ ~ ~") {
 			t.Errorf("%q did not run between placement and the first spawn:\n%s", want, strings.Join(f.Cmds, "\n"))
 		}

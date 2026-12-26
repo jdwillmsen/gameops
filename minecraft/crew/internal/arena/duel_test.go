@@ -184,10 +184,10 @@ func TestDuelMirrorsSpawnPointsAndSwapsThem(t *testing.T) {
 	r := newDuelRig()
 	r.run(t)
 	for _, want := range []string{
-		`tp "Rusty" 0 65 -772 0 0`, `tp "Tinder" 0 65 -748 180 0`,
-		`tp "Slate" 3 65 -772 0 0`, `tp "Agate" -3 65 -748 180 0`,
+		`tp @a[name="Rusty",tag=!crew_draining] 0 65 -772 0 0`, `tp @a[name="Tinder",tag=!crew_draining] 0 65 -748 180 0`,
+		`tp @a[name="Slate",tag=!crew_draining] 3 65 -772 0 0`, `tp @a[name="Agate",tag=!crew_draining] -3 65 -748 180 0`,
 		// Round 2: the teams stand on each other's lines.
-		`tp "Tinder" 0 65 -772 0 0`, `tp "Rusty" 0 65 -748 180 0`,
+		`tp @a[name="Tinder",tag=!crew_draining] 0 65 -772 0 0`, `tp @a[name="Rusty",tag=!crew_draining] 0 65 -748 180 0`,
 	} {
 		if !hasCommand(r.f.Cmds, want) {
 			t.Errorf("missing %q in\n%s", want, strings.Join(r.f.Cmds, "\n"))
@@ -211,15 +211,15 @@ func TestDuelGivesBothSidesTheSameKitBySlot(t *testing.T) {
 		}
 	}
 	want := []string{
-		`execute as @a[name="Rusty"] at @s run function kits/vanguard/t5`,
-		`execute as @a[name="Tinder"] at @s run function kits/vanguard/t5`,
-		`execute as @a[name="Slate"] at @s run function kits/ranger/t5`,
-		`execute as @a[name="Agate"] at @s run function kits/ranger/t5`,
+		`execute as @a[name="Rusty",tag=!crew_draining] at @s run function kits/vanguard/t5`,
+		`execute as @a[name="Tinder",tag=!crew_draining] at @s run function kits/vanguard/t5`,
+		`execute as @a[name="Slate",tag=!crew_draining] at @s run function kits/ranger/t5`,
+		`execute as @a[name="Agate",tag=!crew_draining] at @s run function kits/ranger/t5`,
 	}
 	if !reflect.DeepEqual(kits, want) {
 		t.Errorf("kit commands = %v, want %v", kits, want)
 	}
-	if !before(r.f.Cmds, `clear "Agate"`, want[0]) {
+	if !before(r.f.Cmds, `clear @a[name="Agate",tag=!crew_draining]`, want[0]) {
 		t.Error("a kit was handed out before every inventory was cleared")
 	}
 }
@@ -231,7 +231,7 @@ func TestDuelHoldsTheUnitKitPackOffWhileKitting(t *testing.T) {
 	// The duelist kit on Rusty, the vanguard, is the case the pack would strip.
 	hold := `scoreboard players set @a[name="Rusty"] kitwait 30`
 	release := `scoreboard players set @a[name="Rusty"] kitwait 0`
-	if !before(r.f.Cmds, hold, `clear "Rusty"`) || !before(r.f.Cmds, `@a[name="Agate"] at @s run function`, release) {
+	if !before(r.f.Cmds, hold, `clear @a[name="Rusty",tag=!crew_draining]`) || !before(r.f.Cmds, `@a[name="Agate",tag=!crew_draining] at @s run function`, release) {
 		t.Errorf("commands:\n%s", strings.Join(r.f.Cmds, "\n"))
 	}
 	// Nothing releases it while the round is still being polled.
@@ -249,7 +249,7 @@ func TestDuelHoldsTheUnitKitPackOffWhileKitting(t *testing.T) {
 func TestDuelKitFollowsTheSlotAcrossTheSwap(t *testing.T) {
 	r := newDuelRig()
 	r.run(t)
-	if n := r.f.Count(`@a[name="Tinder"] at @s run function kits/vanguard/t5`); n != 2 {
+	if n := r.f.Count(`@a[name="Tinder",tag=!crew_draining] at @s run function kits/vanguard/t5`); n != 2 {
 		t.Errorf("Tinder got its vanguard kit %d times in 2 rounds", n)
 	}
 }
@@ -642,6 +642,11 @@ func TestDuelFailedArmMeasuresNothing(t *testing.T) {
 	if !reflect.DeepEqual(r.policy.Calls, []string{"arm", "disarm"}) {
 		t.Errorf("policy calls = %v, want no start signal", r.policy.Calls)
 	}
+	// A refused arming is how a duelist that left its squad to drain shows,
+	// so nothing may have been taken from anyone by then.
+	if r.f.Count("function kits/") != 0 || r.f.Count("clear @a") != 0 {
+		t.Errorf("kits touched before the duel armed: %v", r.f.Cmds)
+	}
 }
 
 func TestDuelMissingDuelistFailsBeforeTouchingAnyone(t *testing.T) {
@@ -905,5 +910,94 @@ func TestDuelRefusesAPollTooSlowToBeatTheSignal(t *testing.T) {
 	r.d.Poll = MaxDuelPoll
 	if err := r.d.validate(); err != nil {
 		t.Errorf("the largest allowed poll: %v", err)
+	}
+}
+
+func TestADrainingUnitIsNotPickedForAMatch(t *testing.T) {
+	r := newDuelRig()
+	sim := r.f.Respond
+	r.f.Respond = func(cmd string) (string, error) {
+		if cmd == "testfor @a[tag=crew_draining]" {
+			return "Found Bystander, Agate", nil
+		}
+		return sim(cmd)
+	}
+	if _, err := r.d.Run(context.Background()); err == nil || !strings.Contains(err.Error(), "Agate is draining") {
+		t.Fatalf("err = %v", err)
+	}
+	if r.f.Count("clear ") != 0 || r.f.Count("function kits/") != 0 || r.f.Count("tp ") != 0 {
+		t.Errorf("a fighter was touched: %v", r.f.Cmds)
+	}
+
+	clock := newFakeClock()
+	f := &FakeConsole{Respond: func(cmd string) (string, error) {
+		if cmd == "testfor @a[tag=crew_draining]" {
+			return "Found Vanguard", nil
+		}
+		return newSim().Exec(cmd)
+	}}
+	d := newDirector(f, testBook(wave("One", "zombie", 1, 1, 1)), clock)
+	d.Warriors = []string{"Vanguard"}
+	if _, err := d.Run(); err == nil || !strings.Contains(err.Error(), "Vanguard is draining") {
+		t.Fatalf("err = %v", err)
+	}
+	if f.Count("tag ") != 0 || f.Count("tp ") != 0 {
+		t.Errorf("a warrior was touched: %v", f.Cmds)
+	}
+}
+
+// The squads no longer hold a draining unit, so arming first would answer for
+// it with their refusal.
+func TestADuelNamesTheDrainingUnitBeforeItArms(t *testing.T) {
+	r := newDuelRig()
+	sim := r.f.Respond
+	r.f.Respond = func(cmd string) (string, error) {
+		if cmd == "testfor @a[tag=crew_draining]" {
+			return "Found Agate", nil
+		}
+		return sim(cmd)
+	}
+	r.d.Policy = unarmable{r.d.Policy}
+	if _, err := r.d.Run(context.Background()); err == nil || !strings.Contains(err.Error(), "Agate is draining") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+type unarmable struct{ TargetPolicy }
+
+func (unarmable) Arm(Roster) error { return errors.New("status 403") }
+
+func TestTheConsolesLogPrefixDoesNotHideADrainingUnit(t *testing.T) {
+	s := newFakeServer(map[string]string{
+		"testfor @a[tag=crew_draining]": "[2026-12-26 03:04:00:839 INFO] Found Rusty, Slate",
+	})
+	if err := refuseDraining(s.console(), []string{"Slate"}); err == nil || !strings.Contains(err.Error(), "Slate is draining") {
+		t.Errorf("err = %v", err)
+	}
+	if err := refuseDraining(s.console(), []string{"Tinder"}); err != nil {
+		t.Errorf("a unit not named was refused: %v", err)
+	}
+}
+
+func TestAMatchDoesNotGoOnUncheckedForDrainingUnits(t *testing.T) {
+	f := &FakeConsole{Respond: func(string) (string, error) { return "", errors.New("console gone") }}
+	if err := refuseDraining(f, []string{"Rusty"}); err == nil {
+		t.Error("an unread check passed")
+	}
+}
+
+func TestADragonTestRefusesADrainingUnit(t *testing.T) {
+	s := newEndSim()
+	f := &FakeConsole{Respond: func(cmd string) (string, error) {
+		if cmd == "testfor @a[tag=crew_draining]" {
+			return "Found Slate", nil
+		}
+		return s.Exec(cmd)
+	}}
+	if _, err := newDragonTest(f).Run(context.Background()); err == nil || !strings.Contains(err.Error(), "Slate is draining") {
+		t.Fatalf("err = %v", err)
+	}
+	if f.Count("execute as") != 0 {
+		t.Errorf("a warrior was moved: %v", f.Cmds)
 	}
 }

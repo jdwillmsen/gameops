@@ -329,6 +329,11 @@ func (d *Director) run() (Result, error) {
 	if err := d.validateKitting(); err != nil {
 		return result, err
 	}
+	if len(d.Warriors) > 0 {
+		if err := refuseDraining(d.Console, d.Warriors); err != nil {
+			return result, err
+		}
+	}
 	if err := d.addTickingAreas(); err != nil {
 		return result, err
 	}
@@ -1217,7 +1222,7 @@ func (d *Director) kitWarriors() (err error) {
 }
 
 func (d *Director) giveKit(name, kit string) error {
-	out, err := d.exec(fmt.Sprintf("execute as @a[name=%q] at @s run function kits/%s", name, kit))
+	out, err := d.exec(fmt.Sprintf("execute as %s at @s run function kits/%s", fighter(name), kit))
 	if err != nil {
 		return err
 	}
