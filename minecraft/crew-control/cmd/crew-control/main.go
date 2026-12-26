@@ -218,7 +218,7 @@ func main() {
 		poller.PublishAllWork()
 		readyOnce.Do(func() { close(storeReady) })
 	})
-	unitAuth := unitAuthFor(os.Getenv("WORK_TOKEN"), os.Getenv("UNIT_KEYS_DIR"), units, log)
+	unitAuth := unitAuthFromEnv(units, log)
 	// Squad state is in-memory only and rebuilt from units' hellos, so
 	// unlike the work store it is ready the moment the process is.
 	squadStore := squad.NewStore()
@@ -237,7 +237,7 @@ func main() {
 	srv := &http.Server{
 		Addr: addr,
 		Handler: newHandler(units, poller, saves, operators.Operator, log, operators.Mount, func(mux *http.ServeMux) {
-			api := work.RoutesWith(mux, store, units, unitAuth, poller.PublishWork)
+			api, squadMount := mountUnitRoutes(mux, store, squadStore, units, unitAuth, poller.PublishWork)
 			api.MountOperator(mux, operators)
 			units.MountWorlds(mux, func(r *http.Request) bool {
 				_, ok := operators.Operator(r)
@@ -264,7 +264,6 @@ func main() {
 			api.OnPoll = func(unit, session, phase, degraded string) {
 				life.Beat(unit, events.CleanSession(session), lifecycle.Phase(phase), lifecycle.Code(degraded), time.Now())
 			}
-			squadMount := squad.RoutesWith(mux, squadStore, units, unitAuth)
 			squadMount.MountOperator(mux, squadGate{operators})
 
 			alerts.NewAPI(alertEngine).MountOperator(mux, operators)

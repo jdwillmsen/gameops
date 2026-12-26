@@ -51,6 +51,28 @@ func TestTokenVector(t *testing.T) {
 	}
 }
 
+func TestTrainerTokenVector(t *testing.T) {
+	want := "crew1.crew-lab._trainer.dd39f9aff803294d192d115bc922038fb3171f8a0cb3834c876e720b463889a2"
+	if got := Token(labKey, "crew-lab", Trainer); got != want {
+		t.Fatalf("token = %q, want %q", got, want)
+	}
+}
+
+// A world with a key missing must not accept a token made with no key at all.
+func TestEmptyKeyAcceptsNothing(t *testing.T) {
+	for name, keys := range map[string]Keys{
+		"no current":  {Previous: oldKey},
+		"no previous": {Current: labKey},
+		"neither":     {},
+	} {
+		a := New(Config{Keys: map[string]Keys{"crew-lab": keys},
+			Declared: func(string) (string, string, bool) { return "crew-lab", "", true }})
+		if _, ok, _, _ := ask(a, "Bearer "+Token("", "crew-lab", "crew-01")); ok {
+			t.Errorf("%s: a token made with an empty key was accepted", name)
+		}
+	}
+}
+
 func TestAuthenticate(t *testing.T) {
 	a := testAuth(nil)
 	good := Token(labKey, "crew-lab", "crew-01")
