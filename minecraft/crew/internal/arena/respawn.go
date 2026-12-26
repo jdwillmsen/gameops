@@ -93,8 +93,8 @@ func (t *DragonTest) respawn(ctx context.Context) (err error) {
 		t.d.cleaning = true
 		defer func() { t.d.cleaning = was }()
 		for _, cmd := range []string{
-			fmt.Sprintf("clear %q end_crystal", unit),
-			fmt.Sprintf("effect %q resistance 0", unit),
+			fmt.Sprintf("clear %s end_crystal", fighter(unit)),
+			fmt.Sprintf("effect %s resistance 0", fighter(unit)),
 		} {
 			if _, e := t.d.exec(cmd); err == nil {
 				err = e
@@ -110,9 +110,9 @@ func (t *DragonTest) respawn(ctx context.Context) (err error) {
 			}
 			// Both are lost to a death, so each try gets them again.
 			for _, cmd := range []string{
-				fmt.Sprintf("effect %q resistance %d 255 true", unit, int(taskWait.Seconds())),
-				fmt.Sprintf("clear %q end_crystal", unit),
-				fmt.Sprintf("give %q end_crystal 1", unit),
+				fmt.Sprintf("effect %s resistance %d 255 true", fighter(unit), int(taskWait.Seconds())),
+				fmt.Sprintf("clear %s end_crystal", fighter(unit)),
+				fmt.Sprintf("give %s end_crystal 1", fighter(unit)),
 				// A killed dragon's experience lies round the portal, and a
 				// crystal is refused where anything overlaps it.
 				inEnd(fmt.Sprintf("kill @e[type=xp_orb,x=0,y=%d,z=0,r=%d]", y, orbRadius)),

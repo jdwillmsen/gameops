@@ -170,7 +170,7 @@ func TestBossSummonPutsTheNameBeforeTheCoordinates(t *testing.T) {
 	if !hasCommand(f.Cmds, `summon warden "W" 0 65 -775`) {
 		t.Errorf("no summon 10 blocks past the squad start:\n%s", strings.Join(f.Cmds, "\n"))
 	}
-	for _, place := range []string{`tp "Rusty" 0 65 -785`, `tp "Slate" 3 65 -785`, `tp "Tinder" -3 65 -785`} {
+	for _, place := range []string{`tp @a[name="Rusty",tag=!crew_draining] 0 65 -785`, `tp @a[name="Slate",tag=!crew_draining] 3 65 -785`, `tp @a[name="Tinder",tag=!crew_draining] -3 65 -785`} {
 		if !hasCommand(f.Cmds, place) {
 			t.Errorf("squad was not placed with %q", place)
 		}
@@ -351,7 +351,7 @@ func TestBossReplacesARespawnedWarrior(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if n := f.Count(`tp "Rusty" 0 65 -785`); n < 2 {
+	if n := f.Count(`tp @a[name="Rusty",tag=!crew_draining] 0 65 -785`); n < 2 {
 		t.Errorf("Rusty was placed %d times, want the respawn returned to its cell", n)
 	}
 	if got[0].Deaths["Rusty"] != 1 || got[0].Deaths["total"] != 1 {
