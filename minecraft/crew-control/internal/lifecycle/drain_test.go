@@ -79,7 +79,7 @@ func (r *drainRig) offboard() {
 func (r *drainRig) fail(task string) {
 	r.t.Helper()
 	r.ok(r.tr.ReturnQueued("u1", task, r.now))
-	r.ok(r.tr.ReturnFinished("u1", task, false, r.now))
+	r.ok(r.tr.ReturnFinished("u1", task, false, "chest is full", r.now))
 }
 
 func TestNothingIsSaidBeforeHistoryIsRead(t *testing.T) {
@@ -105,7 +105,7 @@ func TestDrainReturnLeavePark(t *testing.T) {
 	if rec, _ := r.tr.Get("u1"); rec.Draining().Task != "t1" {
 		t.Fatal("queued return forgotten")
 	}
-	r.ok(r.tr.ReturnFinished("u1", "t1", true, r.now))
+	r.ok(r.tr.ReturnFinished("u1", "t1", true, "", r.now))
 	r.want(Offboarding, SignalLeave)
 	r.hello(PhaseReady)
 	r.beat(PhaseParked)
@@ -131,7 +131,7 @@ func TestSecondFailedReturnWaitsForAnOperator(t *testing.T) {
 	r.offboard()
 	r.fail("t1")
 	// Hearing of the same task again is not a second attempt.
-	r.ok(r.tr.ReturnFinished("u1", "t1", false, r.now))
+	r.ok(r.tr.ReturnFinished("u1", "t1", false, "again", r.now))
 	r.want(Offboarding, SignalDrain)
 	r.restart()
 	r.fail("t2")
@@ -182,4 +182,38 @@ func TestUndrain(t *testing.T) {
 	if err := r.tr.Undrain("u1", r.now); err != ErrOffboarding {
 		t.Fatalf("undrain while offboarding: %v", err)
 	}
+}
+
+func TestAStalledDrainWaitsForAnOperator(t *testing.T) {
+	r := newDrainRig(t)
+	r.ok(r.tr.Drain("u1", "op", r.now))
+	r.ok(r.tr.Stall("u1", "task still running", r.now))
+	r.want(Failed, SignalDrain)
+	r.restart()
+	r.hello(PhaseReady)
+	r.tick(time.Hour)
+	r.want(Failed, SignalDrain)
+	if rec, _ := r.tr.Get("u1"); rec.Draining().Stuck != "task still running" {
+		t.Fatal("why is forgotten")
+	}
+	r.ok(r.tr.Retry("u1", r.now))
+	r.want(Draining, SignalDrain)
+
+	// Stalling a unit already failed for silence holds it too.
+	r.tick(LostAfter + time.Second)
+	r.ok(r.tr.Stall("u1", "not heard", r.now))
+	r.restart()
+	r.beat(PhaseReady)
+	r.tick(time.Hour)
+	r.want(Failed, SignalDrain)
+	r.ok(r.tr.AbandonReturn("u1", "op", r.now))
+	r.want(Offboarding, SignalLeave)
+
+	r = newDrainRig(t)
+	r.ok(r.tr.Drain("u1", "op", r.now))
+	r.ok(r.tr.Stall("u1", "why", r.now))
+	r.ok(r.tr.Undrain("u1", r.now))
+	r.want(Provisioning, SignalOff)
+	r.beat(PhaseReady)
+	r.want(Ready, SignalOff)
 }

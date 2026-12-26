@@ -143,7 +143,7 @@ func (t *Tracker) apply(r *Record, phase Phase, degraded string, now time.Time) 
 	}
 	if r.State == Failed {
 		// Only an operator ends this one.
-		if r.Reason == ReasonReturnIncomplete {
+		if heldReason(r.Reason) {
 			return
 		}
 		// A unit that was only lost is back by being heard, parked or not. One
