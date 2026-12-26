@@ -187,14 +187,17 @@ func (l logRecords) record(key []byte, sum [sha256.Size]byte) {
 }
 
 // shaded is the tiles, along one axis, that a chunk can change the picture
-// of. Heights shade one pixel to the east and south, so the last chunk of a
-// tile reaches into the next.
+// of. Shading reaches one pixel across a tile's edge in every direction, so the
+// first and last chunks of a tile reach into its neighbours.
 func shaded(chunk int32) []int32 {
 	tile := chunk >> chunkToTile
-	if (chunk+1)>>chunkToTile != tile {
-		return []int32{tile, tile + 1}
+	tiles := []int32{tile}
+	for _, next := range []int32{chunk - 1, chunk + 1} {
+		if over := next >> chunkToTile; over != tile {
+			tiles = append(tiles, over)
+		}
 	}
-	return []int32{tile}
+	return tiles
 }
 
 // logDigests sums up, for each full-scale tile named "x,z", what the logs of
@@ -209,7 +212,7 @@ func logDigests(db, dimension string) (map[string]string, error) {
 	records := logRecords{dimension, map[string][sha256.Size]byte{}}
 	for _, name := range logs {
 		if err := replay(name, records); err != nil {
-			return nil, fmt.Errorf("reading %s: %w", filepath.Base(name), err)
+			return nil, fmt.Errorf("reading %s: %w", filepath.Base(name), withoutPath(err))
 		}
 	}
 	tiles := map[string][]string{}
