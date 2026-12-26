@@ -6,6 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/ledger"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/lifecycle"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/work"
 )
@@ -165,4 +168,23 @@ func TestTwoReturnsThatLeaveItemsAskAnOperator(t *testing.T) {
 	if open, _ := r.store.Open(context.Background(), "u1"); len(open) != 0 {
 		t.Fatalf("open = %d after giving up", len(open))
 	}
+}
+
+func TestAQueuedJobStepIsLeftToTheScheduler(t *testing.T) {
+	r := newRig(t)
+	it, err := r.store.EnqueueStep(context.Background(), "u1", json.RawMessage(`{"template":"haul"}`), "op", uuid.New(), uuid.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.drain()
+	r.step()
+	r.want(lifecycle.Draining, lifecycle.SignalDrain)
+	if got := r.c.Units([]ledger.UnitStatus{{ID: "u1", Online: true}}); got[0].Online {
+		t.Fatal("a draining unit still reads as free")
+	}
+	if _, ok, err := r.store.CancelQueued(context.Background(), "u1", it.ID, "moved"); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	r.step()
+	r.want(lifecycle.Offboarding, lifecycle.SignalDrain)
 }

@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/ledger"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/lifecycle"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/work"
 )
@@ -93,7 +94,21 @@ func (c *Controller) Step(ctx context.Context, now time.Time) error {
 	return errors.Join(errs...)
 }
 
+// Units marks draining units as gone to the job scheduler, which then hands
+// their queued steps to others without counting an attempt, and picks them for
+// no new ones.
+func (c *Controller) Units(statuses []ledger.UnitStatus) []ledger.UnitStatus {
+	for i := range statuses {
+		if r, ok := c.Tracker.Get(statuses[i].ID); ok && r.Draining() != nil {
+			statuses[i].Online = false
+		}
+	}
+	return statuses
+}
+
 // cancelQueued ends the tasks the unit has not taken and returns those it has.
+// A queued job step is left for the scheduler to take back, and counts as held
+// until it has.
 func (c *Controller) cancelQueued(ctx context.Context, unit string, keep func(work.Item) bool) ([]work.Item, error) {
 	open, err := c.Work.Open(ctx, unit)
 	if err != nil {
@@ -102,6 +117,10 @@ func (c *Controller) cancelQueued(ctx context.Context, unit string, keep func(wo
 	var held []work.Item
 	for _, it := range open {
 		if it.Kind != work.KindTask || keep(it) {
+			continue
+		}
+		if it.JobID != nil && it.State == work.Queued {
+			held = append(held, it)
 			continue
 		}
 		now, cancelled, err := c.Work.CancelQueued(ctx, unit, it.ID, "unit_draining")
