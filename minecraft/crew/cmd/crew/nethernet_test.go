@@ -30,6 +30,8 @@ type netherNetWorld struct {
 	url      string
 	// firstSpawnDelay holds the first player's spawn; later ones are instant.
 	firstSpawnDelay time.Duration
+	// every is how often a spawned unit is sent something; zero is never.
+	every time.Duration
 
 	mu      sync.Mutex
 	held    map[string]bool
@@ -105,6 +107,21 @@ func (w *netherNetWorld) play(conn *minecraft.Conn, name string, delay time.Dura
 	select {
 	case <-time.After(delay):
 		_ = conn.StartGameContext(conn.Context(), minecraft.GameData{})
+		if w.every > 0 {
+			go func() {
+				tick := time.NewTicker(w.every)
+				defer tick.Stop()
+				for i := int32(0); ; i++ {
+					select {
+					case <-conn.Context().Done():
+						return
+					case <-tick.C:
+						_ = conn.WritePacket(&packet.SetTime{Time: i})
+						_ = conn.Flush()
+					}
+				}
+			}()
+		}
 		for w.onPacket != nil {
 			pk, err := conn.ReadPacket()
 			if err != nil {
