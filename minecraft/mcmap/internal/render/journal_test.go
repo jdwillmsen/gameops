@@ -205,6 +205,14 @@ func TestRender_SaysWhenThereIsNoStampToDrop(t *testing.T) {
 		t.Fatalf("with a stamp to drop it said %q", got)
 	}
 
+	// Ground never drawn has no stamp to drop, and that is not worth saying.
+	said.Reset()
+	w.put(subChunk(chunks.Overworld, 40, 40), "new ground")
+	render()
+	if got := said.String(); !strings.Contains(got, "tiles=1 stamps_dropped=0") || strings.Contains(got, "no stamp") {
+		t.Fatalf("with a tile never drawn it said %q", got)
+	}
+
 	// As after a renderer that writes its stamps some other way.
 	said.Reset()
 	s.fail = true
@@ -224,26 +232,98 @@ func TestRender_SaysWhenThereIsNoStampToDrop(t *testing.T) {
 	}
 }
 
-// Shading falls east and south, so only a chunk in a tile's last column or row
-// reaches a neighbour.
-func TestLogDigests_AChunkOnTheEastOrSouthEdgeMarksTheNeighbours(t *testing.T) {
+// Shading crosses a tile's edge in every direction, so only a chunk in a
+// tile's first or last column or row reaches a neighbour. Chunks -80 to -65 by
+// -48 to -33 are tile -5,-3.
+func TestLogDigests_AChunkOnAnEdgeMarksTheNeighbours(t *testing.T) {
 	for _, c := range []struct {
+		name string
 		x, z int32
 		want []string
 	}{
-		{-72, -40, []string{"-5,-3"}},
-		{-80, -48, []string{"-5,-3"}},
-		{-65, -40, []string{"-4,-3", "-5,-3"}},
-		{-72, -33, []string{"-5,-2", "-5,-3"}},
-		{-65, -33, []string{"-4,-2", "-4,-3", "-5,-2", "-5,-3"}},
-		{-1, -1, []string{"-1,-1", "-1,0", "0,-1", "0,0"}},
+		{"middle", -72, -40, []string{"-5,-3"}},
+		{"one in from the edges", -79, -34, []string{"-5,-3"}},
+		{"north", -72, -48, []string{"-5,-3", "-5,-4"}},
+		{"south", -72, -33, []string{"-5,-2", "-5,-3"}},
+		{"west", -80, -40, []string{"-5,-3", "-6,-3"}},
+		{"east", -65, -40, []string{"-4,-3", "-5,-3"}},
+		{"north-west", -80, -48, []string{"-5,-3", "-5,-4", "-6,-3", "-6,-4"}},
+		{"north-east", -65, -48, []string{"-4,-3", "-4,-4", "-5,-3", "-5,-4"}},
+		{"south-west", -80, -33, []string{"-5,-2", "-5,-3", "-6,-2", "-6,-3"}},
+		{"south-east", -65, -33, []string{"-4,-2", "-4,-3", "-5,-2", "-5,-3"}},
+		{"across zero", -1, 0, []string{"-1,-1", "-1,0", "0,-1", "0,0"}},
 	} {
 		w := journalWorld{t, t.TempDir()}
 		w.put(subChunk(chunks.Overworld, c.x, c.z), "gold")
 		got := slices.Sorted(maps.Keys(digests(t, filepath.Join(w.dir, "db"))))
 		if !slices.Equal(got, c.want) {
-			t.Errorf("chunk %d,%d marked %v, want %v", c.x, c.z, got, c.want)
+			t.Errorf("%s: marked %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+// The renderer keeps the stamps of 64 by 64 tiles in a file, named by which
+// such square it is.
+func TestRender_FindsAStampInItsOwnFile(t *testing.T) {
+	w, s, render := journalRender(t)
+	files := map[string]string{"k.0.0.csv": "63,63,a,b\n", "k.1.-2.csv": "64,-65,a,b\n"}
+	for name, rows := range files {
+		path := filepath.Join(s.out, filepath.Dir(stampFile), name)
+		if err := os.WriteFile(path, []byte(rows), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	w.do(func(db *leveldb.DB) error {
+		return errors.Join(
+			db.Put(subChunk(chunks.Overworld, 63*16+8, 63*16+8), []byte("gold"), nil),
+			db.Put(subChunk(chunks.Overworld, 64*16+8, -65*16+8), []byte("gold"), nil),
+		)
+	})
+	render()
+
+	for name := range files {
+		if left, err := os.ReadFile(filepath.Join(s.out, filepath.Dir(stampFile), name)); err != nil || len(left) != 0 {
+			t.Errorf("%s still holds %q (%v)", name, left, err)
+		}
+	}
+}
+
+// What fails names a file, and a stamp file or a picture is named after where
+// it is in the world.
+func TestRender_LogsNoFilePaths(t *testing.T) {
+	for name, block := range map[string]func(w journalWorld, s *stamps) string{
+		"log": func(w journalWorld, _ *stamps) string { return filepath.Join(w.dir, "db", "999999.log") },
+		"stamp file": func(_ journalWorld, s *stamps) string {
+			return filepath.Join(s.out, stampFile)
+		},
+		"record": func(_ journalWorld, s *stamps) string { return filepath.Join(s.out, journalFile) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, s, _ := journalRender(t)
+			var said bytes.Buffer
+			s.u.Logger = slog.New(slog.NewTextHandler(&said, nil))
+			w.put(subChunk(chunks.Overworld, -72, -40), "gold")
+			// A directory where a file is expected fails whoever opens it.
+			path := block(w, s)
+			if err := os.RemoveAll(path); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Join(path, "in the way"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			// The stand-in renderer cannot write over a directory either,
+			// so only what was said before it ran is looked at.
+			_ = s.u.Render(context.Background(), w.dir, "overworld", s.out, 0)
+
+			got := said.String()
+			if !strings.Contains(got, "level=WARN") {
+				t.Fatalf("nothing was warned of: %q", got)
+			}
+			if strings.Contains(got, w.dir) || strings.Contains(got, s.out) {
+				t.Fatalf("a path was logged: %q", got)
+			}
+		})
 	}
 }
 

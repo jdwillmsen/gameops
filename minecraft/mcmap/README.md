@@ -75,11 +75,16 @@ Three things about this renderer are handled in `internal/render`:
   edit still in that log would stay off a tile drawn before until the server
   next flushed it into a table, so before each render the service drops the
   stamp of every full-scale tile whose blocks, heights or biomes in the log
-  have changed since the last one that succeeded, and of the tiles east and
-  south of an edit on a tile's edge, which its shading reaches (`journal-tiles.json` beside
-  the tiles). This reads the renderer's own `metadata` files, so check it
-  again when the pin moves. To draw a whole map again, delete its directory
-  under `DATA_DIR/maps`; no job does that by itself.
+  have changed since the last one that succeeded, and of the tiles beside an
+  edit in a tile's first or last chunk, which its shading reaches
+  (`journal-tiles.json` beside the tiles). The renderer does not redraw those
+  neighbours itself, so an edit flushed before any cycle saw it in the log
+  can leave a one-pixel line of old shading beside it. This reads the
+  renderer's own `metadata` files, so check it again when the pin moves. A
+  warning that edited tiles have no stamp to drop means that has changed,
+  unless a render has just failed: the retry finds the stamps already gone,
+  and says so again each time it fails. To draw a whole map again, delete its
+  directory under `DATA_DIR/maps`; no job does that by itself.
 
 Everything else goes through the `Renderer` interface, so a different
 renderer is a new implementation, not a change to its callers.
