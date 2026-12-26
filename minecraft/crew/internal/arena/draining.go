@@ -16,19 +16,26 @@ func fighter(name string) string {
 	return fmt.Sprintf("@a[name=%q,tag=!%s]", name, drainingTag)
 }
 
+// anyState selects a unit whether or not it is draining, for bringing one
+// home: left where a test took it, it could not reach its return chests.
+func anyState(name string) string { return fmt.Sprintf("@a[name=%q]", name) }
+
 // refuseDraining fails when any of the names is a unit that is draining.
 func refuseDraining(c Console, names []string) error {
 	out, err := ExecPatiently(c, "testfor @a[tag="+drainingTag+"]")
 	if err != nil && !strings.Contains(err.Error(), "No targets matched") {
 		return fmt.Errorf("arena: could not check for draining units: %w", err)
 	}
-	found, ok := strings.CutPrefix(strings.TrimSpace(out), "Found ")
-	if !ok {
-		return nil
-	}
-	for _, name := range strings.Split(found, ", ") {
-		if slices.Contains(names, strings.TrimSpace(name)) {
-			return fmt.Errorf("arena: %s is draining and cannot fight", strings.TrimSpace(name))
+	// The server's console puts a log prefix ahead of its answer.
+	for _, line := range strings.Split(out, "\n") {
+		_, found, ok := strings.Cut(line, "Found ")
+		if !ok {
+			continue
+		}
+		for _, name := range strings.Split(found, ",") {
+			if name = strings.TrimSpace(name); slices.Contains(names, name) {
+				return fmt.Errorf("arena: %s is draining and cannot fight", name)
+			}
 		}
 	}
 	return nil

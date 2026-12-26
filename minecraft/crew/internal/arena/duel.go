@@ -418,10 +418,16 @@ func (d *Duel) round(ctx context.Context, h *Director, round int, runStart time.
 			return DuelRound{}, fmt.Errorf("arena: duelist %s is not in the world", n)
 		}
 	}
-	if err := d.setup(ctx, red, blue); err != nil {
+	// Armed before anything is cleared: the squads refuse a duel naming a
+	// unit that is draining, and a drain asked for from here on is refused.
+	if err := d.Policy.Arm(roster); err != nil {
 		return DuelRound{}, err
 	}
-	if err := d.Policy.Arm(roster); err != nil {
+	if d.signal.lease != nil {
+		d.signal.beat = d.Policy.Beat
+		defer func() { d.signal.beat = nil }()
+	}
+	if err := d.setup(ctx, red, blue); err != nil {
 		return DuelRound{}, err
 	}
 	if err := d.wait(ctx, d.Countdown); err != nil {
@@ -435,10 +441,6 @@ func (d *Duel) round(ctx context.Context, h *Director, round int, runStart time.
 		return DuelRound{}, err
 	}
 	startTS := d.now()
-	if d.signal.lease != nil {
-		d.signal.beat = d.Policy.Beat
-		defer func() { d.signal.beat = nil }()
-	}
 	d.logf("arena: duel round %d: %v (red) against %v (blue)", round, red.names, blue.names)
 
 	units := map[string]*duelUnit{}

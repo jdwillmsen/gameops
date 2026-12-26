@@ -642,6 +642,11 @@ func TestDuelFailedArmMeasuresNothing(t *testing.T) {
 	if !reflect.DeepEqual(r.policy.Calls, []string{"arm", "disarm"}) {
 		t.Errorf("policy calls = %v, want no start signal", r.policy.Calls)
 	}
+	// A refused arming is how a duelist that left its squad to drain shows,
+	// so nothing may have been taken from anyone by then.
+	if r.f.Count("function kits/") != 0 || r.f.Count("clear @a") != 0 {
+		t.Errorf("kits touched before the duel armed: %v", r.f.Cmds)
+	}
 }
 
 func TestDuelMissingDuelistFailsBeforeTouchingAnyone(t *testing.T) {
@@ -938,5 +943,40 @@ func TestADrainingUnitIsNotPickedForAMatch(t *testing.T) {
 	}
 	if f.Count("tag ") != 0 || f.Count("tp ") != 0 {
 		t.Errorf("a warrior was touched: %v", f.Cmds)
+	}
+}
+
+func TestTheConsolesLogPrefixDoesNotHideADrainingUnit(t *testing.T) {
+	s := newFakeServer(map[string]string{
+		"testfor @a[tag=crew_draining]": "[2026-12-26 03:04:00:839 INFO] Found Rusty, Slate",
+	})
+	if err := refuseDraining(s.console(), []string{"Slate"}); err == nil || !strings.Contains(err.Error(), "Slate is draining") {
+		t.Errorf("err = %v", err)
+	}
+	if err := refuseDraining(s.console(), []string{"Tinder"}); err != nil {
+		t.Errorf("a unit not named was refused: %v", err)
+	}
+}
+
+func TestAMatchDoesNotGoOnUncheckedForDrainingUnits(t *testing.T) {
+	f := &FakeConsole{Respond: func(string) (string, error) { return "", errors.New("console gone") }}
+	if err := refuseDraining(f, []string{"Rusty"}); err == nil {
+		t.Error("an unread check passed")
+	}
+}
+
+func TestADragonTestRefusesADrainingUnit(t *testing.T) {
+	s := newEndSim()
+	f := &FakeConsole{Respond: func(cmd string) (string, error) {
+		if cmd == "testfor @a[tag=crew_draining]" {
+			return "Found Slate", nil
+		}
+		return s.Exec(cmd)
+	}}
+	if _, err := newDragonTest(f).Run(context.Background()); err == nil || !strings.Contains(err.Error(), "Slate is draining") {
+		t.Fatalf("err = %v", err)
+	}
+	if f.Count("execute as") != 0 {
+		t.Errorf("a warrior was moved: %v", f.Cmds)
 	}
 }

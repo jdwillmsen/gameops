@@ -358,8 +358,8 @@ func TestSquadPolicyBeatRenewsTheStartSignal(t *testing.T) {
 	if err := p.Beat(); err != nil {
 		t.Fatal(err)
 	}
-	if got := len(f.states("lab-red")); got != armed {
-		t.Fatalf("a beat before go sent %d PUTs", got-armed)
+	if got := len(f.states("lab-red")); got != armed+1 || f.last("lab-red").State != "armed" {
+		t.Fatalf("a beat before go sent %d PUTs, %+v; want the armed duel renewed", got-armed, f.last("lab-red"))
 	}
 	if err := p.Go(); err != nil {
 		t.Fatal(err)

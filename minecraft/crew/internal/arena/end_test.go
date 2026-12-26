@@ -601,7 +601,7 @@ func TestDragonKeepsTheHomesOfAUnitItCouldNotReturn(t *testing.T) {
 	s := newEndSim()
 	lost := false
 	f := &FakeConsole{Respond: func(cmd string) (string, error) {
-		if lost && strings.Contains(cmd, `execute as @a[name="Slate",tag=!crew_draining] in overworld`) {
+		if lost && strings.Contains(cmd, `execute as @a[name="Slate"] in overworld`) {
 			return "", errors.New("console gone")
 		}
 		lost = lost || strings.Contains(cmd, "testfor @e[type=ender_dragon]")
