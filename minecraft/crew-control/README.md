@@ -254,6 +254,11 @@ be drained, and only in a world with a return chest.
 | `GET /v1/units/{id}/drain` | signed in: where the drain has got to, what it waits on, the last failed return |
 | `POST /v1/units/{id}/drain`, `/undrain`, `/retry`, `/offboard/abandon-return` | signed in, with `X-Crew-Request`; 202, or 409 with why not |
 
+A unit named by a duel in force is not drained: the request is a 409. The
+arena director refuses a draining unit and its commands skip one, by the
+`crew_draining` tag the lab's kit pack sets; a mob match is not known to
+crew-control, so a drain can start during one.
+
 A draining unit is given no new task: the work routes answer 409, and it is
 handed only the return and commands. A task it already holds, at any stage, is
 cancelled once the drain is 10 minutes old.
