@@ -253,3 +253,25 @@ test('an older head in a frame does not move the tail back', async () => {
   await dom.timers.fire();
   assert.match(streams[1].url, /after=5$/);
 });
+
+test('a paused list does not reload when the tail skips rows', async () => {
+  const { root, calls } = boot({ events: [ev(1)] });
+  await settle();
+  click(all(root, n => n.className === 'ex-live')[0]);
+  const before = calls.length;
+  streams[0].emit('events', { head: 8000, gap: true, events: [ev(7000)] });
+  await settle();
+  assert.equal(calls.length, before);
+});
+
+test('a reload after skipped rows is tried again until it works', async () => {
+  const { host, calls } = boot({ events: [ev(1)], heads: [1, 9000] });
+  await settle();
+  const real = host.api;
+  host.api = async (...a) => { calls.push('failed'); host.api = real; return { ok: false, status: 503, data: null }; };
+  streams[0].emit('events', { head: 8000, gap: true, events: [] });
+  await settle();
+  await dom.timers.fire();
+  await settle();
+  assert.match(streams.at(-1).url, /after=9000$/);
+});

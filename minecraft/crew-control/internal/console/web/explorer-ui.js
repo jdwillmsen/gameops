@@ -52,6 +52,7 @@ export function initExplorer(host) {
 
   async function load(more = false) {
     const my = ++token;
+    clearTimeout(parts.catchUp);
     if (!signedIn()) {
       closeTail();
       const all = filterAndSort(publicRows, filter);
@@ -73,7 +74,7 @@ export function initExplorer(host) {
     if (!r.ok) {
       error = r.status === 401 ? 'Sign in again to read history.' : r.status === 503 ? 'The event store is not ready.' : (r.data && r.data.error) || 'Could not load events.';
       paint();
-      return;
+      return false;
     }
     const d = r.data;
     // Appending pages keeps their order: the server already sorted them.
@@ -89,6 +90,13 @@ export function initExplorer(host) {
   }
 
   // ---- live tail ----
+
+  // The tail skipped rows, which only the history has. Its frames are ignored
+  // from the moment a load starts, so a failed one is tried again.
+  async function catchUp() {
+    if ((await load()) !== false) return;
+    parts.catchUp = setTimeout(catchUp, 5000);
+  }
 
   function closeTail() {
     if (tail) tail.close();
@@ -107,7 +115,7 @@ export function initExplorer(host) {
         let d;
         try { d = JSON.parse(ev.data); } catch { return; }
         // Rows were skipped to catch up; a paused list reads them on Resume.
-        if (d.gap && !paused) { load(); return; }
+        if (d.gap && !paused) { catchUp(); return; }
         if (d.head) head = Math.max(head ?? 0, d.head);
         incoming(d.events || []);
       },
@@ -329,6 +337,7 @@ export function initExplorer(host) {
       token++;
       closeTail();
       clearTimeout(parts.debounce);
+      clearTimeout(parts.catchUp);
       root.remove();
       document.body.classList.remove('view-events');
     },
