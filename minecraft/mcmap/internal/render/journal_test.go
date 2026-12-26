@@ -1,11 +1,18 @@
 package render
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/binary"
 	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/df-mc/goleveldb/leveldb"
@@ -14,7 +21,9 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/chunks"
 )
 
-// journalWorld is a world whose writes stay in the log until flushed.
+// journalWorld is a made-up world. A write stays in the log only until the
+// database is next opened, so what must be in the log together is written in
+// one do.
 type journalWorld struct {
 	t   *testing.T
 	dir string
@@ -44,14 +53,17 @@ func (w journalWorld) put(key []byte, value string) {
 // and each render leaves one for every tile again.
 type stamps struct {
 	fakeRun
+	u     *Unmined
 	out   string
 	found string
 	fail  bool
 }
 
 const (
-	drawnStamps = "-5,-4,a,b\n-5,-3,a,b\n-4,-3,a,b\n-1,-1,a,b\n"
-	stampFile   = "tiles/zoom.0/metadata/k.-1.-1.csv"
+	drawnStamps = "-5,-4,a,b\n-5,-3,a,b\n-5,-30,a,b\n-4,-3,a,b\n-1,-1,a,b\n"
+	// What is left once the stamp of tile -5,-3 is forgotten.
+	withoutEdited = "-5,-4,a,b\n-5,-30,a,b\n-4,-3,a,b\n-1,-1,a,b\n"
+	stampFile     = "tiles/zoom.0/metadata/k.-1.-1.csv"
 )
 
 func (s *stamps) run(ctx context.Context, bin string, args, env []string) ([]byte, error) {
@@ -74,7 +86,7 @@ func (s *stamps) run(ctx context.Context, bin string, args, env []string) ([]byt
 func journalRender(t *testing.T) (journalWorld, *stamps, func() string) {
 	t.Helper()
 	u, out := rendering(t, &fakeRun{})
-	s := &stamps{out: out, fakeRun: fakeRun{props: true, tiles: map[string]int{"tiles/zoom.0/0/0/tile.0.0.webp": 4096}}}
+	s := &stamps{u: u, out: out, fakeRun: fakeRun{props: true, tiles: map[string]int{"tiles/zoom.0/0/0/tile.0.0.webp": 4096}}}
 	u.run = s.run
 	w := journalWorld{t, t.TempDir()}
 	render := func() string {
@@ -98,15 +110,15 @@ func TestRender_ForgetsTheStampOfATileEditedOnlyInTheLog(t *testing.T) {
 	if got := render(); got != drawnStamps {
 		t.Fatalf("with nothing in the log the renderer found %q", got)
 	}
-	w.put(subChunk(chunks.Overworld, -74, -48), "gold") // tile -5,-3
-	if got, want := render(), "-5,-4,a,b\n-4,-3,a,b\n-1,-1,a,b\n"; got != want {
+	w.put(subChunk(chunks.Overworld, -72, -40), "gold") // tile -5,-3
+	if got, want := render(), withoutEdited; got != want {
 		t.Fatalf("after an edit the renderer found %q, want %q", got, want)
 	}
 	if got := render(); got != drawnStamps {
 		t.Fatalf("with the log unchanged the renderer found %q", got)
 	}
-	w.put(subChunk(chunks.Overworld, -74, -48), "stone")
-	if got, want := render(), "-5,-4,a,b\n-4,-3,a,b\n-1,-1,a,b\n"; got != want {
+	w.put(subChunk(chunks.Overworld, -72, -40), "stone")
+	if got, want := render(), withoutEdited; got != want {
 		t.Fatalf("after a second edit the renderer found %q, want %q", got, want)
 	}
 }
@@ -114,19 +126,216 @@ func TestRender_ForgetsTheStampOfATileEditedOnlyInTheLog(t *testing.T) {
 func TestRender_LogRecordsThatDrawNothingHereForgetNothing(t *testing.T) {
 	w, _, render := journalRender(t)
 
-	w.put(subChunk(chunks.Nether, -74, -48), "another dimension")
-	w.put(chunks.RecordKey(chunks.Pos{X: -74, Z: -48}, 0x33), "a pending tick")
-	key := binary.LittleEndian.AppendUint32(nil, 7)
-	w.put(append([]byte("player_"), key...), "not a chunk")
+	w.do(func(db *leveldb.DB) error {
+		key := binary.LittleEndian.AppendUint32(nil, 7)
+		return errors.Join(
+			db.Put(subChunk(chunks.Nether, -72, -40), []byte("another dimension"), nil),
+			db.Put(chunks.RecordKey(chunks.Pos{X: -72, Z: -40}, 0x33), []byte("a pending tick"), nil),
+			db.Put(append([]byte("player_"), key...), []byte("not a chunk"), nil),
+		)
+	})
 	if got := render(); got != drawnStamps {
 		t.Fatalf("the renderer found %q", got)
+	}
+}
+
+func TestRender_ADeletionInTheLogIsAnEdit(t *testing.T) {
+	w, _, render := journalRender(t)
+	w.put(subChunk(chunks.Overworld, -72, -40), "gold")
+	w.do(func(db *leveldb.DB) error { return db.CompactRange(util.Range{}) })
+	render()
+
+	w.do(func(db *leveldb.DB) error { return db.Delete(subChunk(chunks.Overworld, -72, -40), nil) })
+	if got := render(); got != withoutEdited {
+		t.Fatalf("the renderer found %q, want %q", got, withoutEdited)
+	}
+}
+
+// A render may draw an edit and then fail, and the edit be undone before the
+// next one.
+func TestRender_AnEditUndoneAfterAFailedRenderIsDrawnAgain(t *testing.T) {
+	w, s, render := journalRender(t)
+	w.put(subChunk(chunks.Overworld, -72, -40), "gold")
+	// Both values have to be in the log each time, so they are read from one.
+	gold := snapshotLog(t, w)
+	render()
+
+	w.put(subChunk(chunks.Overworld, -72, -40), "stone")
+	s.fail = true
+	render()
+	if err := os.WriteFile(filepath.Join(s.out, stampFile), []byte(drawnStamps), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s.fail = false
+	restoreLog(t, w, gold)
+	if got := render(); got != withoutEdited {
+		t.Fatalf("the renderer found %q, want %q", got, withoutEdited)
+	}
+}
+
+func TestRender_ARecordThatCannotBeWrittenDoesNotFailAGoodRender(t *testing.T) {
+	w, s, render := journalRender(t)
+	// A directory where the record goes: it can be neither read nor replaced.
+	if err := os.MkdirAll(filepath.Join(s.out, journalFile, "in the way"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w.put(subChunk(chunks.Overworld, -72, -40), "gold")
+	for range 2 {
+		if got := render(); got != withoutEdited {
+			t.Fatalf("the renderer found %q, want the edit drawn again each time", got)
+		}
+	}
+}
+
+func TestRender_SaysWhenThereIsNoStampToDrop(t *testing.T) {
+	w, s, render := journalRender(t)
+	var said bytes.Buffer
+	s.u.Logger = slog.New(slog.NewTextHandler(&said, nil))
+	picture := filepath.Join(s.out, "tiles", "zoom.0", "-1", "-1", "tile.-5.-3.webp")
+	if err := os.MkdirAll(filepath.Dir(picture), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(picture, []byte("drawn"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	w.put(subChunk(chunks.Overworld, -72, -40), "gold")
+	render()
+	if got := said.String(); !strings.Contains(got, "tiles=1 stamps_dropped=1") || strings.Contains(got, "no stamp") {
+		t.Fatalf("with a stamp to drop it said %q", got)
+	}
+
+	// As after a renderer that writes its stamps some other way.
+	said.Reset()
+	s.fail = true
+	if err := os.WriteFile(filepath.Join(s.out, stampFile), []byte("another format\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w.put(subChunk(chunks.Overworld, -72, -40), "stone")
+	render()
+	got := said.String()
+	if !strings.Contains(got, "no stamp to drop") {
+		t.Fatalf("with no stamp to drop it said %q", got)
+	}
+	for _, place := range []string{"-5", "-72", "-40"} {
+		if strings.Contains(strings.ReplaceAll(got, s.out, ""), place+",") || strings.Contains(got, "k."+place) {
+			t.Fatalf("it named a place: %q", got)
+		}
+	}
+}
+
+// Shading falls east and south, so only a chunk in a tile's last column or row
+// reaches a neighbour.
+func TestLogDigests_AChunkOnTheEastOrSouthEdgeMarksTheNeighbours(t *testing.T) {
+	for _, c := range []struct {
+		x, z int32
+		want []string
+	}{
+		{-72, -40, []string{"-5,-3"}},
+		{-80, -48, []string{"-5,-3"}},
+		{-65, -40, []string{"-4,-3", "-5,-3"}},
+		{-72, -33, []string{"-5,-2", "-5,-3"}},
+		{-65, -33, []string{"-4,-2", "-4,-3", "-5,-2", "-5,-3"}},
+		{-1, -1, []string{"-1,-1", "-1,0", "0,-1", "0,0"}},
+	} {
+		w := journalWorld{t, t.TempDir()}
+		w.put(subChunk(chunks.Overworld, c.x, c.z), "gold")
+		got := slices.Sorted(maps.Keys(digests(t, filepath.Join(w.dir, "db"))))
+		if !slices.Equal(got, c.want) {
+			t.Errorf("chunk %d,%d marked %v, want %v", c.x, c.z, got, c.want)
+		}
+	}
+}
+
+// writeLog writes a log of its own holding one value for each key.
+func writeLog(t *testing.T, name string, key []byte, value string) {
+	t.Helper()
+	w := journalWorld{t, t.TempDir()}
+	w.put(key, value)
+	if err := os.WriteFile(name, snapshotLog(t, w), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func logName(t *testing.T, w journalWorld) string {
+	t.Helper()
+	logs, err := filepath.Glob(filepath.Join(w.dir, "db", "*.log"))
+	if err != nil || len(logs) != 1 {
+		t.Fatalf("logs %v: %v", logs, err)
+	}
+	return logs[0]
+}
+
+func snapshotLog(t *testing.T, w journalWorld) []byte {
+	t.Helper()
+	raw, err := os.ReadFile(logName(t, w))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+func restoreLog(t *testing.T, w journalWorld, raw []byte) {
+	t.Helper()
+	if err := os.WriteFile(logName(t, w), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func digests(t *testing.T, db string) map[string]string {
+	t.Helper()
+	got, err := logDigests(db, "overworld")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func TestLogDigests_ReadsEveryLogInOrder(t *testing.T) {
+	key, elsewhere := subChunk(chunks.Overworld, -72, -40), subChunk(chunks.Overworld, 40, 40)
+	of := func(logs ...[]byte) map[string]string {
+		t.Helper()
+		db := t.TempDir()
+		for i := 0; i < len(logs); i += 2 {
+			writeLog(t, filepath.Join(db, fmt.Sprintf("%06d.log", i/2+1)), logs[i], string(logs[i+1]))
+		}
+		return digests(t, db)
+	}
+	old, new := []byte("old"), []byte("new")
+
+	if got := of(key, old, elsewhere, new); len(got) != 2 {
+		t.Fatalf("two logs gave %d tiles", len(got))
+	}
+	if !maps.Equal(of(key, old, key, new), of(key, new)) {
+		t.Fatal("the later log did not win")
+	}
+}
+
+func TestLogDigests_ARecordCutShortEndsTheLog(t *testing.T) {
+	w := journalWorld{t, t.TempDir()}
+	db := filepath.Join(w.dir, "db")
+	// Long enough to span several of the log's blocks, as a batch of
+	// sub-chunks does, and not so regular that it is compressed away.
+	noise := make([]byte, 100<<10)
+	_, _ = rand.Read(noise)
+	w.do(func(d *leveldb.DB) error {
+		return errors.Join(
+			d.Put(subChunk(chunks.Overworld, -72, -40), []byte("whole"), nil),
+			d.Put(subChunk(chunks.Overworld, 40, 40), noise, nil),
+		)
+	})
+	raw := snapshotLog(t, w)
+	restoreLog(t, w, raw[:len(raw)/2])
+
+	if got := digests(t, db); len(got) != 1 {
+		t.Fatalf("a log cut short gave %d tiles, want the one written whole", len(got))
 	}
 }
 
 func TestRender_AFailedRenderLeavesTheEditToBeDrawn(t *testing.T) {
 	w, s, render := journalRender(t)
 
-	w.put(subChunk(chunks.Overworld, -74, -48), "gold")
+	w.put(subChunk(chunks.Overworld, -72, -40), "gold")
 	s.fail = true
 	render()
 	// The renderer may have stamped the tile before it failed.
@@ -134,7 +343,7 @@ func TestRender_AFailedRenderLeavesTheEditToBeDrawn(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.fail = false
-	if got, want := render(), "-5,-4,a,b\n-4,-3,a,b\n-1,-1,a,b\n"; got != want {
+	if got, want := render(), withoutEdited; got != want {
 		t.Fatalf("after a failed render the renderer found %q, want %q", got, want)
 	}
 }
