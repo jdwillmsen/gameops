@@ -49,3 +49,14 @@ func TestAHeldGridIsNotAnEmptyUnit(t *testing.T) {
 		t.Errorf("empty %v, items %q", h.Empty, h.Items)
 	}
 }
+
+// A unit that never says is drained like any other, and the operator is told.
+func TestAUnitThatDoesNotReportItsGridIsMarkedUnchecked(t *testing.T) {
+	h := HoldingOf(telemetry.Live{Online: true, Spawned: true})
+	if !h.Empty || !h.GridUnchecked {
+		t.Errorf("empty %v, unchecked %v", h.Empty, h.GridUnchecked)
+	}
+	if h := HoldingOf(telemetry.Live{Online: true, Spawned: true, GridSaid: true}); h.GridUnchecked {
+		t.Error("a unit that said its grids are clear is marked unchecked")
+	}
+}

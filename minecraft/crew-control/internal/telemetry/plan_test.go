@@ -62,3 +62,32 @@ func TestPollerReadsThePlanAndNewlyFinishedTasks(t *testing.T) {
 		t.Fatalf("a newer finish missed: %v then %v", first.DoneAt, l.DoneAt)
 	}
 }
+
+// An older build leaves grid_held out, which must not read as a clear grid.
+func TestPollerTellsAnUnreportedGridFromAClearOne(t *testing.T) {
+	var body atomic.Value
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, body.Load())
+	}))
+	defer up.Close()
+	u, err := roster.NewUnit("crew-01", "Agate", up.URL, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := roster.New([]roster.Unit{u})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := NewPoller(&r, up.Client(), time.Second)
+	for state, want := range map[string]struct{ held, said bool }{
+		`{"spawned":true}`:                   {false, false},
+		`{"spawned":true,"grid_held":false}`: {false, true},
+		`{"spawned":true,"grid_held":true}`:  {true, true},
+	} {
+		body.Store(`{"state":` + state + `}`)
+		p.tick(context.Background())
+		if l, _ := p.Live("crew-01"); l.GridHeld != want.held || l.GridSaid != want.said {
+			t.Errorf("%s: held %v, said %v", state, l.GridHeld, l.GridSaid)
+		}
+	}
+}

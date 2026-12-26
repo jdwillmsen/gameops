@@ -12,10 +12,14 @@ export const CONFIRM = {
 // What is in a crafting grid does not survive the unit leaving, unlike the rest.
 const GRID_LOST = 'The unit leaves the world keeping what it could not return, but what is in a crafting grid is destroyed. This is recorded against you and cannot be undone.';
 
+const UNCHECKED = 'Its crafting grids could not be checked: this build does not report them. Anything left in one is destroyed when it leaves.';
+const NO_TABLE = 'Put a crafting table beside the return chest. If the drain is stuck, then press Retry.';
+
 // describe returns the lines to show and the actions to offer.
 export function describe(s) {
   if (!s) return { lines: [], actions: [] };
   if (!s.draining) {
+    if (s.can_drain && s.grid_unchecked) return { lines: [UNCHECKED], actions: [['drain', 'Drain', { ...CONFIRM.drain, message: `${CONFIRM.drain.message} ${UNCHECKED}` }]] };
     if (s.can_drain) return { lines: [], actions: [['drain', 'Drain']] };
     return { lines: ['This build cannot be drained.'], actions: [] };
   }
@@ -31,6 +35,8 @@ export function describe(s) {
   if (s.waiting && !s.ready_to_remove) lines.push(`Waiting on: ${s.waiting}`);
   // A retry starts the count again, and a count of none is left out of the status.
   if (s.last_return) lines.push(`Last return${s.tries ? ` (${s.tries})` : ''}: ${s.last_return}`);
+  if (/no table is near/.test(s.last_return || '')) lines.push(NO_TABLE);
+  if (s.grid_unchecked && !s.ready_to_remove) lines.push(UNCHECKED);
   if (s.carried) lines.push(`Still carrying: ${s.carried}`);
   if (s.abandoned_by) lines.push(`Return abandoned by ${s.abandoned_by}; the unit kept ${s.left || 'what was left'}.`);
   if (s.state === 'failed') {

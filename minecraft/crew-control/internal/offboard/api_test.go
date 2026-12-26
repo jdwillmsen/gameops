@@ -98,3 +98,22 @@ func TestDrainStatusIsForOperatorsOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestDrainStatusSaysWhenTheGridsCannotBeChecked(t *testing.T) {
+	r := newRig(t)
+	if _, err := r.c.Tracker.Hello("u1", "s1", lifecycle.PhaseReady, "",
+		lifecycle.Facts{Capabilities: []string{lifecycle.CapabilityDrain}}, r.now); err != nil {
+		t.Fatal(err)
+	}
+	for _, unchecked := range []bool{true, false} {
+		mux := http.NewServeMux()
+		(&API{Tracker: r.c.Tracker, Holding: func(string) (Holding, bool) {
+			return Holding{Known: true, Empty: true, GridUnchecked: unchecked}, true
+		}}).MountOperator(mux, gate{true})
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/v1/units/u1/drain", nil))
+		if got := strings.Contains(w.Body.String(), `"grid_unchecked":true`); got != unchecked {
+			t.Errorf("unchecked %v: %s", unchecked, w.Body)
+		}
+	}
+}
