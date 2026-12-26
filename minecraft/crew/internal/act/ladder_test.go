@@ -131,6 +131,69 @@ func TestAStepIntoALadderCellIsHeldFromTheSecondTickThere(t *testing.T) {
 	near(t, "second step in it", step(), ladderCreep, 1e-4)
 }
 
+func TestAClimbFromTheGroundSendsAJumpPressOnce(t *testing.T) {
+	a, s := newAct(ladderColumn(12), Pose{Feet: mgl32.Vec3{0.5, 0, inCell}, OnGround: true})
+	for i, pressed := range []bool{true, false} {
+		_ = a.Tick(Input{Jump: true})
+		in := s.last(t).(*packet.PlayerAuthInput)
+		for _, f := range []int{packet.InputFlagStartJumping, packet.InputFlagJumpDown} {
+			if hasFlag(in, f) != pressed {
+				t.Errorf("tick %d: flag %d = %v, want %v", i, f, !pressed, pressed)
+			}
+		}
+	}
+}
+
+func TestAClimbFromTheGroundSteersAsAGroundStep(t *testing.T) {
+	a, _ := newAct(ladderColumn(12), Pose{Feet: mgl32.Vec3{0.5, 0, 3.2}, OnGround: true})
+	_ = a.Tick(Input{Forward: 1, Jump: true})
+	near(t, "first step", float64(a.Pose().Feet.Z()-3.2), walkAccel, 1e-4)
+}
+
+func TestAKnockUpwardsInALadderCellIsNotReplacedByAHeldJump(t *testing.T) {
+	a, _ := newAct(ladderColumn(30), Pose{Feet: mgl32.Vec3{0.5, 20, inCell}})
+	a.pose.OnGround = false
+	knocked(a, mgl32.Vec3{0, 0.9, 0})
+	near(t, "rise on the knock", rise(a, Input{Jump: true}), 0.9, 1e-4)
+}
+
+// The server has been in the cell as long as the unit has, so a correction
+// must not give the unit a second unlimited step.
+func TestACorrectionOnALadderKeepsTheSidewaysLimit(t *testing.T) {
+	a, _ := newAct(ladderColumn(30), Pose{Feet: mgl32.Vec3{0.5, 20, 3.2}})
+	a.pose.OnGround = false
+	_ = a.Tick(Input{})
+	a.Apply(&packet.CorrectPlayerMovePrediction{
+		Position: mgl32.Vec3{0.5, 20 + eyeHeight, 3.1},
+		Delta:    mgl32.Vec3{0, -0.2, 0.4},
+		Tick:     a.tick - 1,
+	})
+	_ = a.Tick(Input{})
+	near(t, "sideways step", float64(a.Pose().Feet.Z()-3.1), ladderCreep, 1e-4)
+}
+
+func TestLeavingTheWalkForgetsTheLadderCell(t *testing.T) {
+	for name, leave := range map[string]func(*Actuator){
+		"into water": func(a *Actuator) {
+			a.solid, a.pose.Feet = lake{}, mgl32.Vec3{0.5, 0, 0.5}
+			_ = a.Tick(Input{})
+		},
+		"into a seat": func(a *Actuator) {
+			a.SetVehicle(func() int64 { return 9 })
+			_ = a.Tick(Input{})
+		},
+		"into a glide": func(a *Actuator) { a.pose, _ = a.pose.glide(a.solid) },
+		"by dying":     func(a *Actuator) { a.Apply(&packet.Respawn{}) },
+	} {
+		a, _ := newAct(ladderColumn(30), Pose{Feet: mgl32.Vec3{0.5, 20, inCell}})
+		a.pose.OnGround, a.pose.climbed = false, true
+		leave(a)
+		if a.Pose().climbed {
+			t.Errorf("%s: the unit still counts itself on the ladder", name)
+		}
+	}
+}
+
 // A diagonal walk that steps up and is still stopped by a wall has pushed into
 // something, but the step is the move it made.
 func TestAStepUpAgainstAWallOnALadderIsNotAClimb(t *testing.T) {
