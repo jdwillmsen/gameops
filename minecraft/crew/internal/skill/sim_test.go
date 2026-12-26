@@ -753,7 +753,7 @@ func (r *rig) onPlace(u *protocol.UseItemTransactionData) {
 	stack := &r.inv[u.HotBarSlot]
 	name, placeable := blocks[stack.item]
 	if !placeable || stack.count == 0 || u.HeldItem.Stack.NetworkID != stack.item ||
-		r.world[u.BlockPosition] == "" || r.world[u.BlockPosition] == "air" || r.world[at] != "air" {
+		r.world[u.BlockPosition] == "" || r.world[u.BlockPosition] == "air" || r.world[at] != "air" && r.world[at] != "vine" {
 		return
 	}
 	// A bucket is named for what it leaves behind.

@@ -597,6 +597,8 @@ func (f *Fell) rise(a Actuator, p act.Pose) outcome {
 		}
 		f.placed = true
 	}
+	// In a vine's cell the unit climbs only while the jump is held.
+	idle.Jump = !p.OnGround && !f.placed
 	return f.tick(a, idle)
 }
 
