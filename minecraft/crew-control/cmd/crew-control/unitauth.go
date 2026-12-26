@@ -28,6 +28,19 @@ func unitAuthFor(shared, keysDir string, units roster.View, log *logging.Logger)
 			u, ok := units.Get(id)
 			return u.World, u.Squad, ok
 		},
+		SquadInWorld: func(squad, world string) bool {
+			found := false
+			for _, u := range units.Units() {
+				if u.Squad != squad {
+					continue
+				}
+				if u.World != world {
+					return false
+				}
+				found = true
+			}
+			return found
+		},
 		OnUse: func(unit string, kind unitauth.Kind) {
 			log.Info("unit_token_kind", logging.Fields{"unit": unit, "kind": string(kind)})
 		},

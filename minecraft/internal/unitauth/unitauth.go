@@ -114,6 +114,9 @@ type Config struct {
 	Keys map[string]Keys
 	// Declared is needed with Keys.
 	Declared Declared
+	// SquadInWorld reports that a squad is declared, and in that world alone.
+	// Nil lets no trainer at any squad.
+	SquadInWorld func(squad, world string) bool
 	// OnUse hears which kind a unit used, once until it changes.
 	OnUse func(unit string, kind Kind)
 }
@@ -225,21 +228,37 @@ func (a *Auth) Speak(w http.ResponseWriter, c Caller, unit string) bool {
 	return true
 }
 
-// Read lets c see what a squad is told: a unit only its own squad's.
+// Read lets c see what a squad is told: a unit only its own squad's, a trainer
+// only its world's.
 func (a *Auth) Read(w http.ResponseWriter, c Caller, squad string) bool {
-	if c.Unit == "" || c.Squad == squad {
-		return true
+	switch {
+	case c.Kind == KindShared:
+	case c.trainer:
+		return a.trains(w, c, squad)
+	case c.Squad != squad:
+		refuse(w, http.StatusForbidden, CodeSquadMismatch)
+		return false
 	}
-	refuse(w, http.StatusForbidden, CodeSquadMismatch)
-	return false
+	return true
 }
 
 // Train lets c set how a squad fights, which no unit does.
-func (a *Auth) Train(w http.ResponseWriter, c Caller) bool {
-	if c.Unit == "" {
+func (a *Auth) Train(w http.ResponseWriter, c Caller, squad string) bool {
+	switch {
+	case c.Kind == KindShared:
 		return true
+	case c.trainer:
+		return a.trains(w, c, squad)
 	}
 	refuse(w, http.StatusForbidden, CodeNotAllowed)
+	return false
+}
+
+func (a *Auth) trains(w http.ResponseWriter, c Caller, squad string) bool {
+	if a.cfg.SquadInWorld != nil && a.cfg.SquadInWorld(squad, c.World) {
+		return true
+	}
+	refuse(w, http.StatusForbidden, CodeWorldMismatch)
 	return false
 }
 

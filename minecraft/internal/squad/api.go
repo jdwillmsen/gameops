@@ -199,7 +199,7 @@ func (a *API) reading(next http.HandlerFunc) http.HandlerFunc {
 // training is a guard for how a squad fights.
 func (a *API) training(next http.HandlerFunc) http.HandlerFunc {
 	return a.guard(func(w http.ResponseWriter, r *http.Request, c unitauth.Caller) {
-		if a.auth.Train(w, c) {
+		if a.auth.Train(w, c, r.PathValue("id")) {
 			next(w, r)
 		}
 	})
