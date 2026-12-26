@@ -1816,6 +1816,11 @@ perches were read.
   server relights the portal around it. `--summary` counts those apart, in
   `unknown`, and they score nothing. `seconds` ends when the dragon is gone,
   not when the portal lights.
+- Each fought dragon is put on the scoreboard objective `crew_dragon`, whose
+  entry stays while the dragon is unloaded and goes when it dies. A `kill` that
+  leaves the entry gets the End loaded again and a second try. If it is still
+  there the run fails, and no later run fights until it is gone: deal with the
+  dragon, then `scoreboard objectives remove crew_dragon`.
 - A dragon the last fight left alive is killed on the way out. A fight that
   fails partway is logged as `aborted`; a warrior that cannot be sent back
   counts as down and is sent again.

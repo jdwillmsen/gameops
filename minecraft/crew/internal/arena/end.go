@@ -43,7 +43,19 @@ const (
 	// about 12 s after the last blow.
 	portalWait = time.Minute
 	portalPoll = 2 * time.Second
+
+	// dragonMark is the scoreboard objective a fought dragon is put on. Its
+	// entry stays while the dragon is unloaded, over a restart too, and goes
+	// when the dragon dies.
+	dragonMark = "crew_dragon"
+	// dyingWait bounds how long a killed dragon keeps its entry, about 14 s
+	// measured.
+	dyingWait = 30 * time.Second
 )
+
+// ErrDragonLeft marks a fought dragon that is still on the scoreboard after
+// every attempt to kill it.
+var ErrDragonLeft = errors.New("an ender dragon a run fought is still alive where no command reaches it")
 
 // endAreas keeps the whole of the dragon's flight loaded: a dragon outside
 // every loaded chunk reads exactly like a dead one.
@@ -278,6 +290,9 @@ func (t *DragonTest) dragon(ctx context.Context) (string, error) {
 	if _, err := t.rim(); err != nil {
 		return "", err
 	}
+	if err := t.markDragon(); err != nil {
+		return "", err
+	}
 	// Warriors cannot reach the tops of the pillars, and a respawn restores
 	// every crystal there.
 	for _, cmd := range []string{"kill @e[type=ender_crystal]", endPortalClear} {
@@ -323,6 +338,74 @@ func (t *DragonTest) portalLights() (bool, error) {
 	}
 }
 
+// marked reports whether a dragon on the scoreboard still exists, loaded or
+// not. A reply that says neither is an error.
+func (t *DragonTest) marked() (bool, error) {
+	out, err := ExecPatiently(t.Console, "scoreboard players test * "+dragonMark+" 1 1")
+	switch {
+	case err != nil:
+	case strings.Contains(out, "is in range 1 to 1"):
+		return true, nil
+	case strings.Contains(out, "No "+dragonMark+" score for"),
+		strings.Contains(out, "There are no tracked players"),
+		strings.Contains(out, "No objective was found by the name '"+dragonMark+"'"):
+		return false, nil
+	default:
+		err = fmt.Errorf("unreadable reply %q", strings.TrimSpace(out))
+	}
+	return false, fmt.Errorf("arena: cannot tell whether a dragon is left: %w", err)
+}
+
+// markDragon puts the dragon about to be fought on the scoreboard, so that no
+// run can lose it unnoticed.
+func (t *DragonTest) markDragon() error {
+	for _, cmd := range []string{
+		"scoreboard objectives add " + dragonMark + " dummy",
+		"scoreboard players set @e[type=" + endDragon + "] " + dragonMark + " 1",
+	} {
+		if _, err := t.d.exec(cmd); err != nil {
+			return err
+		}
+	}
+	on, err := t.marked()
+	if err == nil && !on {
+		err = errors.New("arena: the dragon did not go on the scoreboard")
+	}
+	return err
+}
+
+// killAndWait kills every loaded dragon and reports whether no marked one is
+// left once a dying one has had time to go.
+func (t *DragonTest) killAndWait() (bool, error) {
+	if _, err := t.d.exec("kill @e[type=" + endDragon + "]"); err != nil {
+		return false, err
+	}
+	for start := t.d.now(); ; t.d.sleep(portalPoll) {
+		on, err := t.marked()
+		if err != nil || !on {
+			return err == nil, err
+		}
+		if t.d.now().Sub(start) >= dyingWait {
+			return false, nil
+		}
+	}
+}
+
+// removeDragon kills the dragon a fight left alive, and reports whether it is
+// gone. A kill reaches nothing outside the loaded chunks and calls that no
+// error, so one that is still on the scoreboard gets the End loaded again and a
+// second kill.
+func (t *DragonTest) removeDragon() (bool, error) {
+	if gone, err := t.killAndWait(); err != nil || gone {
+		return gone, err
+	}
+	if err := t.loadEnd(); err != nil {
+		return false, err
+	}
+	t.d.sleep(t.Settle)
+	return t.killAndWait()
+}
+
 // Run moves the squad to the End, fights Runs times and puts every unit back.
 // Like BossTest.Run it ends with a NotAloneError when a player outside the
 // crew is or comes online.
@@ -352,9 +435,12 @@ func (t *DragonTest) Run(ctx context.Context) (done []BossRecord, err error) {
 		if wounded {
 			// The next run's first dragon must be a whole one.
 			t.logf("arena: killing the dragon the last fight left alive")
-			_, e := t.d.exec("kill @e[type=" + endDragon + "]")
+			gone, e := t.removeDragon()
+			if !gone && e == nil {
+				e = fmt.Errorf("arena: %w; the next run does not start until it is gone", ErrDragonLeft)
+			}
 			err = errors.Join(err, e)
-			dragonLeft = dragonLeft || e != nil
+			dragonLeft = dragonLeft || !gone
 		}
 		homes.Leftover = &dragonLeft
 		err = errors.Join(err, t.restore(homes))
@@ -374,11 +460,22 @@ func (t *DragonTest) Run(ctx context.Context) (done []BossRecord, err error) {
 	}
 	t.d.sleep(t.Settle)
 
-	// An earlier run that died may have left its dragon wounded.
-	if left {
-		t.logf("arena: killing any dragon the earlier run left alive")
-		if _, err := t.d.exec("kill @e[type=" + endDragon + "]"); err != nil {
+	// An earlier run that died, or could not reach its dragon, may have left it
+	// wounded. The scoreboard says so even when the state file does not.
+	on, err := t.marked()
+	if err != nil {
+		return nil, err
+	}
+	if left || on {
+		t.logf("arena: killing any dragon an earlier run left alive")
+		gone, err := t.removeDragon()
+		if err != nil {
 			return nil, err
+		}
+		if !gone {
+			// Trying again on the way out would only repeat this.
+			wounded = false
+			return nil, fmt.Errorf("arena: not starting: %w; once it is dealt with, run `scoreboard objectives remove %s`", ErrDragonLeft, dragonMark)
 		}
 		t.d.sleep(t.Settle)
 		unchecked = false
@@ -395,8 +492,13 @@ func (t *DragonTest) Run(ctx context.Context) (done []BossRecord, err error) {
 		// A dragon the squad did not kill keeps its wounds; each run is
 		// measured against a whole one.
 		if !killed {
-			if _, err := t.d.exec("kill @e[type=" + endDragon + "]"); err != nil {
+			gone, err := t.removeDragon()
+			if err != nil {
 				return done, err
+			}
+			if !gone {
+				wounded, unchecked = false, true
+				return done, fmt.Errorf("arena: stopping the series: %w", ErrDragonLeft)
 			}
 			t.d.sleep(t.Settle)
 		}
