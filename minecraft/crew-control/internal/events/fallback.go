@@ -33,6 +33,9 @@ type Fallback struct {
 	// mu orders appends so replay cannot interleave with a live batch.
 	mu      sync.Mutex
 	primary atomic.Pointer[Store]
+	// seen is the newest id the database is known to have stored, which is
+	// where a live reader joining during an outage starts from.
+	seen atomic.Int64
 
 	degraded atomic.Bool
 	diverted atomic.Int64
@@ -74,6 +77,15 @@ func (f *Fallback) Replayed() int64 { return f.replayed.Load() }
 // database came back.
 func (f *Fallback) Lost() int64 { return f.lost.Load() }
 
+func (f *Fallback) note(id int64) {
+	for {
+		old := f.seen.Load()
+		if id <= old || f.seen.CompareAndSwap(old, id) {
+			return
+		}
+	}
+}
+
 func (f *Fallback) store() Store {
 	if p := f.primary.Load(); p != nil {
 		return *p
@@ -99,6 +111,13 @@ func (f *Fallback) Append(ctx context.Context, ev []Event) error {
 		}
 	}
 	if err == nil {
+		// Read now, while the database answers: it cannot be asked once it
+		// has stopped.
+		if r, ok := p.(IDReader); ok {
+			if id, err := r.LastID(ctx); err == nil {
+				f.note(id)
+			}
+		}
 		if f.degraded.Swap(false) {
 			f.log.Warn("event_store_recovered", logging.Fields{"replayed": f.replayed.Load(), "lost": f.lost.Load()})
 		}

@@ -78,26 +78,40 @@ func (p *Postgres) LastID(ctx context.Context) (int64, error) {
 	return id, wrap(err)
 }
 
-// After reads the database, and what memory holds while it cannot be read.
-// It does not log: a live reader asks every second, and the writes already
-// report the outage.
+// After reads the database, then what memory holds: events the database has
+// not taken, whether or not it still answers reads. It does not log: a live
+// reader asks every second, and the writes already report the outage.
 func (f *Fallback) After(ctx context.Context, m Mark, limit int) ([]Event, error) {
+	var out []Event
 	if p, ok := f.store().(IDReader); ok {
-		if out, err := p.After(ctx, m, limit); err == nil {
-			return out, nil
+		// A read that fails leaves only what is held.
+		if read, err := p.After(ctx, m, limit); err == nil {
+			out = read
 		}
 	}
-	return f.mem.After(ctx, Mark{ID: m.Held}, limit)
+	held, err := f.mem.After(ctx, Mark{ID: m.Held}, limit-len(out))
+	if err != nil {
+		return nil, err
+	}
+	return append(out, held...), nil
 }
 
-// LastID is the database's alone: a reader that started from an id memory
-// made up would be sent the whole table once the database answered.
+// LastID is the database's newest id, or the last one known while it cannot be
+// asked. It is never one memory made up: a reader that started there would be
+// sent the whole table once the database answered.
 func (f *Fallback) LastID(ctx context.Context) (int64, error) {
-	p, ok := f.store().(IDReader)
-	if !ok {
-		return 0, ErrNoPrimary
+	err := ErrNoPrimary
+	if p, ok := f.store().(IDReader); ok {
+		var id int64
+		if id, err = p.LastID(ctx); err == nil {
+			f.note(id)
+			return id, nil
+		}
 	}
-	return p.LastID(ctx)
+	if id := f.seen.Load(); id > 0 {
+		return id, nil
+	}
+	return 0, err
 }
 
 func (l *Lazy) idReader() (IDReader, error) {

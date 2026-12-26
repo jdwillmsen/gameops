@@ -657,3 +657,26 @@ func TestSignOutDuringAReadSendsNothing(t *testing.T) {
 		t.Fatal("the tail stayed open after sign-out")
 	}
 }
+
+// The batch that ends an outage is stored right after the replay. A tail opened
+// during the outage must not start past it.
+func TestTailOpenedDuringAnOutageSeesWhatEndsIt(t *testing.T) {
+	db := events.NewMemory()
+	a, mux, fb := asDeployed(t, db)
+	a.every = 100 * time.Millisecond
+	if err := fb.Append(context.Background(), []events.Event{ev(0, "crew-01", "online", "ok", 0, `{}`)}); err != nil {
+		t.Fatal(err)
+	}
+	fb.SetPrimary(down{db})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	// Polled too rarely to have looked before the database is back.
+	ch := frames(t, srv, "/v1/explorer/tail")
+	fb.SetPrimary(db)
+	if err := fb.Append(context.Background(), []events.Event{ev(0, "crew-03", "died", "crit", 0, `{}`)}); err != nil {
+		t.Fatal(err)
+	}
+	if got := take(t, ch, 1); got[0].Kind != "died" {
+		t.Fatalf("%+v", got)
+	}
+}
