@@ -26,7 +26,8 @@ export function describe(s) {
     lines.push(WHEN[s.state] || 'Draining');
   }
   if (s.waiting && !s.ready_to_remove) lines.push(`Waiting on: ${s.waiting}`);
-  if (s.last_return) lines.push(`Last return (${s.tries}): ${s.last_return}`);
+  // A retry starts the count again, and a count of none is left out of the status.
+  if (s.last_return) lines.push(`Last return${s.tries ? ` (${s.tries})` : ''}: ${s.last_return}`);
   if (s.carried) lines.push(`Still carrying: ${s.carried}`);
   if (s.abandoned_by) lines.push(`Return abandoned by ${s.abandoned_by}; the unit kept ${s.left || 'what was left'}.`);
   if (s.state === 'failed') {

@@ -418,6 +418,11 @@ func (d *Duel) round(ctx context.Context, h *Director, round int, runStart time.
 			return DuelRound{}, fmt.Errorf("arena: duelist %s is not in the world", n)
 		}
 	}
+	// Asked before arming too: a draining unit has left its squad, so arming
+	// would refuse it without saying why.
+	if err := refuseDraining(d.Console, everyone); err != nil {
+		return DuelRound{}, err
+	}
 	// Armed before anything is cleared: the squads refuse a duel naming a
 	// unit that is draining, and a drain asked for from here on is refused.
 	if err := d.Policy.Arm(roster); err != nil {
