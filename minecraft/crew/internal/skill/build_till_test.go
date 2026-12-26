@@ -347,3 +347,22 @@ func TestBuildInSurvivalRetriesAHoeClickAndGivesUpTheBed(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildClicksASeedAgainWhenTheFirstClickIsSwallowed(t *testing.T) {
+	s := newTillSite(t, "wheat_field", 0)
+	bed := bedCells(s.cells)[10]
+	next, swallowed := s.r.onWrite, false
+	s.r.onWrite = func(pk packet.Packet) bool {
+		if tx, ok := pk.(*packet.InventoryTransaction); ok && !swallowed {
+			if u, ok := tx.TransactionData.(*protocol.UseItemTransactionData); ok && u.BlockPosition == bed && u.HeldItem.Stack.NetworkID == idWheatSeeds {
+				swallowed = true
+				return true
+			}
+		}
+		return next(pk)
+	}
+	rep := s.run(t)
+	if wrong := s.wrong(s.cells); !swallowed || len(wrong) > 0 || rep.Placed != rep.Total {
+		t.Fatalf("swallowed %v: wrong %v, report %+v", swallowed, wrong, rep)
+	}
+}
