@@ -28,11 +28,11 @@ func checkAfter(t *testing.T, s Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	all, err := r.After(ctx, 0, 10)
+	all, err := r.After(ctx, Mark{}, 10)
 	if err != nil || len(all) != 3 || !slices.IsSorted(ids(all)) || all[2].ID != last {
 		t.Fatalf("%v last=%d %v", ids(all), last, err)
 	}
-	page, err := r.After(ctx, all[0].ID, 1)
+	page, err := r.After(ctx, Mark{ID: all[0].ID}, 1)
 	if err != nil || len(page) != 1 || page[0].ID != all[1].ID {
 		t.Fatalf("%v %v", ids(page), err)
 	}

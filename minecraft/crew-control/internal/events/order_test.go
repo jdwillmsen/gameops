@@ -36,7 +36,7 @@ func TestAppendsBecomeVisibleInIDOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	// What a reader sees the moment the later append returns.
-	seen, err := p.After(ctx, 0, 10)
+	seen, err := p.After(ctx, Mark{}, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestAppendGivesUpOnAHeldLock(t *testing.T) {
 	if err := f.Append(ctx, unit("crew-02")); err != nil {
 		t.Fatal(err)
 	}
-	got, err := p.After(ctx, 0, 10)
+	got, err := p.After(ctx, Mark{}, 10)
 	if err != nil || len(got) != 2 || got[0].Unit != "crew-01" || f.Replayed() != 1 {
 		t.Fatalf("%d %v replayed=%d", len(got), err, f.Replayed())
 	}

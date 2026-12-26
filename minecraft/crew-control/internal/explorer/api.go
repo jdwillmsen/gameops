@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -198,10 +199,11 @@ func (a *API) tail(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	var after int64
+	var at events.Mark
 	s := r.URL.Query().Get("after")
 	if s != "" {
-		if after, err = strconv.ParseInt(s, 10, 64); err != nil || after < 0 {
+		// A held id here would hide everything the database stores.
+		if at.ID, err = strconv.ParseInt(s, 10, 64); err != nil || at.ID < 0 || events.Held(at.ID) {
 			fail(w, http.StatusBadRequest, "bad after")
 			return
 		}
@@ -226,7 +228,7 @@ func (a *API) tail(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if id, err := a.src.LastID(r.Context()); err == nil {
-			after, known = id, true
+			at.ID, known = id, true
 		}
 	}
 	start()
@@ -269,10 +271,14 @@ func (a *API) tail(w http.ResponseWriter, r *http.Request) {
 			if _, ok := a.gate.Operator(r); !ok {
 				return
 			}
-			if start(); !known {
-				continue
+			start()
+			from := at
+			if !known {
+				// Nothing in the database is wanted yet, only what is held
+				// while it cannot say where it is.
+				from.ID = math.MaxInt64
 			}
-			batch, head, err := a.fresh(r.Context(), p.Filter, after)
+			batch, next, err := a.fresh(r.Context(), p.Filter, from)
 			if err != nil {
 				// A store hiccup is retried on the next tick; the stream
 				// stays open so the viewer does not flap.
@@ -280,17 +286,20 @@ func (a *API) tail(w http.ResponseWriter, r *http.Request) {
 			}
 			// The head moves past rows the filter dropped, and the client is
 			// told, so a reconnect does not read them all again.
-			if len(batch) == 0 && head == after {
+			if !known {
+				next.ID = at.ID
+			}
+			if len(batch) == 0 && next == at {
 				continue
 			}
 			b, _ := json.Marshal(struct {
 				Events []view `json:"events"`
 				Head   int64  `json:"head"`
-			}{views(batch), head})
+			}{views(batch), next.ID})
 			if !send(append(append([]byte("event: events\ndata: "), b...), '\n', '\n')) {
 				return
 			}
-			after = head
+			at = next
 			if !quiet.Stop() {
 				select {
 				case <-quiet.C:
@@ -303,24 +312,27 @@ func (a *API) tail(w http.ResponseWriter, r *http.Request) {
 }
 
 // fresh returns the matching events among the next ones stored after the id,
-// in stored order, and the newest id read whether or not it matched, so a quiet filter does
+// in stored order, and the mark moved past every one read whether or not it matched, so a quiet filter does
 // not rescan the same rows forever. A burst larger than one batch is left for
 // the next push.
-func (a *API) fresh(ctx context.Context, f Filter, after int64) ([]events.Event, int64, error) {
-	read, err := a.src.After(ctx, after, tailBatch)
+func (a *API) fresh(ctx context.Context, f Filter, at events.Mark) ([]events.Event, events.Mark, error) {
+	read, err := a.src.After(ctx, at, tailBatch)
 	if err != nil {
-		return nil, 0, err
+		return nil, at, err
 	}
 	c := f.Compile(a.now())
 	var out []events.Event
-	head := after
 	for _, e := range read {
-		head = max(head, e.ID)
+		if events.Held(e.ID) {
+			at.Held = max(at.Held, e.ID)
+		} else {
+			at.ID = max(at.ID, e.ID)
+		}
 		if c.Match(e) {
 			out = append(out, e)
 		}
 	}
-	return out, head, nil
+	return out, at, nil
 }
 
 func (a *API) listViews(w http.ResponseWriter, r *http.Request) {

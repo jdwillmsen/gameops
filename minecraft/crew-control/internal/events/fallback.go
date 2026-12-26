@@ -3,6 +3,7 @@ package events
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -43,6 +44,9 @@ var _ Store = (*Fallback)(nil)
 
 func NewFallback(log *logging.Logger) *Fallback {
 	f := &Fallback{log: log, mem: NewMemory()}
+	// Offset by the start time so a restart during an outage does not hand out
+	// ids a browser already holds.
+	f.mem.nextID = heldBase + time.Now().Unix()<<20
 	f.degraded.Store(true)
 	log.Error("event_store_degraded", logging.Fields{
 		"error":  ErrNoPrimary.Error(),
@@ -125,12 +129,13 @@ func (f *Fallback) replay(ctx context.Context, p Store) error {
 	if len(held) == 0 {
 		return nil
 	}
-	for i := range held {
-		// The database assigns its own ids; a memory id would point at
-		// nothing there.
-		held[i].ID, held[i].CauseRef = 0, nil
+	// The database assigns its own ids; a memory id would point at nothing
+	// there. A copy, so a failed replay leaves the held ones as they were.
+	write := slices.Clone(held)
+	for i := range write {
+		write[i].ID, write[i].CauseRef = 0, nil
 	}
-	if err := p.Append(ctx, held); err != nil {
+	if err := p.Append(ctx, write); err != nil {
 		if rejected(err) {
 			// A batch the database will never take must not wedge every
 			// later one behind it.
@@ -138,7 +143,7 @@ func (f *Fallback) replay(ctx context.Context, p Store) error {
 			f.log.Error("event_replay_rejected", logging.Fields{"error": err.Error(), "events": len(held)})
 			return nil
 		}
-		_ = f.mem.Append(ctx, held)
+		f.mem.restore(held)
 		return err
 	}
 	f.replayed.Add(int64(len(held)))
@@ -183,6 +188,13 @@ func (f *Fallback) Prune(ctx context.Context, before time.Time, sample int, dryR
 func rejected(err error) bool {
 	var pg *pgconn.PgError
 	return errors.As(err, &pg) && (strings.HasPrefix(pg.Code, "22") || strings.HasPrefix(pg.Code, "23"))
+}
+
+// restore puts drained events back with the ids they had.
+func (m *Memory) restore(held []Event) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.events = append(held, m.events...)
 }
 
 // trim drops the oldest events beyond max and reports how many went.

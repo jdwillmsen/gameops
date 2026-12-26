@@ -50,12 +50,12 @@ func (s StoreSource) Load(ctx context.Context, w Window) (Loaded, error) {
 	return Loaded{Events: all, Truncated: truncated}, nil
 }
 
-func (s StoreSource) After(ctx context.Context, id int64, limit int) ([]events.Event, error) {
+func (s StoreSource) After(ctx context.Context, m events.Mark, limit int) ([]events.Event, error) {
 	r, ok := s.Store.(events.IDReader)
 	if !ok {
 		return nil, events.ErrUnavailable
 	}
-	return r.After(ctx, id, limit)
+	return r.After(ctx, m, limit)
 }
 
 func (s StoreSource) LastID(ctx context.Context) (int64, error) {
