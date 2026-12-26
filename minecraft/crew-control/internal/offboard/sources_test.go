@@ -32,3 +32,13 @@ func TestReturnPlaceChestsAreBounded(t *testing.T) {
 		t.Fatalf("chests = %v", got)
 	}
 }
+
+func TestHoldingNamesWhatTheUnitHas(t *testing.T) {
+	got := HoldingOf(telemetry.Live{Online: true, Spawned: true,
+		Inventory: []telemetry.LiveItem{{Name: "cobblestone", Count: 5}},
+		Armour:    []telemetry.LiveArmour{{Name: "iron_helmet"}},
+		Offhand:   &telemetry.LiveItem{Name: "shield"}})
+	if want := "5 cobblestone, worn iron_helmet, offhand shield"; got.Items != want {
+		t.Errorf("items %q, want %q", got.Items, want)
+	}
+}

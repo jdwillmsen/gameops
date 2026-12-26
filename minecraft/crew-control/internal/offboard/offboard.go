@@ -31,7 +31,6 @@ const (
 	// Operator is who the queue records as having asked for the return.
 	Operator = "lifecycle"
 
-	template = "return_inventory"
 	// The unit takes no more chests than this.
 	maxChests = 8
 )
@@ -51,6 +50,8 @@ type Holding struct {
 	Empty bool
 	// Known says the unit was in the world with its inventory sent.
 	Known bool
+	// Items names what it has, for the operator.
+	Items string
 }
 
 // Controller takes the steps. Run it from one goroutine.
@@ -94,13 +95,43 @@ func (c *Controller) Signal(unit string) string {
 	if s != lifecycle.SignalLeave {
 		return s
 	}
-	h, ok := c.Holding(unit)
-	if !ok || !h.Known || h.Empty {
-		return s
-	}
-	// An unknown unit has no leave to take back.
-	_ = c.Tracker.Unreturned(unit, "the unit reported items again before it left", time.Now())
+	c.recheck(unit, time.Now())
 	return c.Tracker.Signal(unit)
+}
+
+// recheck sends a unit that reports items again back to return them.
+func (c *Controller) recheck(unit string, now time.Time) {
+	if h, ok := c.Holding(unit); ok && h.Known && !h.Empty {
+		// An unknown unit has nothing to take back.
+		_ = c.Tracker.Unreturned(unit, "the unit reported items again", now)
+	}
+}
+
+// cancel ends the tasks, asking a unit that holds one only once.
+func (c *Controller) cancel(ctx context.Context, unit string, tasks []work.Item) error {
+	open, err := c.Work.Open(ctx, unit)
+	if err != nil {
+		return err
+	}
+	asked := map[uuid.UUID]bool{}
+	for _, it := range open {
+		if id, ok := work.CancelTarget(it); ok {
+			asked[id] = true
+		}
+	}
+	for _, it := range tasks {
+		if it.Kind != work.KindTask || asked[it.ID] {
+			continue
+		}
+		_, cmd, err := c.Work.CancelTask(ctx, unit, it.ID, Operator)
+		if err != nil {
+			return err
+		}
+		if cmd != nil {
+			c.wake(unit)
+		}
+	}
+	return nil
 }
 
 // Run takes a step every interval until ctx ends.
@@ -130,6 +161,9 @@ func (c *Controller) Step(ctx context.Context, now time.Time) error {
 		d := r.Draining()
 		if d == nil || r.Parked {
 			c.note(r.ID, "")
+			if d != nil {
+				c.recheck(r.ID, now)
+			}
 			continue
 		}
 		if err := c.step(ctx, r, d, now); err != nil {
@@ -164,26 +198,15 @@ func (c *Controller) giveUp(ctx context.Context, r lifecycle.Record, now time.Ti
 	if why == "" {
 		why = "out of time"
 	}
-	if r.State == lifecycle.Failed && (r.Reason == lifecycle.ReasonDrainTimeout || r.Reason == lifecycle.ReasonReturnIncomplete) {
-		return nil
+	// Recorded first, so that a queue that is down does not hide a stuck drain.
+	if err := c.Tracker.Stall(r.ID, why, now); err != nil {
+		return err
 	}
 	open, err := c.Work.Open(ctx, r.ID)
 	if err != nil {
 		return err
 	}
-	for _, it := range open {
-		if it.Kind != work.KindTask {
-			continue
-		}
-		_, cmd, err := c.Work.CancelTask(ctx, r.ID, it.ID, Operator)
-		if err != nil {
-			return err
-		}
-		if cmd != nil {
-			c.wake(r.ID)
-		}
-	}
-	return c.Tracker.Stall(r.ID, why, now)
+	return c.cancel(ctx, r.ID, open)
 }
 
 // cancelQueued ends the tasks the unit has not taken and returns those it has.
@@ -223,6 +246,11 @@ func (c *Controller) finishWork(ctx context.Context, unit string, d *lifecycle.D
 		return c.Tracker.Offboard(unit, now)
 	}
 	c.note(unit, "a task the unit was given has not ended")
+	return c.cancelLate(ctx, unit, d, held, now)
+}
+
+// cancelLate ends the tasks a unit was given once they have had their time.
+func (c *Controller) cancelLate(ctx context.Context, unit string, d *lifecycle.Drain, held []work.Item, now time.Time) error {
 	timeout := c.Timeout
 	if timeout <= 0 {
 		timeout = DrainTimeout
@@ -230,26 +258,17 @@ func (c *Controller) finishWork(ctx context.Context, unit string, d *lifecycle.D
 	if now.Sub(d.At) < timeout {
 		return nil
 	}
-	for _, it := range held {
-		_, cmd, err := c.Work.CancelTask(ctx, unit, it.ID, Operator)
-		if err != nil {
-			return err
-		}
-		if cmd != nil {
-			c.wake(unit)
-		}
-	}
-	return nil
+	return c.cancel(ctx, unit, held)
 }
 
 func (c *Controller) returnItems(ctx context.Context, r lifecycle.Record, d *lifecycle.Drain, now time.Time) error {
-	held, err := c.cancelQueued(ctx, r.ID, func(it work.Item) bool { return isReturn(it) })
+	held, err := c.cancelQueued(ctx, r.ID, func(it work.Item) bool { return work.IsReturn(it) })
 	if err != nil {
 		return err
 	}
 	if len(held) > 0 {
 		c.note(r.ID, "a task the unit was given has not ended")
-		return nil
+		return c.cancelLate(ctx, r.ID, d, held, now)
 	}
 	if d.Task == "" {
 		return c.queueReturn(ctx, r, now)
@@ -299,7 +318,7 @@ func (c *Controller) queueReturn(ctx context.Context, r lifecycle.Record, now ti
 		return err
 	}
 	for _, it := range open {
-		if isReturn(it) {
+		if work.IsReturn(it) {
 			return c.Tracker.ReturnQueued(r.ID, it.ID.String(), now)
 		}
 	}
@@ -313,7 +332,7 @@ func (c *Controller) queueReturn(ctx context.Context, r lifecycle.Record, now ti
 	body, err := json.Marshal(struct {
 		Template string  `json:"template"`
 		Chests   []Chest `json:"chests"`
-	}{template, chests[:min(len(chests), maxChests)]})
+	}{work.ReturnTemplate, chests[:min(len(chests), maxChests)]})
 	if err != nil {
 		return err
 	}
@@ -329,11 +348,4 @@ func (c *Controller) wake(unit string) {
 	if c.Wake != nil {
 		c.Wake(unit)
 	}
-}
-
-func isReturn(it work.Item) bool {
-	var b struct {
-		Template string `json:"template"`
-	}
-	return it.Kind == work.KindTask && json.Unmarshal(it.Body, &b) == nil && b.Template == template
 }

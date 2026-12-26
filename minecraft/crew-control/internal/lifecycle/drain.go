@@ -57,6 +57,8 @@ type Drain struct {
 	// gave up on getting it there.
 	Returned    bool   `json:"returned,omitempty"`
 	AbandonedBy string `json:"abandoned_by,omitempty"`
+	// Left is what the unit still had when the return was given up on.
+	Left string `json:"left,omitempty"`
 	// LastReturn is what the last failed return said, and Stuck what the
 	// drain was waiting on when it ran out of time.
 	LastReturn string `json:"last_return,omitempty"`
@@ -220,9 +222,11 @@ func (t *Tracker) Unreturned(id, why string, now time.Time) error {
 		return err
 	}
 	d := r.drain
-	if d == nil || r.State != Offboarding || !d.Returned || d.AbandonedBy != "" || r.Parked {
+	if d == nil || r.State != Offboarding || !d.Returned || d.AbandonedBy != "" {
 		return nil
 	}
+	// A parked unit that came back into the world is not ready to remove.
+	r.Parked = false
 	d.Returned, d.LastReturn = false, why
 	d.Tries++
 	if d.Tries >= ReturnAttempts {
@@ -245,12 +249,9 @@ func (t *Tracker) Retry(id string, now time.Time) error {
 		return ErrNotFailed
 	}
 	r.attempts = 0
-	to := r.failedFrom
+	to := r.retryTo()
 	if r.drain != nil {
 		r.drain.Tries, r.drain.Task, r.drain.Stuck, r.drain.At = 0, "", "", now
-	}
-	if !Allowed(Failed, to) {
-		to = Provisioning
 	}
 	t.move(r, to, ReasonRetry, now)
 	return nil
@@ -258,7 +259,7 @@ func (t *Tracker) Retry(id string, now time.Time) error {
 
 // AbandonReturn lets a unit leave with what it could not return, which it
 // keeps. Who gave up is recorded.
-func (t *Tracker) AbandonReturn(id, by string, now time.Time) error {
+func (t *Tracker) AbandonReturn(id, by, left string, now time.Time) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	r, err := t.record(id)
@@ -272,7 +273,7 @@ func (t *Tracker) AbandonReturn(id, by string, now time.Time) error {
 		return ErrAwaitsReturn
 	}
 	// The unit keeps what it has, so there is nothing left to do but leave.
-	r.drain.AbandonedBy, r.drain.Task, r.drain.Stuck = by, "", ""
+	r.drain.AbandonedBy, r.drain.Left, r.drain.Task, r.drain.Stuck = by, left, "", ""
 	r.drain.Offboarding, r.drain.At = true, now
 	t.move(r, Offboarding, ReasonReturnAbandoned, now)
 	return nil

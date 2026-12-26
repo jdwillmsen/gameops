@@ -27,7 +27,8 @@ export function describe(s) {
   }
   if (s.waiting && !s.ready_to_remove) lines.push(`Waiting on: ${s.waiting}`);
   if (s.last_return) lines.push(`Last return (${s.tries}): ${s.last_return}`);
-  if (s.abandoned_by) lines.push(`Return abandoned by ${s.abandoned_by}; the unit kept what was left.`);
+  if (s.carried) lines.push(`Still carrying: ${s.carried}`);
+  if (s.abandoned_by) lines.push(`Return abandoned by ${s.abandoned_by}; the unit kept ${s.left || 'what was left'}.`);
   if (s.state === 'failed') {
     actions.push(['retry', 'Retry']);
     if (HELD.includes(s.reason_code) && !s.abandoned_by) actions.push(['offboard/abandon-return', 'Abandon return']);

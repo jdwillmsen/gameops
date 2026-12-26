@@ -71,11 +71,12 @@ func offboarderFor(life *lifecycle.Tracker, store work.Store, squads *squad.Stor
 // drain routes.
 func mountDrain(mux *http.ServeMux, api *work.API, c *offboard.Controller, gate work.Gate, notify func(string), log *logging.Logger) {
 	api.Signal = c.Signal
+	api.Draining = draining(c.Tracker)
 	c.Wake = func(unit string) {
 		api.Wake(unit)
 		notify(unit)
 	}
-	(&offboard.API{Tracker: c.Tracker, Waiting: c.Waiting, Chests: c.Chests, Wake: c.Wake, Log: log}).MountOperator(mux, gate)
+	(&offboard.API{Tracker: c.Tracker, Waiting: c.Waiting, Chests: c.Chests, Holding: c.Holding, Wake: c.Wake, Log: log}).MountOperator(mux, gate)
 }
 
 // drainErrors logs what stops a drain once for as long as it stays the same.

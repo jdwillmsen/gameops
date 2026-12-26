@@ -1,6 +1,9 @@
 package offboard
 
 import (
+	"fmt"
+	"strings"
+
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/ledger"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/telemetry"
 )
@@ -8,8 +11,20 @@ import (
 // HoldingOf is what a poll of the unit says it has on it.
 func HoldingOf(l telemetry.Live) Holding {
 	known := l.Online && l.Spawned && !l.InventoryUnknown
-	return Holding{At: l.At, Known: known,
-		Empty: known && len(l.Inventory) == 0 && len(l.Armour) == 0 && l.Offhand == nil}
+	var items []string
+	if known {
+		for _, it := range l.Inventory {
+			items = append(items, fmt.Sprintf("%d %s", it.Count, it.Name))
+		}
+		for _, it := range l.Armour {
+			items = append(items, "worn "+it.Name)
+		}
+		if l.Offhand != nil {
+			items = append(items, "offhand "+l.Offhand.Name)
+		}
+	}
+	return Holding{At: l.At, Known: known, Items: strings.Join(items, ", "),
+		Empty: known && len(items) == 0}
 }
 
 // ChestsOf is every block of a return place, which is a chest or a row of

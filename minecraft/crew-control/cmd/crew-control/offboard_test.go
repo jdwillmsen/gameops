@@ -1,13 +1,18 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/logging"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/auth"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/ledger"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/lifecycle"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/offboard"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/registry"
@@ -52,3 +57,61 @@ type signedOut struct{}
 
 func (signedOut) Require(h http.Handler) http.Handler          { return h }
 func (signedOut) Operator(*http.Request) (auth.Operator, bool) { return auth.Operator{}, false }
+
+// The squads are told of drains where the controller is built.
+func TestADrainingUnitLosesItsSquadPlaceAndItsWork(t *testing.T) {
+	life := lifecycle.New(nil)
+	life.Restore(nil, time.Now())
+	life.Tick(time.Now(), []lifecycle.Unit{{ID: "crew-01", Name: "Agate", World: "w"}}, true, nil)
+	squads := squad.NewStore()
+	offboarderFor(life, work.NewMemory(), squads, nil, nil, nil)
+	squads.Hello(squad.Hello{Unit: "crew-01", Squad: "alpha", Role: "vanguard"})
+	if !squads.Member("alpha", "crew-01") {
+		t.Fatal("not a member")
+	}
+	if err := life.Drain("crew-01", "op", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if squads.Member("alpha", "crew-01") {
+		t.Error("still holds its place")
+	}
+	busy := busyFor(func(string) bool { return false }, draining(life))
+	if !busy("crew-01") {
+		t.Error("the scheduler would give it work")
+	}
+}
+
+func TestReturnChestsAreTheWorldsReturnPlace(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "registry.yaml")
+	if err := os.WriteFile(path, []byte(`
+worlds:
+  - id: lab
+    name: Lab
+    kind: lab
+    server: {host: bedrock.internal, port: 31136}
+    level: lab
+    places:
+      - {id: store, name: Store, kind: area, box: {min: {x: 1, y: 2, z: 3}, max: {x: 2, y: 2, z: 3}}}
+    return_place: store
+units:
+  - {id: crew-01, name: Agate, world: lab, role: miner, url: "http://crew-01:8080"}
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	units, err := registry.Open(path, "", logging.New("info"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	places := ledger.NewMemory()
+	box := ledger.Box{Min: ledger.Pos{X: 1, Y: 2, Z: 3}, Max: ledger.Pos{X: 2, Y: 2, Z: 3}}
+	if err := places.PutPlace(context.Background(), ledger.Place{ID: "store", Name: "Store", Kind: "area", Box: box}); err != nil {
+		t.Fatal(err)
+	}
+	var world atomic.Pointer[ledger.Ledger]
+	var loaded ledger.Ledger = places
+	world.Store(&loaded)
+	got, err := returnChests(units, &world)(context.Background(), "lab")
+	if err != nil || len(got) != 2 || got[0] != (offboard.Chest{X: 1, Y: 2, Z: 3}) {
+		t.Fatalf("chests %v, %v", got, err)
+	}
+}

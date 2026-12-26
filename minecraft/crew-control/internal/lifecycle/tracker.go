@@ -135,7 +135,17 @@ func (r Record) Held() bool {
 
 // Exhausted reports whether a failed unit will not be retried.
 func (r Record) Exhausted() bool {
-	return r.State == Failed && limited(r.Reason) && r.attempts >= attemptsMax
+	return r.State == Failed && (heldReason(r.Reason) || limited(r.Reason) && r.attempts >= attemptsMax)
+}
+
+// retryTo is the state a failed unit is tried again from. One undrained since
+// it failed has no drain to go back to.
+func (r *Record) retryTo() State {
+	to := r.failedFrom
+	if r.drain == nil && (to == Draining || to == Offboarding) || !Allowed(Failed, to) {
+		return Provisioning
+	}
+	return to
 }
 
 func limited(reason string) bool { return reason != ReasonHeartbeatLost && reason != ReasonSessionLost }
@@ -444,16 +454,14 @@ func (t *Tracker) step(r *Record, in Reading, worldUp bool, now time.Time) {
 		}
 	case Failed:
 		switch {
+		// Only an operator ends these, however well the unit looks.
+		case heldReason(r.Reason):
 		// Seeing the unit at work outweighs any retry budget, or an outage
 		// longer than the budget would leave the fleet failed for good.
 		case settled, !r.Hello && in.Reached && (r.Reason == ReasonHeartbeatLost || r.Reason == ReasonPodUnreachable):
 			t.move(r, Provisioning, ReasonRetry, now)
-		case !heldReason(r.Reason) && limited(r.Reason) && r.attempts < attemptsMax && !now.Before(r.retryAt):
-			to := r.failedFrom
-			if !Allowed(Failed, to) {
-				to = Provisioning
-			}
-			t.move(r, to, ReasonRetry, now)
+		case limited(r.Reason) && r.attempts < attemptsMax && !now.Before(r.retryAt):
+			t.move(r, r.retryTo(), ReasonRetry, now)
 		}
 	}
 }

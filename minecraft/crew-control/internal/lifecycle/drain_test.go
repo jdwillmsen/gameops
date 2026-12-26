@@ -146,8 +146,8 @@ func TestSecondFailedReturnWaitsForAnOperator(t *testing.T) {
 	r.want(Offboarding, SignalDrain)
 	r.fail("t3")
 	r.fail("t4")
-	r.ok(r.tr.AbandonReturn("u1", "op", r.now))
-	r.ok(r.tr.AbandonReturn("u1", "op", r.now))
+	r.ok(r.tr.AbandonReturn("u1", "op", "", r.now))
+	r.ok(r.tr.AbandonReturn("u1", "op", "", r.now))
 	r.want(Offboarding, SignalLeave)
 	r.restart()
 	r.want(Offboarding, SignalLeave)
@@ -207,7 +207,7 @@ func TestAStalledDrainWaitsForAnOperator(t *testing.T) {
 	r.beat(PhaseReady)
 	r.tick(time.Hour)
 	r.want(Failed, SignalDrain)
-	r.ok(r.tr.AbandonReturn("u1", "op", r.now))
+	r.ok(r.tr.AbandonReturn("u1", "op", "", r.now))
 	r.want(Offboarding, SignalLeave)
 
 	r = newDrainRig(t)
@@ -230,4 +230,74 @@ func TestEveryRoleKeepsTheDrainClaim(t *testing.T) {
 			t.Errorf("role %q loses the drain claim", role)
 		}
 	}
+}
+
+// An older image says no hello and only stands in the world, which must not
+// take a unit back from the operator.
+func TestAStuckDrainStaysStuckForAUnitThatOnlyStandsInTheWorld(t *testing.T) {
+	r := newDrainRig(t)
+	c, ok := changeOf(Event(r.changes[len(r.changes)-1]))
+	if !ok {
+		t.Fatal("stored change does not read back")
+	}
+	c.Hello = false
+	r.tr = r.tracker([]Change{c})
+	r.ok(r.tr.Drain("u1", "op", r.now))
+	r.ok(r.tr.Stall("u1", "out of time", r.now))
+	before := len(r.changes)
+	for range 100 {
+		r.now = r.now.Add(5 * time.Second)
+		r.tr.Tick(r.now, []Unit{drainUnit}, true, map[string]Reading{"u1": {Reached: true, InWorld: true}})
+	}
+	r.want(Failed, SignalDrain)
+	if n := len(r.changes) - before; n != 0 {
+		t.Errorf("%d changes recorded", n)
+	}
+}
+
+func TestAnUndrainedUnitThatIsRetriedDoesNotGoBackToDraining(t *testing.T) {
+	r := newDrainRig(t)
+	r.ok(r.tr.Drain("u1", "op", r.now))
+	r.tick(LostAfter + time.Second)
+	r.ok(r.tr.Undrain("u1", r.now))
+	r.ok(r.tr.Retry("u1", r.now))
+	r.want(Provisioning, SignalOff)
+}
+
+func TestAStuckDrainRaisesTheAlertAtOnce(t *testing.T) {
+	r := newDrainRig(t)
+	r.ok(r.tr.Drain("u1", "op", r.now))
+	r.ok(r.tr.Stall("u1", "out of time", r.now))
+	if rec, _ := r.tr.Get("u1"); !rec.Exhausted() {
+		t.Error("not exhausted")
+	}
+}
+
+func TestOnlyAStuckDrainCanBeAbandoned(t *testing.T) {
+	r := newDrainRig(t)
+	r.offboard()
+	if err := r.tr.AbandonReturn("u1", "op", "", r.now); err == nil {
+		t.Error("abandoned a drain that is not stuck")
+	}
+}
+
+func TestARetryGivesADrainItsTimeAgain(t *testing.T) {
+	r := newDrainRig(t)
+	r.ok(r.tr.Drain("u1", "op", r.now))
+	r.ok(r.tr.Stall("u1", "out of time", r.now))
+	r.now = r.now.Add(time.Hour)
+	r.ok(r.tr.Retry("u1", r.now))
+	if rec, _ := r.tr.Get("u1"); !rec.Draining().At.Equal(r.now) {
+		t.Errorf("drain dated %v, want %v", rec.Draining().At, r.now)
+	}
+}
+
+// Where a failed unit was tried from comes back from its history.
+func TestARestartKeepsWhereAStuckDrainStood(t *testing.T) {
+	r := newDrainRig(t)
+	r.offboard()
+	r.ok(r.tr.Stall("u1", "out of time", r.now))
+	r.restart()
+	r.ok(r.tr.Retry("u1", r.now))
+	r.want(Offboarding, SignalDrain)
 }
