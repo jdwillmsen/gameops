@@ -1,162 +1,17 @@
-// Package sessiondiag makes a dropped session explain itself in the unit's
-// log: what the network libraries complained about, and how far the session
-// had got. Nothing here may carry a world position or a token.
+// Package sessiondiag describes how far a dropped session had got, for the
+// unit's log. Nothing here may carry a world position or a token.
 package sessiondiag
 
 import (
 	"context"
 	"errors"
-	"log/slog"
-	"regexp"
-	"strings"
-	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/sandertv/gophertunnel/minecraft"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
+
+	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/librarylog"
 )
-
-const (
-	maxText      = 300
-	maxPerWindow = 20
-	window       = time.Minute
-)
-
-// Library errors quote what they failed on: a decode error dumps the unread
-// payload, which can hold a position, and signaling errors can quote tokens.
-var redactions = []struct {
-	re   *regexp.Regexp
-	with string
-}{
-	{regexp.MustCompile(`0x[0-9a-fA-F]+`), "<hex>"},
-	{regexp.MustCompile(`a=(identity|ice-pwd|ice-ufrag|fingerprint|candidate):.*?( |$)`), "a=$1:<redacted>$2"},
-	{regexp.MustCompile(`(?i)bearer \S+`), "Bearer <redacted>"},
-	{regexp.MustCompile(`//[^/\s@]+@`), "//<redacted>@"},
-	{regexp.MustCompile(`\?[^\s":]+`), "?<redacted>"},
-	{regexp.MustCompile(`eyJ[\w\-.]+`), "<token>"},
-	{regexp.MustCompile(`[A-Za-z0-9+/_=\-]{40,}`), "<redacted>"},
-	{regexp.MustCompile(`[\[{(]\s*-?\d+(\.\d+)?([eE][+-]?\d+)?([ ,]+-?\d+(\.\d+)?([eE][+-]?\d+)?)+\s*[\]})]`), "<numbers>"},
-	{regexp.MustCompile(`invalid value .*? for `), "invalid value <redacted> for "},
-}
-
-// Redact makes library text safe and short enough to log.
-func Redact(s string) string {
-	s = strings.ReplaceAll(strings.TrimSpace(s), "\n", "; ")
-	for _, r := range redactions {
-		s = r.re.ReplaceAllString(s, r.with)
-	}
-	if len(s) <= maxText {
-		return s
-	}
-	cut := maxText
-	for cut > 0 && !utf8.RuneStart(s[cut]) {
-		cut--
-	}
-	return s[:cut] + "..."
-}
-
-// LibraryLog receives the warnings and errors of one session's network
-// libraries. The libraries log from their own goroutines.
-type LibraryLog struct {
-	sink func(level string, fields map[string]any)
-	now  func() time.Time
-
-	mu         sync.Mutex
-	since      time.Time
-	sent       int
-	suppressed int
-	last       string
-}
-
-// NewLibraryLog forwards each admitted record to sink with level "warn" or
-// "error".
-func NewLibraryLog(sink func(level string, fields map[string]any), now func() time.Time) *LibraryLog {
-	return &LibraryLog{sink: sink, now: now}
-}
-
-// Logger is what the dialer is given as its ErrorLog.
-func (l *LibraryLog) Logger() *slog.Logger { return slog.New(handler{log: l, source: "library"}) }
-
-// Last is the newest warning or error, kept even when the rate limit dropped
-// its line: the one that closes a connection tends to follow a burst.
-func (l *LibraryLog) Last() string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.last
-}
-
-func (l *LibraryLog) record(level, source, message, errText string) {
-	fields := map[string]any{"source": source, "message": Redact(message)}
-	last := message
-	if errText != "" {
-		fields["error"] = Redact(errText)
-		last += ": " + errText
-	}
-
-	l.mu.Lock()
-	l.last = Redact(last)
-	if now := l.now(); now.Sub(l.since) >= window {
-		l.since, l.sent = now, 0
-	}
-	if l.sent >= maxPerWindow {
-		l.suppressed++
-		l.mu.Unlock()
-		return
-	}
-	l.sent++
-	if l.suppressed > 0 {
-		fields["suppressed"] = l.suppressed
-		l.suppressed = 0
-	}
-	l.mu.Unlock()
-	l.sink(level, fields)
-}
-
-// handler drops every attribute but the error: the libraries attach whole
-// signals, which hold session descriptions and identity tokens.
-type handler struct {
-	log     *LibraryLog
-	source  string
-	errText string
-}
-
-func (h handler) Enabled(_ context.Context, level slog.Level) bool { return level >= slog.LevelWarn }
-
-func (h handler) Handle(_ context.Context, r slog.Record) error {
-	r.Attrs(func(a slog.Attr) bool {
-		h = h.with(a)
-		return true
-	})
-	level := "warn"
-	if r.Level >= slog.LevelError {
-		level = "error"
-	}
-	h.log.record(level, h.source, r.Message, h.errText)
-	return nil
-}
-
-func (h handler) WithAttrs(attrs []slog.Attr) slog.Handler {
-	for _, a := range attrs {
-		h = h.with(a)
-	}
-	return h
-}
-
-func (h handler) WithGroup(string) slog.Handler { return h }
-
-// with tells the two libraries apart by what each binds to its logger.
-func (h handler) with(a slog.Attr) handler {
-	switch a.Key {
-	case "raddr":
-		h.source = "gophertunnel"
-	case "connection":
-		h.source = "nethernet"
-	case "error", "err":
-		h.errText = a.Value.String()
-	}
-	return h
-}
 
 // PacketWriter is the part of a connection Stats counts on.
 type PacketWriter interface{ WritePacket(packet.Packet) error }
@@ -206,12 +61,12 @@ func (s *Stats) Fields(conn context.Context, readErr error) map[string]any {
 	}
 	cause := context.Cause(conn)
 	if cause != nil {
-		f["cause"] = Redact(cause.Error())
+		f["cause"] = librarylog.Redact(cause.Error())
 	}
 	var reason minecraft.DisconnectError
 	if errors.As(readErr, &reason) || errors.As(cause, &reason) {
 		f["disconnect_received"] = true
-		f["disconnect_reason"] = Redact(string(reason))
+		f["disconnect_reason"] = librarylog.Redact(string(reason))
 	}
 	return f
 }

@@ -118,7 +118,9 @@ block. All five stay copies, for different reasons. `mcdial` was added on
 unchanged ones below.
 
 `presenceapi` is imported, not copied; the 2026-09-23 section above says why
-that reasoning does not carry over to it.
+that reasoning does not carry over to it. `librarylog` is imported too: it
+decides what may reach a log, and a copy of those rules would miss the next one
+added.
 
 ### `mcauth` is a fork, not a copy
 

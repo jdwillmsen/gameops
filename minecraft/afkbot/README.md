@@ -80,6 +80,7 @@ One JSON line per event on stdout, errors on stderr:
 | `reconnecting` | info | Backing off before the next attempt |
 | `session_ended` | info | Connection closed without an error |
 | `session_error` | error | Connection failed or dropped. An error reading `connected, awaiting spawn` means the server answered and then did not place the bot in the world in time, which is not the same as a server that is down |
+| `library_log` | warn, error | A network library complained: `source` (`raknet`, `gophertunnel`, `nethernet` or `library`), `message` and sometimes `error`, with payloads, tokens, addresses, account ids and quoted text redacted. At most 20 a minute per session; `suppressed` counts the rest |
 | `session_parked` | info | The agent parked this bot; the session was closed and the loop is waiting |
 | `presence_enabled` | info | Parking is on; names the actor, URL, default and poll interval |
 | `presence_changed` | info | The desired state moved (`from`, `to`) |

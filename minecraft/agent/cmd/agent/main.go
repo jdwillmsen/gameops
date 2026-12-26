@@ -50,6 +50,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/agent/internal/waypoints"
 	"github.com/jdwillmsen/gameops/minecraft/agent/internal/wiki"
 	"github.com/jdwillmsen/gameops/minecraft/agent/internal/worlddamage"
+	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/librarylog"
 	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/liveness"
 	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/logging"
 	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/mcauth"
@@ -804,16 +805,13 @@ func session(ctx context.Context, cfg config.Config, ts oauth2.TokenSource, log 
 		})
 	})
 
-	dialer := minecraft.Dialer{
-		TokenSource: ts,
-		Protocol:    proto,
-		ClientData: login.ClientData{
-			SkinID:          agentSkin.ID,
-			SkinData:        agentSkin.Data,
-			SkinImageWidth:  agentSkin.Width,
-			SkinImageHeight: agentSkin.Height,
-		},
-	}
+	dialer, library := newDialer(ts, proto, login.ClientData{
+		SkinID:          agentSkin.ID,
+		SkinData:        agentSkin.Data,
+		SkinImageWidth:  agentSkin.Width,
+		SkinImageHeight: agentSkin.Height,
+	}, log)
+	defer library.Close()
 
 	conn, err := mcdial.Dial(ctx, dialer, addr, connectTimeout, spawnTimeout)
 	if err != nil {
@@ -1746,5 +1744,31 @@ func dispatchEvents(ctx context.Context, pluginName, kind string, ch <-chan bus.
 				log.Error("event_handler_failed", logging.Fields{"plugin": pluginName, "kind": kind, "error": err.Error()})
 			}
 		}
+	}
+}
+
+// newDialer is the login the agent connects with, and the log its libraries
+// complain into, which the caller closes with the session.
+func newDialer(ts oauth2.TokenSource, proto minecraft.Protocol, client login.ClientData, log *logging.Logger) (minecraft.Dialer, *librarylog.Log) {
+	library := librarylog.New(libraryLogSink(log), time.Now)
+	return minecraft.Dialer{
+		TokenSource: ts,
+		Protocol:    proto,
+		ClientData:  client,
+		// Unset, the libraries discard why they closed a connection and the
+		// read that follows only says it is closed.
+		ErrorLog: library.Logger(),
+	}, library
+}
+
+// libraryLogSink writes what the network libraries complain about as its own
+// event, the one crew units use.
+func libraryLogSink(log *logging.Logger) func(string, map[string]any) {
+	return func(level string, f map[string]any) {
+		if level == "error" {
+			log.Error("library_log", f)
+			return
+		}
+		log.Warn("library_log", f)
 	}
 }

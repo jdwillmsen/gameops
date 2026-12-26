@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/df-mc/go-nethernet"
+	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/librarylog"
 	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/logging"
 	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/skin"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/sessiondiag"
@@ -67,7 +68,7 @@ func TestAnUndecodableBatchIsNamedByTheLibraryLog(t *testing.T) {
 	}()
 
 	lines := make(chan map[string]any, 64)
-	lib := sessiondiag.NewLibraryLog(func(_ string, f map[string]any) {
+	lib := librarylog.New(func(_ string, f map[string]any) {
 		select {
 		case lines <- f:
 		default:
@@ -109,5 +110,19 @@ func TestAnUndecodableBatchIsNamedByTheLibraryLog(t *testing.T) {
 	t.Logf("session_closed %v", f)
 	if f["disconnect_received"] != false || f["cause"] != net.ErrClosed.Error() {
 		t.Errorf("close fields = %v", f)
+	}
+}
+
+// A session often ends inside the rate limit's window, so what was dropped is
+// counted in a last line as it ends.
+func TestASessionsEndReportsSuppressedLibraryLines(t *testing.T) {
+	w := startNetherNetWorld(t, 0)
+	w.junk = 30
+	logged := captureLogs(t)
+	if spawned, _, err := sessionAgainst(t, w, 3*time.Second); !spawned || err != nil {
+		t.Fatalf("spawned %v, err %v", spawned, err)
+	}
+	if out := logged(); !strings.Contains(out, `"message":"records suppressed"`) {
+		t.Errorf("the session ended without counting what it dropped: %s", out)
 	}
 }

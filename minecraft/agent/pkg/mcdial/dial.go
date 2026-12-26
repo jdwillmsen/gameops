@@ -24,6 +24,7 @@ import (
 	"github.com/sandertv/gophertunnel/minecraft"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 
+	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/librarylog"
 	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/mcproto"
 )
 
@@ -104,9 +105,9 @@ func dialOn(ctx context.Context, transport *transport, dialer minecraft.Dialer, 
 type transport struct {
 	connectBy time.Time
 	netherNet bool
-	// log is the caller's Dialer.ErrorLog. The NetherNet transport is built
-	// here rather than by the library, so nothing else hands it over; nil
-	// leaves it on its default.
+	// log is the caller's Dialer.ErrorLog. Both transports are built here
+	// rather than by the library, so nothing else hands it over; nil leaves
+	// them on their defaults.
 	log *slog.Logger
 
 	mu   sync.Mutex
@@ -124,7 +125,7 @@ func (t *transport) PingContext(ctx context.Context, address string) ([]byte, er
 	if t.netherNet {
 		return t.nether().PingContext(ctx, address)
 	}
-	return raknet.Dialer{}.PingContext(ctx, address)
+	return raknet.Dialer{ErrorLog: librarylog.RakNet(t.log)}.PingContext(ctx, address)
 }
 
 // DialContext implements minecraft.Network.
@@ -140,7 +141,7 @@ func (t *transport) DialContext(ctx context.Context, address string) (net.Conn, 
 		// which a dedicated server turns away at the transport.
 		conn, err = t.nether().DialContext(ctx, address)
 	} else {
-		conn, err = raknet.Dialer{}.DialContext(ctx, address)
+		conn, err = raknet.Dialer{ErrorLog: librarylog.RakNet(t.log)}.DialContext(ctx, address)
 	}
 	if err != nil {
 		return nil, err

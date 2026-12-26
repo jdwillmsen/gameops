@@ -32,6 +32,8 @@ type netherNetWorld struct {
 	firstSpawnDelay time.Duration
 	// every is how often a spawned unit is sent something; zero is never.
 	every time.Duration
+	// junk is how many packets the unit cannot decode follow its spawn.
+	junk int
 
 	mu      sync.Mutex
 	held    map[string]bool
@@ -107,6 +109,11 @@ func (w *netherNetWorld) play(conn *minecraft.Conn, name string, delay time.Dura
 	select {
 	case <-time.After(delay):
 		_ = conn.StartGameContext(conn.Context(), minecraft.GameData{})
+		for range w.junk {
+			// A SetTime with its body missing.
+			_, _ = conn.Write([]byte{packet.IDSetTime})
+		}
+		_ = conn.Flush()
 		if w.every > 0 {
 			go func() {
 				tick := time.NewTicker(w.every)
