@@ -202,3 +202,24 @@ func TestADrainAlwaysEnds(t *testing.T) {
 		t.Fatal("no reason shown")
 	}
 }
+
+func TestAUnitThatPicksSomethingUpIsNotSentAway(t *testing.T) {
+	r := newRig(t)
+	r.drain()
+	r.step()
+	r.returnRun(work.Done, true)
+	if got := r.c.Signal("u1"); got != lifecycle.SignalLeave {
+		t.Fatalf("signal %s, want leave", got)
+	}
+	r.holding = Holding{At: r.now.Add(2 * time.Second), Known: true}
+	if got := r.c.Signal("u1"); got != lifecycle.SignalDrain {
+		t.Fatalf("signal %s with items again, want drain", got)
+	}
+	r.returnRun(work.Done, true)
+	if got := r.c.Signal("u1"); got != lifecycle.SignalLeave {
+		t.Fatalf("signal %s, want leave", got)
+	}
+	r.holding = Holding{At: r.now.Add(2 * time.Second), Known: true}
+	r.c.Signal("u1")
+	r.want(lifecycle.Failed, lifecycle.SignalDrain)
+}
