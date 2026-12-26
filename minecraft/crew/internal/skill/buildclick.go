@@ -52,6 +52,21 @@ type clickState struct {
 // tableRecipe is the click that gives a cell its states.
 func tableRecipe(c BuildCell) (place.Recipe, bool) { return blueprint.Recipe(c.Block, c.States) }
 
+// clickRecipe is the click that lays a cell plain placing cannot.
+func clickRecipe(c BuildCell) (place.Recipe, bool) {
+	if blueprint.Crop(c.Block) && len(c.States) == 0 {
+		return sow, true
+	}
+	return tableRecipe(c)
+}
+
+func (b *Build) clickWith(i int, r place.Recipe) {
+	if b.recipes == nil {
+		b.recipes = map[int]place.Recipe{}
+	}
+	b.recipes[i] = r
+}
+
 // besides is the click, for each side a cell can be built against, in the
 // order tried.
 var besides = []place.Recipe{
