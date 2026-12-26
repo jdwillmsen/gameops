@@ -282,7 +282,7 @@ func TestDragonRefusesTwoDragons(t *testing.T) {
 
 func TestDragonCountsEachDeathAndSendsTheWarriorBack(t *testing.T) {
 	s := newEndSim()
-	s.aliveFor = 6
+	s.natural, s.aliveFor = 1, 6
 	s.dieAt["Slate"] = []int{2, 4}
 	f := &FakeConsole{Respond: s.Exec}
 	recs, err := newDragonTest(f).Run(context.Background())
@@ -396,7 +396,7 @@ func TestDragonStopsWhenTheServerRefusesATickingArea(t *testing.T) {
 
 func TestDragonDoesNotReadSilenceAboutTheSquadAsAWipe(t *testing.T) {
 	s := newEndSim()
-	s.aliveFor = 6
+	s.natural, s.aliveFor = 1, 6
 	f := &FakeConsole{Respond: func(cmd string) (string, error) {
 		// Nobody can be located for one whole poll of the fight.
 		if s.fighting && s.counts == 2 && strings.HasPrefix(cmd, "querytarget ") {
@@ -513,7 +513,7 @@ func TestDragonBringsBackASquadAnEarlierRunLeft(t *testing.T) {
 	s.dragons = 1
 	f := &FakeConsole{Respond: s.Exec}
 	next := newDragonTest(f)
-	next.StateFile, next.Lab = state, "lab"
+	next.StateFile, next.Lab, next.Tasks = state, "lab", s
 	if _, err := next.Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -556,7 +556,7 @@ func TestDragonKillsTheLeftoverDragonWhenTheNextRunFailsEarly(t *testing.T) {
 	again.dragons = 1
 	g := &FakeConsole{Respond: again.Exec}
 	third := newDragonTest(g)
-	third.StateFile = state
+	third.StateFile, third.Tasks = state, again
 	if _, err := third.Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -586,7 +586,7 @@ func TestDragonReadsStateFilesWithAndWithoutTheLeftoverFlag(t *testing.T) {
 			s.natural = 1
 			f := &FakeConsole{Respond: s.Exec}
 			d := newDragonTest(f)
-			d.StateFile = state
+			d.StateFile, d.Tasks = state, s
 			if _, err := d.Run(context.Background()); err != nil {
 				t.Fatal(err)
 			}
@@ -657,6 +657,112 @@ func TestDragonCountsAKillOnlyWithTheExitPortalLit(t *testing.T) {
 	}
 }
 
+func TestDragonNeverProvesASummonedDragonDead(t *testing.T) {
+	// The portal stays dark while it flies and lights as it goes, as one that
+	// relit late would look.
+	s := newEndSim()
+	recs, err := newDragonTest(&FakeConsole{Respond: s.Exec}).Run(context.Background())
+	if err != nil || len(recs) != 1 || recs[0].Dragon != DragonSummoned || recs[0].Outcome != BossUnknown {
+		t.Fatalf("Run = %+v, %v; want one unknown run", recs, err)
+	}
+}
+
+func TestDragonReadsTheExitPortalOverTheWholeFight(t *testing.T) {
+	const (
+		dark  = "The block at 1,64,0 is Air (expected: End Portal)."
+		lit   = "Successfully found the block at 1,64,0."
+		other = "Cannot test for block outside of the world"
+		// A lit reply about another block is another session's.
+		elsewhere = "Successfully found the block at 3,64,0."
+		silent    = ""
+	)
+	reply := func(s string) *string { return &s }
+	cases := map[string]struct {
+		// alive answers the reads while the dragon lives, the last one for good,
+		// and gone those after it, where none means the sim's own portal.
+		alive []string
+		gone  *string
+		want  string
+	}{
+		"lit after it read dark":              {alive: []string{dark, lit}, want: BossUnknown},
+		"lit once, then dark again":           {alive: []string{dark, lit, dark}, want: BossUnknown},
+		"dark once, then nothing to tell":     {alive: []string{dark, other}, want: BossKilled},
+		"never either message":                {alive: []string{other}, want: BossUnknown},
+		"never an answer":                     {alive: []string{silent}, want: BossUnknown},
+		"dark, then no answer":                {alive: []string{dark, silent}, want: BossKilled},
+		"no answer about the dead one":        {alive: []string{dark}, gone: reply(silent), want: BossUnknown},
+		"a lit reply about another block":     {alive: []string{dark}, gone: reply(elsewhere), want: BossUnknown},
+		"a dark reply, then the portal light": {alive: []string{dark}, want: BossKilled},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			s := newEndSim()
+			s.natural, s.aliveFor = 1, 9
+			reads := 0
+			f := &FakeConsole{Respond: func(cmd string) (string, error) {
+				if !strings.Contains(cmd, "end_portal") || !strings.Contains(cmd, "testforblock") {
+					return s.Exec(cmd)
+				}
+				var out string
+				switch {
+				case s.dragons > 0:
+					out = tc.alive[min(reads, len(tc.alive)-1)]
+					reads++
+				case tc.gone != nil:
+					out = *tc.gone
+				default:
+					return s.Exec(cmd)
+				}
+				if out == silent {
+					return "", ErrNoReply
+				}
+				return out, nil
+			}}
+			recs, err := newDragonTest(f).Run(context.Background())
+			if err != nil || len(recs) != 1 || recs[0].Outcome != tc.want {
+				t.Fatalf("Run = %+v, %v after %d reads, want %s", recs, err, reads, tc.want)
+			}
+			if reads < len(tc.alive) {
+				t.Fatalf("%d reads while the dragon lived, want at least %d", reads, len(tc.alive))
+			}
+		})
+	}
+}
+
+func TestDragonRecordsAnInterruptDuringThePortalWaitAsAborted(t *testing.T) {
+	s := newEndSim()
+	s.natural, s.vanish = 1, true
+	ctx, cancel := context.WithCancel(context.Background())
+	f := &FakeConsole{Respond: func(cmd string) (string, error) {
+		if s.fighting && s.dragons == 0 && strings.Contains(cmd, "testforblock 1 ") {
+			cancel()
+		}
+		return s.Exec(cmd)
+	}}
+	recs, err := newDragonTest(f).Run(ctx)
+	if !errors.Is(err, context.Canceled) || len(recs) != 1 || recs[0].Outcome != BossFailed {
+		t.Fatalf("Run = %+v, %v; want one aborted run", recs, err)
+	}
+	assertHome(t, s)
+}
+
+func TestDragonReportsAPlayerWhoJoinsDuringThePortalWait(t *testing.T) {
+	s := newEndSim()
+	s.natural, s.lightsAfter = 1, 3
+	f := &FakeConsole{Respond: func(cmd string) (string, error) {
+		if s.fighting && s.dragons == 0 && strings.Contains(cmd, "testforblock 1 ") {
+			s.list = "There are 4/10 players online:\nRusty, Slate, Tinder, Steve99"
+		}
+		return s.Exec(cmd)
+	}}
+	recs, err := newDragonTest(f).Run(context.Background())
+	var busy *NotAloneError
+	if !errors.As(err, &busy) || len(recs) != 1 || recs[0].Outcome != BossKilled {
+		t.Fatalf("Run = %+v, %v; want the kill and the stranger", recs, err)
+	}
+	assertHome(t, s)
+}
+
 // The wait for the portal is no part of the kill time.
 func TestDragonTimesAKillToWhenTheDragonWent(t *testing.T) {
 	seconds := func(lightsAfter int) float64 {
@@ -696,7 +802,7 @@ func TestDragonKeepsTheHomesOfAUnitItCouldNotReturn(t *testing.T) {
 
 func TestDragonCountsAWarriorThatCannotBeSentBackAsDown(t *testing.T) {
 	s := newEndSim()
-	s.aliveFor = 6
+	s.natural, s.aliveFor = 1, 6
 	s.dieAt["Slate"] = []int{2}
 	fought := false
 	f := &FakeConsole{Respond: func(cmd string) (string, error) {
