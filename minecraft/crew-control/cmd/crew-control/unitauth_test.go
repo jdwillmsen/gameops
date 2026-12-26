@@ -109,7 +109,7 @@ worlds:
 units:
   - {id: crew-01, name: Agate, world: crew-lab, url: "http://crew-01:8080", role: warrior, squad: lab-alpha}
   - {id: crew-02, name: Basalt, world: crew-lab, url: "http://crew-02:8080", role: warrior, squad: lab-bravo}
-  - {id: crew-03, name: Cobble, world: second-lab, url: "http://crew-03:8080", role: warrior, squad: lab-alpha}
+  - {id: crew-03, name: Cobble, world: second-lab, url: "http://crew-03:8080", role: warrior, squad: lab-charlie}
 `
 
 type unitServer struct {
@@ -208,6 +208,7 @@ func TestUnitRoutesBindTheUnitToItsToken(t *testing.T) {
 	rotating := unitauth.Token(previousKey, "crew-lab", "crew-01")
 	trainer := unitauth.Token(currentKey, "crew-lab", unitauth.Trainer)
 	wrongWorld := unitauth.Token(secondKey, "second-lab", "crew-01")
+	otherTrainer := unitauth.Token(secondKey, "second-lab", unitauth.Trainer)
 
 	for route, who := range unitRoutes {
 		if who == byOperator || who == byAnyone {
@@ -227,6 +228,7 @@ func TestUnitRoutesBindTheUnitToItsToken(t *testing.T) {
 		if who == byTrainer {
 			expect("unit token", "crew-01", "lab-alpha", body, own, 403, unitauth.CodeNotAllowed)
 			expect("trainer", "crew-01", "lab-alpha", body, trainer, 0, "")
+			expect("another world's trainer", "crew-01", "lab-alpha", body, otherTrainer, 403, unitauth.CodeWorldMismatch)
 			continue
 		}
 		expect("own token", "crew-01", "lab-alpha", body, own, 0, "")
@@ -234,6 +236,7 @@ func TestUnitRoutesBindTheUnitToItsToken(t *testing.T) {
 		if who == bySquad {
 			expect("another squad", "crew-01", "lab-bravo", body, own, 403, unitauth.CodeSquadMismatch)
 			expect("trainer", "crew-01", "lab-bravo", body, trainer, 0, "")
+			expect("another world's trainer", "crew-01", "lab-alpha", body, otherTrainer, 403, unitauth.CodeWorldMismatch)
 			continue
 		}
 		expect("trainer", "crew-01", "lab-alpha", body, trainer, 403, unitauth.CodeNotAllowed)

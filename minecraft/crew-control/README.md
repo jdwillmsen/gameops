@@ -184,7 +184,8 @@ is logged (`unit_keys_unreadable`) and its tokens are rejected.
 A unit's own token may use a squad's routes only for the squad the registry
 declares it in (`squad_mismatch`), and may not set a profile or a duel
 (`not_allowed`). The training tools do that with a token whose unit is
-`_trainer`, which can read any squad and use no other unit route.
+`_trainer`, which can read and tune the squads declared in its own world and use
+no other unit route.
 
 Each unit's kind is logged as `unit_token_kind` when first seen after a start
 and whenever it changes. The shared token can be withdrawn once every unit
