@@ -18,10 +18,10 @@ expect() {
   fi
 }
 # agent: feat (own dir) + deps -> minor. bridge: fix + deps -> patch.
-# afkbot: only deps -> patch; the root-only feat must not reach it.
+# crew: only deps -> patch; the root-only feat must not reach it.
 expect agent 1.1.0
 expect bridge 1.0.1
-expect afkbot 1.0.1
+expect crew 1.0.1
 
 # A first release lists the whole history, which must still fit on GitHub. The
 # commits share one real hash, so the component filter keeps every one of them.

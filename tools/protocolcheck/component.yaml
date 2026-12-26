@@ -1,0 +1,7 @@
+name: protocolcheck
+kind: cli
+language: go
+tasks:
+  build: go build -o /dev/null ./tools/protocolcheck
+  test: go test -race ./tools/protocolcheck
+  lint: test -z "$(gofmt -l tools/protocolcheck)" && go vet ./tools/protocolcheck

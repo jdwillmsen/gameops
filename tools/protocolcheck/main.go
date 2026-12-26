@@ -6,8 +6,9 @@
 // it should. If gophertunnel falls behind, every bot fails to connect at
 // once, and the first symptom is an empty server.
 //
-// Dispatched hourly by the jdw-deployments version-check CronJob, which is the
-// only thing with a network path to the LAN-only server.
+// The jdw-deployments version-check CronJob can dispatch it, being the only
+// thing with a network path to the LAN-only server. That CronJob is switched
+// off, so it runs only when dispatched by hand.
 package main
 
 import (

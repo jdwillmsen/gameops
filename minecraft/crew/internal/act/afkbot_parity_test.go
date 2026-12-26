@@ -12,9 +12,8 @@ import (
 )
 
 // afkbotGolden is afkbot 1.14.5's input, verified live on FWB, for the three
-// states idle mode must reproduce. afkbot's own test writes the same view of
-// its holdFacing into it, so the two are held to one file until afkbot is
-// deleted.
+// states idle mode must reproduce. afkbot is deleted, so the file is now the
+// only record of that input: change it only on evidence from a live server.
 const afkbotGolden = "testdata/afkbot_input.golden.json"
 
 // parityView is what the server reads of an input for a unit that stands,
@@ -75,7 +74,7 @@ func viewOf(in *packet.PlayerAuthInput) parityView {
 	return v
 }
 
-// The shared state: afkbot's test uses the same numbers.
+// The state the golden file was recorded from.
 var (
 	parityFeet     = mgl32.Vec3{10.5, 64, -3.5}
 	parityTeleport = mgl32.Vec3{20.5, 64, 5.5}

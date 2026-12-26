@@ -20,7 +20,7 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.
 (cd "$repo" && git ls-files -z -co --exclude-standard | tar --null -T - -c) | tar -x
 ln -s "$repo/tools/release/node_modules" tools/release/node_modules
 git add -A && git commit -qm "chore: fixture root"
-for c in agent bridge afkbot; do git tag "$c-v1.0.0"; done
+for c in agent bridge crew; do git tag "$c-v1.0.0"; done
 
 # A // line keeps go.mod parseable; the other files do not care.
 change() { echo "// $2" >> "$1"; git add -A; git commit -qm "$2"; }
