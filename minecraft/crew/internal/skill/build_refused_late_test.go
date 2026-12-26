@@ -83,3 +83,26 @@ func TestBuildDoesNotClickForARecipeBlockThatTurnedUp(t *testing.T) {
 		t.Errorf("report %+v, %d clicks", rep, clicks[at])
 	}
 }
+
+// Whatever is found in a cell the unit comes back to is cleared, as on a first
+// visit.
+func TestBuildClearsAnotherBlockThatTurnedUpWhileItWaited(t *testing.T) {
+	t.Parallel()
+	w := flatWorld(14)
+	r := creativeRig(t, w, 1, 1, 1)
+	at := protocol.BlockPos{6, 1, 5}
+	clicks := refusing(r, map[protocol.BlockPos]int{at: 2})
+	b := NewBuild(w, r.self, BuildSpec{Cells: planks(at)})
+	shown := false
+	r.onTick = func() {
+		if b.stage == bsWait && !shown {
+			w[at], shown = "stone", true
+		}
+	}
+	if st, err := r.run(b, 4000); st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if rep := b.Report(); rep.Placed != 1 || rep.Cleared != 1 || w[at] != "oak_planks" || clicks[at] != 3 {
+		t.Errorf("report %+v, %s in the cell, %d clicks", rep, w[at], clicks[at])
+	}
+}

@@ -27,11 +27,10 @@ const (
 
 var errBlocked = errors.New("an animal or something else may be standing in the cell")
 
-// refusedCell puts off a cell the server would not fill. Its first refusal
-// sends it behind the others; after that, or with no others left, the unit
-// waits and asks again until the cell or the build has had its share.
+// refusedCell puts off a cell the server would not fill. The first refusal in
+// its turn sends it behind the others; after that, or with no others left, the
+// unit waits and asks again until the cell or the build has had its share.
 func (b *Build) refusedCell(a Actuator, err error) outcome {
-	first := b.refused[b.cur] == 0
 	b.charge(silentTicks)
 	b.place, b.nav, b.click, b.settling = nil, nil, clickState{}, 0
 	if b.log != nil {
@@ -48,7 +47,11 @@ func (b *Build) refusedCell(a Actuator, err error) outcome {
 		b.putBack()
 		b.stage = bsPick
 		return next
-	case first && len(b.queue)+len(b.deferred) > 0:
+	case !b.putOff[b.cur] && len(b.queue)+len(b.deferred) > 0:
+		if b.putOff == nil {
+			b.putOff = map[int]bool{}
+		}
+		b.putOff[b.cur] = true
 		b.deferred = append(b.deferred, b.cur)
 		b.stage = bsPick
 		return next
