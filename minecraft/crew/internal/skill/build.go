@@ -165,9 +165,16 @@ type Build struct {
 	noBed  map[protocol.BlockPos]string
 	lacks  map[string]bool
 	// returned says the carried scaffolding has been taken back already, and
-	// after is the stage that trip leads on to.
+	// after is the stage that trip, or one with the empties, leads on to.
 	returned bool
 	after    buildStage
+	// ownEmpties is the empty buckets the unit came with: any past that many
+	// was emptied here and goes back to the chest. A full one it came with is
+	// not among them, being what a build that stopped short leaves behind.
+	// handedBack says this visit has tried them, so a chest that cannot take
+	// them is not asked again until the next.
+	ownEmpties int
+	handedBack bool
 	// waits counts the turns a cell has waited for its support.
 	waits map[int]int
 
@@ -314,7 +321,7 @@ func (b *Build) Resume() {
 	switch {
 	case b.stage == bsPlan, b.stage == bsStart:
 	case b.stage == bsReturn:
-		b.stage, b.returned = b.after, false
+		b.stage, b.returned, b.handedBack = b.after, false, false
 	case b.perch != nil:
 		b.abandonPerch()
 	default:
@@ -334,6 +341,7 @@ func (b *Build) Resume() {
 func (b *Build) planCells(a Actuator) outcome {
 	items := a.ItemTable()
 	_, canRead := b.world.(StateWorld)
+	b.ownEmpties = count(b.self(), "bucket")
 	if !b.spec.DryRun {
 		if err := b.adoptScaffolding(); err != nil {
 			return outcome{st: Failed, err: err}
@@ -428,6 +436,25 @@ func (b *Build) returnScaffolding(then buildStage) bool {
 	return false
 }
 
+// returnEmpties takes the buckets this build has emptied back to the materials
+// chest and then carries on at then. Each keeps a slot of its own, and a unit
+// never stores or drops a bucket by itself, so what is kept here is kept for
+// good.
+func (b *Build) returnEmpties(then buildStage) bool {
+	if !b.survival() || b.handedBack {
+		return false
+	}
+	world, ok := b.world.(ChestWorld)
+	n := count(b.self(), "bucket") - b.ownEmpties
+	if !ok || n <= 0 {
+		return false
+	}
+	b.handedBack, b.after = true, then
+	b.fetch = NewDepositChest(world, b.self, *b.spec.Materials, "bucket", n, WithLogger(b.log))
+	b.stage = bsReturn
+	return true
+}
+
 func (b *Build) giveBack(a Actuator) outcome {
 	st, err := b.fetch.Step(context.Background(), a)
 	if st == Running {
@@ -435,7 +462,7 @@ func (b *Build) giveBack(a Actuator) outcome {
 	}
 	// Carrying it on costs a slot, not the stamp.
 	if st == Failed && b.log != nil {
-		b.log.Info("scaffold_return_failed", map[string]any{"reason": err.Error()})
+		b.log.Info("materials_return_failed", map[string]any{"reason": err.Error()})
 	}
 	b.fetch, b.nav, b.stage = nil, nil, b.after
 	return next
@@ -515,6 +542,11 @@ func (b *Build) holdable() error {
 // supply fetches what the cells still to do need beyond what is carried. A
 // load bigger than the inventory is taken in trips.
 func (b *Build) supply(a Actuator) outcome {
+	// Every water cell is a trip of its own, so the last one's bucket goes back
+	// now rather than filling the hotbar over a pool.
+	if b.fetch == nil && b.returnEmpties(bsSupply) {
+		return next
+	}
 	needs := b.needs(b.cell())
 	if b.fetch == nil {
 		world, ok := b.world.(ChestWorld)
@@ -563,7 +595,7 @@ func (b *Build) supply(a Actuator) outcome {
 	if w, ok := b.fetch.(*Withdraw); ok {
 		full = w.Full()
 	}
-	b.fetch = nil
+	b.fetch, b.handedBack = nil, false
 	for _, item := range needs {
 		switch {
 		case b.carries(item):
@@ -732,6 +764,9 @@ func (b *Build) pick() outcome {
 		b.queue, b.sown = b.bedByBed(append(b.lost(), b.sown...)), nil
 	}
 	if len(b.queue) == 0 {
+		if b.returnEmpties(bsPick) {
+			return next
+		}
 		return b.finish()
 	}
 	b.retryUnreached()

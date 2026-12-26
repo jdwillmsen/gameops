@@ -4,6 +4,7 @@ import (
 	"maps"
 	"testing"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 
@@ -40,20 +41,67 @@ var tillChest = protocol.BlockPos{0, 1, 0}
 // spread as a server would: tools and buckets one to a slot.
 func newTillSite(t *testing.T, name string, rotation int, without ...string) *tillSite {
 	t.Helper()
-	cells := farmCells(t, name, rotation)
 	w := flatWorld(22)
-	w.fill("air", 0, 1, 0, 21, 6, 21)
-	w[tillChest] = "chest"
 	s := &tillSite{
 		farmSite: &farmSite{w: w, cw: clickWorld{w, map[protocol.BlockPos]map[string]any{}}},
-		cells:    cells, chest: tillChest, wear: 1000,
+		chest:    tillChest, wear: 1000,
 	}
 	s.r = newRig(t, w, feetAt(1, 1, 1))
 	s.r.alsoPlaces = map[int32]string{idOakLog: "oak_log", idWheatSeeds: "wheat_seeds"}
+	s.plan(t, name, rotation, without...)
+	s.r.onWrite = func(pk packet.Packet) bool {
+		tx, ok := pk.(*packet.InventoryTransaction)
+		if !ok {
+			return false
+		}
+		u, ok := tx.TransactionData.(*protocol.UseItemTransactionData)
+		if !ok || u.HeldItem.Stack.NetworkID != idHoe {
+			return false
+		}
+		at := u.BlockPosition
+		if w[at] != "dirt" && w[at] != "grass_block" {
+			return false
+		}
+		if u.BlockFace == 1 && w[above(at)] == "air" {
+			w[at] = "farmland"
+			s.events = append(s.events, at)
+			if s.used++; s.used >= s.wear {
+				s.used, s.broke = 0, true
+			}
+		}
+		return true
+	}
+	// The broken hoe goes once the click that broke it has left the actuator.
+	s.r.onTick = func() {
+		if !s.broke {
+			return
+		}
+		s.broke = false
+		for slot, held := range s.r.inv {
+			if held.item == idHoe && held.count > 0 {
+				s.r.give(slot, 0, 0)
+				return
+			}
+		}
+	}
+	return s
+}
+
+// plan clears the site for a farm and stocks the chest for it, keeping the unit
+// and what it carries.
+func (s *tillSite) plan(t *testing.T, name string, rotation int, without ...string) {
+	t.Helper()
+	w, cells := s.w, farmCells(t, name, rotation)
+	s.cells, s.order, s.events = cells, nil, nil
+	w.fill("air", 0, 1, 0, 21, 6, 21)
+	w[tillChest] = "chest"
+	clear(s.cw.states)
+	s.r.send(&packet.MovePlayer{EntityRuntimeID: 1, Position: feetAt(1, 1, 1).Add(mgl32.Vec3{0, 1.62, 0}), Mode: packet.MoveModeTeleport, OnGround: true})
 	bp, err := blueprint.LoadFS(blueprints.Files, name+".json")
 	if err != nil {
 		t.Fatal(err)
 	}
+	*s.r.chestFor(tillChest) = [27]slotStack{}
 	slot, stack := 0, int32(600)
 	put := func(item string, n int) {
 		stack++
@@ -91,42 +139,6 @@ func newTillSite(t *testing.T, name string, rotation int, without ...string) *ti
 			s.after(at)
 		}
 	}
-	s.r.onWrite = func(pk packet.Packet) bool {
-		tx, ok := pk.(*packet.InventoryTransaction)
-		if !ok {
-			return false
-		}
-		u, ok := tx.TransactionData.(*protocol.UseItemTransactionData)
-		if !ok || u.HeldItem.Stack.NetworkID != idHoe {
-			return false
-		}
-		at := u.BlockPosition
-		if w[at] != "dirt" && w[at] != "grass_block" {
-			return false
-		}
-		if u.BlockFace == 1 && w[above(at)] == "air" {
-			w[at] = "farmland"
-			s.events = append(s.events, at)
-			if s.used++; s.used >= s.wear {
-				s.used, s.broke = 0, true
-			}
-		}
-		return true
-	}
-	// The broken hoe goes once the click that broke it has left the actuator.
-	s.r.onTick = func() {
-		if !s.broke {
-			return
-		}
-		s.broke = false
-		for slot, held := range s.r.inv {
-			if held.item == idHoe && held.count > 0 {
-				s.r.give(slot, 0, 0)
-				return
-			}
-		}
-	}
-	return s
 }
 
 func itemID(t *testing.T, name string) int32 {
@@ -364,5 +376,87 @@ func TestBuildClicksASeedAgainWhenTheFirstClickIsSwallowed(t *testing.T) {
 	rep := s.run(t)
 	if wrong := s.wrong(s.cells); !swallowed || len(wrong) > 0 || rep.Placed != rep.Total {
 		t.Fatalf("swallowed %v: wrong %v, report %+v", swallowed, wrong, rep)
+	}
+}
+
+func waterCells(cells []BuildCell) int {
+	n := 0
+	for _, c := range cells {
+		if c.Block == "water" {
+			n++
+		}
+	}
+	return n
+}
+
+// An emptied bucket keeps a slot of its own and a unit never stores one by
+// itself, so a few water builds would leave no room for anything else.
+func TestBuildInSurvivalGivesBackTheBucketsItEmptied(t *testing.T) {
+	s := newTillSite(t, "sugar_cane", 0)
+	s.r.give(35, idBucket, 1)
+	// A full one, as a build that stopped short leaves, is poured and goes back.
+	s.r.give(34, extraBlocks["water_bucket"], 1)
+	full, empty := 0, 0
+	tick := s.r.onTick
+	s.r.onTick = func() {
+		tick()
+		full, empty = max(full, s.r.have("water_bucket")), max(empty, s.r.have("bucket")-1)
+	}
+	for i, name := range []string{"sugar_cane", "wheat_field", "carrot_field", "pumpkin_melon"} {
+		if i > 0 {
+			s.plan(t, name, 0)
+		}
+		rep := s.run(t)
+		// No unit places cane.
+		want := map[string]int{}
+		if name == "sugar_cane" {
+			want["reeds is air"] = 70
+		}
+		if wrong := s.wrong(s.cells); !maps.Equal(wrong, want) || len(rep.Lacking) != 0 {
+			t.Fatalf("%s: wrong %v, report %+v", name, wrong, rep)
+		}
+		if mine, back := s.r.have("bucket"), s.stock(idBucket); mine != 1 || back != waterCells(s.cells) || s.r.have("water_bucket") != 0 {
+			t.Fatalf("%s: the unit holds %d empty buckets and the chest %d", name, mine, back)
+		}
+	}
+	if full != 1 || empty != 1 {
+		t.Fatalf("the unit held %d full and %d emptied buckets at once", full, empty)
+	}
+}
+
+func TestBuildInSurvivalEndsWellWhenTheEmptiesCannotGoBack(t *testing.T) {
+	for _, gone := range []bool{false, true} {
+		s := newTillSite(t, "wheat_field", 0)
+		if gone {
+			poured := 0
+			s.after = func(at protocol.BlockPos) {
+				if s.w[at] == "water" {
+					if poured++; poured == 7 {
+						s.w[s.chest] = "air"
+					}
+				}
+			}
+		} else {
+			// Something else takes each slot as it is freed.
+			tick := s.r.onTick
+			s.r.onTick = func() {
+				tick()
+				chest := s.r.chestFor(s.chest)
+				for i := range chest {
+					if chest[i].count == 0 {
+						chest[i] = slotStack{idCobblestone, 64, int32(900 + i)}
+					}
+				}
+			}
+		}
+		// Only the last bucket is still to go back when the chest goes.
+		kept := 7
+		if gone {
+			kept = 1
+		}
+		rep := s.run(t)
+		if wrong := s.wrong(s.cells); len(wrong) > 0 || rep.Placed != rep.Total || s.r.have("bucket") != kept {
+			t.Errorf("chest gone %v: wrong %v, %d buckets, report %+v", gone, wrong, s.r.have("bucket"), rep)
+		}
 	}
 }
