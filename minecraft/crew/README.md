@@ -178,8 +178,8 @@ offhand slot it had emptied fails at once.
 
 The server keeps what a craft left in a crafting table's grid after the table is
 closed: the items are not returned or dropped, and only opening a crafting table
-again gets them back. A return that knows of some walks to a table within reach
-or near a chest and takes them out, and fails if there is none. They are
+again gets them back. A return that knows of some opens a table within reach,
+or walks to one near a chest, takes them out, and fails if there is none. They are
 destroyed if the unit disconnects first, so abandoning or restarting a unit that
 reported them loses them.
 
