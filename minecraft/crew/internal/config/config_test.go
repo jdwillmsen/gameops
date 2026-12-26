@@ -541,6 +541,23 @@ func TestControlConfigIsBothOrNeither(t *testing.T) {
 	}
 }
 
+func TestControlUnitTokenIsPreferred(t *testing.T) {
+	setRequired(t)
+	t.Setenv("CONTROL_URL", "http://crew-control:8080/")
+	for _, tc := range []struct{ shared, own, want string }{
+		{"shared", "", "shared"},
+		{"shared", "own", "own"},
+		{"", "own", "own"},
+	} {
+		t.Setenv("CONTROL_TOKEN", tc.shared)
+		t.Setenv("CONTROL_UNIT_TOKEN", tc.own)
+		cfg, err := Load()
+		if err != nil || cfg.ControlToken != tc.want {
+			t.Errorf("shared %q, own %q: err = %v, wrong token chosen", tc.shared, tc.own, err)
+		}
+	}
+}
+
 func TestTacticsControlDirDefaultsToOff(t *testing.T) {
 	setRequired(t)
 	cfg, err := Load()
