@@ -63,6 +63,9 @@ func newFarmSite(t *testing.T, cells []BuildCell) *farmSite {
 		if !ok || u.HeldItem.Stack.NetworkID != idHoe {
 			return next(pk)
 		}
+		if held := s.r.inv[u.HotBarSlot]; held.item != idHoe || u.HeldItem.StackNetworkID != held.id || int(u.HeldItem.Stack.Count) != held.count {
+			return true
+		}
 		if at := u.BlockPosition; u.BlockFace == 1 && (w[at] == "dirt" || w[at] == "grass_block") && w[above(at)] == "air" {
 			w[at] = "farmland"
 		}
