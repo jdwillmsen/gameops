@@ -732,7 +732,12 @@ func TestQuietTailEndsWithTheSession(t *testing.T) {
 
 func TestTailRefusesAHeldIDAsAfter(t *testing.T) {
 	_, _, mux := setup(t, "owner")
-	if rec := do(mux, "GET", fmt.Sprintf("/v1/explorer/tail?after=%d", int64(1)<<52), ""); rec.Code != 400 {
+	// A tail that accepted it would stream until the request ended.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest("GET", fmt.Sprintf("/v1/explorer/tail?after=%d", int64(1)<<52), nil).WithContext(ctx))
+	if rec.Code != 400 {
 		t.Fatal(rec.Code)
 	}
 }
