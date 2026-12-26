@@ -12,6 +12,7 @@ const (
 	ReasonOperatorUndrain  = "operator_undrain"
 	ReasonReturnIncomplete = "return_incomplete"
 	ReasonReturnAbandoned  = "return_abandoned"
+	ReasonDrainTimeout     = "drain_timeout"
 )
 
 // CapabilityDrain is claimed by a build that understands being drained. One
@@ -25,6 +26,11 @@ func (r Record) Capable(c string) bool {
 
 // ReturnAttempts is how often a return is tried before an operator decides.
 const ReturnAttempts = 2
+
+// Held reports a failure only an operator ends: nothing retries it.
+func heldReason(reason string) bool {
+	return reason == ReasonReturnIncomplete || reason == ReasonDrainTimeout
+}
 
 // What a unit is told on every poll. SignalUnknown leaves it as it was, for
 // while the history that says which units are draining has not been read.
@@ -51,6 +57,10 @@ type Drain struct {
 	// gave up on getting it there.
 	Returned    bool   `json:"returned,omitempty"`
 	AbandonedBy string `json:"abandoned_by,omitempty"`
+	// LastReturn is what the last failed return said, and Stuck what the
+	// drain was waiting on when it ran out of time.
+	LastReturn string `json:"last_return,omitempty"`
+	Stuck      string `json:"stuck,omitempty"`
 }
 
 // emptied says nothing more will be taken off the unit, so it may leave.
@@ -60,7 +70,7 @@ var (
 	ErrOffboarding  = errors.New("offboarding has started")
 	ErrNotDraining  = errors.New("unit is not being offboarded")
 	ErrNotFailed    = errors.New("unit has not failed")
-	ErrAwaitsReturn = errors.New("unit has no incomplete return")
+	ErrAwaitsReturn = errors.New("unit's drain is not stuck")
 )
 
 // Signal is what to tell a unit about draining.
@@ -114,6 +124,10 @@ func (t *Tracker) Undrain(id string, now time.Time) error {
 		return ErrOffboarding
 	}
 	r.drain = nil
+	if r.State == Failed && heldReason(r.Reason) {
+		t.move(r, Provisioning, ReasonOperatorUndrain, now)
+		return nil
+	}
 	if r.State != Draining {
 		t.save(r, now)
 		return nil
@@ -170,7 +184,7 @@ func (t *Tracker) ReturnQueued(id, task string, now time.Time) error {
 // ReturnFinished records how the queued return went. emptied is the unit's own
 // inventory report, not what the task said. Only the queued task counts, so
 // hearing of it twice is one attempt.
-func (t *Tracker) ReturnFinished(id, task string, emptied bool, now time.Time) error {
+func (t *Tracker) ReturnFinished(id, task string, emptied bool, why string, now time.Time) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	r, err := t.record(id)
@@ -182,9 +196,10 @@ func (t *Tracker) ReturnFinished(id, task string, emptied bool, now time.Time) e
 	}
 	r.drain.Task = ""
 	if emptied {
-		r.drain.Returned = true
+		r.drain.Returned, r.drain.LastReturn = true, ""
 	} else {
 		r.drain.Tries++
+		r.drain.LastReturn = why
 		if r.drain.Tries >= ReturnAttempts {
 			t.move(r, Failed, ReasonReturnIncomplete, now)
 			return nil
@@ -208,7 +223,7 @@ func (t *Tracker) Retry(id string, now time.Time) error {
 	r.attempts = 0
 	to := r.failedFrom
 	if r.drain != nil {
-		r.drain.Tries, r.drain.Task = 0, ""
+		r.drain.Tries, r.drain.Task, r.drain.Stuck, r.drain.At = 0, "", "", now
 	}
 	if !Allowed(Failed, to) {
 		to = Provisioning
@@ -229,10 +244,33 @@ func (t *Tracker) AbandonReturn(id, by string, now time.Time) error {
 	if r.drain != nil && r.drain.AbandonedBy != "" {
 		return nil
 	}
-	if r.drain == nil || r.State != Failed || r.Reason != ReasonReturnIncomplete {
+	if r.drain == nil || r.State != Failed || !heldReason(r.Reason) {
 		return ErrAwaitsReturn
 	}
-	r.drain.AbandonedBy, r.drain.Task = by, ""
+	// The unit keeps what it has, so there is nothing left to do but leave.
+	r.drain.AbandonedBy, r.drain.Task, r.drain.Stuck = by, "", ""
+	r.drain.Offboarding, r.drain.At = true, now
 	t.move(r, Offboarding, ReasonReturnAbandoned, now)
+	return nil
+}
+
+// Stall gives up on a drain that has run too long, leaving it for an operator
+// with why it was waiting. A unit the declaration has stopped is left alone.
+func (t *Tracker) Stall(id, why string, now time.Time) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	r, err := t.record(id)
+	if err != nil {
+		return err
+	}
+	if r.drain == nil || r.Parked || !r.stoppedAt.IsZero() || r.State == Failed && heldReason(r.Reason) {
+		return nil
+	}
+	r.drain.Stuck = why
+	if !t.move(r, Failed, ReasonDrainTimeout, now) {
+		// Already failed for something that would have been retried.
+		r.Reason = ReasonDrainTimeout
+		t.save(r, now)
+	}
 	return nil
 }

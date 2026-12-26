@@ -15,6 +15,8 @@ import (
 // API serves what an operator does about taking a unit out of service.
 type API struct {
 	Tracker *lifecycle.Tracker
+	// Waiting is what a unit's drain is waiting on, when anything knows.
+	Waiting func(unit string) string
 	Chests  func(ctx context.Context, world string) ([]Chest, error)
 	// Wake ends the unit's held poll, which carries the new signal.
 	Wake func(unit string)
@@ -46,6 +48,14 @@ func (a *API) MountOperator(mux *http.ServeMux, g work.Gate) {
 			w.WriteHeader(http.StatusAccepted)
 		})))
 	}
+	// Why a drain is stuck can quote a unit, so it is for operators only.
+	mux.HandleFunc("GET /v1/units/{id}/drain", func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := g.Operator(r); !ok {
+			reply(w, http.StatusUnauthorized, "signed_out")
+			return
+		}
+		a.status(w, r)
+	})
 	route("POST /v1/units/{id}/drain", "drain", a.drain)
 	route("POST /v1/units/{id}/undrain", "undrain", func(_ *http.Request, u lifecycle.Record, _ string) error {
 		return a.Tracker.Undrain(u.ID, time.Now())
@@ -56,6 +66,46 @@ func (a *API) MountOperator(mux *http.ServeMux, g work.Gate) {
 	route("POST /v1/units/{id}/offboard/abandon-return", "abandon_return", func(_ *http.Request, u lifecycle.Record, op string) error {
 		return a.Tracker.AbandonReturn(u.ID, op, time.Now())
 	})
+}
+
+// Status is where a unit's drain has got to.
+type Status struct {
+	Unit          string          `json:"unit"`
+	State         lifecycle.State `json:"state"`
+	ReasonCode    string          `json:"reason_code,omitempty"`
+	Draining      bool            `json:"draining"`
+	CanDrain      bool            `json:"can_drain"`
+	RequestedBy   string          `json:"requested_by,omitempty"`
+	RequestedAt   time.Time       `json:"requested_at,omitzero"`
+	Deadline      time.Time       `json:"deadline,omitzero"`
+	Offboarding   bool            `json:"offboarding,omitempty"`
+	Returned      bool            `json:"returned,omitempty"`
+	Tries         int             `json:"tries,omitempty"`
+	AbandonedBy   string          `json:"abandoned_by,omitempty"`
+	Waiting       string          `json:"waiting,omitempty"`
+	LastReturn    string          `json:"last_return,omitempty"`
+	ReadyToRemove bool            `json:"ready_to_remove"`
+}
+
+func (a *API) status(w http.ResponseWriter, r *http.Request) {
+	u, ok := a.Tracker.Get(r.PathValue("id"))
+	if !ok {
+		reply(w, http.StatusNotFound, "no such unit")
+		return
+	}
+	s := Status{Unit: u.ID, State: u.State, ReasonCode: u.Reason, CanDrain: u.Capable(lifecycle.CapabilityDrain)}
+	if d := u.Draining(); d != nil {
+		s.Draining, s.RequestedBy, s.RequestedAt, s.Deadline = true, d.By, d.At, d.At.Add(DrainLimit)
+		s.Offboarding, s.Returned, s.Tries, s.AbandonedBy, s.LastReturn = d.Offboarding, d.Returned, d.Tries, d.AbandonedBy, d.LastReturn
+		s.ReadyToRemove = u.Parked
+		s.Waiting = d.Stuck
+		if s.Waiting == "" && a.Waiting != nil && !u.Parked {
+			s.Waiting = a.Waiting(u.ID)
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(s)
 }
 
 var (

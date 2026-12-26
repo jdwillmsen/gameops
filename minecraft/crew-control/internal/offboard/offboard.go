@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -22,6 +23,11 @@ const (
 	// DrainTimeout is how long a unit's current task may run on. It is under
 	// the unit's own task timeout.
 	DrainTimeout = 10 * time.Minute
+
+	// DrainLimit bounds a whole drain, the wait for the task and both
+	// returns included. Past it the drain is an operator's to decide, so
+	// that none waits for ever.
+	DrainLimit = 45 * time.Minute
 
 	// Operator is who the queue records as having asked for the return.
 	Operator = "lifecycle"
@@ -54,9 +60,6 @@ type Controller struct {
 	Work    work.Store
 	Chests  func(ctx context.Context, world string) ([]Chest, error)
 	Holding func(unit string) (Holding, bool)
-	// Release gives up what else a unit holds, its squad place and job
-	// steps. It is called again until the unit has left.
-	Release func(ctx context.Context, unit string) error
 	// Wake ends the unit's held poll, so what was queued goes out at once.
 	Wake    func(unit string)
 	Timeout time.Duration
@@ -64,6 +67,41 @@ type Controller struct {
 	// ended is when each unit's return was first seen to have finished, which
 	// an inventory report has to be newer than.
 	ended map[string]time.Time
+
+	mu    sync.Mutex
+	notes map[string]string
+}
+
+// Waiting is what a unit's drain was last found waiting on.
+func (c *Controller) Waiting(unit string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.notes[unit]
+}
+
+func (c *Controller) note(unit, why string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.notes == nil {
+		c.notes = map[string]string{}
+	}
+	c.notes[unit] = why
+}
+
+// Run takes a step every interval until ctx ends.
+func (c *Controller) Run(ctx context.Context, every time.Duration, report func(error)) {
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-tick.C:
+			if err := c.Step(ctx, now); err != nil && report != nil {
+				report(err)
+			}
+		}
+	}
 }
 
 // Step takes one step for every draining unit. One unit's failure does not
@@ -75,23 +113,62 @@ func (c *Controller) Step(ctx context.Context, now time.Time) error {
 	var errs []error
 	for _, r := range c.Tracker.List(false) {
 		d := r.Draining()
-		if d == nil || r.State != lifecycle.Draining && r.State != lifecycle.Offboarding || r.Parked {
+		if d == nil || r.Parked {
+			c.note(r.ID, "")
 			continue
 		}
-		var err error
-		if c.Release != nil {
-			err = c.Release(ctx, r.ID)
-		}
-		if r.State == lifecycle.Draining {
-			err = errors.Join(err, c.finishWork(ctx, r.ID, d, now))
-		} else if !d.Returned && d.AbandonedBy == "" {
-			err = errors.Join(err, c.returnItems(ctx, r, d, now))
-		}
-		if err != nil {
+		if err := c.step(ctx, r, d, now); err != nil {
+			c.note(r.ID, err.Error())
 			errs = append(errs, fmt.Errorf("%s: %w", r.ID, err))
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func (c *Controller) step(ctx context.Context, r lifecycle.Record, d *lifecycle.Drain, now time.Time) error {
+	if now.Sub(d.At) > DrainLimit {
+		return c.giveUp(ctx, r, now)
+	}
+	switch {
+	case r.State == lifecycle.Draining:
+		return c.finishWork(ctx, r.ID, d, now)
+	case r.State != lifecycle.Offboarding:
+		c.note(r.ID, "the unit has failed: "+r.Reason)
+	case d.Returned || d.AbandonedBy != "":
+		c.note(r.ID, "the unit has not reported that it left")
+	default:
+		return c.returnItems(ctx, r, d, now)
+	}
+	return nil
+}
+
+// giveUp ends a drain's open work and leaves it to an operator. A drain
+// already left to one is not touched again.
+func (c *Controller) giveUp(ctx context.Context, r lifecycle.Record, now time.Time) error {
+	why := c.Waiting(r.ID)
+	if why == "" {
+		why = "out of time"
+	}
+	if r.State == lifecycle.Failed && (r.Reason == lifecycle.ReasonDrainTimeout || r.Reason == lifecycle.ReasonReturnIncomplete) {
+		return nil
+	}
+	open, err := c.Work.Open(ctx, r.ID)
+	if err != nil {
+		return err
+	}
+	for _, it := range open {
+		if it.Kind != work.KindTask {
+			continue
+		}
+		_, cmd, err := c.Work.CancelTask(ctx, r.ID, it.ID, Operator)
+		if err != nil {
+			return err
+		}
+		if cmd != nil {
+			c.wake(r.ID)
+		}
+	}
+	return c.Tracker.Stall(r.ID, why, now)
 }
 
 // Units marks draining units as gone to the job scheduler, which then hands
@@ -142,6 +219,7 @@ func (c *Controller) finishWork(ctx context.Context, unit string, d *lifecycle.D
 	if len(held) == 0 {
 		return c.Tracker.Offboard(unit, now)
 	}
+	c.note(unit, "a task the unit was given has not ended")
 	timeout := c.Timeout
 	if timeout <= 0 {
 		timeout = DrainTimeout
@@ -163,15 +241,19 @@ func (c *Controller) finishWork(ctx context.Context, unit string, d *lifecycle.D
 
 func (c *Controller) returnItems(ctx context.Context, r lifecycle.Record, d *lifecycle.Drain, now time.Time) error {
 	held, err := c.cancelQueued(ctx, r.ID, func(it work.Item) bool { return isReturn(it) })
-	if err != nil || len(held) > 0 {
+	if err != nil {
 		return err
+	}
+	if len(held) > 0 {
+		c.note(r.ID, "a task the unit was given has not ended")
+		return nil
 	}
 	if d.Task == "" {
 		return c.queueReturn(ctx, r, now)
 	}
 	id, err := uuid.Parse(d.Task)
 	if err != nil {
-		return c.Tracker.ReturnFinished(r.ID, d.Task, false, now)
+		return c.Tracker.ReturnFinished(r.ID, d.Task, false, "the return task has no record", now)
 	}
 	it, err := c.Work.Get(ctx, id)
 	// One pruned from the queue finished long ago; the inventory still says
@@ -181,8 +263,14 @@ func (c *Controller) returnItems(ctx context.Context, r lifecycle.Record, d *lif
 	}
 	if err == nil && (it.State == work.Queued || it.State == work.Delivered || it.State == work.Running) {
 		delete(c.ended, r.ID)
+		if it.State == work.Running {
+			c.note(r.ID, "the unit is returning its items")
+		} else {
+			c.note(r.ID, "the unit has not taken the return task")
+		}
 		return nil
 	}
+	c.note(r.ID, "no inventory report since the return ended: the unit is not answering or not in the world")
 	seen, ok := c.ended[r.ID]
 	if !ok {
 		c.ended[r.ID] = now
@@ -193,7 +281,11 @@ func (c *Controller) returnItems(ctx context.Context, r lifecycle.Record, d *lif
 		return nil
 	}
 	delete(c.ended, r.ID)
-	return c.Tracker.ReturnFinished(r.ID, d.Task, h.Empty, now)
+	why := it.Reason
+	if why == "" && !h.Empty {
+		why = "the unit still reports items"
+	}
+	return c.Tracker.ReturnFinished(r.ID, d.Task, h.Empty, why, now)
 }
 
 // queueReturn adopts a return already open, which a restart between queueing
