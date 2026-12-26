@@ -23,6 +23,9 @@ button[aria-pressed="true"] { background: var(--accent-bg); border-color: var(--
 #panel h3 { opacity: .7; font-weight: 600; }
 #panel form { display: flex; flex-direction: column; gap: 6px; }
 #panel-msg { margin: 0; min-height: 1.2em; color: var(--warn); }
+#drain[hidden] { display: none; }
+#drain p { margin: 4px 0; }
+.drain-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .point { display: flex; gap: 4px; align-items: center; }
 .point span { flex: 0 0 76px; opacity: .75; }
 input, select { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--border-strong); border-radius: 4px; padding: 3px 6px; min-width: 0; }
