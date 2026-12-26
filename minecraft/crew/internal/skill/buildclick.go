@@ -299,6 +299,11 @@ func (b *Build) clickCell(a Actuator, c BuildCell, r place.Recipe) outcome {
 			return b.verify(c)
 		}
 	}
+	// A server can swallow a seed's click without a word; a second one on a cell
+	// already sown does nothing.
+	if ck.clicked && ck.waited == confirmTicks && blueprint.Crop(c.Block) {
+		ck.clicked = false
+	}
 	if ck.waited++; ck.waited > answerTicks {
 		// A seed refused because its soil went for good leaves only its cell.
 		if blueprint.Crop(c.Block) && b.unsoiled(c) {
