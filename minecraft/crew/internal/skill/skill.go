@@ -97,6 +97,14 @@ type Progresser interface {
 	Progress() int
 }
 
+// Spender is implemented by skills that can tell, once over, that they got
+// nothing done, so that doing the same again at once would be wasted: Spent
+// when there is nothing left to do, Stalled when what stopped them may pass.
+type Spender interface {
+	Spent() bool
+	Stalled() bool
+}
+
 // Logger is the part of crew's logger skills write to.
 type Logger interface {
 	Info(event string, fields map[string]any)

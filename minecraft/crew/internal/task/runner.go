@@ -61,6 +61,10 @@ type Task struct {
 	Item     string `json:"item,omitempty"`
 	Qty      int    `json:"qty,omitempty"`
 	Progress int    `json:"progress"`
+	// Spent says the task found nothing left to do, and Stalled that it got
+	// nothing done for a reason that may pass.
+	Spent   bool `json:"-"`
+	Stalled bool `json:"-"`
 	// Waiting says what a running task is held up by, when only the world or
 	// a person can change it. The time it lasts is not the task's, unless
 	// other work is queued behind it.
@@ -584,6 +588,11 @@ func (r *Runner) work(ctx context.Context) (skill.Actuator, uint64) {
 	if changed {
 		r.notify(e)
 	}
+	// A dive short of its goal fails, and is as idle as one that is done.
+	if sp, ok := sk.(skill.Spender); ok && st != skill.Running {
+		e.Spent = e.Spent || sp.Spent()
+		e.Stalled = e.Stalled || sp.Stalled()
+	}
 	switch st {
 	case skill.Failed:
 		reason := "skill failed"
@@ -736,6 +745,12 @@ func (r *Runner) logEvent(event string, e *entry) {
 	}
 	if e.ReasonCode != "" {
 		f["reason_code"] = e.ReasonCode
+	}
+	if e.Spent {
+		f["spent"] = true
+	}
+	if e.Stalled {
+		f["stalled"] = true
 	}
 	if id := sessionid.Current(); id != "" {
 		f["session_id"] = id

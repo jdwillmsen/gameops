@@ -2,6 +2,7 @@ package task
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -370,5 +371,138 @@ func TestPlannerWorkStaysDueUntilTheInventoryArrives(t *testing.T) {
 	g.submits()
 	if !g.p.Due() {
 		t.Error("judged a goal met on an inventory still to come")
+	}
+}
+
+// shaftLike reports what a mine_shaft does once it has nothing left to open.
+type shaftLike struct {
+	fakeSkill
+	spent   *bool
+	stalled bool
+}
+
+func (s *shaftLike) Spent() bool   { return s.spent != nil && *s.spent }
+func (s *shaftLike) Stalled() bool { return s.stalled }
+
+func TestPlannerRestsAStepThatFoundNothingToDo(t *testing.T) {
+	h := newHarness(t, time.Minute, 0)
+	spent := map[string]*bool{"gather_and_deposit": new(bool), "haul": new(bool)}
+	h.r = NewRunner(func(tp Template) ([]skill.Skill, error) {
+		return []skill.Skill{&shaftLike{fakeSkill: fakeSkill{name: tp.Template, order: &h.order}, spent: spent[tp.Template]}}, nil
+	}, h.act, func() belief.Snapshot { return h.snap }, time.Minute, h.log)
+	h.r.now = func() time.Time { return h.clock }
+	plan, err := ParsePlan(planJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := NewPlanner(h.r, plan)
+	p.now = func() time.Time { return h.clock }
+	// run lets the plan submit once and finishes what it submitted.
+	run := func() string {
+		t.Helper()
+		n := len(h.r.List())
+		p.Step()
+		l := h.r.List()
+		if len(l) == n {
+			return ""
+		}
+		h.tick(3)
+		return l[len(l)-1].Template
+	}
+	expect := func(want string) {
+		t.Helper()
+		if got := run(); got != want {
+			t.Fatalf("ran %q, want %q", got, want)
+		}
+	}
+
+	*spent["gather_and_deposit"] = true
+	expect("gather_and_deposit")
+	expect("haul")
+	expect("haul")
+	*spent["haul"] = true
+	expect("haul")
+	expect("")
+	if p.Due() {
+		t.Error("work is still reported due with every step resting")
+	}
+
+	h.clock = h.clock.Add(spentRest)
+	*spent["gather_and_deposit"], *spent["haul"] = false, false
+	expect("gather_and_deposit")
+	expect("haul")
+	if !p.Due() {
+		t.Error("no work reported due after the rest")
+	}
+}
+
+// A step that got nothing done rests whether its task was done or failed, and
+// only one with nothing left to do stops counting as work the unit ought to do.
+func TestPlannerRestsAnIdleGoalStep(t *testing.T) {
+	for name, tc := range map[string]struct {
+		spent bool
+		fails error
+		rest  time.Duration
+	}{
+		"spent":             {spent: true, rest: spentRest},
+		"spent short of it": {spent: true, fails: errors.New("short of the goal"), rest: spentRest},
+		"stalled":           {rest: goalBackoff},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newGoalRig(t, `[{"template":"gather_and_deposit","item":"cobblestone","qty":4,"chest":{"x":1,"y":64,"z":2},"hold":{"item":"cobblestone","count":4}}]`)
+			g.r = NewRunner(func(Template) ([]skill.Skill, error) {
+				return []skill.Skill{&shaftLike{fakeSkill: fakeSkill{name: "gather_and_deposit", failWith: tc.fails}, spent: &tc.spent, stalled: !tc.spent}}, nil
+			}, g.act, func() belief.Snapshot { return g.snap }, time.Minute, g.log)
+			g.r.now = func() time.Time { return g.clock }
+			g.p.r = g.r
+			if got := g.submits(); got != "gather_and_deposit" {
+				t.Fatalf("submitted %q", got)
+			}
+			g.tick(3)
+			g.clock = g.clock.Add(planRetry)
+			g.p.Step()
+			if due := g.p.Due(); due == tc.spent {
+				t.Errorf("due = %v while resting", due)
+			}
+			g.clock = g.clock.Add(tc.rest - time.Second)
+			if got := g.submits(); got != "" {
+				t.Errorf("ran %q before the rest was over", got)
+			}
+			g.clock = g.clock.Add(2 * time.Second)
+			if got := g.submits(); got != "gather_and_deposit" {
+				t.Errorf("ran %q after the rest", got)
+			}
+			field := "stalled"
+			if tc.spent {
+				field = "spent"
+			}
+			if !slices.ContainsFunc(g.log.lines, func(l map[string]any) bool { return l["event"] == "task_finished" && l[field] == true }) {
+				t.Errorf("task_finished does not carry %s: %v", field, g.log.lines)
+			}
+		})
+	}
+}
+
+// With no hold there is no goal back-off to leave a stalled step alone.
+func TestPlannerRestsAStalledStepBriefly(t *testing.T) {
+	g := newGoalRig(t, `[{"template":"gather_and_deposit","item":"cobblestone","qty":4,"chest":{"x":1,"y":64,"z":2}}]`)
+	g.r = NewRunner(func(Template) ([]skill.Skill, error) {
+		return []skill.Skill{&shaftLike{fakeSkill: fakeSkill{name: "gather_and_deposit"}, stalled: true}}, nil
+	}, g.act, func() belief.Snapshot { return g.snap }, time.Minute, g.log)
+	g.r.now = func() time.Time { return g.clock }
+	g.p.r = g.r
+	if got := g.submits(); got != "gather_and_deposit" {
+		t.Fatalf("submitted %q", got)
+	}
+	g.tick(3)
+	if got := g.submits(); got != "" {
+		t.Errorf("ran %q at once", got)
+	}
+	if !g.p.Due() {
+		t.Error("a stalled step is no longer counted as work due")
+	}
+	g.clock = g.clock.Add(goalBackoff)
+	if got := g.submits(); got != "gather_and_deposit" {
+		t.Errorf("ran %q after the rest", got)
 	}
 }
