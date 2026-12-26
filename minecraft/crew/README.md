@@ -171,7 +171,10 @@ anything, to give it time. No command or operator rights are involved.
 armour and offhand again, all empty, after a chest was opened. It fails with
 `return incomplete` and the reason when the chests will not take something,
 when something is left in a crafting grid, or when something it put away comes
-back, so that a server which keeps handing kit out cannot fill the chests.
+back, so that a server which keeps handing kit out cannot fill the chests. A
+smaller amount of something it put away is taken for a pickup and put away
+too, until as much again as it started with has turned up. A filled armour or
+offhand slot it had emptied fails at once.
 
 crew-control, not the unit, counts the two attempts. Two limits follow from the
 record living in `DRAIN_FILE`: a unit that loses `/data` while crew-control is
