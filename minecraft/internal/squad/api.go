@@ -1,6 +1,6 @@
 package squad
 
-// The unit routes share the token the work routes use, and refuse anything
+// The unit routes take the tokens the work routes take, and refuse anything
 // that passed the ingress exactly as the work routes do. The operator's
 // order route reuses the signed-in operator session instead.
 
@@ -10,19 +10,18 @@ package squad
 // console hands its roster and its auth in through Units and Gate.
 
 import (
-	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"io"
 	"math"
 	"net/http"
 	"regexp"
-	"strings"
 	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/jdwillmsen/gameops/minecraft/internal/unitauth"
 )
 
 const (
@@ -79,7 +78,7 @@ type Units interface {
 type API struct {
 	store squadBackend
 	units Units
-	token [sha256.Size]byte
+	auth  *unitauth.Auth
 	now   func() time.Time
 	// reread is the poll's silence re-read beat; tests shorten it.
 	reread time.Duration
@@ -123,7 +122,12 @@ type squadBackend interface {
 // unit-facing writes. With no token the unit routes do not exist rather
 // than exist to refuse, as the work routes do.
 func Routes(mux *http.ServeMux, st *Store, units Units, token string) *API {
-	a := &API{store: st, units: units, token: sha256.Sum256([]byte(token)), now: time.Now,
+	return RoutesWith(mux, st, units, unitauth.New(unitauth.Config{Shared: token}))
+}
+
+// RoutesWith is Routes with the unit routes behind auth.
+func RoutesWith(mux *http.ServeMux, st *Store, units Units, auth *unitauth.Auth) *API {
+	a := &API{store: st, units: units, auth: auth, now: time.Now,
 		reread:      rereadEvery,
 		waits:       map[string]map[chan struct{}]struct{}{},
 		streamEvery: defaultStreamEvery, streamKeepalive: defaultStreamKeepalive}
@@ -147,17 +151,17 @@ func Routes(mux *http.ServeMux, st *Store, units Units, token string) *API {
 		}
 		writeJSON(w, http.StatusOK, v)
 	})
-	if token == "" {
+	if !auth.Enabled() {
 		return a
 	}
 	mux.HandleFunc("POST /v1/squads/{id}/hello", a.guard(a.hello))
 	mux.HandleFunc("POST /v1/squads/{id}/status", a.guard(a.status))
 	mux.HandleFunc("POST /v1/squads/{id}/callout", a.guard(a.callout))
-	mux.HandleFunc("GET /v1/squads/{id}/orders", a.guard(a.orders))
-	mux.HandleFunc("GET /v1/squads/{id}/profile", a.guard(a.getProfile))
-	mux.HandleFunc("PUT /v1/squads/{id}/profile", a.guard(a.putProfile))
-	mux.HandleFunc("GET /v1/squads/{id}/duel", a.guard(a.getDuel))
-	mux.HandleFunc("PUT /v1/squads/{id}/duel", a.guard(a.putDuel))
+	mux.HandleFunc("GET /v1/squads/{id}/orders", a.reading(a.orders))
+	mux.HandleFunc("GET /v1/squads/{id}/profile", a.reading(a.getProfile))
+	mux.HandleFunc("PUT /v1/squads/{id}/profile", a.training(a.putProfile))
+	mux.HandleFunc("GET /v1/squads/{id}/duel", a.reading(a.getDuel))
+	mux.HandleFunc("PUT /v1/squads/{id}/duel", a.training(a.putDuel))
 	return a
 }
 
@@ -168,28 +172,52 @@ func (a *API) MountOperator(mux *http.ServeMux, g Gate) {
 		op, _ := g.Operator(r)
 		a.order(w, r, op)
 	})))
-	// Where the squad regroups is an operator's call: a unit token is shared
-	// by every unit, and any of them could otherwise move another squad's.
+	// Where the squad regroups is an operator's call: a unit has no say in
+	// it, and the shared token would let any of them move another squad's.
 	mux.Handle("POST /v1/squads/{id}/start", g.Require(http.HandlerFunc(a.start)))
 }
 
-// guard enforces the shared-token, cluster-only contract of the work
-// routes.
-func (a *API) guard(next func(http.ResponseWriter, *http.Request)) http.HandlerFunc {
+// guard lets in an accepted caller. Each handler then says what that caller
+// may do, since the unit is named in the path on some and the body on others.
+func (a *API) guard(next func(http.ResponseWriter, *http.Request, unitauth.Caller)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		// Only cluster-internal traffic is meant to reach these routes.
-		if r.Header.Get("X-Forwarded-For") != "" {
-			http.NotFound(w, r)
-			return
+		if caller, ok := a.auth.Authenticate(w, r); ok {
+			next(w, r, caller)
 		}
-		got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		sum := sha256.Sum256([]byte(got))
-		if !ok || subtle.ConstantTimeCompare(sum[:], a.token[:]) != 1 {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-		next(w, r)
 	}
+}
+
+// reading is a guard for what a squad is told.
+func (a *API) reading(next http.HandlerFunc) http.HandlerFunc {
+	return a.guard(func(w http.ResponseWriter, r *http.Request, c unitauth.Caller) {
+		if a.auth.Read(w, c, r.PathValue("id")) {
+			next(w, r)
+		}
+	})
+}
+
+// training is a guard for how a squad fights.
+func (a *API) training(next http.HandlerFunc) http.HandlerFunc {
+	return a.guard(func(w http.ResponseWriter, r *http.Request, c unitauth.Caller) {
+		if a.auth.Train(w, c) {
+			next(w, r)
+		}
+	})
+}
+
+// speaking takes the unit a report is from out of the caller's token. A body
+// naming another unit is refused; one naming none is filled in. A unit's token
+// speaks only in the squad it is declared in.
+func (a *API) speaking(w http.ResponseWriter, c unitauth.Caller, squad string, unit *string) bool {
+	if *unit == "" {
+		*unit = c.Unit
+	}
+	// The shared token names nobody, so an unknown unit is left for the
+	// handler to refuse as a bad report.
+	if c.Kind == unitauth.KindShared && !a.units.Has(*unit) {
+		return true
+	}
+	return a.auth.Speak(w, c, *unit) && a.auth.Read(w, c, squad)
 }
 
 // decodeStrict reads one JSON body of at most limit with the field table
@@ -242,9 +270,12 @@ func shortPrintable(s string, n int) bool {
 	return true
 }
 
-func (a *API) hello(w http.ResponseWriter, r *http.Request) {
+func (a *API) hello(w http.ResponseWriter, r *http.Request, c unitauth.Caller) {
 	var b helloBody
 	if !decodeStrict(w, r, maxBodyLen, &b) {
+		return
+	}
+	if !a.speaking(w, c, r.PathValue("id"), &b.Unit) {
 		return
 	}
 	if !a.units.Has(b.Unit) ||
@@ -280,9 +311,12 @@ type statusBody struct {
 	Pos    position `json:"pos"`
 }
 
-func (a *API) status(w http.ResponseWriter, r *http.Request) {
+func (a *API) status(w http.ResponseWriter, r *http.Request, c unitauth.Caller) {
 	var b statusBody
 	if !decodeStrict(w, r, maxBodyLen, &b) {
+		return
+	}
+	if !a.speaking(w, c, r.PathValue("id"), &b.Unit) {
 		return
 	}
 	if !a.units.Has(b.Unit) || b.Food < 0 || b.Food > 20 ||
@@ -301,12 +335,15 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (a *API) callout(w http.ResponseWriter, r *http.Request) {
+func (a *API) callout(w http.ResponseWriter, r *http.Request, c unitauth.Caller) {
 	var b struct {
 		Unit string `json:"unit"`
 		Kind string `json:"kind"`
 	}
 	if !decodeStrict(w, r, maxBodyLen, &b) {
+		return
+	}
+	if !a.speaking(w, c, r.PathValue("id"), &b.Unit) {
 		return
 	}
 	id := r.PathValue("id")
