@@ -660,11 +660,22 @@ func TestAFaceWhoseTextureCouldNotBeFetchedIsMadeLaterFromItsRecipeAlone(t *test
 	withMobs(t, s)
 	var up atomic.Bool
 	var asked []string
+	// The one mob's texture fails only once the other has been served: asked for
+	// after the failure, the other would not be asked for at all.
+	served := make(chan struct{})
+	var once sync.Once
 	inner := s.srv.Config.Handler
 	s.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/textures/entity/grazer.png") && !up.Load() {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/textures/entity/grazer.png") && !up.Load():
+			select {
+			case <-served:
+			case <-time.After(5 * time.Second):
+			}
 			http.Error(w, "bad gateway", http.StatusBadGateway)
 			return
+		case strings.HasSuffix(r.URL.Path, "/textures/entity/blaze.png"):
+			defer once.Do(func() { close(served) })
 		}
 		if up.Load() {
 			s.mu.Lock()
