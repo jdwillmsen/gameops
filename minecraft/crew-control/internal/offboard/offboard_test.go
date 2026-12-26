@@ -249,6 +249,23 @@ func TestAUnitLeavesOnlyOnAFreshEmptyReport(t *testing.T) {
 	}
 }
 
+func TestAnAbandonedReturnLetsTheUnitLeaveWithItsItems(t *testing.T) {
+	r := newRig(t)
+	r.drain()
+	r.step()
+	for range lifecycle.ReturnAttempts {
+		r.returnRun(work.Failed, false)
+	}
+	r.want(lifecycle.Failed, lifecycle.SignalDrain)
+	if err := r.c.Tracker.AbandonReturn("u1", "op", "cobblestone", r.now); err != nil {
+		t.Fatal(err)
+	}
+	r.holding = Holding{At: time.Now(), Known: true, Items: "5 cobblestone"}
+	if got := r.c.Signal("u1"); got != lifecycle.SignalLeave {
+		t.Fatalf("signal %s, want leave", got)
+	}
+}
+
 // commands counts the cancels waiting for the unit.
 func (r *rig) commands() (n int) {
 	r.t.Helper()

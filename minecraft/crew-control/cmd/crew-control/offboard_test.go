@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -51,6 +52,9 @@ func TestEveryPollAnswerCarriesTheDrainSignal(t *testing.T) {
 	want(lifecycle.SignalUnknown)
 	life.Restore(nil, time.Now())
 	want(lifecycle.SignalOff)
+	if api.Draining == nil {
+		t.Error("the work routes are not told of drains")
+	}
 }
 
 type signedOut struct{}
@@ -58,13 +62,39 @@ type signedOut struct{}
 func (signedOut) Require(h http.Handler) http.Handler          { return h }
 func (signedOut) Operator(*http.Request) (auth.Operator, bool) { return auth.Operator{}, false }
 
+type signedIn struct{ signedOut }
+
+func (signedIn) Operator(*http.Request) (auth.Operator, bool) {
+	return auth.Operator{ID: "owner"}, true
+}
+
+func TestTheDrainRouteRefusesAUnitInADuel(t *testing.T) {
+	life := lifecycle.New(nil)
+	life.Restore(nil, time.Now())
+	life.Tick(time.Now(), []lifecycle.Unit{{ID: "crew-01", Name: "Agate", World: "w"}}, true, nil)
+	if _, err := life.Hello("crew-01", "s1", lifecycle.PhaseReady, "",
+		lifecycle.Facts{Capabilities: []string{lifecycle.CapabilityDrain}}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	c := &offboard.Controller{Tracker: life, Fighting: func(string) bool { return true }}
+	mountDrain(mux, &work.API{}, c, signedIn{}, func(string) {}, logging.New("error"))
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/units/crew-01/drain", nil))
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "duel") {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+}
+
 // The squads are told of drains where the controller is built.
 func TestADrainingUnitLosesItsSquadPlaceAndItsWork(t *testing.T) {
 	life := lifecycle.New(nil)
 	life.Restore(nil, time.Now())
 	life.Tick(time.Now(), []lifecycle.Unit{{ID: "crew-01", Name: "Agate", World: "w"}}, true, nil)
 	squads := squad.NewStore()
-	offboarderFor(life, work.NewMemory(), squads, nil, nil, nil)
+	if c := offboarderFor(life, work.NewMemory(), squads, nil, nil, nil); c.Fighting == nil {
+		t.Error("a drain is not told of duels")
+	}
 	squads.Hello(squad.Hello{Unit: "crew-01", Squad: "alpha", Role: "vanguard"})
 	if !squads.Member("alpha", "crew-01") {
 		t.Fatal("not a member")
