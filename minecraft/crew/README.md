@@ -655,7 +655,7 @@ full cube per solid block:
 | Carpet | 1/16 high |
 | Snow layer | `height / 8` high, so a single layer has no collision |
 | Door, trapdoor | a panel 0.1825 thick on the side its facing and open state (and a door's hinge) give |
-| Ladder | a panel 3/16 thick; a unit that presses into it climbs 0.2 a tick, and one that does not slides down at most 0.15 |
+| Ladder | a panel 3/16 thick; a unit that presses into it, or holds jump with its feet in its cell, climbs 0.2 a tick (a vine the same), and one that does neither slides down at most 0.2. |
 
 Door and trapdoor thickness, the snow rule and the ladder rates were measured
 on the lab; the other boxes match the block table (a test checks them against

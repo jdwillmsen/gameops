@@ -80,6 +80,9 @@ const (
 	ladderClimb = 0.2
 	ladderSlide = 0.2
 	ladderCreep = 0.15
+	// What a climbing tick under a held jump leaves for the next tick, should
+	// the jump be let go: the climb after one tick of gravity and drag.
+	ladderJumpCoast = (ladderClimb - gravity) * verticalDrag
 	// A unit slower than this at the start of a tick counts as standing.
 	ladderRest = 0.01
 )
@@ -173,6 +176,7 @@ type stepInfo struct {
 	airborne bool // began the tick off the ground after a jump
 	landed   bool
 	swimUp   bool // held the swim-up input in water
+	climbUp  bool // held jump in a climbable block, which climbs
 	stepUp   bool
 }
 
@@ -220,6 +224,17 @@ func (p Pose) advance(forward float32, jump, sprint bool, w Solid) (Pose, stepIn
 		v = p.Carry.Add(dir.Mul(walk * ground.walk * forward))
 		dy = p.vy
 		p.vy = (dy - gravity) * verticalDrag
+	// In a climbable block the server answers the jump input with a climb,
+	// from the ground or the air, whether or not the unit touches a side.
+	case climbing && jump && !thrown:
+		info.grounded, info.climbUp = p.OnGround, true
+		accel := air
+		if p.OnGround {
+			accel = walk * ground.walk
+		}
+		v = p.Carry.Add(dir.Mul(accel * forward))
+		p.OnGround, p.jumped = false, false
+		dy, p.vy = ladderClimb, ladderJumpCoast
 	case p.OnGround:
 		info.grounded = true
 		v = p.Carry.Add(dir.Mul(walk * ground.walk * forward))
@@ -234,7 +249,9 @@ func (p Pose) advance(forward float32, jump, sprint bool, w Solid) (Pose, stepIn
 			}
 		}
 	default:
-		info.airborne = p.jumped
+		// A jump that carried the unit into a climbable block is no longer
+		// sent there, or the server would climb on it.
+		info.airborne = p.jumped && !climbing
 		v = p.Carry.Add(dir.Mul(air * forward))
 		dy = p.vy
 		p.vy = (dy - gravity) * verticalDrag

@@ -54,6 +54,62 @@ func TestAJumpOnTheTickThatFirstPushesClimbsInstead(t *testing.T) {
 	near(t, "rise after it", rise(a, Input{Forward: 1}), ladderClimb, 1e-4)
 }
 
+// inCell is a z inside ladderColumn's cell with the body clear of the panel.
+const inCell = 3.45
+
+// What the server does with a jump held in a climbable cell the unit is not
+// touching the side of: 0.2 a tick, from the ground and on up.
+func TestAJumpHeldInAClimbableCellClimbs(t *testing.T) {
+	vines := ladderColumn(12)
+	for p := range vines {
+		vines[p] = cell{"vine", nil}
+	}
+	for name, w := range map[string]shaped{"ladder": ladderColumn(12), "vine": vines} {
+		t.Run(name, func(t *testing.T) {
+			a, s := newAct(w, Pose{Feet: mgl32.Vec3{0.5, 0, inCell}, OnGround: true})
+			for range 4 {
+				near(t, "rise", rise(a, Input{Jump: true}), ladderClimb, 1e-4)
+				if in := s.last(t).(*packet.PlayerAuthInput); !hasFlag(in, packet.InputFlagJumping) {
+					t.Error("a climbing tick did not send the jump")
+				}
+			}
+		})
+	}
+}
+
+func TestAJumpTappedInALadderCellCarriesTheClimbNotAJump(t *testing.T) {
+	a, s := newAct(ladderColumn(12), Pose{Feet: mgl32.Vec3{0.5, 0, inCell}, OnGround: true})
+	near(t, "first rise", rise(a, Input{Jump: true}), ladderClimb, 1e-4)
+	near(t, "second rise", rise(a, Input{}), 0.1176, 1e-4)
+	if in := s.last(t).(*packet.PlayerAuthInput); hasFlag(in, packet.InputFlagJumping) {
+		t.Error("the jump was still sent after the input was let go, which the server climbs on")
+	}
+	near(t, "third rise", rise(a, Input{}), 0.0368, 1e-4)
+}
+
+func TestAJumpHeldWhileFallingThroughALadderCellClimbs(t *testing.T) {
+	a, _ := newAct(ladderColumn(30), Pose{Feet: mgl32.Vec3{0.5, 20, inCell}})
+	a.pose.OnGround, a.pose.vy = false, -ladderSlide
+	near(t, "rise", rise(a, Input{Jump: true}), ladderClimb, 1e-4)
+}
+
+// The server climbs on any jump input inside the cell, so a jump that carries
+// the unit in must stop sending it or be pulled up.
+func TestAJumpIntoALadderCellStopsSendingTheJump(t *testing.T) {
+	a, s := newAct(ladderColumn(12), Pose{Feet: mgl32.Vec3{0.5, 0, 2.9}, OnGround: true, Carry: mgl32.Vec2{0, 0.15}})
+	_ = a.Tick(Input{Forward: 1, Jump: true})
+	for i := range 3 {
+		inside := a.Pose().Feet.Z() >= 3
+		_ = a.Tick(Input{Forward: 1})
+		if i > 0 && !inside {
+			t.Fatalf("feet %v, want the jump to have reached the ladder's cell", a.Pose().Feet)
+		}
+		if inside && hasFlag(s.last(t).(*packet.PlayerAuthInput), packet.InputFlagJumping) {
+			t.Errorf("tick %d sent the jump inside the ladder's cell", i)
+		}
+	}
+}
+
 func TestAStepOnALadderIsHeldToTheCreep(t *testing.T) {
 	a, _ := newAct(ladderColumn(30), Pose{Feet: mgl32.Vec3{0.5, 20, 3.2}, Carry: mgl32.Vec2{0.4, 0}})
 	_ = a.Tick(Input{})

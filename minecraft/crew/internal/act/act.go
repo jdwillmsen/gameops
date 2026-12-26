@@ -300,6 +300,13 @@ func (a *Actuator) Tick(in Input) error {
 		flags.Set(packet.InputFlagStartJumping)
 		flags.Set(packet.InputFlagJumpDown)
 	}
+	if step.climbUp {
+		flags.Set(packet.InputFlagJumping)
+		if step.grounded {
+			flags.Set(packet.InputFlagStartJumping)
+			flags.Set(packet.InputFlagJumpDown)
+		}
+	}
 	if step.airborne {
 		flags.Set(packet.InputFlagJumping)
 	}
