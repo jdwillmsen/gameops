@@ -248,6 +248,10 @@ type rig struct {
 	doomed int
 	// inventoryOpen says the unit has its own inventory screen up.
 	inventoryOpen bool
+	// worn is the armour and then the offhand, and resends has an opened
+	// chest send everything carried again, as the server does.
+	worn    [5]slotStack
+	resends bool
 }
 
 // timedFill puts a stack in a chest slot once the unit has sent that many
@@ -820,6 +824,13 @@ func (r *rig) openChestNow(pos protocol.BlockPos) {
 	for i, st := range r.staleSlots {
 		r.opened[i] = st
 	}
+	if r.resends {
+		own := make([]protocol.ItemInstance, len(r.inv))
+		for i, s := range r.inv {
+			own[i] = instance(s)
+		}
+		r.send(&packet.InventoryContent{WindowID: 0, Content: own})
+	}
 }
 
 func (r *rig) onRequest(p *packet.ItemStackRequest) {
@@ -841,6 +852,10 @@ func (r *rig) onRequest(p *packet.ItemStackRequest) {
 				pl.Destination.Container.ContainerID == protocol.ContainerArmor)
 		if own && r.screenShut() {
 			r.send(&packet.ItemStackResponse{Responses: []protocol.ItemStackResponse{{Status: statusScreenShut, RequestID: req.RequestID}}})
+			continue
+		}
+		if id := pl.Source.Container.ContainerID; id == protocol.ContainerArmor || id == protocol.ContainerOffhand {
+			r.onUnequip(req.RequestID, pl)
 			continue
 		}
 		if pl.Destination.Container.ContainerID == protocol.ContainerArmor {
@@ -891,6 +906,45 @@ func (r *rig) onRequest(p *packet.ItemStackRequest) {
 			},
 		}}})
 	}
+}
+
+// wearBody puts a stack on the body, 4 being the offhand.
+func (r *rig) wearBody(slot int, item int32) {
+	r.nextID++
+	r.worn[slot] = slotStack{item, 1, r.nextID}
+	r.send(r.bodyUpdate(slot))
+}
+
+func (r *rig) bodyUpdate(slot int) packet.Packet {
+	if slot == 4 {
+		return &packet.InventorySlot{WindowID: protocol.WindowIDOffHand, Slot: 0, NewItem: instance(r.worn[slot])}
+	}
+	return &packet.InventorySlot{WindowID: protocol.WindowIDArmour, Slot: uint32(slot), NewItem: instance(r.worn[slot])}
+}
+
+// onUnequip answers a piece taken off as the server does: the body slot is
+// emptied first, and only then does the answer name the stack that moved.
+func (r *rig) onUnequip(id int32, pl *protocol.PlaceStackRequestAction) {
+	slot, container := int(pl.Source.Slot), pl.Source.Container.ContainerID
+	if container == protocol.ContainerOffhand {
+		slot = 4
+	}
+	dst := &r.inv[pl.Destination.Slot]
+	if !r.inventoryOpen || r.refuseWear || r.worn[slot].id != pl.Source.StackNetworkID || dst.count != 0 {
+		r.send(&packet.ItemStackResponse{Responses: []protocol.ItemStackResponse{{Status: statusNoSlot, RequestID: id}}})
+		return
+	}
+	*dst, r.worn[slot] = r.worn[slot], slotStack{}
+	r.send(r.bodyUpdate(slot))
+	r.send(&packet.ItemStackResponse{Responses: []protocol.ItemStackResponse{{
+		RequestID: id,
+		ContainerInfo: []protocol.StackResponseContainerInfo{
+			{Container: protocol.FullContainerName{ContainerID: container},
+				SlotInfo: []protocol.StackResponseSlotInfo{{Slot: pl.Source.Slot, Count: 0}}},
+			{Container: protocol.FullContainerName{ContainerID: protocol.ContainerCombinedHotBarAndInventory},
+				SlotInfo: []protocol.StackResponseSlotInfo{{Slot: pl.Destination.Slot, Count: byte(dst.count), StackNetworkID: dst.id}}},
+		},
+	}}})
 }
 
 // onWear answers a piece put on: the armour slot and the inventory slot it

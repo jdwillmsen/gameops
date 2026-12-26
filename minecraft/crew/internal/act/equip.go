@@ -63,3 +63,51 @@ func (a *Actuator) Equip(from belief.Item, armourSlot int) (requestID int32, err
 	}
 	return id, nil
 }
+
+// OffhandSlot names the offhand to Unequip, beside the armour slots 0 to 3.
+const OffhandSlot = armourSlots
+
+// offhandRequestSlot is how a stack request names the offhand's only slot.
+const offhandRequestSlot = 1
+
+// Unequip moves a worn piece, or what the offhand holds, into an empty
+// inventory slot, returning the request ID to poll with Response. Like Equip
+// it needs the inventory screen open.
+func (a *Actuator) Unequip(from belief.Item, bodySlot, toSlot int) (requestID int32, err error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if bodySlot < 0 || bodySlot > OffhandSlot {
+		return 0, fmt.Errorf("slot %d is not worn or held", bodySlot)
+	}
+	if toSlot < 0 || toSlot >= inventorySlots || from.Count < 1 || from.Count > 255 {
+		return 0, fmt.Errorf("cannot take %d into slot %d", from.Count, toSlot)
+	}
+	source := protocol.StackRequestSlotInfo{
+		Container:      protocol.FullContainerName{ContainerID: protocol.ContainerArmor},
+		Slot:           byte(bodySlot),
+		StackNetworkID: from.StackNetworkID,
+	}
+	if bodySlot == OffhandSlot {
+		source.Container.ContainerID, source.Slot = protocol.ContainerOffhand, offhandRequestSlot
+	}
+	take := &protocol.PlaceStackRequestAction{}
+	take.Count = byte(from.Count)
+	take.Source = source
+	take.Destination = protocol.StackRequestSlotInfo{
+		Container: protocol.FullContainerName{ContainerID: protocol.ContainerCombinedHotBarAndInventory},
+		Slot:      byte(toSlot),
+	}
+	id := a.nextRequest
+	err = a.w.WritePacket(&packet.ItemStackRequest{Requests: []protocol.ItemStackRequest{{
+		RequestID: id,
+		Actions:   []protocol.StackRequestAction{take},
+	}}})
+	if err != nil {
+		return 0, err
+	}
+	a.nextRequest -= 2
+	if item, ok := a.itemIDs[from.Name]; ok {
+		a.reqItem[id] = item
+	}
+	return id, nil
+}

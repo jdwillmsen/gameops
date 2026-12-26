@@ -31,6 +31,8 @@ const (
 	openClicks    = 4
 )
 
+var errChestFull = errors.New("chest is full")
+
 // ChestWorld is the block store a deposit needs: blocks to walk and the chest's
 // network hash to click it with.
 type ChestWorld interface {
@@ -88,6 +90,11 @@ type Deposit struct {
 	reqSlot  int
 	before   int
 	settling bool
+	// merging says the request in flight adds to a stack already there.
+	merging bool
+	// skipRefused tries the next slot whatever the reason a merge was refused
+	// for: two stacks of one item need not stack at all.
+	skipRefused bool
 }
 
 // NewDepositChest places qty of item into the chest at the position, filling
@@ -386,7 +393,10 @@ func (d *Deposit) move(a Actuator, snap belief.Snapshot, have int) outcome {
 		case act.StatusBadSource:
 			return d.failed(a, ErrSourceRejected)
 		default:
-			return d.failed(a, fmt.Errorf("server rejected the deposit with status %d", status))
+			if !d.skipRefused || !d.merging {
+				return d.failed(a, fmt.Errorf("server rejected the deposit with status %d", status))
+			}
+			d.rejected[d.reqSlot] = true
 		}
 	}
 	if d.settling {
@@ -416,7 +426,7 @@ func (d *Deposit) move(a Actuator, snap belief.Snapshot, have int) outcome {
 	content := a.ContainerContent()
 	slot, room, ok := d.slotFor(content)
 	if !ok {
-		return d.failed(a, errors.New("chest is full"))
+		return d.failed(a, errChestFull)
 	}
 	n := min(remaining, from.Count, room)
 	id, err := a.Deposit(from, n, byte(slot))
@@ -424,6 +434,7 @@ func (d *Deposit) move(a Actuator, snap belief.Snapshot, have int) outcome {
 		return d.failed(a, err)
 	}
 	d.pending, d.reqID, d.reqSlot, d.before, d.waited = true, id, slot, have, 0
+	d.merging = content[slot].Stack.Count > 0 && content[slot].Stack.NetworkID != 0
 	return d.idle(a)
 }
 
