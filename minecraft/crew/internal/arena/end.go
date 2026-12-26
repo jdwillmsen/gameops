@@ -304,7 +304,10 @@ func (t *DragonTest) portal() (lit, dark bool, err error) {
 	if err != nil {
 		return false, false, err
 	}
-	return strings.Contains(out, "Successfully found the block"), strings.Contains(out, "expected: End Portal"), nil
+	at := fmt.Sprintf("1,%d,0", y)
+	lit = strings.Contains(out, "Successfully found the block at "+at+".")
+	dark = strings.Contains(out, "The block at "+at+" is ") && strings.Contains(out, "(expected: End Portal)")
+	return lit, dark, nil
 }
 
 // portalLights waits for the exit portal to light.
@@ -672,7 +675,9 @@ poll:
 		if n == 0 {
 			gone, atGone = t.d.now(), t.totals()
 			outcome = BossUnknown
-			if !portalDark || portalStale {
+			// A summoned dragon is not the one the server's fight counts, so
+			// the portal says nothing about it, however late it relights.
+			if how == DragonSummoned || !portalDark || portalStale {
 				t.logf("arena: the dragon is gone, and the exit portal cannot show whether it died")
 				break
 			}
@@ -688,6 +693,9 @@ poll:
 					t.Observer.MobsKilled(1)
 				}
 			}
+			// The wait is long enough for a player to join, and after the last
+			// run nothing else would look.
+			errors.As(CheckAlone(t.Console, t.CrewNames), &busy)
 			break
 		}
 		if t.d.now().Sub(portalRead) >= portalRelight {
