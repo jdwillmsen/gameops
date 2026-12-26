@@ -2,6 +2,7 @@ package arena
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -126,5 +127,147 @@ func TestSpawnsGoOnTheScoreboardBeforeTheMarkerComesOff(t *testing.T) {
 		if !found {
 			t.Errorf("no %q before the marker comes off in %q", want, cmds)
 		}
+	}
+}
+
+// assertReset checks both objectives are emptied before the first summon.
+func assertReset(t *testing.T, cmds []string) {
+	t.Helper()
+	first := slices.IndexFunc(cmds, func(c string) bool { return strings.Contains(c, "summon ") })
+	if first < 0 {
+		t.Fatalf("nothing was summoned: %q", cmds)
+	}
+	for _, objective := range []string{"crew_arena", "crew_boss"} {
+		remove := slices.Index(cmds, "scoreboard objectives remove "+objective)
+		add := slices.Index(cmds, "scoreboard objectives add "+objective+" dummy")
+		if remove < 0 || add <= remove || add >= first {
+			t.Errorf("%s: removed at %d and added at %d, want both in order before the summon at %d", objective, remove, add, first)
+		}
+	}
+}
+
+func TestEveryFightEmptiesTheScoreboardFirst(t *testing.T) {
+	t.Run("waves", func(t *testing.T) {
+		f := &FakeConsole{Respond: newSim().Exec}
+		if _, err := newDirector(f, testBook(wave("One", "zombie", 1, 1, 1)), newFakeClock()).Run(); err != nil {
+			t.Fatal(err)
+		}
+		assertReset(t, f.Cmds)
+	})
+	t.Run("boss", func(t *testing.T) {
+		f := &FakeConsole{Respond: newBossSim().Exec}
+		b, _ := newBossTest(f, newFakeClock())
+		if _, err := b.Run(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		assertReset(t, f.Cmds)
+	})
+	t.Run("scenario", func(t *testing.T) {
+		sf, f, _ := scenarioFightRig(t, PassSurvive, true)
+		if _, err := sf.Run(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		assertReset(t, f.Cmds)
+	})
+}
+
+func TestNoScoreForIsAnEmptyScoreboard(t *testing.T) {
+	f := &FakeConsole{Respond: func(string) (string, error) {
+		return "No crew_arena score for director found", nil
+	}}
+	d := newDirector(f, testBook(wave("One", "zombie", 1, 1, 1)), newFakeClock())
+	left, err := d.unaccounted(waveMark)
+	if err != nil || left {
+		t.Errorf("unaccounted = %v, %v; want nothing left", left, err)
+	}
+}
+
+func TestBossThatNeverReachedTheScoreboardEndsTheTest(t *testing.T) {
+	s := newBossSim()
+	f := &FakeConsole{Respond: func(cmd string) (string, error) {
+		if strings.HasPrefix(cmd, "scoreboard players set ") {
+			return "No targets matched selector", nil
+		}
+		return s.Exec(cmd)
+	}}
+	b, _ := newBossTest(f, newFakeClock())
+	got, err := b.Run(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "did not go on the scoreboard") || len(got) != 0 {
+		t.Errorf("Run = %+v, %v; want a refusal and no record", got, err)
+	}
+}
+
+// changedScenario answers a scenario whose mobs are seen once, then gone by
+// tag, with what they became still standing.
+func changedScenario(t *testing.T, mob, into string) (*ScenarioFight, *FakeConsole) {
+	t.Helper()
+	sf, f, _ := scenarioFightRig(t, PassClear, false)
+	sf.Scenario.Mobs = []ScenarioMob{{Mob: mob, Count: 1}}
+	sf.Layout.OuterRadius = 40
+	sf.Scenario.Family = tactics.FamilyDefault
+	next, seen := f.Respond, false
+	f.Respond = func(cmd string) (string, error) {
+		switch {
+		case cmd == countCommand() && !seen:
+			seen = true
+			return "Found Hoglin", nil
+		case strings.HasPrefix(cmd, "testfor @e[type="+into+",") && seen:
+			return "Found Zoglin", nil
+		}
+		return next(cmd)
+	}
+	return sf, f
+}
+
+func TestScenarioWhoseMobsChangedTypeMeasuresNothing(t *testing.T) {
+	for mob, into := range map[string]string{"hoglin": "zoglin", "piglin_brute": "zombie_pigman", "piglin": "zombie_pigman"} {
+		t.Run(mob, func(t *testing.T) {
+			sf, f := changedScenario(t, mob, into)
+			res, err := sf.Run(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Outcome != tactics.OutcomeAborted {
+				t.Errorf("outcome = %q, want aborted", res.Outcome)
+			}
+			kill := "kill @e[type=" + into + ",x=0,y=65,z=-760,r=40]"
+			if n := f.Count(kill); n != 2 {
+				t.Errorf("%q sent %d times, want before and after the fight", kill, n)
+			}
+		})
+	}
+}
+
+func TestWaveWhoseMobsChangedTypeIsUnknown(t *testing.T) {
+	s := newSim()
+	f := &FakeConsole{Respond: func(cmd string) (string, error) {
+		if strings.HasPrefix(cmd, "testfor @e[type=zoglin") {
+			return "Found Zoglin", nil
+		}
+		return s.Exec(cmd)
+	}}
+	d := newDirector(f, testBook(wave("One", "hoglin", 2, 1, 1)), newFakeClock())
+	result, err := d.Run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Outcome != OutcomeUnknown {
+		t.Errorf("outcome = %q, want unknown", result.Outcome)
+	}
+	if f.Count("kill @e[type=zoglin") != 2 {
+		t.Errorf("changed mobs were not cleared before and after: %q", f.Cmds)
+	}
+}
+
+func TestBossThatChangesTypeIsMarkedAgainWhileSeen(t *testing.T) {
+	s := newBossSim()
+	f := &FakeConsole{Respond: s.Exec}
+	b, _ := newBossTest(f, newFakeClock())
+	b.Mob = "hoglin"
+	if _, err := b.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.Count(markCommand(b.bossSelector(), bossMark)); n != 1+s.aliveFor {
+		t.Errorf("marked %d times, want the summon and each sighting", n)
 	}
 }

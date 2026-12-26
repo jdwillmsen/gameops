@@ -439,6 +439,12 @@ func (b *BossTest) fight(ctx context.Context, d *Director, run int) (BossRecord,
 		switch {
 		case strings.Contains(reply, "Found "+b.Name):
 			seen = true
+			// The change loses the entry, so the new mob needs its own.
+			if _, changes := turnsInto[b.Mob]; changes {
+				if _, err := d.exec(markCommand(b.bossSelector(), bossMark)); err != nil {
+					return BossRecord{}, err
+				}
+			}
 		case bossDown(reply, b.Name):
 			if !seen {
 				if misses++; misses >= bossSeenMisses {

@@ -105,6 +105,8 @@ type Director struct {
 	// gateOpened says this run cleared the start gate and owes its bars back.
 	gateOpened bool
 	cleaning   bool
+	// fought is every mob type this run's waves summon.
+	fought []string
 
 	// Resolved in prepare from the wave book, which keeps an explicit zero
 	// meaningful: zero disables rallies instead of falling back to a default.
@@ -345,6 +347,10 @@ func (d *Director) run() (Result, error) {
 	if err := d.resetMarks(); err != nil {
 		return result, err
 	}
+	for _, w := range waves {
+		d.fought = append(d.fought, w.mobTypes()...)
+	}
+	d.killTurned(d.fought)
 	d.sleep(d.Settle)
 	if err := d.checkSpawnCells(waves); err != nil {
 		return result, err
@@ -539,12 +545,12 @@ func (d *Director) runWave(wave Wave, pending []spawn, runStart, waveStart time.
 			// Only trust the miss after a count that found the boss; a summon
 			// that failed must not read as an instant win.
 			if bossSeen && n == 0 {
-				left, err := d.unaccounted(bossMark)
+				left, err := d.survivors(bossMark, wave.mobTypes())
 				if err != nil {
 					return "", false, err
 				}
 				if left {
-					d.logf("arena: %s is out of sight, with nothing to show it died", wave.Name)
+					d.logf("arena: %s is gone or changed, with nothing to show it died", wave.Name)
 					return OutcomeUnknown, false, nil
 				}
 				d.logf("arena: %s is down", wave.Name)
@@ -578,12 +584,12 @@ func (d *Director) runWave(wave Wave, pending []spawn, runStart, waveStart time.
 			if len(pending) > 0 {
 				continue
 			}
-			left, err := d.unaccounted(waveMark)
+			left, err := d.survivors(waveMark, wave.mobTypes())
 			if err != nil {
 				return "", false, err
 			}
 			if left {
-				d.logf("arena: %s has mobs out of sight, with nothing to show they died", wave.Name)
+				d.logf("arena: %s has mobs gone or changed, with nothing to show they died", wave.Name)
 				return OutcomeUnknown, false, nil
 			}
 			return "", true, nil
@@ -799,6 +805,7 @@ func (d *Director) cleanupRun() {
 	d.cleaning = true
 	d.untagWarriors()
 	_, _ = d.exec(killWaveCommand())
+	d.killTurned(d.fought)
 	// After the kill, so the leftover mobs drop nothing either.
 	if err := d.restoreMobLoot(); err != nil {
 		d.logf("arena: mob loot may still be off: %v", err)
