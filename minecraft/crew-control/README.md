@@ -872,8 +872,8 @@ of them) takes the writes and answers queries, `event_store_degraded` is logged
 once per outage, and `crew_event_store_degraded` is 1. Each later write first
 sends held events back, oldest first, 500 at a time for about 2 s, and new
 events wait behind them until none are left. An event the database calls bad
-data, or refuses three times over while it takes another, is dropped alone,
-logged as `event_replay_rejected` and counted as lost. During an outage the
+data, or refuses three times over, takes another and then still refuses, is
+dropped alone, logged as `event_replay_rejected` and counted as lost. During an outage the
 console sees only what memory holds, and a restart loses it. Queries and
 appends are cut off after 5 s so a hung database cannot hold the writer.
 

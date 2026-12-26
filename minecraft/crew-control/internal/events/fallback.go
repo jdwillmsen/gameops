@@ -171,10 +171,11 @@ func (f *Fallback) divert(ctx context.Context, ev []Event) {
 // nothing is left.
 //
 // An event is given up on only when the database calls it bad data, or keeps
-// refusing it and then takes another: a database that takes nothing, for
-// whatever reason, costs no events.
+// refusing it, takes another and then refuses it once more: a database that
+// takes nothing, for whatever reason, costs no events.
 func (f *Fallback) replay(ctx context.Context, p Store) error {
 	start := time.Now()
+	caller := ctx
 	ctx, cancel := context.WithTimeout(ctx, replayBudget)
 	defer cancel()
 	wrote := false
@@ -205,8 +206,22 @@ func (f *Fallback) replay(ctx context.Context, p Store) error {
 		switch {
 		case f.singles == 0 && (rejected(err) || f.strikes >= replayStrikes):
 			f.singles = len(chunk)
-		case f.singles > 0 && (rejected(err) || f.strikes >= replayStrikes && f.takesAnother(ctx, p)):
+		case f.singles > 0 && rejected(err):
 			f.drop(chunk[0], err)
+		case f.singles > 0 && f.strikes >= replayStrikes && f.takesAnother(ctx, p):
+			// The database may only have come back since the refusal. A budget of
+			// its own keeps a slow refusal from looking unfinished for ever.
+			again, stop := context.WithTimeout(caller, replayBudget)
+			err = f.write(again, p, chunk)
+			stop()
+			switch {
+			case err == nil:
+				f.singles = max(f.singles-1, 0)
+			case caller.Err() != nil:
+				return err
+			default:
+				f.drop(chunk[0], err)
+			}
 		default:
 			return err
 		}
