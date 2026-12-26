@@ -292,6 +292,10 @@ func (a *API) tail(w http.ResponseWriter, r *http.Request) {
 			if len(batch) == 0 && next == at {
 				continue
 			}
+			// A sign-out while the store was being read must not get the batch.
+			if _, ok := a.gate.Operator(r); !ok {
+				return
+			}
 			b, _ := json.Marshal(struct {
 				Events []view `json:"events"`
 				Head   int64  `json:"head"`
