@@ -14,7 +14,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/ledger"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/lifecycle"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/work"
 )
@@ -169,18 +168,6 @@ func (c *Controller) giveUp(ctx context.Context, r lifecycle.Record, now time.Ti
 		}
 	}
 	return c.Tracker.Stall(r.ID, why, now)
-}
-
-// Units marks draining units as gone to the job scheduler, which then hands
-// their queued steps to others without counting an attempt, and picks them for
-// no new ones.
-func (c *Controller) Units(statuses []ledger.UnitStatus) []ledger.UnitStatus {
-	for i := range statuses {
-		if r, ok := c.Tracker.Get(statuses[i].ID); ok && r.Draining() != nil {
-			statuses[i].Online = false
-		}
-	}
-	return statuses
 }
 
 // cancelQueued ends the tasks the unit has not taken and returns those it has.
