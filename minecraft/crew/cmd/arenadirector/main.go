@@ -516,10 +516,13 @@ func dragon(args []string) {
 }
 
 // endFight reports how a boss or dragon test ended, exiting 2 when a player
-// outside the crew stopped it.
+// outside the crew stopped it. A dragon left alive needs somebody, so that
+// outranks the player.
 func endFight(recs []arena.BossRecord, err error) {
 	var busy *arena.NotAloneError
 	switch {
+	case errors.Is(err, arena.ErrDragonLeft):
+		fail("arenadirector: " + err.Error())
 	case errors.As(err, &busy):
 		verb := "refused"
 		if len(recs) > 0 {
