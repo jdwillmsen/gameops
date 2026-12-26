@@ -5,6 +5,9 @@ import (
 	"errors"
 	"math/rand"
 	"net"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -106,7 +109,11 @@ func TestASessionThatStopsHearingTheServerEnds(t *testing.T) {
 				go w.accept()
 			}
 			before := testutil.ToFloat64(metricSilentSessions)
+			logged := captureLogs(t)
 			spawned, stopped, err := sessionAgainst(t, w, 20*time.Second)
+			if !strings.Contains(logged(), `"event":"session_closed"`) {
+				t.Error("the silent session logged no session_closed")
+			}
 			if !spawned || !errors.Is(err, errServerSilent) {
 				t.Fatalf("spawned %v, err %v, want a silent session", spawned, err)
 			}
@@ -142,6 +149,27 @@ func TestASessionThatStopsHearingTheServerEnds(t *testing.T) {
 				t.Fatalf("spawned %v, err %v: the wait for a spawn was taken for silence", spawned, err)
 			}
 		})
+	}
+}
+
+// captureLogs redirects what loggers built from now on write, and returns it.
+func captureLogs(t *testing.T) func() string {
+	t.Helper()
+	f, err := os.Create(filepath.Join(t.TempDir(), "log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, errOut := os.Stdout, os.Stderr
+	os.Stdout, os.Stderr = f, f
+	restore := func() { os.Stdout, os.Stderr = out, errOut }
+	t.Cleanup(func() { restore(); _ = f.Close() })
+	return func() string {
+		restore()
+		b, err := os.ReadFile(f.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
 	}
 }
 
@@ -225,4 +253,15 @@ func TestLoopKeepsBackingOffThroughAttemptsThatNeverSpawn(t *testing.T) {
 	for i, full := range []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 8 * time.Second} {
 		within(t, i+1, got[i], full)
 	}
+}
+
+func TestLoopKeepsALongSilentWaitThroughAnAttemptThatNeverSpawns(t *testing.T) {
+	attempts := make([]attempt, 13)
+	for i := range attempts {
+		attempts[i] = silentAttempt
+	}
+	attempts[12] = attempt{err: errors.New("spawn: deadline exceeded"), lasted: spawnTimeout, never: true}
+	// The silent wait has passed maxDelay by now, and a timeout must not cut it
+	// back to that.
+	within(t, 13, reconnectWaits(t, attempts...)[12], maxSilentDelay)
 }
