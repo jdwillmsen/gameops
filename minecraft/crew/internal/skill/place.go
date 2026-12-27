@@ -276,7 +276,7 @@ func (p *Place) confirm(a Actuator) outcome {
 // stands says the world shows the wanted block at the target.
 func (p *Place) stands() bool {
 	name, known := p.world.Block(p.target)
-	return known && (name == p.makes || placedAs(p.item, name))
+	return known && (name == p.makes || grassed(p.makes, name) || placedAs(p.item, name))
 }
 
 func (p *Place) done() outcome {
