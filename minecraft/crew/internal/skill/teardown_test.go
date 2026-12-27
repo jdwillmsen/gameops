@@ -133,3 +133,30 @@ func TestTeardownGivesUpABlockOverAWideHole(t *testing.T) {
 		t.Fatalf("status %v, err %v", st, err)
 	}
 }
+
+// Grass spreads onto a dirt pillar, which is still the unit's own block. Any
+// other name is somebody else's.
+func TestTeardownRemovesDirtThatGrewGrass(t *testing.T) {
+	t.Parallel()
+	w := flatWorld(14)
+	grown, other := protocol.BlockPos{6, 1, 6}, protocol.BlockPos{8, 1, 6}
+	// Nowhere to break it from, so it is let go as unreachable dirt would be.
+	sunk := protocol.BlockPos{6, -10, 6}
+	w[grown], w[other], w[sunk] = "grass_block", "stone", "grass_block"
+	r := newRig(t, w, feetAt(2, 1, 6))
+	j := record(t)
+	for _, c := range []protocol.BlockPos{grown, other, sunk} {
+		if err := j.Add(0, [3]int32(c), "dirt"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if st, err := r.run(NewTeardown(w, r.self, j), 4000); st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if w[grown] == "grass_block" || w[other] != "stone" {
+		t.Errorf("grown is %q and the other block %q", w[grown], w[other])
+	}
+	if n := len(j.Standing(0)); n != 0 {
+		t.Errorf("%d still recorded", n)
+	}
+}

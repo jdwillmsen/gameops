@@ -208,7 +208,7 @@ func (t *Teardown) Step(ctx context.Context, a Actuator) (Status, error) {
 
 	pos := protocol.BlockPos{t.cur.Pos[0], t.cur.Pos[1], t.cur.Pos[2]}
 	name, known := t.world.Block(pos)
-	if known && name != t.cur.Name {
+	if known && name != t.cur.Name && !grassed(t.cur.Name, name) {
 		// An empty cell may be one whose block was sent and is not shown yet,
 		// as after a death between the two, so it is watched before it is
 		// forgotten.
@@ -234,7 +234,7 @@ func (t *Teardown) Step(ctx context.Context, a Actuator) (Status, error) {
 
 	if known && (t.cb.open || centre(pos).Sub(eyeOf(pose.Feet)).Len() <= scaffoldReach) {
 		if t.cb.name == "" {
-			t.holdPickaxe(a, name)
+			t.holdPickaxe(a, t.cur.Name)
 			t.cb = cellBreak{pos: pos, name: name}
 		}
 		done, err := driveBreak(t.world, &t.cb, a, pose)
@@ -355,7 +355,7 @@ func (t *Teardown) blocked(a Actuator, idle act.Input) (Status, error) {
 		name, known := t.world.Block(protocol.BlockPos{t.cur.Pos[0], t.cur.Pos[1], t.cur.Pos[2]})
 		// A pillar left behind is let go whatever it is made of, as nothing is
 		// waiting to use the block again.
-		if known && name == t.cur.Name && (t.cur.Away || !slices.Contains(scaffoldBlocks, name)) && t.cur.Pos[1] < cellOf(a.Pose().Feet).Y() {
+		if known && (name == t.cur.Name || grassed(t.cur.Name, name)) && (t.cur.Away || !slices.Contains(scaffoldBlocks, t.cur.Name)) && t.cur.Pos[1] < cellOf(a.Pose().Feet).Y() {
 			t.busy = false
 			if err := t.journal.Remove(t.cur); err != nil {
 				return Failed, err
