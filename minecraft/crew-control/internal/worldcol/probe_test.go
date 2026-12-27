@@ -19,14 +19,8 @@ func TestProbeRechecksUntilAllWorldColumnsExist(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	if _, err := pool.Exec(ctx, `CREATE SCHEMA IF NOT EXISTS minecraft`); err != nil {
-		t.Fatal(err)
-	}
 	for _, table := range []string{"crew_work", "crew_event", "crew_position", "crew_alert", "crew_job", "crew_place", "crew_stock"} {
-		if _, err := pool.Exec(ctx, `DROP TABLE IF EXISTS minecraft.`+table); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := pool.Exec(ctx, `CREATE TABLE minecraft.`+table+` (id integer)`); err != nil {
+		if _, err := pool.Exec(ctx, `ALTER TABLE minecraft.`+table+` DROP COLUMN IF EXISTS world`); err != nil {
 			t.Fatal(err)
 		}
 	}

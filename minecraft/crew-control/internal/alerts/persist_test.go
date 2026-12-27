@@ -12,6 +12,7 @@ import (
 
 	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/logging"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/telemetry"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/worldcol"
 )
 
 type memStore struct {
@@ -236,5 +237,59 @@ func TestPostgresStoreRoundTrip(t *testing.T) {
 	again.Restore(saved, t0)
 	if a := find(again, "unit_died.a"); a == nil || !a.Acked {
 		t.Fatalf("restored through postgres: %+v", a)
+	}
+}
+
+func TestPostgresWorldColumnWritesAcrossMigration(t *testing.T) {
+	dsn := os.Getenv("CREW_PG_TEST_DSN")
+	if dsn == "" {
+		t.Skip("CREW_PG_TEST_DSN not set")
+	}
+	c := context.Background()
+	p, err := pgxpool.New(c, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	for _, table := range []string{"crew_work", "crew_event", "crew_position", "crew_alert", "crew_job", "crew_place", "crew_stock"} {
+		if _, err := p.Exec(c, `ALTER TABLE minecraft.`+table+` DROP COLUMN IF EXISTS world`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := p.Exec(c, `DROP TABLE IF EXISTS minecraft.crew_unit, minecraft.crew_world`); err != nil {
+		t.Fatal(err)
+	}
+	worlds := worldcol.For(p)
+	worlds.Configure(func(unit string) string {
+		if unit == "crew-fwb" {
+			return "fwb"
+		}
+		return "crew-lab"
+	}, nil)
+	s := NewPostgres(p)
+	old := Alert{ID: "test.old", Rule: "test", Unit: "crew-lab", Name: "Old", Severity: SevWarn, State: StateFiring, Text: "old", Since: t0}
+	if err := s.Save(c, []Alert{old}); err != nil {
+		t.Fatal(err)
+	}
+	migration, err := os.ReadFile("../../migrations/V17__minecraft_crew_worlds.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Exec(c, string(migration)); err != nil {
+		t.Fatalf("V17: %v", err)
+	}
+	worlds.Invalidate()
+	newAlerts := []Alert{
+		{ID: "test.lab", Rule: "test", Unit: "crew-lab", Name: "Lab", Severity: SevWarn, State: StateFiring, Text: "lab", Since: t0},
+		{ID: "test.fwb", Rule: "test", Unit: "crew-fwb", Name: "FWB", Severity: SevWarn, State: StateFiring, Text: "fwb", Since: t0},
+	}
+	if err := s.Save(c, newAlerts); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{"test.lab": "crew-lab", "test.fwb": "fwb"} {
+		var got string
+		if err := p.QueryRow(c, `SELECT world FROM minecraft.crew_alert WHERE id = $1`, id).Scan(&got); err != nil || got != want {
+			t.Fatalf("alert %s world=%q err=%v, want %q", id, got, err, want)
+		}
 	}
 }

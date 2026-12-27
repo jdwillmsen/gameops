@@ -154,7 +154,8 @@ jobs:
             ./minecraft/crew-control/internal/jobs/... \
             ./minecraft/crew-control/internal/ledger/... \
             ./minecraft/crew-control/internal/replay/... \
-            ./minecraft/crew-control/internal/work/... | tee "$RUNNER_TEMP/test.log"
+            ./minecraft/crew-control/internal/work/... \
+            ./minecraft/crew-control/internal/worldcol/... | tee "$RUNNER_TEMP/test.log"
           if grep -E -- '--- SKIP' "$RUNNER_TEMP/test.log"; then
             echo "::error::tests were skipped"
             exit 1

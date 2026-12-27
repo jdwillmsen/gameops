@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/worldcol"
 )
 
 var (
@@ -51,6 +53,60 @@ func TestPostgresStore(t *testing.T) {
 		}
 		return time.Now()
 	})
+}
+
+func TestPostgresWorldColumnWritesAcrossMigration(t *testing.T) {
+	dsn := os.Getenv("CREW_PG_TEST_DSN")
+	if dsn == "" {
+		t.Skip("CREW_PG_TEST_DSN not set")
+	}
+	p, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	for _, table := range []string{"crew_work", "crew_event", "crew_position", "crew_alert", "crew_job", "crew_place", "crew_stock"} {
+		if _, err := p.Exec(ctx, `ALTER TABLE minecraft.`+table+` DROP COLUMN IF EXISTS world`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := p.Exec(ctx, `DROP TABLE IF EXISTS minecraft.crew_unit, minecraft.crew_world`); err != nil {
+		t.Fatal(err)
+	}
+	store, err := OpenPostgres(ctx, dsn, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	probe := worldcol.For(store.pool)
+	probe.Configure(func(unit string) string {
+		if unit == "crew-fwb" {
+			return "fwb"
+		}
+		return "crew-lab"
+	}, nil)
+	old, err := store.Enqueue(ctx, "crew-lab", KindTask, tpl, "operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	migration, err := os.ReadFile("../../migrations/V17__minecraft_crew_worlds.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Exec(ctx, string(migration)); err != nil {
+		t.Fatalf("V17: %v", err)
+	}
+	probe.Invalidate()
+	added, err := store.Enqueue(ctx, "crew-fwb", KindTask, tpl, "operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[uuid.UUID]string{old.ID: "crew-lab", added.ID: "fwb"} {
+		var got string
+		if err := p.QueryRow(ctx, `SELECT world FROM minecraft.crew_work WHERE id = $1`, id).Scan(&got); err != nil || got != want {
+			t.Fatalf("work %s world=%q err=%v, want %q", id, got, err, want)
+		}
+	}
 }
 
 // age makes a delivered item d older and returns the now to hand Next.

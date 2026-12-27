@@ -45,6 +45,13 @@ func (p *Probe) Configure(worldOf func(string) string, found func()) {
 	p.worldOf, p.found = worldOf, found
 }
 
+// Invalidate lets a running store observe a schema change immediately.
+func (p *Probe) Invalidate() {
+	p.mu.Lock()
+	p.checked = time.Time{}
+	p.mu.Unlock()
+}
+
 // Present reports whether the tables have their world column. A probe that
 // fails counts as "no": a row written without the column takes its default.
 // It queries the pool, so it must not be called while holding a transaction.
