@@ -141,6 +141,13 @@ type Repair struct {
 	place   Skill
 	// exact says the placement in hand is aimed at the planned states.
 	exact bool
+	// held are the cells with nothing yet to hold them, gone through again
+	// after the rest. mark is the count of changes when they last were, and
+	// final says that pass changed nothing, so no more waiting.
+	held     []repair.Rect
+	mark     int
+	final    bool
+	unstable int
 
 	report                    string
 	reported                  bool
@@ -303,6 +310,19 @@ func (r *Repair) cell() outcome {
 			r.liquid++
 			continue
 		}
+		// Judged before anything is broken, so a cell that must wait is not
+		// left as a hole.
+		if !repair.IsAir(rc.Block) && r.unheld(rc.Block, pos) {
+			if !r.final {
+				x, y, z := int(pos.X()), int(pos.Y()), int(pos.Z())
+				r.held = append(r.held, repair.Rect{Box: repair.Box{X0: x, Y0: y, Z0: z, X1: x, Y1: y, Z1: z}, Block: rc.Block})
+				continue
+			}
+			if name, _ := repair.Placement(rc.Block); repair.Falls(name) {
+				r.unstable++
+				continue
+			}
+		}
 		r.target, r.want, r.curRect = pos, rc.Block, rc
 		r.ap, r.broke, r.waited, r.retried, r.place = approach{world: r.world, target: pos}, false, 0, false, nil
 		if !repair.IsAir(cur) && !isLiquid(curName) {
@@ -320,7 +340,11 @@ func (r *Repair) cell() outcome {
 // advance steps the cursor to the next cell of the work list, y then z then x
 // so a rect is walked a row at a time.
 func (r *Repair) advance() (protocol.BlockPos, repair.Rect, bool) {
-	for r.ri < len(r.work) {
+	for r.ri < len(r.work) || len(r.held) > 0 {
+		if r.ri >= len(r.work) {
+			r.final, r.mark = r.changed == r.mark, r.changed
+			r.work, r.held, r.ri = r.held, nil, 0
+		}
 		rc := r.work[r.ri]
 		b := rc.Box
 		if !r.inRect {
@@ -427,6 +451,24 @@ func (r *Repair) holds(pos protocol.BlockPos, name string, states map[string]any
 		}
 	}
 	return true
+}
+
+// unheld says the planned block cannot go in as the world stands: it would
+// fall, or nothing is there to click for its states.
+func (r *Repair) unheld(want string, pos protocol.BlockPos) bool {
+	name, _ := repair.Placement(want)
+	if repair.Falls(name) {
+		return wouldDrop(r.world, pos)
+	}
+	name, states, exact := exactly(want)
+	return exact && !r.clickable(name, states, pos)
+}
+
+// wouldDrop says a gravity block at pos would not stay. A cell below that
+// the unit has not been sent is not judged.
+func wouldDrop(world path.Blocks, pos protocol.BlockPos) bool {
+	below, known := world.Block(protocol.BlockPos{pos.X(), pos.Y() - 1, pos.Z()})
+	return known && (path.Passable(below) || isLiquid(below))
 }
 
 // replaceable says a block standing in the wrong states can be broken and put
@@ -557,8 +599,12 @@ func (r *Repair) verify() outcome {
 	if r.failed > 0 {
 		head += fmt.Sprintf(", %d failed", r.failed)
 	}
-	if r.noItem+r.stateOnly+r.liquid > 0 {
-		head += fmt.Sprintf(", %d left (no item %d, states %d, liquid %d)", r.noItem+r.stateOnly+r.liquid, r.noItem, r.stateOnly, r.liquid)
+	if left := r.noItem + r.stateOnly + r.liquid + r.unstable; left > 0 {
+		head += fmt.Sprintf(", %d left (no item %d, states %d, liquid %d", left, r.noItem, r.stateOnly, r.liquid)
+		if r.unstable > 0 {
+			head += fmt.Sprintf(", unstable %d", r.unstable)
+		}
+		head += ")"
 	}
 	left := "nothing left to repair"
 	if d.Cells > 0 {
