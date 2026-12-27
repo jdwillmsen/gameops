@@ -182,3 +182,48 @@ func TestBuildInSurvivalKeepsABucketItCannotCallItsLastBuilds(t *testing.T) {
 		}
 	}
 }
+
+// wornOut is a field under planks, a hoe good for three beds carried, and
+// another in the chest.
+func wornOut(t *testing.T) *tillSite {
+	t.Helper()
+	s := newTillSite(t, "wheat_field", 0, "wooden_hoe")
+	for _, bed := range bedCells(s.cells) {
+		s.w[bed] = "oak_planks"
+	}
+	s.wornHoe(3)
+	s.r.chestFor(s.chest)[26] = slotStack{idHoe, 1, 700}
+	return s
+}
+
+func TestBuildInSurvivalGoesAgainForASecondHoeItWasKeptFrom(t *testing.T) {
+	for _, times := range []int{1, 2, 10} {
+		s := wornOut(t)
+		b := s.start(record(t))
+		cut := 0
+		for range times {
+			// Once the trips run out the build goes on without the hoe.
+			if cut == 3 {
+				break
+			}
+			// The trip hands back the last empty bucket on its way; the cut is
+			// made once it is taking things out.
+			s.stepUntil(t, b, func() bool {
+				_, taking := b.fetch.(*Withdraw)
+				return taking && b.seekHoe && s.chestOpen() && s.stock(idHoe) == 1
+			})
+			b.Stop(s.r)
+			b.Resume()
+			cut++
+			s.stepUntil(t, b, func() bool { return !s.chestOpen() })
+		}
+		rep := s.finishBuild(t, b)
+		want := 42
+		if times >= 3 {
+			want = 3
+		}
+		if got := s.count("farmland"); got != want || rep.Cleared != want {
+			t.Errorf("cut %d times: %d beds, %+v", cut, got, rep)
+		}
+	}
+}
