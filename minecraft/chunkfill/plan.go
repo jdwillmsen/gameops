@@ -392,8 +392,20 @@ func build(src, dst *world, list []entry) (plan, error) {
 			if err != nil {
 				return p, err
 			}
+			// The protection check below reads only listed actors, so a record no
+			// chunk lists is judged here before the source's replaces it.
+			unlisted := false
+			if _, ok := idx.owner[id]; !ok && cur != nil && e.Mode == modeReplace && !bytes.Equal(cur, v) {
+				switch classify(cur) {
+				case classOwned:
+					problems = append(problems, fmt.Sprintf("%v: replacing it would overwrite %s", c, describe(cur)))
+					continue
+				case classCarrying:
+					unlisted = true
+				}
+			}
 			switch {
-			case cur != nil && e.Mode != modeReplace:
+			case cur != nil && (e.Mode != modeReplace || unlisted):
 				// Stored but unlisted: relink it as it is now.
 				p.Report["actors relinked"]++
 			case hasUID && idx.unique[uid] != "" && idx.unique[uid] != id && !dropped[idx.unique[uid]]:
