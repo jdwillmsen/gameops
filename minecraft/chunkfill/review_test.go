@@ -328,3 +328,22 @@ func TestCompareKeepsActorAndRecordDifferencesApart(t *testing.T) {
 		}
 	}
 }
+
+// The record holding the UniqueID goes back to its own earlier value in the
+// same undo, so restoring its old neighbour makes no new pair.
+func TestUndoRestoresBothOfAPairTheWorldAlreadyHeld(t *testing.T) {
+	src := makeWorld(t, merge(chunkRecords(here, "old"), listing(here, a2), map[string]string{actorPrefix + a2: actor(t, 7, map[string]any{"moved": int32(1)})}))
+	dst := makeWorld(t, merge(chunkRecords(here, "new"), listing(here, a1, a2),
+		map[string]string{actorPrefix + a1: actor(t, 7), actorPrefix + a2: actor(t, 7)}))
+	p := mustPlan(t, src, dst, reviewed(t, dst, "0 1 1 replace"))
+	mustApply(t, dst, p)
+	_, report, err := undo(dst, p, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := contents(t, dst)
+	sound(t, got)
+	if got[actorPrefix+a1] != actor(t, 7) || got[actorPrefix+a2] != actor(t, 7) || got[string(here.digestKey())] != a1+a2 {
+		t.Errorf("not put back: listed %q, report %v", got[string(here.digestKey())], report)
+	}
+}
