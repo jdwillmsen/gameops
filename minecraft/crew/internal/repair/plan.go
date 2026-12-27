@@ -77,7 +77,7 @@ func OrderRects(rects []Rect) []Rect {
 		if si, sj := stage(rs[i]), stage(rs[j]); si != sj {
 			return si < sj
 		}
-		if si == 0 && rs[i].Box.Y0 != rs[j].Box.Y0 {
+		if stage(rs[i]) == 0 && rs[i].Box.Y0 != rs[j].Box.Y0 {
 			return rs[i].Box.Y0 > rs[j].Box.Y0
 		}
 		return rectLess(rs[i], rs[j])
