@@ -32,7 +32,7 @@ import (
 const testBodyTimeout = 300 * time.Millisecond
 
 // limited serves newHandler with a short body limit over a real connection,
-// which is the only kind that has a deadline.
+// which is the only kind that has a deadline, run the way main runs it.
 func limited(t *testing.T, unitURL string, mounts ...func(*http.ServeMux)) string {
 	t.Helper()
 	before := bodyTimeout
@@ -43,9 +43,14 @@ func limited(t *testing.T, unitURL string, mounts ...func(*http.ServeMux)) strin
 		t.Fatal(err)
 	}
 	h := newHandler(units, telemetry.NewPoller(units, &http.Client{}, time.Second), nil, auth.Disabled().Operator, logging.New("error"), mounts...)
-	s := httptest.NewServer(h)
-	t.Cleanup(s.Close)
-	return s.URL
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: h}
+	t.Cleanup(func() { _ = srv.Close() })
+	go func() { _ = serve(srv, ln) }()
+	return "http://" + ln.Addr().String()
 }
 
 func dial(t *testing.T, url string) (net.Conn, *bufio.Reader) {
@@ -214,7 +219,8 @@ func TestEveryRouteButAUnitsCutsAStalledBody(t *testing.T) {
 		url = limited(t, "http://127.0.0.1:1", stubs)
 	}()
 	// The proxy and the detail route are not on the mux.
-	targets := map[string]bool{"POST /units/crew-01/camera": false, "GET /units/crew-01/detail": false, "POST /nowhere": false}
+	// Nor is OPTIONS *, which names no route.
+	targets := map[string]bool{"POST /units/crew-01/camera": false, "GET /units/crew-01/detail": false, "POST /nowhere": false, "OPTIONS *": false}
 	maps.Copy(targets, all)
 	for pattern, unit := range targets {
 		t.Run(pattern, func(t *testing.T) {

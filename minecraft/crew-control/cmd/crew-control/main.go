@@ -346,8 +346,13 @@ func main() {
 		close(storeDone)
 	}()
 
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		log.Error("serve_failed", logging.Fields{"error": err.Error()})
+		os.Exit(1)
+	}
 	errc := make(chan error, 1)
-	go func() { errc <- srv.ListenAndServe() }()
+	go func() { errc <- serve(srv, ln) }()
 	log.Info("listening", logging.Fields{"version": version, "addr": addr, "units": len(units.Units())})
 
 	select {
