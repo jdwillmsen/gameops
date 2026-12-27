@@ -39,6 +39,14 @@ func (h hopless) State(p protocol.BlockPos) (string, map[string]any, bool) {
 	return name, nil, known
 }
 
+// BlockHash forwards to the world behind it, for a skill that clicks a chest.
+func (h hopless) BlockHash(p protocol.BlockPos) (uint32, bool) {
+	if w, ok := h.Blocks.(path.Hasher); ok {
+		return w.BlockHash(p)
+	}
+	return 0, false
+}
+
 // outOfReach says that p has a side with farmland by it that a unit could get
 // up from only by a jump.
 func (h hopless) outOfReach(p protocol.BlockPos) bool {

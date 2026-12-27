@@ -649,6 +649,7 @@ type FarmStore struct {
 	chest protocol.BlockPos
 	opts  []Option
 
+	feet  mgl32.Vec3
 	steps *Lazy
 }
 
@@ -679,7 +680,10 @@ func (s *FarmStore) surplus(sn belief.Snapshot) []Skill {
 		{"carrot", farmSeedReserve}, {"potato", farmSeedReserve},
 	} {
 		if n := count(sn, it.name) - it.keep; n > 0 {
-			out = append(out, NewDepositChest(s.world, s.self, s.chest, it.name, n, s.opts...))
+			d := NewDepositChest(s.world, s.self, s.chest, it.name, n, s.opts...).(*Deposit)
+			// The straight way to the chest can lead over a raised bed.
+			d.ground = hopless{Blocks: s.world, feet: func() mgl32.Vec3 { return s.feet }}
+			out = append(out, d)
 		}
 	}
 	return out
@@ -693,6 +697,7 @@ func (s *FarmStore) Step(ctx context.Context, a Actuator) (Status, error) {
 		}
 		s.steps = NewLazy("farm_store", s.self, func(belief.Snapshot) ([]Skill, error) { return steps, nil })
 	}
+	s.feet = a.Pose().Feet
 	return s.steps.Step(ctx, softStep{Actuator: a, world: s.world})
 }
 
