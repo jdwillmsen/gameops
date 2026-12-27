@@ -15,27 +15,28 @@ import (
 func TestBuildInSurvivalFetchesSeedEatenBeforeTheGrassIsCleared(t *testing.T) {
 	for _, spare := range []bool{false, true} {
 		s := newTillSite(t, "wheat_field", 0)
-		first, grassed := protocol.BlockPos{5, 1, 5}, protocol.BlockPos{7, 1, 5}
+		beds := []protocol.BlockPos{{5, 1, 5}, {7, 1, 5}, {9, 1, 5}}
 		carrot := itemID(t, "carrot")
-		load := slotStack{carrot, 2, 603}
-		s.lay([]BuildCell{
-			{Pos: first, Block: "farmland"}, {Pos: above(first), Block: "carrots"},
-			{Pos: grassed, Block: "farmland"}, {Pos: above(grassed), Block: "carrots"},
-		}, slotStack{idDirt, 1, 601}, slotStack{idHoe, 1, 602}, load)
-		s.w[grassed], s.w[above(grassed)] = "grass_block", "short_grass"
-		eaten := false
+		var cells []BuildCell
+		for _, bed := range beds {
+			cells = append(cells, BuildCell{Pos: bed, Block: "farmland"}, BuildCell{Pos: above(bed), Block: "carrots"})
+		}
+		s.lay(cells, slotStack{idDirt, 1, 601}, slotStack{idHoe, 1, 602}, slotStack{carrot, 3, 603})
+		if spare {
+			s.r.chestFor(s.chest)[26] = slotStack{carrot, 8, 700}
+		}
+		for _, bed := range beds[1:] {
+			s.w[bed], s.w[above(bed)] = "grass_block", "short_grass"
+		}
 		s.after = func(at protocol.BlockPos) {
-			if !eaten && at == above(first) {
-				eaten = true
-				if spare {
-					s.r.chestFor(s.chest)[26] = slotStack{carrot, 4, 700}
-				}
-				tick := s.r.onTick
-				s.r.onTick = func() {
-					tick()
-					s.takeAll(carrot)
-					s.r.onTick = tick
-				}
+			if s.w[at] != "carrots" {
+				return
+			}
+			tick := s.r.onTick
+			s.r.onTick = func() {
+				tick()
+				s.takeAll(carrot)
+				s.r.onTick = tick
 			}
 		}
 		rep := s.run(t)
@@ -43,8 +44,9 @@ func TestBuildInSurvivalFetchesSeedEatenBeforeTheGrassIsCleared(t *testing.T) {
 			if wrong := s.wrong(s.cells); len(wrong) > 0 || rep.Placed != rep.Total {
 				t.Errorf("more in the chest: wrong %v, report %+v", wrong, rep)
 			}
-		} else if s.w[above(grassed)] != "short_grass" || rep.Cleared != 0 || rep.Lacking["carrot"] == 0 {
-			t.Errorf("none in the chest: %s, report %+v", s.w[above(grassed)], rep)
+		} else if s.w[above(beds[1])] != "short_grass" || rep.Cleared != 0 || rep.Lacking["carrot"] == 0 || s.r.opens != 2 {
+			// The first load, and one trip that found no more.
+			t.Errorf("none in the chest: %s, %d chest visits, report %+v", s.w[above(beds[1])], s.r.opens, rep)
 		}
 	}
 }
