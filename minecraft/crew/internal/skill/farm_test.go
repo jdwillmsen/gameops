@@ -137,7 +137,7 @@ func (f *farmSim) tick() {
 		if own || stack.item != idWheatSeeds || stack.count == 0 || f.w.simWorld[at] != "air" {
 			continue
 		}
-		f.crop(at.X(), at.Z(), 0)
+		f.w.put(at.X(), at.Y(), at.Z(), "wheat", map[string]any{"growth": int32(0)})
 		f.sown = append(f.sown, at)
 		if f.breaking != nil && *f.breaking == at {
 			f.w.put(at.X(), at.Y(), at.Z(), "air", nil)

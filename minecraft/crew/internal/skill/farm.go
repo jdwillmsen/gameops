@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
@@ -33,6 +34,11 @@ const (
 	// farmSeedReserve of each seed stays with the unit: a harvest of wheat or
 	// beetroot can give none back.
 	farmSeedReserve = 16
+	// farmStands bounds how many spots beside a raised field one crop is tried
+	// from, not counting those there is no way to.
+	farmStands = 6
+	// farmNamed is how many crops left ripe a report names.
+	farmNamed = 6
 )
 
 var errFarmNoTrample = errors.New("cannot reach crop without trampling farmland")
@@ -79,10 +85,18 @@ type Farm struct {
 	// and open that the server still holds that break.
 	cutting bool
 	open    bool
-	// raised says the walk onto the field ended below it, and edge that the
-	// cell in hand is worked from the ground beside it.
+	// raised says a walk onto the field ended below it, which has the unit
+	// work from the ground beside it. stand is the spot being walked to, and
+	// edge that it is one of those rather than the cell itself. shut holds the
+	// spots there is no way to, and tried those the cell in hand has ruled out.
 	raised bool
 	edge   bool
+	stand  protocol.BlockPos
+	shut   map[protocol.BlockPos]bool
+	tried  map[protocol.BlockPos]bool
+	feet   mgl32.Vec3
+	// missed holds why each ripe crop the unit gave up on was left.
+	missed map[protocol.BlockPos]error
 	// sowing is the second pass, over farmland standing empty.
 	sowing bool
 	left   int
@@ -109,7 +123,8 @@ func NewFarm(world path.Blocks, self func() belief.Snapshot, plot Area, sowAs st
 	for _, f := range opts {
 		f(&o)
 	}
-	return &Farm{world: world, self: self, plot: plot, sowAs: sowAs, was: map[protocol.BlockPos]string{}, unsown: map[protocol.BlockPos]bool{}, log: o.log, opts: opts}
+	return &Farm{world: world, self: self, plot: plot, sowAs: sowAs, was: map[protocol.BlockPos]string{}, unsown: map[protocol.BlockPos]bool{},
+		shut: map[protocol.BlockPos]bool{}, tried: map[protocol.BlockPos]bool{}, missed: map[protocol.BlockPos]error{}, log: o.log, opts: opts}
 }
 
 func (f *Farm) Name() string { return "farm" }
@@ -119,14 +134,32 @@ func (f *Farm) Progress() int { return f.harvest }
 
 // Report says what the run did.
 func (f *Farm) Report() (string, bool) {
-	if f.harvest == 0 && f.planted == 0 && f.left == 0 {
+	if f.harvest == 0 && f.planted == 0 && f.left == 0 && len(f.missed) == 0 {
 		return "nothing was ripe", true
 	}
 	msg := fmt.Sprintf("harvested %d, replanted %d", f.harvest, f.planted)
 	if f.left > 0 {
 		msg += fmt.Sprintf(", left %d bare", f.left)
 	}
+	if len(f.missed) > 0 {
+		msg += "; left ripe " + f.missedCells()
+	}
 	return msg, true
+}
+
+// missedCells names the ripe crops left standing, and why.
+func (f *Farm) missedCells() string {
+	var out []string
+	for _, c := range f.cells {
+		if err := f.missed[c]; err != nil {
+			out = append(out, fmt.Sprintf("%d,%d,%d (%v)", c.X(), c.Y(), c.Z(), err))
+		}
+	}
+	msg := strings.Join(out[:min(len(out), farmNamed)], ", ")
+	if len(out) > farmNamed {
+		msg += fmt.Sprintf(" and %d more", len(out)-farmNamed)
+	}
+	return msg
 }
 
 func (f *Farm) Ready(s belief.Snapshot) error {
@@ -228,6 +261,8 @@ func (f *Farm) abort(a Actuator) error {
 // its seed.
 func (f *Farm) Resume() {
 	f.nav, f.sow, f.waited, f.aside = nil, nil, 0, false
+	clear(f.shut)
+	clear(f.tried)
 	if f.phase != fmNext {
 		f.phase = fmWalk
 	}
@@ -244,6 +279,7 @@ func (f *Farm) Step(ctx context.Context, a Actuator) (Status, error) {
 	if !f.built {
 		f.built, f.cells = true, f.plotCells()
 	}
+	f.feet = a.Pose().Feet
 	soft := softStep{Actuator: a, world: f.world}
 	for {
 		var o outcome
@@ -282,6 +318,7 @@ func (f *Farm) pick() outcome {
 			if ok {
 				f.cell, f.crop, f.phase, f.nav, f.aside = c, crop, fmWalk, nil, false
 				f.owed, f.cutting = f.sowing, false
+				clear(f.tried)
 				return next
 			}
 		}
@@ -294,12 +331,17 @@ func (f *Farm) pick() outcome {
 		if f.unsown[c] || f.bare(c) {
 			f.left++
 		}
+		if _, ripe := f.ripe(c); !ripe {
+			delete(f.missed, c)
+		}
 	}
-	if errors.Is(f.lastErr, errFarmNoTrample) || (f.harvest == 0 && f.planted == 0 && f.lastErr != nil) {
+	// A run that cut something is done, and names what it left: failing would
+	// keep the harvest out of the chest.
+	if f.harvest == 0 && f.planted == 0 && f.lastErr != nil {
 		return outcome{st: Failed, err: fmt.Errorf("farming: %w", f.lastErr)}
 	}
 	if f.log != nil {
-		f.log.Info("farm_done", map[string]any{"harvested": f.harvest, "replanted": f.planted, "bare": f.left})
+		f.log.Info("farm_done", map[string]any{"harvested": f.harvest, "replanted": f.planted, "bare": f.left, "left_ripe": len(f.missed)})
 	}
 	return outcome{st: Done}
 }
@@ -337,16 +379,15 @@ func (f *Farm) sowable(c protocol.BlockPos) (string, bool) {
 
 func (f *Farm) walk(a Actuator) outcome {
 	if f.nav == nil {
-		stand, ok := protocol.BlockPos{}, false
+		// Farmland stops short of a full block, so feet on it are in its own
+		// cell, not the crop's.
+		f.stand, f.edge = below(f.cell), false
 		if f.raised {
-			stand, ok = f.safeCropStand()
+			if c, ok := f.standBeside(); ok {
+				f.stand, f.edge = c, true
+			}
 		}
-		if f.edge = ok; !ok {
-			// Farmland stops short of a full block, so feet on it are in its
-			// own cell, not the crop's.
-			stand = below(f.cell)
-		}
-		f.nav = newNavigator(f.ground(), stand, farmStand)
+		f.nav = newNavigator(f.ground(), f.stand, farmStand)
 	}
 	st, err := f.nav.step(a)
 	var te tickError
@@ -358,19 +399,7 @@ func (f *Farm) walk(a Actuator) outcome {
 	}
 	f.nav = nil
 	if st == Failed {
-		// Only a jump gets the unit up here, and landing would trample the
-		// soil, so it works what it can reach from the ground. This is asked
-		// once the walk has stopped: where the unit set out from says nothing
-		// about how high the field stands.
-		if !f.edge && f.underField(a.Pose().Feet) {
-			if f.raised = true; f.canStandBeside() {
-				return next
-			}
-			err = errFarmNoTrample
-		}
-		// One cell out of reach must not end the harvest.
-		f.lastErr, f.phase, f.owed, f.cutting = err, fmNext, false, false
-		return next
+		return f.walkFailed(a, err)
 	}
 	switch _, ripe := f.ripe(f.cell); {
 	case ripe, f.cutting:
@@ -380,6 +409,34 @@ func (f *Farm) walk(a Actuator) outcome {
 	default:
 		f.phase = fmNext
 	}
+	return next
+}
+
+// walkFailed tries the cell in hand from somewhere else, and gives up on it
+// when nowhere is left. One cell out of reach must not end the harvest.
+func (f *Farm) walkFailed(a Actuator, err error) outcome {
+	switch {
+	case f.edge:
+		if f.tried[f.stand] = true; errors.Is(err, path.ErrNoPath) {
+			f.shut[f.stand] = true
+		}
+		return next
+	case f.raised:
+		// The field itself comes last, for one that the unit can walk onto
+		// from another side.
+		err = errFarmNoTrample
+	case f.underField(a.Pose().Feet):
+		// Only a jump gets the unit up here, and landing would trample the
+		// soil, so it works what it can reach from the ground. This is asked
+		// once the walk has stopped: where the unit set out from says nothing
+		// about how high the field stands.
+		f.raised = true
+		return next
+	}
+	if _, ripe := f.ripe(f.cell); ripe {
+		f.missed[f.cell] = err
+	}
+	f.lastErr, f.phase, f.owed, f.cutting = err, fmNext, false, false
 	return next
 }
 
@@ -397,60 +454,52 @@ func (f *Farm) underField(feet mgl32.Vec3) bool {
 	return false
 }
 
-// ground is the world the unit walks in: all of it, or, working from beside a
-// raised field, one with no way over the field.
+// ground is the world the unit walks in: all of it, or, round a raised field,
+// one without the jumps that it will not make there.
 func (f *Farm) ground() path.Blocks {
-	if f.edge {
-		return offField{f.world}
+	if f.raised {
+		return hopless{Blocks: f.world, feet: func() mgl32.Vec3 { return f.feet }}
 	}
 	return f.world
 }
 
-// offField is the world with water for farmland, which no walk is planned over.
-type offField struct{ path.Blocks }
-
-func (o offField) Block(p protocol.BlockPos) (string, bool) {
-	name, known := o.Blocks.Block(p)
-	if name == "farmland" {
-		return "water", known
-	}
-	return name, known
-}
-
-// State keeps the shapes of the world behind it, which a plain Blocks loses.
-func (o offField) State(p protocol.BlockPos) (string, map[string]any, bool) {
-	if s, ok := o.Blocks.(path.States); ok {
-		if name, props, known := s.State(p); name != "farmland" {
-			return name, props, known
+// standBeside is the nearest spot to the crop in hand that it can be worked
+// from without standing on the field, leaving out those already ruled out.
+func (f *Farm) standBeside() (protocol.BlockPos, bool) {
+	if len(f.tried) >= farmStands {
+		walked := 0
+		for c := range f.tried {
+			if !f.shut[c] {
+				walked++
+			}
+		}
+		if walked >= farmStands {
+			return protocol.BlockPos{}, false
 		}
 	}
-	name, known := o.Block(p)
-	return name, nil, known
-}
-
-func (f *Farm) canStandBeside() bool {
-	_, ok := f.safeCropStand()
-	return ok
-}
-
-func (f *Farm) safeCropStand() (protocol.BlockPos, bool) {
+	ground := f.ground()
 	best, bestD, found := protocol.BlockPos{}, float32(1e30), false
 	for dx := int32(-placeSpan); dx <= placeSpan; dx++ {
 		for dy := int32(-placeSpan); dy <= placeSpan; dy++ {
 			for dz := int32(-placeSpan); dz <= placeSpan; dz++ {
 				c := protocol.BlockPos{f.cell.X() + dx, f.cell.Y() + dy, f.cell.Z() + dz}
-				insidePlot := c.X() >= f.plot.Min.X() && c.X() <= f.plot.Max.X() && c.Z() >= f.plot.Min.Z() && c.Z() <= f.plot.Max.Z()
-				_, supportKnown := f.world.Block(below(c))
-				if insidePlot || !supportKnown || centre(f.cell).Sub(standEye(c)).Len() > mineReach-arriveSlack || !path.Standable(f.world, c) || f.farmland(c) || f.farmland(below(c)) {
+				if f.tried[c] || f.shut[c] || f.inPlot(c) || f.farmland(c) || f.farmland(below(c)) {
 					continue
 				}
-				if d := centre(f.cell).Sub(standEye(c)).LenSqr(); d < bestD {
-					best, bestD, found = c, d, true
+				d := centre(f.cell).Sub(standEye(c)).Len()
+				if d >= bestD || d > mineReach-arriveSlack || !path.Standable(ground, c) {
+					continue
 				}
+				best, bestD, found = c, d, true
 			}
 		}
 	}
 	return best, found
+}
+
+// inPlot says c is in one of the plot's columns.
+func (f *Farm) inPlot(c protocol.BlockPos) bool {
+	return c.X() >= f.plot.Min.X() && c.X() <= f.plot.Max.X() && c.Z() >= f.plot.Min.Z() && c.Z() <= f.plot.Max.Z()
 }
 
 func (f *Farm) cut(a Actuator) outcome {
@@ -474,6 +523,7 @@ func (f *Farm) cut(a Actuator) outcome {
 		f.was[f.cell] = f.crop
 	} else if f.waited > breakTicks {
 		f.lastErr, f.phase, f.cutting = errors.New("a crop did not break"), fmNext, false
+		f.missed[f.cell] = f.lastErr
 		if err := f.abort(a); err != nil {
 			return outcome{st: Failed, err: err}
 		}
@@ -588,17 +638,7 @@ func (s softStep) Tick(in act.Input) error {
 
 func (s softStep) nearFarmland() bool {
 	feet := s.Pose().Feet
-	x, y, z := int32(math.Floor(float64(feet.X()))), int32(math.Floor(float64(feet.Y()))), int32(math.Floor(float64(feet.Z())))
-	for dx := int32(-1); dx <= 1; dx++ {
-		for dy := int32(-2); dy <= 0; dy++ {
-			for dz := int32(-1); dz <= 1; dz++ {
-				if name, known := s.world.Block(protocol.BlockPos{x + dx, y + dy, z + dz}); known && name == "farmland" {
-					return true
-				}
-			}
-		}
-	}
-	return false
+	return farmlandNear(s.world, protocol.BlockPos{int32(math.Floor(float64(feet.X()))), int32(math.Floor(float64(feet.Y()))), int32(math.Floor(float64(feet.Z())))})
 }
 
 // FarmStore puts what a harvest left over into a chest, holding back the seed
