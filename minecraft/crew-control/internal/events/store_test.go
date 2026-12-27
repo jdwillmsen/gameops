@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"os"
 	"slices"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/worldcol"
 )
 
 var ctx = context.Background()
@@ -321,6 +323,74 @@ func TestPostgresPruneKeepsLifecycleRows(t *testing.T) { keepsLifecycleRows(t, p
 func TestPostgresStore(t *testing.T) {
 	pgStore(t)
 	suite(t, func(t *testing.T) Store { return pgStore(t) })
+}
+
+func TestPostgresWorldColumnsAcrossMigration(t *testing.T) {
+	dsn := os.Getenv("CREW_PG_TEST_DSN")
+	if dsn == "" {
+		t.Skip("CREW_PG_TEST_DSN not set")
+	}
+	p, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	for _, table := range []string{"crew_work", "crew_event", "crew_position", "crew_alert", "crew_job", "crew_place", "crew_stock"} {
+		if _, err := p.Exec(ctx, `ALTER TABLE minecraft.`+table+` DROP COLUMN IF EXISTS world`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := p.Exec(ctx, `DROP TABLE IF EXISTS minecraft.crew_unit, minecraft.crew_world`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Exec(ctx, `TRUNCATE minecraft.crew_event RESTART IDENTITY`); err != nil {
+		t.Fatal(err)
+	}
+	worldcol.For(p).Configure(func(unit string) string {
+		if unit == "crew-fwb" {
+			return "fwb"
+		}
+		return "crew-lab"
+	}, nil)
+	store := NewPostgres(p)
+	mux := http.NewServeMux()
+	NewAPI(store).MountOperator(mux, fakeGate{signedIn: true})
+	if rec := get(mux, "/v1/events?world=crew-lab"); rec.Code != http.StatusBadRequest {
+		t.Fatalf("world filter before V17: status %d, want 400", rec.Code)
+	}
+	if err := store.Append(ctx, []Event{{Unit: "crew-lab", At: time.Now(), Kind: "online", Severity: SevOK}}); err != nil {
+		t.Fatal(err)
+	}
+	migration, err := os.ReadFile("../../migrations/V17__minecraft_crew_worlds.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Exec(ctx, string(migration)); err != nil {
+		t.Fatalf("V17: %v", err)
+	}
+	worldcol.For(p).Invalidate()
+	if err := store.Append(ctx, []Event{
+		{Unit: "crew-lab", At: time.Now(), Kind: "online", Severity: SevOK},
+		{Unit: "crew-fwb", At: time.Now(), Kind: "online", Severity: SevOK},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for world, want := range map[string]struct {
+		unit  string
+		count int
+	}{
+		"crew-lab": {unit: "crew-lab", count: 2}, "fwb": {unit: "crew-fwb", count: 1},
+	} {
+		page, err := store.Query(ctx, Query{World: world})
+		if err != nil || len(page.Events) != want.count {
+			t.Fatalf("world %s: events=%+v err=%v", world, page.Events, err)
+		}
+		for _, event := range page.Events {
+			if event.Unit != want.unit {
+				t.Fatalf("world %s returned unit %s", world, event.Unit)
+			}
+		}
+	}
 }
 
 // The retention delete goes a chunk at a time; a backlog bigger than one

@@ -18,6 +18,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/logging"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/auth"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/telemetry"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/worldcol"
 )
 
 var (
@@ -113,6 +114,72 @@ func TestPostgresStore(t *testing.T) {
 		}
 	}
 	storeCases(t, NewPostgres(pool))
+}
+
+func TestPostgresWorldColumnsAcrossMigration(t *testing.T) {
+	dsn := os.Getenv("CREW_PG_TEST_DSN")
+	if dsn == "" {
+		t.Skip("CREW_PG_TEST_DSN not set")
+	}
+	p, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	for _, table := range []string{"crew_work", "crew_event", "crew_position", "crew_alert", "crew_job", "crew_place", "crew_stock"} {
+		if _, err := p.Exec(ctx, `ALTER TABLE minecraft.`+table+` DROP COLUMN IF EXISTS world`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := p.Exec(ctx, `TRUNCATE minecraft.crew_position`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Exec(ctx, `DROP TABLE IF EXISTS minecraft.crew_unit, minecraft.crew_world`); err != nil {
+		t.Fatal(err)
+	}
+	worldcol.For(p).Configure(func(unit string) string {
+		if unit == "crew-fwb" {
+			return "fwb"
+		}
+		return "crew-lab"
+	}, nil)
+	store := NewPostgres(p)
+	if code, _ := serve(t, store, true, rng(url.Values{"world": {"crew-lab"}})); code != http.StatusBadRequest {
+		t.Fatalf("world filter before V17: status %d, want 400", code)
+	}
+	if err := store.Append(ctx, []Sample{{Unit: "crew-lab", At: t0, X: 1, Y: 64, Z: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	migration, err := os.ReadFile("../../migrations/V17__minecraft_crew_worlds.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Exec(ctx, string(migration)); err != nil {
+		t.Fatalf("V17: %v", err)
+	}
+	worldcol.For(p).Invalidate()
+	if err := store.Append(ctx, []Sample{
+		{Unit: "crew-lab", At: t0.Add(time.Second), X: 2, Y: 64, Z: 2},
+		{Unit: "crew-fwb", At: t0.Add(2 * time.Second), X: 3, Y: 64, Z: 3},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for world, want := range map[string]struct {
+		unit  string
+		count int
+	}{
+		"crew-lab": {unit: "crew-lab", count: 2}, "fwb": {unit: "crew-fwb", count: 1},
+	} {
+		page, err := store.Query(ctx, Query{World: world})
+		if err != nil || len(page.Samples) != want.count {
+			t.Fatalf("world %s: samples=%+v err=%v", world, page.Samples, err)
+		}
+		for _, sample := range page.Samples {
+			if sample.Unit != want.unit {
+				t.Fatalf("world %s returned unit %s", world, sample.Unit)
+			}
+		}
+	}
 }
 
 type brokenStore struct{}

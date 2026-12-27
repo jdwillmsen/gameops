@@ -12,6 +12,7 @@ import (
 
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/telemetry"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/work"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/worldcol"
 )
 
 var ctx = context.Background()
@@ -36,6 +37,54 @@ func TestPostgresLedger(t *testing.T) {
 		}
 		return NewPostgres(pool)
 	})
+}
+
+func TestPostgresWorldColumnWritesAcrossMigration(t *testing.T) {
+	dsn := os.Getenv("CREW_PG_TEST_DSN")
+	if dsn == "" {
+		t.Skip("CREW_PG_TEST_DSN not set")
+	}
+	p, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	for _, table := range []string{"crew_work", "crew_event", "crew_position", "crew_alert", "crew_job", "crew_place", "crew_stock"} {
+		if _, err := p.Exec(ctx, `ALTER TABLE minecraft.`+table+` DROP COLUMN IF EXISTS world`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := p.Exec(ctx, `DROP TABLE IF EXISTS minecraft.crew_unit, minecraft.crew_world`); err != nil {
+		t.Fatal(err)
+	}
+	worlds := worldcol.For(p)
+	worlds.Configure(func(unit string) string {
+		if unit == "crew-fwb" {
+			return "fwb"
+		}
+		return "crew-lab"
+	}, nil)
+	store := NewPostgres(p)
+	if err := store.Observe(ctx, "crew-lab", time.Now().Add(-time.Minute), Pos{1, 64, 1}, map[string]int{"lab_stone": 3}, false); err != nil {
+		t.Fatal(err)
+	}
+	migration, err := os.ReadFile("../../migrations/V17__minecraft_crew_worlds.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Exec(ctx, string(migration)); err != nil {
+		t.Fatalf("V17: %v", err)
+	}
+	worlds.Invalidate()
+	if err := store.Observe(ctx, "crew-fwb", time.Now(), Pos{2, 64, 2}, map[string]int{"fwb_stone": 4}, false); err != nil {
+		t.Fatal(err)
+	}
+	for item, want := range map[string]string{"lab_stone": "crew-lab", "fwb_stone": "fwb"} {
+		var got string
+		if err := p.QueryRow(ctx, `SELECT world FROM minecraft.crew_stock WHERE item = $1`, item).Scan(&got); err != nil || got != want {
+			t.Fatalf("stock %s world=%q err=%v, want %q", item, got, err, want)
+		}
+	}
 }
 
 func chest(id string, x, y, z int) Place {
