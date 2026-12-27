@@ -648,7 +648,7 @@ func (b *Build) matches(c BuildCell) bool {
 	sw, ok := b.world.(StateWorld)
 	if len(c.States) == 0 && !(source && ok) {
 		n, known := b.world.Block(c.Pos)
-		return known && (n == c.Block || b.fruited(c, n))
+		return known && (n == c.Block || grassed(c.Block, n) || b.fruited(c, n))
 	}
 	if !ok {
 		return false
@@ -668,6 +668,10 @@ func (b *Build) matches(c BuildCell) bool {
 	}
 	return true
 }
+
+// grassed says found is what dirt laid as the plan asks has since grown into,
+// which is nothing to undo.
+func grassed(want, found string) bool { return want == "dirt" && found == "grass_block" }
 
 // sameState compares a state read off the wire with one from a blueprint,
 // whose integers and flags may not share a Go type.

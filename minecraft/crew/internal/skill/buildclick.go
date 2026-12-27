@@ -265,7 +265,7 @@ func (b *Build) clickCell(a Actuator, c BuildCell, r place.Recipe) outcome {
 	ck := &b.click
 	// A refused cell's block can still turn up, and is not clicked for again.
 	if !ck.clicked && b.refused[b.cur] > 0 {
-		if name, known := b.world.Block(c.Pos); known && name == block {
+		if name, known := b.world.Block(c.Pos); known && (name == block || grassed(block, name)) {
 			return b.verify(c)
 		}
 	}
@@ -318,7 +318,7 @@ func (b *Build) clickCell(a Actuator, c BuildCell, r place.Recipe) outcome {
 		ck.looked++
 	}
 	if ck.clicked {
-		if name, known := b.world.Block(c.Pos); known && name == block {
+		if name, known := b.world.Block(c.Pos); known && (name == block || grassed(block, name)) {
 			return b.verify(c)
 		}
 		// Only a block with a shape is refused for what stands in its cell.
