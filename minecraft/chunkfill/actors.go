@@ -87,12 +87,31 @@ func classify(v []byte) actorClass {
 				continue
 			}
 			held := k == "Mainhand" || k == "Offhand"
-			if !held || !naturalItems[name] {
+			if !held || !naturalItems[name] || handled(item) {
 				return classCarrying
 			}
 		}
 	}
 	return classWild
+}
+
+// handled reports a name or an enchantment on an item. A few mobs can spawn
+// with enchanted gear, but keeping such a mob loses nothing.
+func handled(item map[string]any) bool {
+	v, ok := item["tag"]
+	if !ok {
+		return false
+	}
+	tag, ok := v.(map[string]any)
+	if !ok {
+		return true
+	}
+	if _, enchanted := tag["ench"]; enchanted {
+		return true
+	}
+	display, _ := tag["display"].(map[string]any)
+	_, named := display["Name"]
+	return named
 }
 
 // pin is the fingerprint a list line carries: the chunk's blocks and block
