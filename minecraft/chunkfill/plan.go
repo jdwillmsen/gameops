@@ -299,6 +299,28 @@ func build(src, dst *world, list []entry) (plan, error) {
 	}
 	// listedAfter holds every actor some listed chunk lists once applied.
 	listedAfter := map[string]bool{}
+	// A carrying mob of a replaced chunk stays in it, with its record.
+	stays := map[chunk][]string{}
+	for _, e := range list {
+		if e.Mode != modeReplace {
+			continue
+		}
+		v, err := dst.get(e.Chunk.digestKey())
+		if err != nil {
+			return p, err
+		}
+		for _, id := range splitIDs(v) {
+			cur, err := dst.get([]byte(actorPrefix + id))
+			if err != nil {
+				return p, err
+			}
+			if cur != nil && classify(cur) == classCarrying && !elsewhere[id] && !listedAfter[id] {
+				listedAfter[id] = true
+				stays[e.Chunk] = append(stays[e.Chunk], id)
+				p.Report["mobs carrying items, kept"]++
+			}
+		}
+	}
 	for _, e := range list {
 		c, s, d := e.Chunk, from[e.Chunk], have[e.Chunk]
 		for _, k := range sortedKeys(s) {
@@ -330,7 +352,7 @@ func build(src, dst *world, list []entry) (plan, error) {
 		if err != nil {
 			return p, err
 		}
-		var ids []string
+		ids := stays[c]
 		if e.Mode != modeReplace {
 			ids = splitIDs(oldDigest)
 			p.Report["actors already in the chunk, kept"] += len(ids)
@@ -423,7 +445,7 @@ func build(src, dst *world, list []entry) (plan, error) {
 				continue
 			}
 			_, changed := written[id]
-			if protected(cur) && (!listedAfter[id] || changed) {
+			if classify(cur) == classOwned && (!listedAfter[id] || changed) {
 				problems = append(problems, fmt.Sprintf("%v: replacing it would remove or overwrite %s", e.Chunk, describe(cur)))
 			}
 			if !listedAfter[id] {

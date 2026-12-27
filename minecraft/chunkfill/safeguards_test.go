@@ -144,8 +144,6 @@ func TestProtected(t *testing.T) {
 		"plain zombie":        {nil, false},
 		"empty hands":         {map[string]any{"Mainhand": item("", 0), "OwnerNew": int64(-1), "LeasherID": int64(-1)}, false},
 		"skeleton's bow":      {map[string]any{"identifier": "minecraft:skeleton", "Mainhand": item("minecraft:bow", 1)}, false},
-		"picked up sword":     {map[string]any{"Mainhand": item("minecraft:diamond_sword", 1)}, true},
-		"wearing armour":      {map[string]any{"Armor": item("minecraft:iron_helmet", 1)}, true},
 		"named":               {named, true},
 		"tamed":               {map[string]any{"IsTamed": uint8(1)}, true},
 		"saddled":             {map[string]any{"Saddled": uint8(1)}, true},
@@ -166,8 +164,17 @@ func TestProtected(t *testing.T) {
 		if c.extra != nil {
 			extra = append(extra, c.extra)
 		}
-		if got := protected([]byte(actor(t, 1, extra...))); got != c.want {
-			t.Errorf("%s: protected = %v, want %v", name, got, c.want)
+		want := classWild
+		if c.want {
+			want = classOwned
+		}
+		if got := classify([]byte(actor(t, 1, extra...))); got != want {
+			t.Errorf("%s: class = %v, want %v", name, got, want)
+		}
+	}
+	for _, k := range []string{"Mainhand", "Offhand", "Armor"} {
+		if got := classify([]byte(actor(t, 1, map[string]any{k: item("minecraft:diamond_sword", 1)}))); got != classCarrying {
+			t.Errorf("%s: class = %v, want carrying", k, got)
 		}
 	}
 	if !protected([]byte("not nbt")) {
@@ -569,5 +576,27 @@ func TestUndoKeepsUnlistedProtectedRecord(t *testing.T) {
 	}
 	if contents(t, dst)[actorPrefix+a1] == "" {
 		t.Error("a changed villager's record was deleted")
+	}
+}
+
+// A mob that picked something up is neither destroyed nor a reason to refuse,
+// and its wandering does not make the reviewed list stale.
+func TestReplaceKeepsCarryingMob(t *testing.T) {
+	loot := func(pos int64) string {
+		return actor(t, 1, map[string]any{"Mainhand": []any{map[string]any{"Name": "minecraft:white_wool", "Count": uint8(1)}}, "moved": pos})
+	}
+	// The source lists the same mob in the other replaced chunk.
+	src := makeWorld(t, merge(chunkRecords(here, "old"), chunkRecords(there, "old"), listing(there, a1), map[string]string{actorPrefix + a1: loot(0)}))
+	dst := makeWorld(t, merge(chunkRecords(here, "new"), chunkRecords(there, "new"), listing(here, a1), map[string]string{actorPrefix + a1: loot(1)}))
+	list := reviewed(t, dst, "0 1 1 replace\n0 2 1 replace")
+	server(t, dst, map[string]string{actorPrefix + a1: loot(2)})
+	p := mustPlan(t, src, dst, list)
+	if _, err := apply(dst, p, true); err != nil {
+		t.Fatal(err)
+	}
+	got := contents(t, dst)
+	sound(t, got)
+	if got[actorPrefix+a1] != loot(2) || got[string(here.digestKey())] != a1 {
+		t.Errorf("the mob is not where it was: %q", got[string(here.digestKey())])
 	}
 }

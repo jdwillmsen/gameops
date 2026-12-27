@@ -26,20 +26,26 @@ any key it would change no longer holds what `plan` saw.
 
 ## Entities
 
-A **protected** entity is one a player could own or have placed: anything that
-is not on a short list of wild mobs in `actors.go`, and also a listed mob that is
-named, tamed, saddled, chested, owned, leashed, ridden, carrying, wearing armour
-or holding something it does not spawn with. Unknown and add-on entities are
-protected, and so are farm animals, villagers, dropped items, carts, boats and
-armour stands.
+Every entity falls in one of three classes (`actors.go`):
 
-- The fingerprint covers blocks, block entities and the chunk's protected
-  entities in full. Wild mobs are left out: they spawn, move and despawn all the
-  time, and pinning them would make every reviewed list stale within minutes. A
-  wild mob that arrived after the review is removed by `replace` without notice.
-- `plan` refuses a `replace` that would remove or overwrite a protected entity,
-  whatever the fingerprint says. Take the chunk off the list.
-- `verify` fails if the change leaves an actor listed without its record.
+- **Owned**: anything a player could own or have placed. That is everything not
+  on a short list of wild mobs (so farm animals, villagers, dropped items, carts,
+  boats, armour stands, unknown and add-on entities), and a listed mob that is
+  named, tamed, saddled, chested, owned, leashed, ridden or carrying a container.
+- **Carrying**: a listed wild mob that wears armour or holds something it does
+  not spawn with. Nothing owns it, but what it holds may have been a player's.
+- **Wild**: the rest of the listed mobs.
+
+`replace` removes wild mobs, keeps carrying ones where they are, with their
+record untouched, and refuses the plan if it would remove or overwrite an owned
+entity, whatever the fingerprint says: take that chunk off the list. A kept mob
+can end up inside restored rock and drop what it holds there.
+
+The fingerprint covers blocks, block entities and the chunk's owned entities in
+full. Wild and carrying mobs are left out: they spawn and move all the time, and
+pinning them would make every reviewed list stale within minutes. So a wild mob
+that arrived after the review is removed without notice. `verify` fails if the
+change leaves an actor listed without its record.
 
 ## What it writes
 
@@ -47,7 +53,7 @@ armour stands.
 file. The server replays it on its next start. Before that start, deleting the
 new file undoes the change. After it, `undo` puts the listed chunks' records
 back as they were and leaves every other chunk alone. Entities are not forced
-back: `undo` never deletes a protected entity (except a copy the restore added
+back: `undo` never deletes an owned or carrying entity (except a copy the restore added
 and nothing has touched), never lists one twice or without its record, does not
 revive one that has since died, and prints what it left alone.
 
