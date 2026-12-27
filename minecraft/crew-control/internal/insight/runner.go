@@ -272,11 +272,13 @@ next:
 
 // reported keeps the open tasks that their units do not deny running: a task
 // that ended while nothing was recording leaves no end event, and a unit that
-// then rests starts nothing to show it. A unit with no report keeps its tasks.
+// then rests starts nothing to show it. A unit with no report keeps its tasks,
+// as does one that has never answered until it is known to be gone: stopping a
+// unit records nothing that would end its task.
 func reported(open []OpenTask, units map[string]UnitNow) []OpenTask {
 	var out []OpenTask
 	for _, t := range open {
-		if u, ok := units[t.Unit]; !ok || u.Task == t.Task {
+		if u, ok := units[t.Unit]; !ok || u.Task == t.Task || (u.Seen.IsZero() && !u.Gone) {
 			out = append(out, t)
 		}
 	}
