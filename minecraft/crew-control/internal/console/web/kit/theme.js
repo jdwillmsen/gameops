@@ -171,7 +171,8 @@ export function openAppearance(storage = globalThis.localStorage) {
     reset.hidden = !custom;
     if (custom) for (const [key, input] of Object.entries(inputs)) input.value = (draft || now.colors)[key];
     problem.textContent = refused || (draft ? draftNote : '');
-    note.textContent = state.kind === 'error' ? `${state.text} Your choice is kept in this browser.` : NOTES[state.kind];
+    // "Saved" is about the choice before the refused one, so it is left out beside the refusal.
+    note.textContent = state.kind === 'error' ? `${state.text} Your choice is kept in this browser.` : problem.textContent ? '' : NOTES[state.kind];
     again.hidden = !state.retry;
   };
   redraw();
