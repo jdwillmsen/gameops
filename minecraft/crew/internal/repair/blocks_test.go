@@ -115,3 +115,17 @@ func TestSummaryLeadsWithTheWorstAndFitsItsBudget(t *testing.T) {
 		t.Errorf("tiny summary is %d bytes", len(tiny))
 	}
 }
+
+func TestOrderRectsClearsFromTheTopDown(t *testing.T) {
+	in := []Rect{
+		{Box: Box{X0: 0, Y0: 1, Z0: 0, X1: 0, Y1: 1, Z1: 0}, Block: "air"},
+		{Box: Box{X0: 0, Y0: 3, Z0: 0, X1: 0, Y1: 3, Z1: 0}, Block: "air"},
+	}
+	var got []int
+	for _, r := range OrderRects(in) {
+		got = append(got, r.Box.Y0)
+	}
+	if want := []int{3, 1}; !reflect.DeepEqual(got, want) {
+		t.Errorf("air rects ordered at %v, want %v", got, want)
+	}
+}

@@ -58,9 +58,8 @@ func (p Plan) Commands() []string {
 	return append(out, p.Teardown...)
 }
 
-// OrderRects sorts rects into the order they must be applied: first the blocks
-// that must go (planned air, so debris and intruders are cleared before
-// anything is set), then solids bottom-up so each rests on what is below, then
+// OrderRects sorts rects into the order they must be applied: first planned air
+// from the top down, then solids bottom-up so each rests on what is below, then
 // the late blocks bottom-up. The input is left alone.
 func OrderRects(rects []Rect) []Rect {
 	stage := func(r Rect) int {
@@ -77,6 +76,9 @@ func OrderRects(rects []Rect) []Rect {
 	sort.SliceStable(rs, func(i, j int) bool {
 		if si, sj := stage(rs[i]), stage(rs[j]); si != sj {
 			return si < sj
+		}
+		if si == 0 && rs[i].Box.Y0 != rs[j].Box.Y0 {
+			return rs[i].Box.Y0 > rs[j].Box.Y0
 		}
 		return rectLess(rs[i], rs[j])
 	})

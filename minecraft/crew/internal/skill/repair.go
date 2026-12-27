@@ -349,8 +349,7 @@ func (r *Repair) cell() outcome {
 	}
 }
 
-// advance steps the cursor to the next cell of the work list, y then z then x
-// so a rect is walked a row at a time.
+// advance walks air rects top-down and other rects bottom-up, a row at a time.
 func (r *Repair) advance() (protocol.BlockPos, repair.Rect, bool) {
 	for r.ri < len(r.work) || len(r.held) > 0 {
 		if r.ri >= len(r.work) {
@@ -361,11 +360,20 @@ func (r *Repair) advance() (protocol.BlockPos, repair.Rect, bool) {
 		b := rc.Box
 		if !r.inRect {
 			r.cx, r.cy, r.cz, r.inRect = b.X0, b.Y0, b.Z0, true
+			if repair.IsAir(rc.Block) {
+				r.cy = b.Y1
+			}
 		} else if r.cx++; r.cx > b.X1 {
 			r.cx = b.X0
 			if r.cz++; r.cz > b.Z1 {
 				r.cz = b.Z0
-				if r.cy++; r.cy > b.Y1 {
+				if repair.IsAir(rc.Block) {
+					if r.cy--; r.cy < b.Y0 {
+						r.ri++
+						r.inRect = false
+						continue
+					}
+				} else if r.cy++; r.cy > b.Y1 {
 					r.ri++
 					r.inRect = false
 					continue
