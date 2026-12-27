@@ -16,6 +16,7 @@ const work = process.env.E2E_WORK;
 assert.ok(upstream && tlsPort && work, 'run through local.sh');
 const [upHost, upPort] = upstream.split(':');
 const ORIGIN = 'https://crew.test';
+const OWNER_HELP = /"Lost passkey" in docs\/runbooks\/crew-console-passkeys\.md/;
 const invite = readFileSync(path.join(work, 'invites', 'owner'), 'utf8').trim();
 
 let proxy, browser, session, passkey;
@@ -89,6 +90,15 @@ test('sign-in, reload, restart and sign-out', async () => {
     await page.waitForFunction(() => document.getElementById('msg').textContent !== '');
     assert.match(await page.textContent('#msg'), /No passkey was used/, 'no passkey yet says so');
     assert.match(await page.textContent('#next'), /invite/, 'and names the way forward');
+    assert.doesNotMatch(await page.textContent('#next'), OWNER_HELP, 'nobody was chosen');
+
+    await page.click('#enrol summary');
+    for (const [operator, told] of [['owner', true], ['josh', false]]) {
+      await page.fill('#operator', operator);
+      await page.click('#login');
+      await page.waitForFunction(() => document.getElementById('msg').textContent !== '' && !document.getElementById('login').disabled);
+      assert.equal(OWNER_HELP.test(await page.textContent('#next')), told, `cancelled sign-in as ${operator}`);
+    }
 
     // A fragment-only change would not reload the page's script.
     await page.goto('about:blank');
@@ -97,6 +107,7 @@ test('sign-in, reload, restart and sign-out', async () => {
     await page.click('#register');
     await page.waitForFunction(() => document.getElementById('msg').textContent !== '');
     assert.match(await page.textContent('#msg'), /invite is not valid/);
+    assert.doesNotMatch(await page.textContent('#next'), OWNER_HELP, 'a wrong code says no more than before');
     assert.equal((await cdp.send('WebAuthn.getCredentials', { authenticatorId })).credentials.length, 0);
 
     // Whitespace around a pasted code is not part of the code.
@@ -453,6 +464,7 @@ test('the invite is single-use', async () => {
     await page.click('#register');
     await page.waitForFunction(() => document.getElementById('msg').textContent !== '');
     assert.match(await page.textContent('#msg'), /invite was already used/);
+    assert.match(await page.textContent('#next'), OWNER_HELP);
   } finally {
     await context.close();
   }
