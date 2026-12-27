@@ -9,18 +9,32 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/df-mc/goleveldb/leveldb"
 	"github.com/df-mc/goleveldb/leveldb/opt"
 )
 
 // Open opens the LevelDB at dbDir read-only, for a reader that goes over
-// its records, and returns what closes it again.
+// its records, and returns what closes it again. The reader sees every write
+// in the world's logs that the server would replay; a log damaged anywhere
+// but at the end of the newest one fails the open.
 //
 // workDir belongs to one reader: a view left there by a run that was killed
 // is removed on the next open, which would pull the files out from under a
 // second reader sharing the directory.
 func Open(dbDir, workDir string) (*leveldb.DB, func(), error) {
+	return open(dbDir, workDir, linkOrCopy)
+}
+
+// OpenStill is Open for a world nothing is writing, such as an unpacked
+// backup. The view points at the world's files instead of holding them, so it
+// costs no copy where workDir is on another filesystem.
+func OpenStill(dbDir, workDir string) (*leveldb.DB, func(), error) {
+	return open(dbDir, workDir, symlink)
+}
+
+func open(dbDir, workDir string, place func(src, dst string) error) (*leveldb.DB, func(), error) {
 	if err := os.MkdirAll(workDir, 0o755); err != nil {
 		return nil, nil, err
 	}
@@ -33,21 +47,7 @@ func Open(dbDir, workDir string) (*leveldb.DB, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	entries, err := os.ReadDir(dbDir)
-	if err != nil {
-		_ = os.RemoveAll(view)
-		return nil, nil, err
-	}
-	for _, e := range entries {
-		if !e.Type().IsRegular() {
-			continue
-		}
-		if err := linkOrCopy(filepath.Join(dbDir, e.Name()), filepath.Join(view, e.Name())); err != nil {
-			_ = os.RemoveAll(view)
-			return nil, nil, err
-		}
-	}
-	db, err := leveldb.OpenFile(view, &opt.Options{ReadOnly: true, ErrorIfMissing: true})
+	db, err := openView(dbDir, view, place)
 	if err != nil {
 		_ = os.RemoveAll(view)
 		return nil, nil, fmt.Errorf("open world: %w", err)
@@ -56,6 +56,33 @@ func Open(dbDir, workDir string) (*leveldb.DB, func(), error) {
 		_ = db.Close()
 		_ = os.RemoveAll(view)
 	}, nil
+}
+
+func openView(dbDir, view string, place func(src, dst string) error) (*leveldb.DB, error) {
+	entries, err := os.ReadDir(dbDir)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range entries {
+		if !e.Type().IsRegular() || strings.HasSuffix(e.Name(), ".log") {
+			continue
+		}
+		if err := place(filepath.Join(dbDir, e.Name()), filepath.Join(view, e.Name())); err != nil {
+			return nil, err
+		}
+	}
+	if err := replayLogs(dbDir, view); err != nil {
+		return nil, err
+	}
+	return leveldb.OpenFile(view, &opt.Options{ReadOnly: true, ErrorIfMissing: true})
+}
+
+func symlink(src, dst string) error {
+	abs, err := filepath.Abs(src)
+	if err != nil {
+		return err
+	}
+	return os.Symlink(abs, dst)
 }
 
 // linkOrCopy falls back to copying where a link cannot be made, such as
