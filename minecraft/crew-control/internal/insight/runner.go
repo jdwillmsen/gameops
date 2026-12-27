@@ -30,7 +30,8 @@ type Runner struct {
 	Cfg     Config
 	Tracker *Tracker
 	Now     func() time.Time
-	// Worlds, when set, maps each rostered unit to its world.
+	// Worlds, when set, maps each rostered unit to its world. A unit it leaves
+	// out is no longer declared.
 	Worlds func() map[string]string
 	// Online, when set, says which units are connected now.
 	Online func() map[string]bool
@@ -99,6 +100,11 @@ func (r *Runner) Once(ctx context.Context) {
 	}
 	open, history := Derive(evs)
 	open = append(carried(r.open, evs, now.Add(-lookback)), open...)
+	var worlds map[string]string
+	if r.Worlds != nil {
+		worlds = r.Worlds()
+	}
+	open = declared(open, worlds)
 	r.open = open
 	var activity map[string]UnitNow
 	if r.Activity != nil {
@@ -107,10 +113,7 @@ func (r *Runner) Once(ctx context.Context) {
 	// The report narrows only what is judged now. It is just the latest poll,
 	// and a task past the lookback cannot be derived again once dropped from
 	// r.open.
-	in := Input{Now: now, Watching: r.watching, Events: evs, Open: reported(open, activity)}
-	if r.Worlds != nil {
-		in.Worlds = r.Worlds()
-	}
+	in := Input{Now: now, Watching: r.watching, Events: evs, Open: reported(open, activity), Worlds: worlds}
 	if r.Online != nil {
 		in.Online = r.Online()
 		in.Away = r.away(now, in.Online, evs)
@@ -268,6 +271,19 @@ next:
 		out = append(out, t)
 	}
 	return out
+}
+
+// declared drops the tasks of units taken out of the declaration, which nothing
+// else would end. An empty list is one that was not read, not one that removed
+// every unit.
+func declared(open []OpenTask, units map[string]string) []OpenTask {
+	if len(units) == 0 {
+		return open
+	}
+	return slices.DeleteFunc(open, func(t OpenTask) bool {
+		_, ok := units[t.Unit]
+		return !ok
+	})
 }
 
 // reported keeps the open tasks that their units do not deny running: a task

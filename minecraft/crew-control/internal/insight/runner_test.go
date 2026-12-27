@@ -369,3 +369,49 @@ func TestAReportDoesNotForgetATaskPastTheLookback(t *testing.T) {
 		t.Fatalf("%d slow-task warnings once the unit reports it again, want 1", got)
 	}
 }
+
+// A unit taken out of the declaration leaves the status list, so nothing else
+// ever says its task is over.
+func TestATaskOfAUnitNoLongerDeclaredIsDropped(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		worlds map[string]string
+		want   int
+	}{
+		{"still declared", map[string]string{"slow": "alpha", "other": "alpha"}, 1},
+		{"removed", map[string]string{"other": "alpha"}, 0},
+		{"declaration not read", nil, 1},
+		{"declaration empty", map[string]string{}, 1},
+	} {
+		id := uuid.New()
+		m := slowTask(t, id)
+		r := NewRunner(m, NewTracker())
+		now := t0.Add(10 * time.Minute)
+		declared := map[string]string{"slow": "alpha", "other": "alpha"}
+		r.Now = func() time.Time { return now }
+		r.Worlds = func() map[string]string { return declared }
+		r.Once(context.Background())
+		if got := countRules(r.Tracker.List(), StateFiring)[RuleLongTask]; got != 1 {
+			t.Fatalf("%s: %d slow-task warnings before the change, want 1", tc.name, got)
+		}
+		declared = tc.worlds
+		// Both while the start is still in the lookback and after it has left.
+		for _, at := range []time.Duration{11 * time.Minute, 2 * time.Hour} {
+			now = t0.Add(at)
+			// R3 needs finishes inside the lookback to know what slow is.
+			var evs []events.Event
+			for k := 1; k <= DefaultConfig().MinSamples; k++ {
+				done := stored("other", now.Add(-time.Duration(k)*time.Second), "task_done", "")
+				done.Payload = json.RawMessage(`{"template":"goto","duration_ms":10000}`)
+				evs = append(evs, done)
+			}
+			if err := m.Append(context.Background(), evs); err != nil {
+				t.Fatal(err)
+			}
+			r.Once(context.Background())
+			if got := countRules(r.Tracker.List(), StateFiring)[RuleLongTask]; got != tc.want {
+				t.Errorf("%s at %s: %d slow-task warnings, want %d", tc.name, at, got, tc.want)
+			}
+		}
+	}
+}
