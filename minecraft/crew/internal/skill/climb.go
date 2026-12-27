@@ -47,9 +47,11 @@ type climber struct {
 	self  func() belief.Snapshot
 	goal  protocol.BlockPos
 
-	built   int
-	rising  bool
-	placed  bool
+	built  int
+	rising bool
+	placed bool
+	// moving is set while the blocks are still on their way to the hotbar.
+	moving  bool
 	waited  int
 	grace   int
 	tries   int
@@ -146,7 +148,7 @@ func (c *climber) step(a Actuator) (done bool, err error) {
 				return false, c.seek(a, p, idle)
 			}
 		}
-		c.rising, c.placed, c.waited, c.grace = true, false, 0, 0
+		c.rising, c.placed, c.moving, c.waited, c.grace = true, false, false, 0, 0
 		idle.Jump = true
 		return false, c.tick(a, idle)
 	}
@@ -184,13 +186,16 @@ func (c *climber) step(a Actuator) (done bool, err error) {
 			c.placed = true
 			c.note("climb_place_sent", p)
 		case errors.Is(err, act.ErrItemMoving):
+			c.moving = true
 		default:
 			c.note("climb_place_error", p)
 			return false, err
 		}
 	}
-	// In a vine's cell the unit climbs only while the jump is held.
-	idle.Jump = c.rising && !c.placed && !p.OnGround
+	// In a vine's cell the unit climbs only while the jump is held. Holding it
+	// under a roof keeps the unit off the ground for good, and holding it while
+	// the blocks travel carries the unit past where it can place them.
+	idle.Jump = c.rising && !c.placed && !c.moving && !p.OnGround && !c.roofed()
 	return false, c.tick(a, idle)
 }
 
