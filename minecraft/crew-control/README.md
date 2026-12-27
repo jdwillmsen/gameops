@@ -552,6 +552,9 @@ Signed-in operators select units with the roster checkboxes and use
 **Recall...** or **Assign...** (or the palette). The dialog states what will
 happen to which units, the send button names the count, and nothing is sent
 before that.
+At 720 px wide and below the roster starts shut; the Roster button opens it
+over the camera and panels. Escape, choosing a unit, or asking for another view
+or panel closes it, and the fleet and explorer views have none.
 
 `POST /v1/work/bulk` takes `{"units":[...],"confirm":N,"action":"recall","to":{x,y,z}}`
 or `{"action":"assign","task":{...}}` with a `gather_and_deposit`, `haul` or
