@@ -279,6 +279,12 @@ func (w *world) each(f func(k, v []byte) error) error {
 	return c.done()
 }
 
+// Replaced by tests, which cannot make either call fail for real.
+var (
+	openDir = os.Open
+	syncDir = (*os.File).Sync
+)
+
 // appendLog writes the batch as a new log after every existing one. No existing
 // file is opened for writing: the server replays the new log on its next start,
 // and until then deleting it restores the database byte for byte. One journal
@@ -322,14 +328,18 @@ func appendLog(dir string, batch *leveldb.Batch) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// Link rather than rename: it cannot replace a log that is already there.
-	if err := os.Link(tmp, path); err != nil {
-		return "", err
-	}
-	d, err := os.Open(dir)
+	// Opened before publishing: failing after it would hide a log that is there.
+	d, err := openDir(dir)
 	if err != nil {
 		return "", err
 	}
 	defer d.Close()
-	return path, d.Sync()
+	// Link rather than rename: it cannot replace a log that is already there.
+	if err := os.Link(tmp, path); err != nil {
+		return "", err
+	}
+	if err := syncDir(d); err != nil {
+		return path, fmt.Errorf("the changes are already in %s, but its directory did not sync: %w", path, err)
+	}
+	return path, nil
 }

@@ -192,3 +192,30 @@ func TestCursorKeepsAnEmptyFirstValue(t *testing.T) {
 		w.close()
 	}
 }
+
+func TestAppendSaysWhenTheLogIsAlreadyPublished(t *testing.T) {
+	var b leveldb.Batch
+	b.Put([]byte("c"), []byte("3"))
+	fail := errors.New("too many open files")
+
+	open, sync := openDir, syncDir
+	t.Cleanup(func() { openDir, syncDir = open, sync })
+
+	dir := makeWorld(t, map[string]string{"a": "1"})
+	openDir = func(string) (*os.File, error) { return nil, fail }
+	if path, err := appendLog(dir, &b); err == nil || path != "" {
+		t.Errorf("open failed: %q, %v", path, err)
+	}
+	if _, ok := contents(t, dir)["c"]; ok {
+		t.Error("published although the directory could not be opened")
+	}
+
+	openDir, syncDir = open, func(*os.File) error { return fail }
+	path, err := appendLog(dir, &b)
+	if !errors.Is(err, fail) || path == "" || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "already") {
+		t.Errorf("sync failed: %q, %v", path, err)
+	}
+	if contents(t, dir)["c"] != "3" {
+		t.Error("the log is not there")
+	}
+}
