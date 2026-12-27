@@ -3,6 +3,8 @@ package skill
 import (
 	"slices"
 	"sync"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 )
 
 // bucketStack is one stack of empty buckets, by the number the server gives it.
@@ -24,9 +26,9 @@ type buckets struct {
 // one kept is better than one of the unit's put in a chest.
 var lastBuckets sync.Map
 
-func (b *Build) bucketStacks() []bucketStack {
+func bucketStacks(s belief.Snapshot) []bucketStack {
 	var out []bucketStack
-	for _, it := range b.self().Inventory {
+	for _, it := range s.Inventory {
 		if it.Name == "bucket" && it.Count > 0 {
 			out = append(out, bucketStack{it.Slot, it.Count, it.StackNetworkID})
 		}
@@ -38,12 +40,14 @@ func (b *Build) bucketStacks() []bucketStack {
 // a build emptied is owed only while every stack it saw is still as it was:
 // after any change, one of the unit's own may stand where an emptied one did.
 func (b *Build) countOwn() int {
-	empty := count(b.self(), "bucket")
+	// One look for both: the server can answer between two.
+	s := b.self()
+	empty := count(s, "bucket")
 	v, ok := lastBuckets.Load(b.journal)
 	if !ok {
 		return empty
 	}
-	last, now := v.(buckets), b.bucketStacks()
+	last, now := v.(buckets), bucketStacks(s)
 	for _, st := range last.stacks {
 		if !slices.Contains(now, st) {
 			return empty
@@ -56,6 +60,7 @@ func (b *Build) noteBuckets() {
 	if b.journal == nil || b.stage == bsPlan || !b.survival() {
 		return
 	}
-	owed := max(0, count(b.self(), "bucket")-b.ownEmpties)
-	lastBuckets.Store(b.journal, buckets{owed, b.bucketStacks()})
+	s := b.self()
+	owed := max(0, count(s, "bucket")-b.ownEmpties)
+	lastBuckets.Store(b.journal, buckets{owed, bucketStacks(s)})
 }
