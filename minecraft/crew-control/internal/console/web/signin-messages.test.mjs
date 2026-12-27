@@ -45,7 +45,7 @@ test('the owner is told where a new code comes from', () => {
 });
 
 test('everyone else reads what they read before', () => {
-  for (const operator of ['josh', 'owner2', '', undefined]) {
+  for (const operator of ['alex', 'owner2', '', undefined]) {
     assert.match(explain(cancelled, 'login', operator).next, /ask the owner/, operator);
     assert.equal(explain(used, 'register', operator).next, 'Ask the owner for a new invite.', operator);
   }

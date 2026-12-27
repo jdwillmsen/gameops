@@ -93,7 +93,7 @@ test('sign-in, reload, restart and sign-out', async () => {
     assert.doesNotMatch(await page.textContent('#next'), OWNER_HELP, 'nobody was chosen');
 
     await page.click('#enrol summary');
-    for (const [operator, told] of [['owner', true], ['josh', false]]) {
+    for (const [operator, told] of [['owner', true], ['alex', false]]) {
       await page.fill('#operator', operator);
       await page.click('#login');
       await page.waitForFunction(() => document.getElementById('msg').textContent !== '' && !document.getElementById('login').disabled);
