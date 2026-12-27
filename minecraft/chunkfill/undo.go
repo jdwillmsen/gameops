@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -125,15 +126,30 @@ func undo(dir string, p plan, stopped bool) (string, map[string]int, error) {
 		o, ok := restored[id]
 		return ok && o.Old == nil && same(records[id], o.New)
 	}
-	// A protected entity stays in the chunk it is in now.
+	existed := map[string]bool{}
+	for _, ids := range beforeList {
+		for _, id := range ids {
+			existed[id] = true
+		}
+	}
+	// afterList is what the plan itself left each chunk listing.
+	afterList := maps.Clone(beforeList)
+	for _, o := range p.Ops {
+		if c, ok := parseDigestKey(o.Key); ok {
+			afterList[c] = splitIDs(o.New)
+		}
+	}
+	// A protected entity stays in the chunk it is in now, and so does a mob from
+	// before the plan that has since walked into it.
 	place := map[string]chunk{}
 	for _, e := range p.Entries {
 		c := e.Chunk
 		for _, id := range nowList[c] {
-			if v := records[id]; v != nil && protected(v) && !ours(id) && !elsewhere[id] {
+			walked := existed[id] && !slices.Contains(afterList[c], id)
+			if v := records[id]; v != nil && (protected(v) || walked) && !ours(id) && !elsewhere[id] {
 				if _, taken := place[id]; !taken {
 					place[id] = c
-					if !slices.Contains(beforeList[c], id) {
+					if protected(v) && !slices.Contains(beforeList[c], id) {
 						report["protected entities left where they are"]++
 					}
 				}

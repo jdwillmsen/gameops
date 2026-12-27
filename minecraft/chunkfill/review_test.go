@@ -274,3 +274,36 @@ func TestUndoRunsAgainAfterAnotherApply(t *testing.T) {
 		}
 	}
 }
+
+func TestUndoLeavesASurvivingMobWhereItWalked(t *testing.T) {
+	src := makeWorld(t, merge(chunkRecords(here, "old"), chunkRecords(there, "old")))
+	dst := makeWorld(t, merge(chunkRecords(here, "hole"), chunkRecords(there, "hole"), listing(here, a1), map[string]string{actorPrefix + a1: actor(t, 1)}))
+	p := mustPlan(t, src, dst, reviewed(t, dst, "0 1 1 repair\n0 2 1 repair"))
+	mustApply(t, dst, p)
+	walked := actor(t, 1, map[string]any{"moved": int32(1)})
+	server(t, dst, merge(listing(here), listing(there, a1), map[string]string{actorPrefix + a1: walked}))
+	if _, _, err := undo(dst, p, true); err != nil {
+		t.Fatal(err)
+	}
+	got := contents(t, dst)
+	sound(t, got)
+	if got[string(there.digestKey())] != a1 || got[string(here.digestKey())] != "" || got[actorPrefix+a1] != walked {
+		t.Errorf("forced back: here %q, there %q", got[string(here.digestKey())], got[string(there.digestKey())])
+	}
+}
+
+// A mob the restore itself listed elsewhere goes back.
+func TestUndoReturnsAMobTheRestoreMoved(t *testing.T) {
+	src := makeWorld(t, merge(chunkRecords(here, "old"), chunkRecords(there, "old"), listing(there, a1), map[string]string{actorPrefix + a1: actor(t, 1)}))
+	dst := makeWorld(t, merge(chunkRecords(here, "new"), chunkRecords(there, "new"), listing(here, a1), map[string]string{actorPrefix + a1: actor(t, 1)}))
+	p := mustPlan(t, src, dst, reviewed(t, dst, "0 1 1 replace\n0 2 1 replace"))
+	mustApply(t, dst, p)
+	if _, _, err := undo(dst, p, true); err != nil {
+		t.Fatal(err)
+	}
+	got := contents(t, dst)
+	sound(t, got)
+	if got[string(here.digestKey())] != a1 || got[string(there.digestKey())] != "" {
+		t.Errorf("not put back: here %q, there %q", got[string(here.digestKey())], got[string(there.digestKey())])
+	}
+}
