@@ -234,9 +234,9 @@ func TestCompareSeesActors(t *testing.T) {
 		want     comparison
 	}{
 		"same mob":    {actor(t, 1), actor(t, 1), comparison{Identical: 1}},
-		"missing mob": {actor(t, 1), "", comparison{SameBlocks: 1}},
-		"extra mob":   {"", actor(t, 1), comparison{SameBlocks: 1}},
-		"changed mob": {actor(t, 1), actor(t, 1, named), comparison{SameBlocks: 1}},
+		"missing mob": {actor(t, 1), "", comparison{ActorsOnly: 1}},
+		"extra mob":   {"", actor(t, 1), comparison{ActorsOnly: 1}},
+		"changed mob": {actor(t, 1), actor(t, 1, named), comparison{ActorsOnly: 1}},
 	} {
 		got, err := compare(world(c.src), world(c.dst), list)
 		if err != nil || got != c.want {
@@ -305,5 +305,26 @@ func TestUndoReturnsAMobTheRestoreMoved(t *testing.T) {
 	sound(t, got)
 	if got[string(here.digestKey())] != a1 || got[string(there.digestKey())] != "" {
 		t.Errorf("not put back: here %q, there %q", got[string(here.digestKey())], got[string(there.digestKey())])
+	}
+}
+
+func TestCompareKeepsActorAndRecordDifferencesApart(t *testing.T) {
+	world := func(biome, mob string) string {
+		return makeWorld(t, merge(chunkRecords(here, "same"), listing(here, a1),
+			map[string]string{rec(here, 0x2b): biome, actorPrefix + a1: mob}))
+	}
+	src := world("plains", actor(t, 1))
+	list := []entry{{Chunk: here, Mode: modeRepair}}
+	for name, c := range map[string]struct {
+		dst  string
+		want comparison
+	}{
+		"actors":  {world("plains", actor(t, 1, named)), comparison{ActorsOnly: 1}},
+		"records": {world("desert", actor(t, 1)), comparison{SameBlocks: 1}},
+		"both":    {world("desert", actor(t, 1, named)), comparison{SameBlocks: 1}},
+	} {
+		if got, err := compare(src, c.dst, list); err != nil || got != c.want {
+			t.Errorf("%s: %+v, %v; want %+v", name, got, err, c.want)
+		}
 	}
 }

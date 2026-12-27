@@ -144,8 +144,8 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Printf("listed chunks: identical %d, same blocks but other records differ %d, different blocks %d, absent %d\n",
-			n.Identical, n.SameBlocks, n.Differ, n.Absent)
+		fmt.Printf("listed chunks: identical %d, only actors differ %d, same blocks but other records differ %d, different blocks %d, absent %d\n",
+			n.Identical, n.ActorsOnly, n.SameBlocks, n.Differ, n.Absent)
 	default:
 		return errors.New(usage)
 	}
