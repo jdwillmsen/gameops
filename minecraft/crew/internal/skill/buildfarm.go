@@ -227,20 +227,31 @@ func (b *Build) workSoil(c BuildCell) outcome {
 	// Short grass over the soil stops the hoe. It is cleared with the seed to put
 	// there in hand, and by a creative unit with no crop to plant there too.
 	over := protocol.BlockPos{c.Pos.X(), c.Pos.Y() + 1, c.Pos.Z()}
-	if name, known := b.world.Block(over); known && name != "air" && (b.sowsAt(over) || b.self().Creative && grasses[name]) {
-		b.cb = cellBreak{pos: over, name: name}
-		b.stage = bsBreak
-		return next
+	if name, known := b.world.Block(over); known && name != "air" {
+		seed := b.seedAt(over)
+		switch {
+		case seed != "" && (b.self().Creative || b.carries(seed)), b.self().Creative && grasses[name]:
+			b.cb = cellBreak{pos: over, name: name}
+			b.stage = bsBreak
+			return next
+		// The unit may have eaten what it fetched.
+		case seed != "" && !b.soughtSeed && !b.lacks[seed] && !b.perched():
+			b.soughtSeed, b.stage = true, bsSupply
+			return next
+		}
 	}
 	b.stage = bsStepOff
 	return next
 }
 
-// sowsAt says the plan has a crop at pos that the unit has the seed for.
-func (b *Build) sowsAt(pos protocol.BlockPos) bool {
-	return slices.ContainsFunc(b.spec.Cells, func(c BuildCell) bool {
-		return c.Pos == pos && blueprint.Crop(c.Block) && (b.self().Creative || b.carries(blueprint.Item(c.Block)))
-	})
+// seedAt is what sows the crop the plan has at pos, or nothing.
+func (b *Build) seedAt(pos protocol.BlockPos) string {
+	for _, c := range b.spec.Cells {
+		if c.Pos == pos && blueprint.Crop(c.Block) {
+			return blueprint.Item(c.Block)
+		}
+	}
+	return ""
 }
 
 func (b *Build) markSoiled(i int) {
