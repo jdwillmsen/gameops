@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
+	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/scaffold"
 )
@@ -183,6 +184,18 @@ func TestBuildInSurvivalKeepsABucketItCannotCallItsLastBuilds(t *testing.T) {
 	}
 }
 
+func TestBuildInSurvivalGivesBackTheLastBucketAfterAnInterruptedReturn(t *testing.T) {
+	s := newTillSite(t, "wheat_field", 0)
+	b := s.start(record(t))
+	s.stepUntil(t, b, func() bool { return s.chestOpen() && s.count("wheat") == 42 })
+	b.Stop(s.r)
+	b.Resume()
+	s.finishBuild(t, b)
+	if held, back := s.r.have("bucket"), s.stock(idBucket); held != 0 || back != 7 {
+		t.Fatalf("the unit holds %d empty buckets and the chest %d", held, back)
+	}
+}
+
 // wornOut is a field under planks, a hoe good for three beds carried, and
 // another in the chest.
 func wornOut(t *testing.T) *tillSite {
@@ -225,5 +238,41 @@ func TestBuildInSurvivalGoesAgainForASecondHoeItWasKeptFrom(t *testing.T) {
 		if got := s.count("farmland"); got != want || rep.Cleared != want {
 			t.Errorf("cut %d times: %d beds, %+v", cut, got, rep)
 		}
+	}
+}
+
+// A hoe whose wear cannot be read is good for one bed, and no more is broken
+// for it.
+func TestBuildInSurvivalCountsOneUseInAHoeItCannotRead(t *testing.T) {
+	s := newTillSite(t, "wheat_field", 0, "wooden_hoe")
+	beds := bedCells(s.cells)
+	for _, bed := range beds {
+		s.w[bed] = "oak_planks"
+	}
+	s.wornHoe(1)
+	worn := instance(s.r.inv[0])
+	worn.Stack.NBTData = map[string]any{"Damage": "worn"}
+	s.r.send(&packet.InventorySlot{WindowID: 0, Slot: 0, NewItem: worn})
+	s.wear = 1000
+	rep := s.run(t)
+	if s.count("farmland") != 1 || rep.Cleared != 1 || s.count("oak_planks") != 41 {
+		t.Fatalf("%d beds, %d planks, %+v", s.count("farmland"), s.count("oak_planks"), rep)
+	}
+}
+
+// A bed found already made and lost during the build is tilled again at once,
+// ahead of its crop.
+func TestBuildInSurvivalTillsALostBedBeforeItsCrop(t *testing.T) {
+	s := newTillSite(t, "wheat_field", 0)
+	bed := bedCells(s.cells)[5]
+	s.w[bed] = "farmland"
+	s.after = func(at protocol.BlockPos) {
+		if s.w[at] == "water" && s.w[bed] == "farmland" {
+			s.w[bed], s.after = "dirt", nil
+		}
+	}
+	rep := s.run(t)
+	if wrong := s.wrong(s.cells); len(wrong) > 0 || rep.Placed != rep.Total {
+		t.Fatalf("wrong %v, report %+v", wrong, rep)
 	}
 }
