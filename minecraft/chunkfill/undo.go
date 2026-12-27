@@ -88,8 +88,8 @@ func undo(dir string, p plan, stopped bool) (string, map[string]int, error) {
 		}
 	}
 	elsewhere := map[string]bool{}
-	for id, c := range idx.owner {
-		if !listed[c] {
+	for id, owners := range idx.owner {
+		if slices.ContainsFunc(owners, func(c chunk) bool { return !listed[c] }) {
 			elsewhere[id] = true
 		}
 	}

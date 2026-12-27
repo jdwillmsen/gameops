@@ -65,3 +65,18 @@ func TestReplaceChecksAnUnlistedRecordBeforeOverwriting(t *testing.T) {
 		t.Error("an unlisted carrying mob was overwritten")
 	}
 }
+
+// Two chunks listing one mob is damage a world can already hold.
+func TestReplaceKeepsAMobAnotherChunkAlsoLists(t *testing.T) {
+	for name, src := range map[string]map[string]string{
+		"not in the source": chunkRecords(away, "old"),
+		"in the source":     merge(chunkRecords(away, "old"), listing(away, a1), map[string]string{actorPrefix + a1: actor(t, 1, map[string]any{"moved": int32(1)})}),
+	} {
+		dst := makeWorld(t, merge(chunkRecords(here, "new"), chunkRecords(away, "new"),
+			listing(here, a1), listing(away, a1), map[string]string{actorPrefix + a1: actor(t, 1)}))
+		got := mustApply(t, dst, mustPlan(t, makeWorld(t, src), dst, reviewed(t, dst, "0 9 9 replace")))
+		if got[actorPrefix+a1] != actor(t, 1) || got[string(here.digestKey())] != a1 || got[string(away.digestKey())] != "" {
+			t.Errorf("%s: here %q, away %q", name, got[string(here.digestKey())], got[string(away.digestKey())])
+		}
+	}
+}
