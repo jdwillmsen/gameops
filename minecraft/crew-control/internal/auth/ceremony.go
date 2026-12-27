@@ -180,8 +180,9 @@ func (a *Auth) registerOptions(w http.ResponseWriter, r *http.Request) {
 	op, listed := a.operator(req.Operator)
 	if !listed || !a.invites.Valid(op.ID, req.Invite) {
 		a.invites.Failed()
-		a.event("invite_refused", nil)
-		fail(w, http.StatusForbidden, a.invites.refusal(op.ID, req.Invite))
+		code := a.invites.refusal(op.ID, req.Invite)
+		a.event("invite_refused", logging.Fields{"reason": logReason(code)})
+		fail(w, http.StatusForbidden, code)
 		return
 	}
 	existing := a.keys.Existing(op.ID)
@@ -270,8 +271,9 @@ func (a *Auth) registerFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !spent {
-		a.event("invite_refused", logging.Fields{"operator": op.ID})
-		fail(w, http.StatusForbidden, a.invites.refusal(op.ID, cer.invite))
+		code := a.invites.refusal(op.ID, cer.invite)
+		a.event("invite_refused", logging.Fields{"operator": op.ID, "reason": logReason(code)})
+		fail(w, http.StatusForbidden, code)
 		return
 	}
 	k := Passkey{
