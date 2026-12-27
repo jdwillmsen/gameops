@@ -33,6 +33,8 @@ before(async () => {
       r.pipe(res);
     });
     up.on('error', () => { res.writeHead(502).end(); });
+    // A page that leaves takes its streams with it, or the server's viewer limit fills.
+    res.on('close', () => up.destroy());
     req.pipe(up);
   });
   await new Promise(resolve => proxy.listen(tlsPort, '127.0.0.1', resolve));
@@ -329,6 +331,115 @@ test('a signed-in operator sends a unit to a player, home and to build', async (
     await page.click('#queue-form [type=submit]');
     await says('Queued.');
     await queued('build starter_hut');
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test('a phone selects units and opens bulk assign', async () => {
+  const { context, page } = await newSession({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  const stageHeight = async () => (await page.locator('#stage').boundingBox()).height;
+  const sideways = () => page.evaluate(() => document.documentElement.scrollWidth > 390);
+  try {
+    await context.addCookies(signedInCookies());
+    await page.goto(`${ORIGIN}/?unit=crew-01&view=focus`);
+    assert.equal(await who(page), 'Owner');
+    assert.equal(await page.isVisible('#side'), false, 'the camera has the screen until the roster is asked for');
+    await page.tap('#t-roster');
+    await page.tap('#roster input[aria-label="Select Agate"]');
+    for (const button of ['#roster-assign', '#roster-recall', '#roster-sel']) {
+      const box = await page.locator(button).boundingBox();
+      assert.ok(box && box.y + box.height <= 844, `${button} is off the screen`);
+    }
+    assert.equal(await sideways(), false, 'the page scrolls sideways');
+    await shoot(page, 'phone-roster');
+    await page.tap('#roster-assign');
+    await page.waitForSelector('[role="dialog"]');
+    assert.equal(await sideways(), false, 'the page scrolls sideways');
+    await shoot(page, 'phone-assign');
+    await page.keyboard.press('Escape');
+    await page.tap('#roster td.num');
+    assert.equal(await page.isVisible('#side'), false, 'choosing a unit shows it');
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test('a phone roster gets out of the way', async () => {
+  const { context, page } = await newSession({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  const focused = () => page.evaluate(() => document.activeElement?.id);
+  const camera = () => page.goto(`${ORIGIN}/?unit=crew-01&view=focus`).then(() => who(page));
+  const openRoster = async () => {
+    await camera();
+    await page.tap('#t-roster');
+    await page.waitForSelector('#roster tbody tr', { state: 'visible' });
+  };
+  try {
+    await context.addCookies(signedInCookies());
+    const views = ['wall', 'fleet', 'dash', 'detail', 'heat', 'jobgraph', 'explorer', 'ledger', 'timeline', 'replay'];
+    for (const button of [...views.map(v => `#${v}-toggle`), '#alerts-toggle', '#squad-toggle', '#jobs-toggle', '#appearance-toggle', '#t-radar']) {
+      await openRoster();
+      await page.tap(button);
+      assert.equal(await page.isVisible('#side'), false, `${button} leaves the roster over what it opens`);
+    }
+    // Keys and the palette ask without touching a button.
+    for (const key of ['b', 'h', 'S', 'A', 'J']) {
+      await openRoster();
+      await page.keyboard.press(key);
+      assert.equal(await page.isVisible('#side'), false, `${key} leaves the roster over what it opens`);
+    }
+
+    await openRoster();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.isVisible('#side'), false, 'Escape closes it');
+    assert.equal(await focused(), 't-roster');
+    await openRoster();
+    await page.locator('#roster input[type=checkbox]').focus();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.isVisible('#side'), false, 'Escape closes it from inside');
+    assert.equal(await focused(), 't-roster');
+    await openRoster();
+    await page.tap('#roster td.num');
+    assert.equal(await focused(), 't-roster', 'choosing a unit keeps focus on the page');
+
+    const covering = () => page.evaluate(() => document.body.classList.contains('roster-over'));
+    for (const [what, ask] of [['#fleet-toggle', 'tap'], ['#explorer-toggle', 'tap'], ['o', 'key'], ['x', 'key']]) {
+      await openRoster();
+      if (ask === 'tap') await page.tap(what);
+      else await page.keyboard.press(what);
+      assert.equal(await covering(), false, `${what} leaves the page laid out for an open roster`);
+      if (what === 'x' || what === '#explorer-toggle') assert.equal(await page.isVisible('#statusbar'), true, `${what} loses the status bar`);
+    }
+    await openRoster();
+    await page.tap('#fleet-toggle');
+    const filter = page.locator('#stage input[type=search]');
+    await filter.fill('zz');
+    await filter.blur();
+    await page.keyboard.press('Escape');
+    assert.equal(await filter.inputValue(), '', 'Escape no longer clears the fleet filter');
+
+    const savedDock = () => page.evaluate(() => JSON.parse(localStorage.getItem('crew-console-prefs') || '{}').dock ?? true);
+    for (const [what, ask] of [['Events', () => page.tap('#t-events')], ['e', () => page.keyboard.press('e')]]) {
+      await openRoster();
+      await ask();
+      assert.equal(await page.isVisible('#side'), false, `${what} leaves the roster over the feed`);
+      assert.equal(await page.isVisible('#dock'), true, `${what} does not show the feed`);
+      assert.equal(await savedDock(), true, `${what} saves a hidden feed`);
+    }
+
+    await page.goto(`${ORIGIN}/?view=fleet`);
+    await who(page);
+    assert.equal(await page.isDisabled('#t-roster'), true, 'the fleet view has no roster to open');
+    await page.keyboard.press('r');
+    await page.tap('#wall-toggle');
+    assert.equal(await page.isVisible('#side'), false, 'nothing was left open behind the fleet view');
+    assert.equal(await page.isDisabled('#t-roster'), false);
     assert.deepEqual(errors, []);
   } finally {
     await context.close();
