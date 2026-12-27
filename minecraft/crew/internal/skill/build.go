@@ -195,8 +195,10 @@ type Build struct {
 	nav    *navigator
 	cb     cellBreak
 	clears int
-	// reread counts the times the cell was read again because its seed had gone.
-	reread int
+	// reread counts the times the cell was read again because its seed had gone,
+	// and soughtSeed marks a bed a trip has been made for the seed of.
+	reread     int
+	soughtSeed bool
 	// settling counts the ticks waited for the unit to stop beside the cell,
 	// and sliding those spent coming down a ladder before choosing a pillar.
 	settling int
@@ -799,7 +801,7 @@ func (b *Build) pick() outcome {
 	delete(b.retry, b.cur)
 	b.nav, b.cb, b.place = nil, cellBreak{}, nil
 	b.clears, b.settling, b.sliding, b.sourced, b.approached, b.skipAfter, b.verifyState = 0, 0, 0, 0, false, false, false
-	b.reread = 0
+	b.reread, b.soughtSeed = 0, false
 	b.wade = false
 	b.click = clickState{}
 	b.stage = bsRead
