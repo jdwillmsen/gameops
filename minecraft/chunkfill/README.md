@@ -32,8 +32,9 @@ Every entity falls in one of three classes (`actors.go`):
   on a short list of wild mobs (so farm animals, villagers, dropped items, carts,
   boats, armour stands, unknown and add-on entities), and a listed mob that is
   named, tamed, saddled, chested, owned, leashed, ridden or carrying a container.
-- **Carrying**: a listed wild mob that wears armour or holds something it does
-  not spawn with. Nothing owns it, but what it holds may have been a player's.
+- **Carrying**: a listed wild mob that wears armour, holds something it does not
+  spawn with, or holds any item with a custom name or an enchantment. Nothing
+  owns it, but what it holds may have been a player's.
 - **Wild**: the rest of the listed mobs.
 
 `replace` removes wild mobs, keeps carrying ones where they are, with their
@@ -50,12 +51,19 @@ change leaves an actor listed without its record.
 ## What it writes
 
 `apply` and `undo` add one new log file to the database and change no existing
-file. The server replays it on its next start. Before that start, deleting the
-new file undoes the change. After it, `undo` puts the listed chunks' records
+file of it. The server replays the log on its next start. `undo` also adds a
+`chunkfill-undone-<hash>` marker file in `db`, and a later `apply` of the same
+plan removes it.
+
+Before that start, deleting the new log takes the change back. For an `undo`
+log that is not enough: delete its marker too, or `undo` keeps refusing. After
+the start, `undo` puts the listed chunks' records
 back as they were and leaves every other chunk alone. Entities are not forced
 back: `undo` never deletes an owned or carrying entity (except a copy the restore added
 and nothing has touched), never lists one twice or without its record, does not
-revive one that has since died, and prints what it left alone.
+revive one that has since died, and prints what it left alone. It runs once per
+apply: a second run would take a mob that has died since the first for one the
+restore removed.
 
 ## The server must be stopped
 
