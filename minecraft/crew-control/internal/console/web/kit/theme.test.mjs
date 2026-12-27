@@ -56,6 +56,20 @@ test('every built-in theme reads at WCAG AA', () => {
   assert.deepEqual(low, []);
 });
 
+const sheet = name => readFileSync(new URL(name, import.meta.url), 'utf8');
+const painted = (file, selector, property) => {
+  const found = sheet(file).match(new RegExp(`\n${selector.replace('.', '\\.')} \\{[^}]*?[;{ ]${property}: var\\(--([\\w-]+)\\)`));
+  assert.ok(found, `${selector} ${property}`);
+  return found[1];
+};
+
+test('an item count reads on its slot in every built-in theme', () => {
+  const ink = painted('../detail.css', '.dt-count', 'color');
+  for (const [theme, tokens] of Object.entries(themes)) {
+    assert.ok(ratio(tokens[ink], tokens.raised) >= 4.5, `${theme}: ${tokens[ink]} on ${tokens.raised}`);
+  }
+});
+
 test('every accent keeps button text readable', () => {
   for (const accent of ['green', 'amber', 'violet', 'pink']) {
     const darkAccent = block(`:root[data-accent="${accent}"]`);
