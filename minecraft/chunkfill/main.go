@@ -14,11 +14,12 @@ import (
 const usage = `usage: chunkfill <command> -dst DB [flags]
   fingerprint -dst DB -list FILE                 print the list with each target chunk's fingerprint
   plan        -src DB -dst DB -list FILE -out P  write the changes, change nothing
-  apply       -dst DB -plan P                    add the changes as a new log (server stopped)
+  apply       -dst DB -plan P -server-stopped    add the changes as a new log
   verify      -before DB -dst DB -plan P         every key and value: only the plan differs
   compare     -src DB -dst DB -list FILE         listed chunks: identical, differing, absent
-  undo        -dst DB -plan P                    put the listed chunks back as before the plan
-list lines: dim chunkX chunkZ fill|repair|replace [fingerprint]`
+  undo        -dst DB -plan P -server-stopped    put the listed chunks back as before the plan
+list lines: dim chunkX chunkZ fill|repair|replace [fingerprint]
+repair and replace need the fingerprint`
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -38,6 +39,7 @@ func run(args []string) error {
 	listPath := fs.String("list", "", "chunk list")
 	planPath := fs.String("plan", "", "plan file")
 	out := fs.String("out", "", "plan file to write")
+	stopped := fs.Bool("server-stopped", false, "confirm the server using the target is stopped")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -78,7 +80,11 @@ func run(args []string) error {
 			return err
 		}
 		for _, e := range list {
-			fmt.Println(e.Chunk, e.Mode, fingerprint(e.Chunk, have[e.Chunk]))
+			got, err := pin(w, e.Chunk, have[e.Chunk])
+			if err != nil {
+				return err
+			}
+			fmt.Println(e.Chunk, e.Mode, got)
 		}
 	case "plan":
 		s, err := openWorld(*src)
@@ -105,13 +111,13 @@ func run(args []string) error {
 		}
 		switch args[0] {
 		case "apply":
-			path, err := apply(*dst, p)
+			path, err := apply(*dst, p, *stopped)
 			if err != nil {
 				return err
 			}
 			fmt.Printf("applied %d changes in %s\n", len(p.Ops), path)
 		case "undo":
-			path, r, err := undo(*dst, p)
+			path, r, err := undo(*dst, p, *stopped)
 			if err != nil {
 				return err
 			}
@@ -122,14 +128,14 @@ func run(args []string) error {
 			if err != nil {
 				return err
 			}
-			fmt.Printf("planned changes present: %d\nplanned but wrong: %d\nunplanned differences: %d\n", d.Planned, d.Wrong, d.Unplanned)
+			fmt.Printf("planned changes present: %d\nplanned but wrong: %d\nunplanned differences: %d\nnewly listed without a record: %d\n", d.Planned, d.Wrong, d.Unplanned, d.Dangling)
 			for i, n := range notes {
 				if i == 20 {
 					break
 				}
 				fmt.Println(" ", n)
 			}
-			if d.Wrong+d.Unplanned > 0 {
+			if d.Wrong+d.Unplanned+d.Dangling > 0 {
 				return errors.New("verification failed")
 			}
 		}

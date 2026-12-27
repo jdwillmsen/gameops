@@ -96,8 +96,8 @@ func (r records) has(c chunk, tags ...byte) bool {
 	return false
 }
 
-// fingerprint covers what a player can change: blocks and block entities.
-func fingerprint(c chunk, r records) string {
+// fingerprint covers blocks, block entities and whatever else is passed in.
+func fingerprint(c chunk, r records, actors ...string) string {
 	var keys []string
 	for k := range r {
 		if t := c.tag([]byte(k)); t == tagSubchunk || t == tagBlockEntity {
@@ -109,6 +109,9 @@ func fingerprint(c chunk, r records) string {
 	for _, k := range keys {
 		fmt.Fprintf(h, "%x %d\n", k, len(r[k]))
 		h.Write(r[k])
+	}
+	for _, a := range actors {
+		io.WriteString(h, a)
 	}
 	return hex.EncodeToString(h.Sum(nil)[:12])
 }
@@ -245,6 +248,17 @@ func build(src, dst *world, list []entry) (plan, error) {
 		return p, err
 	}
 	var problems []string
+	listed := map[chunk]bool{}
+	for c := range want {
+		listed[c] = true
+	}
+	// Actors a chunk outside the plan lists stay where they are.
+	elsewhere := map[string]bool{}
+	for id, c := range idx.owner {
+		if !listed[c] {
+			elsewhere[id] = true
+		}
+	}
 	// Actors leaving replaced chunks free their storage keys and UniqueIDs.
 	dropped := map[string]bool{}
 	for _, e := range list {
@@ -259,8 +273,16 @@ func build(src, dst *world, list []entry) (plan, error) {
 			problems = append(problems, fmt.Sprintf("%v: fill, but the target already has this chunk", c))
 		case e.Mode != modeFill && !exists:
 			problems = append(problems, fmt.Sprintf("%v: %s, but the target has no such chunk", c, e.Mode))
-		case e.Want != "" && e.Want != fingerprint(c, d):
-			problems = append(problems, fmt.Sprintf("%v: the target changed since it was reviewed", c))
+		case e.Mode != modeFill && e.Want == "":
+			problems = append(problems, fmt.Sprintf("%v: %s needs the fingerprint of the reviewed target", c, e.Mode))
+		case e.Want != "":
+			got, err := pin(dst, c, d)
+			if err != nil {
+				return p, err
+			}
+			if got != e.Want {
+				problems = append(problems, fmt.Sprintf("%v: the target changed since it was reviewed", c))
+			}
 		}
 		if e.Mode == modeReplace {
 			v, err := dst.get(c.digestKey())
@@ -273,8 +295,10 @@ func build(src, dst *world, list []entry) (plan, error) {
 		}
 	}
 	if len(problems) > 0 {
-		return p, fmt.Errorf("refusing, %d chunks do not match the list:\n%s", len(problems), strings.Join(problems, "\n"))
+		return p, refusal(problems)
 	}
+	// listedAfter holds every actor some listed chunk lists once applied.
+	listedAfter := map[string]bool{}
 	for _, e := range list {
 		c, s, d := e.Chunk, from[e.Chunk], have[e.Chunk]
 		for _, k := range sortedKeys(s) {
@@ -314,6 +338,9 @@ func build(src, dst *world, list []entry) (plan, error) {
 		incoming := map[string]bool{}
 		for _, id := range splitIDs(srcDigest) {
 			incoming[id] = true
+			if listedAfter[id] {
+				continue
+			}
 			if slices.Contains(ids, id) {
 				// Listed by the target already; bring back its record only if lost.
 				cur, err := dst.get([]byte(actorPrefix + id))
@@ -359,21 +386,6 @@ func build(src, dst *world, list []entry) (plan, error) {
 			}
 			idx.owner[id] = c
 		}
-		if e.Mode == modeReplace {
-			for _, id := range splitIDs(oldDigest) {
-				if incoming[id] {
-					continue
-				}
-				cur, err := dst.get([]byte(actorPrefix + id))
-				if err != nil {
-					return p, err
-				}
-				if cur != nil {
-					p.Ops = append(p.Ops, newOp([]byte(actorPrefix+id), cur, nil))
-					p.Report["actors removed with a replaced chunk"]++
-				}
-			}
-		}
 		newDigest := []byte(strings.Join(ids, ""))
 		if len(ids) == 0 && oldDigest == nil {
 			newDigest = nil
@@ -382,8 +394,62 @@ func build(src, dst *world, list []entry) (plan, error) {
 			p.Ops = append(p.Ops, newOp(key, oldDigest, newDigest))
 			p.Report["actor digests written"]++
 		}
+		for _, id := range ids {
+			listedAfter[id] = true
+		}
+	}
+	// Only now is it known which actors of the replaced chunks no chunk lists:
+	// one that moved between two of them must keep its record.
+	written := map[string][]byte{}
+	for _, o := range p.Ops {
+		if bytes.HasPrefix(o.Key, []byte(actorPrefix)) {
+			written[string(o.Key[len(actorPrefix):])] = o.New
+		}
+	}
+	for _, e := range list {
+		if e.Mode != modeReplace {
+			continue
+		}
+		v, err := dst.get(e.Chunk.digestKey())
+		if err != nil {
+			return p, err
+		}
+		for _, id := range splitIDs(v) {
+			cur, err := dst.get([]byte(actorPrefix + id))
+			if err != nil {
+				return p, err
+			}
+			if cur == nil || elsewhere[id] {
+				continue
+			}
+			_, changed := written[id]
+			if protected(cur) && (!listedAfter[id] || changed) {
+				problems = append(problems, fmt.Sprintf("%v: replacing it would remove or overwrite %s", e.Chunk, describe(cur)))
+			}
+			if !listedAfter[id] {
+				listedAfter[id] = true
+				p.Ops = append(p.Ops, newOp([]byte(actorPrefix+id), cur, nil))
+				p.Report["actors removed with a replaced chunk"]++
+			}
+		}
+	}
+	if len(problems) > 0 {
+		return plan{}, refusal(problems)
 	}
 	return p, nil
+}
+
+func refusal(problems []string) error {
+	return fmt.Errorf("refusing %d chunk problems:\n%s", len(problems), strings.Join(problems, "\n"))
+}
+
+func describe(v []byte) string {
+	var m map[string]any
+	if err := nbt.NewDecoderWithEncoding(bytes.NewReader(v), nbt.LittleEndian).Decode(&m); err != nil {
+		return "an unreadable entity"
+	}
+	id, _ := m["identifier"].(string)
+	return "a protected entity (" + id + ")"
 }
 
 func sortedKeys(r records) []string {
