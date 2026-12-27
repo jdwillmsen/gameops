@@ -618,3 +618,27 @@ func TestNoProgressSeesEveryCancellation(t *testing.T) {
 		t.Fatalf("the stalled task's cancellation was lost: %+v", fs)
 	}
 }
+
+// A craft's count starts from what the unit already holds, so a retry's first
+// count is not work done.
+func TestARetriedCraftKeepsItsWarningDespiteHeldItems(t *testing.T) {
+	retry := func(id string, progress int) func(time.Time) UnitNow {
+		return func(at time.Time) UnitNow {
+			u := hungUnit(at)
+			u.Task, u.Progress = id, progress
+			return u
+		}
+	}
+	s, fs := watch(Stalls{}, t0, 6*time.Minute, retry("t1", 2))
+	if len(fs) != 1 {
+		t.Fatalf("findings = %+v, want the hung craft warned", fs)
+	}
+	since := s["u"].since
+	s, fs = watch(s, t0.Add(6*time.Minute+Tick), time.Minute, retry("t2", 2))
+	if len(fs) != 1 || !s["u"].since.Equal(since) {
+		t.Fatalf("findings = %+v, stall %+v, want the same warning", fs, s["u"])
+	}
+	if _, fs = watch(s, t0.Add(7*time.Minute+2*Tick), 0, retry("t2", 3)); len(fs) != 0 {
+		t.Errorf("findings = %+v, want cleared by an item crafted", fs)
+	}
+}

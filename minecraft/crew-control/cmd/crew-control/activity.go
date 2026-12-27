@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"time"
 
+	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/logging"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/insight"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/lifecycle"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/telemetry"
@@ -13,6 +15,27 @@ import (
 // queuePass bounds all of one tick's queue reads together. Past it the rule
 // would take the next tick to follow a gap and drop what it had raised.
 var queuePass = 20 * time.Second
+
+// queueWarnEvery spaces the log lines about one unit's unread queue: a database
+// that is away fails every read on every tick.
+var queueWarnEvery = 5 * time.Minute
+
+// warnUnread logs the queue reads that fail, which the rules skip silently.
+// Calls must not overlap.
+func warnUnread(open func(context.Context, string) ([]work.Item, error),
+	log *logging.Logger) func(context.Context, string) ([]work.Item, error) {
+	warned := map[string]time.Time{}
+	return func(ctx context.Context, unit string) ([]work.Item, error) {
+		items, err := open(ctx, unit)
+		// A cancelled read is crew-control shutting down.
+		if err != nil && !errors.Is(err, context.Canceled) && time.Since(warned[unit]) >= queueWarnEvery {
+			warned[unit] = time.Now()
+			log.Warn("work_queue_unread", logging.Fields{"unit": unit, "error": err.Error(),
+				"effect": "queued work is not seen while the queue cannot be read"})
+		}
+		return items, err
+	}
+}
 
 // unitActivity is what the no-progress rule reads about each unit. The queue
 // is read only for a connected unit with nothing running, and a queue that

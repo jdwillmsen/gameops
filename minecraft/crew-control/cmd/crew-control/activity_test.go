@@ -3,14 +3,22 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/logging"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/events"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/insight"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/lifecycle"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/roster"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/telemetry"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/work"
 )
@@ -111,5 +119,90 @@ func TestUnitActivityBoundsTheWholeQueuePass(t *testing.T) {
 	}
 	if len(got) != len(snap) {
 		t.Fatalf("units = %d", len(got))
+	}
+}
+
+func TestUnreadQueuesAreLoggedButNotOnEveryRead(t *testing.T) {
+	out, err := os.CreateTemp(t.TempDir(), "log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	stdout := os.Stdout
+	os.Stdout = out
+	log := logging.New("info")
+	os.Stdout = stdout
+	lines := func() int { return unreadLines(t, out.Name()) }
+	failure := errors.New("database away")
+	open := warnUnread(func(context.Context, string) ([]work.Item, error) { return nil, failure }, log)
+	snap := []telemetry.Status{{ID: "a", Online: true}, {ID: "b", Online: true}}
+	read := func() map[string]insight.UnitNow {
+		return unitActivity(context.Background(), snap, nil,
+			func(string) (lifecycle.Record, bool) { return lifecycle.Record{}, false }, open)
+	}
+	if got := read(); !got["a"].QueueUnknown || !got["b"].QueueUnknown {
+		t.Errorf("unread queues = %+v", got)
+	}
+	read()
+	if n := lines(); n != 2 {
+		t.Errorf("%d log lines for two failed reads of each unit, want one a unit", n)
+	}
+	defer func(d time.Duration) { queueWarnEvery = d }(queueWarnEvery)
+	queueWarnEvery = 0
+	failure = context.Canceled
+	read()
+	if n := lines(); n != 2 {
+		t.Errorf("%d log lines, want none for a cancelled read", n)
+	}
+	failure = errors.New("database away")
+	read()
+	if n := lines(); n != 4 {
+		t.Errorf("%d log lines, want one per read once the gap has passed", n)
+	}
+}
+
+func unreadLines(t *testing.T, path string) int {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Count(string(b), `"work_queue_unread"`)
+}
+
+func TestTheRulesQueueReadsAreLoggedWhenTheyFail(t *testing.T) {
+	unit := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{}`)
+	}))
+	defer unit.Close()
+	units, err := roster.Parse(fmt.Sprintf(`[{"id":"crew-01","name":"Agate","url":%q}]`, unit.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	poller := telemetry.NewPoller(units, &http.Client{}, 100*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go poller.Run(ctx)
+	for deadline := time.Now().Add(5 * time.Second); !onlineUnits(poller)["crew-01"]; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("unit never polled")
+		}
+	}
+	out, err := os.CreateTemp(t.TempDir(), "log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	stdout := os.Stdout
+	os.Stdout = out
+	log := logging.New("info")
+	os.Stdout = stdout
+	r := insight.NewRunner(events.NewMemory(), insight.NewTracker())
+	watchUnits(r, units, poller,
+		func(string) (lifecycle.Record, bool) { return lifecycle.Record{}, false },
+		func(context.Context, string) ([]work.Item, error) { return nil, errors.New("database away") }, log)
+	r.Activity(ctx)
+	if n := unreadLines(t, out.Name()); n != 1 {
+		t.Errorf("%d log lines for a failed read, want 1", n)
 	}
 }
