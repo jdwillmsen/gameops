@@ -60,7 +60,7 @@ func listGoTests(pkg, pattern string) ([]string, error) {
 	return names, nil
 }
 
-var testNamePattern = regexp.MustCompile(`^(Test|Benchmark|Fuzz|Example)[A-Za-z0-9_]*$`)
+var testNamePattern = regexp.MustCompile(`^(Test|Benchmark|Fuzz|Example)[\p{L}\p{Nd}_]*$`)
 
 func verifyTestShards(pkg, run string) (int, error) {
 	all, err := listGoTests(pkg, ".")
