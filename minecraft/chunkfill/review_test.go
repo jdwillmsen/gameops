@@ -244,3 +244,33 @@ func TestCompareSeesActors(t *testing.T) {
 		}
 	}
 }
+
+func TestUndoRunsOncePerApply(t *testing.T) {
+	src := makeWorld(t, chunkRecords(here, "old"))
+	dst := makeWorld(t, merge(chunkRecords(here, "new"), listing(here, a1), map[string]string{actorPrefix + a1: actor(t, 1)}))
+	p := mustPlan(t, src, dst, reviewed(t, dst, "0 1 1 replace"))
+	mustApply(t, dst, p)
+	if _, _, err := undo(dst, p, true); err != nil {
+		t.Fatal(err)
+	}
+	// The mob dies after the undo.
+	server(t, dst, listing(here), actorPrefix+a1)
+	if _, _, err := undo(dst, p, true); err == nil || !strings.Contains(err.Error(), "already undone") {
+		t.Errorf("a second undo: %v", err)
+	}
+	if _, ok := contents(t, dst)[actorPrefix+a1]; ok {
+		t.Error("a mob that died after the undo was revived")
+	}
+}
+
+func TestUndoRunsAgainAfterAnotherApply(t *testing.T) {
+	src := makeWorld(t, chunkRecords(here, "old"))
+	dst := makeWorld(t, chunkRecords(here, "new"))
+	p := mustPlan(t, src, dst, reviewed(t, dst, "0 1 1 replace"))
+	for i := range 2 {
+		mustApply(t, dst, p)
+		if _, _, err := undo(dst, p, true); err != nil {
+			t.Fatalf("round %d: %v", i, err)
+		}
+	}
+}

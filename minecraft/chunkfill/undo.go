@@ -2,11 +2,30 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/df-mc/goleveldb/leveldb"
 )
+
+// undoneMark records, beside the database, that a plan's undo has run. The
+// server ignores the file, and a copy or rollback of the world carries it along.
+func undoneMark(dir string, p plan) string {
+	h := sha256.New()
+	for _, o := range p.Ops {
+		fmt.Fprintf(h, "%x %t %d %t %d\n", o.Key, o.HadOld, len(o.Old), o.HasNew, len(o.New))
+		h.Write(o.Old)
+		h.Write(o.New)
+	}
+	return filepath.Join(dir, "chunkfill-undone-"+hex.EncodeToString(h.Sum(nil)[:12]))
+}
 
 // undo puts the listed chunks' records back as they were before the plan,
 // whatever the server has done inside them since. Actors are not forced back:
@@ -15,6 +34,14 @@ import (
 func undo(dir string, p plan, stopped bool) (string, map[string]int, error) {
 	report := map[string]int{}
 	if err := requireStopped(dir, stopped); err != nil {
+		return "", nil, err
+	}
+	// A second run would take a mob that died since the first for one the
+	// restore removed, and revive it.
+	mark := undoneMark(dir, p)
+	if _, err := os.Stat(mark); err == nil {
+		return "", nil, fmt.Errorf("this plan was already undone; if that log was deleted before the server read it, remove %s", mark)
+	} else if !errors.Is(err, fs.ErrNotExist) {
 		return "", nil, err
 	}
 	w, err := openWorld(dir)
@@ -217,6 +244,13 @@ func undo(dir string, p plan, stopped bool) (string, map[string]int, error) {
 	if batch.Len() == 0 {
 		return "", report, nil
 	}
+	// Marked first: a mark without a log only asks the operator to look.
+	if err := os.WriteFile(mark, nil, 0o644); err != nil {
+		return "", nil, err
+	}
 	path, err := appendLog(dir, &batch)
+	if path == "" {
+		err = errors.Join(err, os.Remove(mark))
+	}
 	return path, report, err
 }

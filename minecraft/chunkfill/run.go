@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
+	"os"
 
 	"github.com/df-mc/goleveldb/leveldb"
 )
@@ -38,7 +40,14 @@ func apply(dir string, p plan, stopped bool) (string, error) {
 		}
 	}
 	w.close()
-	return appendLog(dir, &batch)
+	path, err := appendLog(dir, &batch)
+	if path != "" {
+		// A new apply may be undone again.
+		if e := os.Remove(undoneMark(dir, p)); !errors.Is(e, fs.ErrNotExist) {
+			err = errors.Join(err, e)
+		}
+	}
+	return path, err
 }
 
 type difference struct{ Planned, Unplanned, Wrong, Dangling int }
