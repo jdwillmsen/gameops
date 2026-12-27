@@ -196,7 +196,8 @@ every tick, and have its rotation ignored. Changes:
   early link. Belief already knows the unit's unique ID. It tracks
   `SetActorLink` for links whose rider is the unit: rider sets the vehicle,
   remove clears it only if it names the current vehicle, and any other link
-  type clears it. It also reads links carried in `AddActor.EntityLinks`, and
+  type clears it. A `RemoveActor` for the current vehicle also clears it,
+  because a destroyed cushion sends no unlink. It also reads links carried in `AddActor.EntityLinks`, and
   a `Respawn` clears it.
 - **While riding, `Tick` skips physics.** It reports the server's last
   position for the unit, sets `InputFlagClientPredictedVehicle`, and sends

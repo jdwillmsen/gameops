@@ -637,3 +637,46 @@ func TestStowBlockedResumesWhenARefreshFreesASlot(t *testing.T) {
 		t.Fatalf("selects = %v, want the freed slot 4", f.a.selects)
 	}
 }
+
+// seatedOnCushion runs the reflex over a real tracker: seated on a cushion
+// that is then destroyed, with no unlink, as BDS does it.
+func seatedOnCushion(t *testing.T) (*fixture, *belief.Tracker) {
+	t.Helper()
+	f := seatFixture(t)
+	tr := belief.New(time.Now)
+	tr.Spawn(selfRuntime, mgl32.Vec3{}, 0, 0, 0)
+	tr.SetUniqueID(selfUnique)
+	f.r.self = tr.Snapshot
+	tr.Apply(&packet.SetActorLink{EntityLink: protocol.EntityLink{
+		RiddenEntityUniqueID: 101, RiderEntityUniqueID: selfUnique, Type: protocol.EntityLinkRider,
+	}})
+	f.idle(t)
+	gone := &packet.RemoveActor{EntityUniqueID: 101}
+	tr.Apply(gone)
+	f.r.Apply(gone)
+	return f, tr
+}
+
+func TestSeatIsTakenAgainWhenTheCushionComesBack(t *testing.T) {
+	f, _ := seatedOnCushion(t)
+	f.idle(t)
+	f.advance(seatEvery)
+	f.cushion(2, 102, mgl32.Vec3{10, 64, 10})
+	f.idle(t)
+	f.advance(seatAimFor)
+	f.idle(t)
+	if len(f.a.interact) != 1 || f.a.interact[0].target != 102 {
+		t.Fatalf("interactions = %v, want one click on the new cushion", f.a.interact)
+	}
+}
+
+func TestSeatGivesUpOnACushionThatNeverComesBack(t *testing.T) {
+	f, _ := seatedOnCushion(t)
+	for i := 0; i < 3*seatMaxTries; i++ {
+		f.idle(t)
+		f.advance(seatEvery)
+	}
+	if n := f.log.count("seat_missing"); n != seatMaxTries || len(f.a.interact) != 0 {
+		t.Fatalf("seat_missing = %d, interactions = %d, want %d and 0", n, len(f.a.interact), seatMaxTries)
+	}
+}
