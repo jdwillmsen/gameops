@@ -86,6 +86,10 @@ var severityRank = map[string]int{events.SevOK: 0, events.SevInfo: 1, events.Sev
 func ParseParams(v url.Values) (Params, error) {
 	p := Params{Limit: defaultLim, Sort: Sort{By: ByAt, Desc: true}}
 	var err error
+	// Ignoring it would answer with every world's events.
+	if v.Has("world") {
+		return p, errors.New("the explorer has no world filter yet")
+	}
 	if p.Filter.Units, err = list(v, "unit"); err != nil {
 		return p, err
 	}

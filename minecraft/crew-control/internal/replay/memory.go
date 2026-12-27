@@ -2,6 +2,7 @@ package replay
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"sync"
 	"time"
@@ -31,6 +32,9 @@ func (m *Memory) Append(_ context.Context, s []Sample) error {
 }
 
 func (m *Memory) Query(_ context.Context, q Query) (Page, error) {
+	if q.World != "" {
+		return Page{}, fmt.Errorf("%w: the world filter needs the database", ErrInvalid)
+	}
 	limit := q.limit()
 	m.mu.Lock()
 	scan := make([]Sample, 0, len(m.samples))

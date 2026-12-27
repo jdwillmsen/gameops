@@ -256,6 +256,28 @@ func TestAPIIsOperatorOnly(t *testing.T) {
 	}
 }
 
+func TestAPIWorldFilterDoesNotUseMemory(t *testing.T) {
+	rows := track("crew-01", 1, time.Second)
+	for name, store := range map[string]Store{
+		"memory": NewMemory(),
+		"database unavailable": func() Store {
+			f := NewFallback(logging.New("error"))
+			_ = f.Append(ctx, rows)
+			return f
+		}(),
+	} {
+		if err := store.Append(ctx, rows); err != nil {
+			t.Fatal(err)
+		}
+		if code, body := serve(t, store, true, rng(url.Values{"world": {"not a world"}})); code != http.StatusBadRequest || body["samples"] != nil {
+			t.Errorf("%s invalid world: %d %v", name, code, body)
+		}
+		if code, body := serve(t, store, true, rng(url.Values{"world": {"crew-lab"}})); code != http.StatusBadRequest || body["samples"] != nil {
+			t.Errorf("%s world filter: %d %v", name, code, body)
+		}
+	}
+}
+
 func TestAPIRejectsBadRanges(t *testing.T) {
 	s := NewMemory()
 	for name, q := range map[string]string{

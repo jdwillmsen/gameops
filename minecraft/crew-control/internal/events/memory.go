@@ -3,6 +3,7 @@ package events
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"slices"
 	"sync"
 	"time"
@@ -89,6 +90,9 @@ func order(e []Event, asc bool) {
 }
 
 func (m *Memory) Query(_ context.Context, q Query) (Page, error) {
+	if q.World != "" {
+		return Page{}, fmt.Errorf("%w: the world filter needs the database", ErrInvalid)
+	}
 	limit := defaultLimit
 	if q.Limit > 0 {
 		limit = min(q.Limit, maxLimit)
