@@ -1576,8 +1576,9 @@ crops, doors first. A unit in survival fetches one `water_bucket` a cell from
 the materials chest, takes each emptied bucket back there on its next trip and
 when the build ends (a bucket it already carried stays with it; a chest that is
 full or gone leaves the empties on the unit, and so does a build stopped before
-that trip, until its next build takes them back; a unit restarted in between
-keeps them as its own), and counts the cell under `skipped_item` when the chest has none. A cell is poured only when the block below it and beside it,
+that trip, until its next build takes them back; it does so only while the
+unit's bucket stacks are as the last build saw them, and keeps them all after a
+restart or any change to them), and counts the cell under `skipped_item` when the chest has none. A cell is poured only when the block below it and beside it,
 and below and beside every planned water cell it reaches, stands and keeps
 water in (stone, planks, logs, dirt, farmland, glass and the like), so a
 stamp whose walls were left out stays dry and counts its water under

@@ -117,7 +117,7 @@ func (s *tillSite) chestOpen() bool {
 	return open
 }
 
-// A build that was cancelled, or lost with its session, leaves what it emptied
+// A build that was cancelled, or dropped without a stop, leaves what it emptied
 // on the unit. The next one takes it back, and never a bucket the unit came
 // with.
 func TestBuildInSurvivalGivesBackWhatAStoppedBuildEmptied(t *testing.T) {
@@ -125,7 +125,7 @@ func TestBuildInSurvivalGivesBackWhatAStoppedBuildEmptied(t *testing.T) {
 		name string
 		own  int
 		stop bool
-	}{{"cancelled", 0, true}, {"session lost", 0, false}, {"cancelled with its own", 1, true}, {"session lost with its own", 1, false}} {
+	}{{"cancelled", 0, true}, {"dropped", 0, false}, {"cancelled with its own", 1, true}, {"dropped with its own", 1, false}} {
 		s := newTillSite(t, "wheat_field", 0)
 		if tc.own > 0 {
 			s.r.give(35, idBucket, tc.own)
@@ -143,43 +143,103 @@ func TestBuildInSurvivalGivesBackWhatAStoppedBuildEmptied(t *testing.T) {
 	}
 }
 
+// emptied is the slot of the bucket a build emptied, apart from any the test
+// put in the last one.
+func (s *tillSite) emptied(t *testing.T) int {
+	t.Helper()
+	for slot, held := range s.r.inv[:35] {
+		if held.item == idBucket && held.count > 0 {
+			return slot
+		}
+	}
+	t.Fatal("no emptied bucket is carried")
+	return 0
+}
+
+func (s *tillSite) put(slot int, held slotStack) {
+	s.r.inv[slot] = held
+	s.r.send(&packet.InventorySlot{WindowID: 0, Slot: uint32(slot), NewItem: instance(held)})
+}
+
 func TestBuildInSurvivalKeepsABucketItCannotCallItsLastBuilds(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		// between changes what the unit carries, and returns the record the
-		// next build is given.
-		between func(*tillSite, *scaffold.Journal) *scaffold.Journal
-		poured  bool
+		own  int
+		// between changes what the unit carries before the next build.
+		between func(*testing.T, *tillSite)
 		kept    int
 	}{
-		// Nothing outlives the process to say the bucket was not the unit's.
-		{"after a restart", func(_ *tillSite, _ *scaffold.Journal) *scaffold.Journal { return record(t) }, true, 1},
-		{"given one since", func(s *tillSite, j *scaffold.Journal) *scaffold.Journal {
-			s.r.give(35, idBucket, 1)
-			return j
-		}, false, 1},
-		// What went may have been the emptied one, so the unit's own stays.
-		{"parted with one since", func(s *tillSite, j *scaffold.Journal) *scaffold.Journal {
-			s.r.give(35, 0, 0)
-			return j
-		}, true, 1},
+		// What the unit holds now is not what the build left on it.
+		{"the emptied one swapped for another in its slot", 0, func(t *testing.T, s *tillSite) {
+			slot := s.emptied(t)
+			s.r.give(slot, 0, 0)
+			s.r.give(slot, idBucket, 1)
+		}, 1},
+		{"the emptied one gone and its own kept", 1, func(t *testing.T, s *tillSite) {
+			s.r.give(s.emptied(t), 0, 0)
+		}, 1},
+		// What went may have been the emptied one.
+		{"its own gone", 1, func(_ *testing.T, s *tillSite) { s.r.give(35, 0, 0) }, 1},
+		{"topped up", 0, func(t *testing.T, s *tillSite) {
+			held := s.r.inv[s.emptied(t)]
+			held.count++
+			s.put(s.emptied(t), held)
+		}, 2},
+		{"moved", 0, func(t *testing.T, s *tillSite) {
+			slot := s.emptied(t)
+			held := s.r.inv[slot]
+			s.put(slot, slotStack{})
+			s.put(35, held)
+		}, 1},
+		// One gained beside the emptied one leaves that one still known.
+		{"given another", 0, func(_ *testing.T, s *tillSite) { s.r.give(35, idBucket, 1) }, 1},
 	} {
 		s := newTillSite(t, "wheat_field", 0)
-		if tc.name == "parted with one since" {
-			s.r.give(35, idBucket, 1)
+		if tc.own > 0 {
+			s.r.give(35, idBucket, tc.own)
 		}
 		j := record(t)
 		b := s.start(j)
-		s.stepUntil(t, b, func() bool {
-			if !tc.poured {
-				return s.chestOpen()
-			}
-			return !s.chestOpen() && s.count("water") == 1
-		})
+		s.stepUntil(t, b, func() bool { return !s.chestOpen() && s.count("water") == 1 })
 		b.Stop(s.r)
-		s.finishBuild(t, s.start(tc.between(s, j)))
+		tc.between(t, s)
+		s.finishBuild(t, s.start(j))
 		if held := s.r.have("bucket"); held != tc.kept {
 			t.Errorf("%s: the unit holds %d empty buckets, want %d", tc.name, held, tc.kept)
+		}
+	}
+}
+
+// Nothing outlives the process to say the bucket was not the unit's.
+func TestBuildInSurvivalKeepsWhatItCarriesAfterARestart(t *testing.T) {
+	s := newTillSite(t, "wheat_field", 0)
+	b := s.start(record(t))
+	s.stepUntil(t, b, func() bool { return !s.chestOpen() && s.count("water") == 1 })
+	b.Stop(s.r)
+	s.finishBuild(t, s.start(record(t)))
+	if held := s.r.have("bucket"); held != 1 {
+		t.Fatalf("the unit holds %d empty buckets, want 1", held)
+	}
+}
+
+// A build cancelled before it looked at anything, or one with no chest to take
+// from, has emptied none of what the unit carries.
+func TestBuildInSurvivalOwesNothingForABuildThatEmptiedNothing(t *testing.T) {
+	for _, chestless := range []bool{false, true} {
+		s := newTillSite(t, "wheat_field", 0)
+		j := record(t)
+		if chestless {
+			b := NewBuild(s.cw, s.r.self, BuildSpec{Cells: []BuildCell{{Pos: protocol.BlockPos{9, 1, 9}, Block: "dirt"}}}, WithScaffold(j))
+			b.Step(context.Background(), s.r)
+			s.r.give(35, idBucket, 1)
+			b.Stop(s.r)
+		} else {
+			s.r.give(35, idBucket, 1)
+			s.start(j).Stop(s.r)
+		}
+		s.finishBuild(t, s.start(j))
+		if held := s.r.have("bucket"); held != 1 {
+			t.Errorf("chestless %v: the unit holds %d empty buckets, want 1", chestless, held)
 		}
 	}
 }
