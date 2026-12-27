@@ -487,7 +487,7 @@ func (r *Repair) holds(pos protocol.BlockPos, name string, states map[string]any
 func (r *Repair) unheld(want string, pos protocol.BlockPos) bool {
 	name, _ := repair.Placement(want)
 	if firstPart(want) {
-		partner := pos
+		var partner protocol.BlockPos
 		switch name {
 		case "bed":
 			_, states := repair.Placement(want)
