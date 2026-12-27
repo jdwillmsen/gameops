@@ -57,6 +57,14 @@ export function initOps(host) {
   let pin = '';
   let kiosk = false;
   const picked = new Set();
+  // A phone has no room for the roster beside the camera, so there it starts
+  // shut whatever was saved, and opening it is not saved either.
+  const phone = matchMedia('(max-width: 720px)');
+  let phoneSide = false;
+  const sideOpen = () => (phone.matches ? phoneSide : prefs.side);
+  // These views have no roster, so there is nothing for a phone to open.
+  const noSide = () => phone.matches && ['view-fleet', 'view-events'].some(c => document.body.classList.contains(c));
+  let shownView = '';
   const feedFilter = { unit: false };
 
   const list = () => host.order().map(id => host.statuses.get(id)).filter(Boolean);
@@ -65,10 +73,12 @@ export function initOps(host) {
 
   function applyLayout() {
     document.body.classList.toggle('kiosk', kiosk);
-    $('side').hidden = !prefs.side;
+    $('side').hidden = !sideOpen();
+    document.body.classList.toggle('roster-over', phone.matches && phoneSide);
+    $('t-roster').disabled = noSide();
     $('dock').hidden = !prefs.dock;
     $('radar-box').hidden = !host.operator();
-    for (const [id, on] of [['t-roster', prefs.side], ['t-events', prefs.dock]]) {
+    for (const [id, on] of [['t-roster', sideOpen()], ['t-events', prefs.dock]]) {
       $(id).setAttribute('aria-pressed', String(on));
     }
     $('t-radar').hidden = !host.operator();
@@ -76,16 +86,54 @@ export function initOps(host) {
   }
 
   function toggle(key) {
-    prefs[key] = !prefs[key];
-    save();
+    if (key === 'side' && noSide()) return;
+    // The open roster has the feed's row, so asking for the feed shows it
+    // rather than flipping what is saved behind it.
+    if (key === 'dock' && phone.matches && phoneSide) {
+      if (!prefs.dock) { prefs.dock = true; save(); }
+      putAway();
+      renderFeed();
+      return;
+    }
+    if (key === 'side' && phone.matches) phoneSide = !phoneSide;
+    else {
+      prefs[key] = !prefs[key];
+      save();
+    }
     applyLayout();
     if (key === 'side') renderRoster();
     if (key === 'dock') renderFeed();
     if (host.state().view === 'wall') layoutWall();
   }
 
+  phone.addEventListener('change', () => { applyLayout(); renderRoster(); });
   $('t-roster').addEventListener('click', () => toggle('side'));
   $('t-events').addEventListener('click', () => toggle('dock'));
+  // A phone's open roster covers whatever else is asked for.
+  function putAway() {
+    if (!phone.matches || !phoneSide) return;
+    // Not a toggle, which refuses in the views that have no roster, and this
+    // runs after one of those is already showing.
+    phoneSide = false;
+    applyLayout();
+    if (host.state().view === 'wall') layoutWall();
+  }
+
+  // Closed from inside the roster, focus would otherwise fall to the page.
+  function dismiss() {
+    if (!phone.matches || !phoneSide) return false;
+    putAway();
+    $('t-roster').focus();
+    return true;
+  }
+
+  // The palette and help open over everything, and Events puts the roster away itself.
+  const KEEPS_ROSTER = ['t-roster', 't-events', 't-palette', 't-help'];
+  $('bar').addEventListener('click', ev => {
+    const button = ev.target.closest('button');
+    if (button && !KEEPS_ROSTER.includes(button.id)) putAway();
+  });
+
   $('t-radar').addEventListener('click', () => { $('radar-box').classList.toggle('collapsed'); drawRadar(); });
   $('t-palette').addEventListener('click', () => openPalette(''));
   $('t-help').addEventListener('click', openHelp);
@@ -100,6 +148,13 @@ export function initOps(host) {
     b.append(h('i'));
     b.firstChild.style.width = pct + '%';
     return b;
+  }
+
+  // On a phone the roster covers the screen, so choosing a unit puts it away.
+  function choose(id, open) {
+    const closed = dismiss();
+    open(id);
+    if (closed) $('t-roster').focus();
   }
 
   function renderRoster() {
@@ -138,7 +193,7 @@ export function initOps(host) {
         // A row click focuses the camera, so the second destination gets its
         // own explicit affordance rather than a hidden double-click.
         const b = h('button', { type: 'button', className: 'dt-open', textContent: 'detail', title: `Open detail for ${s.name || s.id}` });
-        b.addEventListener('click', ev => { ev.stopPropagation(); host.detail(s.id); });
+        b.addEventListener('click', ev => { ev.stopPropagation(); choose(s.id, host.detail); });
         nameCell.append(' ', b);
       }
       tr.append(
@@ -149,12 +204,12 @@ export function initOps(host) {
         h('td', { className: 'task', textContent: taskLine(s) }),
         h('td', { className: 'al', textContent: al.length ? al.map(a => a.text).join(', ') : '' }),
       );
-      tr.addEventListener('click', () => host.focus(s.id));
+      tr.addEventListener('click', () => choose(s.id, host.focus));
       tr.tabIndex = 0;
       tr.addEventListener('keydown', ev => {
         if (ev.target !== tr || ev.key !== 'Enter') return;
         ev.stopPropagation();
-        host.focus(s.id);
+        choose(s.id, host.focus);
       });
       return tr;
     });
@@ -648,11 +703,19 @@ export function initOps(host) {
   return {
     key,
     renderWall,
+    putAway,
+    dismiss,
     onUnits,
     onEvents,
     onPositions,
     // Called after the focused unit, mode or view changed.
-    onState() { renderRoster(); renderPip(); renderStatus(); renderFeed(); drawRadar(); applyLayout(); },
+    onState() {
+      // Another view was asked for, by key or palette as much as by button.
+      const { view } = host.state();
+      if (shownView !== view) putAway();
+      shownView = view;
+      renderRoster(); renderPip(); renderStatus(); renderFeed(); drawRadar(); applyLayout();
+    },
     onOperator() {
       if (!host.operator()) { positions = []; picked.clear(); }
       applyLayout();

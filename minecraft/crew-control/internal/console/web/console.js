@@ -259,10 +259,14 @@ for (const [view, ui] of [['jobs', () => jobGraph], ['ledger', () => ledgerGraph
 
 function onKey(ev) {
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') { ops.key(ev); return; }
+  // The roster a phone has open is over everything a dialog is not.
+  if (ev.key === 'Escape' && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !document.getElementById('overlay') && ops.dismiss()) return;
   if (ev.key === 'Escape' && !ev.ctrlKey && !ev.metaKey && !ev.altKey && closePanel(ev, true)) return;
   if (isTyping(ev.target)) return;
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
   if (overview.key(ev) || dash.key(ev) || replay.key(ev)) return;
+  // The keys for the jobs, squad and alert panels.
+  if (['J', 'S', 'A'].includes(ev.key)) ops.putAway();
   // 1-9 and 0 reach the first ten units; [ and ] step through all of them.
   if (/^[0-9]$/.test(ev.key)) pickUnit(order[(Number(ev.key) + 9) % 10]);
   else if (ev.key === '[' || ev.key === ']') {

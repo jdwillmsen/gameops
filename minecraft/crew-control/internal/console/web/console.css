@@ -224,7 +224,14 @@ kbd { background: var(--control); border: 1px solid var(--border-strong); border
 body.kiosk #bar, body.kiosk #side, body.kiosk #dock, body.kiosk #statusbar { display: none; }
 @media (max-width: 900px) { #side { width: 220px; } #roster .task { display: none; } }
 @media (max-width: 720px) {
-  #side { display: none; }
+  /* Over the camera and panels rather than beside them, and only while asked for. */
+  #content { position: relative; }
+  #side { position: absolute; inset: 0; z-index: 6; width: auto; border-right: 0; flex-flow: row wrap; align-content: flex-start; }
+  /* The bar takes most of a short screen, so the roster has the events and
+     status rows too, and its buttons share a line. */
+  body.roster-over #dock, body.roster-over #statusbar { display: none; }
+  #side .scroll { flex-basis: 100%; min-height: 0; max-height: calc(100% - 46px); }
+  #radar-box { display: none; }
   #dock { height: 100px; }
   /* Unwrapped rows are wider than the phone. That widens the layout
      viewport, which puts position: fixed panels off screen. */
