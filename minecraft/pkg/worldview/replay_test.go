@@ -194,3 +194,26 @@ func TestOpenRefusesACutLogWithANewerOneAfterIt(t *testing.T) {
 		t.Fatal("opened with writes missing from the middle")
 	}
 }
+
+// A crash between creating the next log and recording it in the manifest
+// leaves the old one cut short with an empty one after it.
+func TestOpenReadsACutLogWithOnlyEmptyOnesAfterIt(t *testing.T) {
+	for name, newer := range map[string][]byte{"no bytes": {}, "zeros": make([]byte, 64)} {
+		t.Run(name, func(t *testing.T) {
+			dir := flushed(t)
+			path := serverLog(t, dir)
+			rewrite(t, path, func(b []byte) []byte { return b[:len(b)-2] })
+			if err := os.WriteFile(filepath.Join(filepath.Dir(path), "999999.log"), newer, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			db, done, err := Open(dir, t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer done()
+			if got := contents(t, db); got["changed"] != "second" || got["last"] != "" {
+				t.Errorf("changed=%q last=%q, want every whole batch", got["changed"], got["last"])
+			}
+		})
+	}
+}
