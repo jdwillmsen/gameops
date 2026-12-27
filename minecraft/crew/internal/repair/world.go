@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"encoding/binary"
 	"fmt"
+	"os"
 
 	"github.com/df-mc/goleveldb/leveldb"
-	"github.com/df-mc/goleveldb/leveldb/opt"
 	"github.com/sandertv/gophertunnel/minecraft/nbt"
+
+	"github.com/jdwillmsen/gameops/minecraft/pkg/worldview"
 )
 
 // Record tags of a Bedrock chunk in the world's LevelDB. The key is the chunk's
@@ -32,15 +34,24 @@ type WorldReader struct {
 	closer func() error
 }
 
-// OpenWorld opens the LevelDB directory read-only. plan supplies the spellings
-// a scanned block is matched to; without one every block keeps its full states.
+// OpenWorld opens the LevelDB directory of a copied world read-only, the
+// writes still only in its logs included. plan supplies the spellings a
+// scanned block is matched to; without one every block keeps its full states.
 func OpenWorld(dir string, plan []Op) (*WorldReader, error) {
-	db, err := leveldb.OpenFile(dir, &opt.Options{ReadOnly: true, ErrorIfMissing: true})
+	work, err := os.MkdirTemp("", "repair-view-")
 	if err != nil {
-		return nil, fmt.Errorf("repair: open world db %s: %w", dir, err)
+		return nil, fmt.Errorf("repair: make a view of the world: %w", err)
+	}
+	db, done, err := worldview.OpenStill(dir, work)
+	if err != nil {
+		_ = os.RemoveAll(work)
+		return nil, fmt.Errorf("repair: read world db %s: %w", dir, err)
 	}
 	r := NewWorldReader(db, plan)
-	r.closer = db.Close
+	r.closer = func() error {
+		done()
+		return os.RemoveAll(work)
+	}
 	return r, nil
 }
 
