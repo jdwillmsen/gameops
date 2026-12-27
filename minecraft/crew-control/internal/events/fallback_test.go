@@ -84,6 +84,17 @@ func TestFallbackKeepsHeldEventsWhileReplayFails(t *testing.T) {
 	}
 }
 
+func TestFallbackDoesNotAnswerWorldHistoryFromMemory(t *testing.T) {
+	f := NewFallback(logging.New("error"))
+	if err := f.Append(ctx, []Event{{Unit: "crew-01", At: time.Now(), Kind: "died", Severity: SevCrit}}); err != nil {
+		t.Fatal(err)
+	}
+	page, err := f.Query(ctx, Query{World: "crew-lab"})
+	if !errors.Is(err, ErrUnavailable) || len(page.Events) != 0 {
+		t.Fatalf("world query returned %d events, err %v; want unavailable with no memory answer", len(page.Events), err)
+	}
+}
+
 func TestFallbackDropsABatchTheDatabaseRejects(t *testing.T) {
 	f := newFallback()
 	f.SetPrimary(failing{errors.New("down")})

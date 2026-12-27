@@ -90,6 +90,8 @@ type Query struct {
 	Unit     string
 	Kind     string
 	Severity string
+	// World needs a store that records each row's world.
+	World string
 	// ReasonCode, Outcome and SessionID are exact filters on the analytic
 	// columns; CauseRef selects the events one earlier event explains.
 	ReasonCode string

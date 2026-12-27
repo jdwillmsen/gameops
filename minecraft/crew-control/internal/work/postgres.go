@@ -15,6 +15,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/worldcol"
 )
 
 const (
@@ -150,6 +152,8 @@ func (p *Postgres) enqueue(ctx context.Context, unit, kind string, body json.Raw
 		return Item{}, err
 	}
 	var it Item
+	worlds := worldcol.For(p.pool)
+	world := worlds.Present(ctx)
 	err := p.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
 		if step != nil {
@@ -175,10 +179,11 @@ func (p *Postgres) enqueue(ctx context.Context, unit, kind string, body json.Raw
 				return err
 			}
 		}
+		col, val, args := worlds.Add(world, unit, uuid.New(), unit, kind, []byte(body), operator, job, step)
 		it, err = scan(tx.QueryRow(ctx,
-			`INSERT INTO `+workTable+` (id, unit, kind, body, state, operator, job_id, step_id)
-			 VALUES ($1, $2, $3, $4, 'queued', $5, $6, $7) RETURNING `+columns,
-			uuid.New(), unit, kind, []byte(body), operator, job, step))
+			`INSERT INTO `+workTable+` (id, unit, kind, body, state, operator, job_id, step_id`+col+`)
+			 VALUES ($1, $2, $3, $4, 'queued', $5, $6, $7`+val+`) RETURNING `+columns,
+			args...))
 		if err != nil {
 			return err
 		}
@@ -329,7 +334,7 @@ func (p *Postgres) CancelQueued(ctx context.Context, unit string, id uuid.UUID, 
 }
 
 // cancelTx is CancelTask for one locked row.
-func cancelTx(ctx context.Context, tx pgx.Tx, it Item, operator string) (Item, *Item, error) {
+func cancelTx(ctx context.Context, tx pgx.Tx, worlds *worldcol.Probe, world bool, it Item, operator string) (Item, *Item, error) {
 	switch {
 	case terminal(it.State):
 		return it, nil, nil
@@ -344,10 +349,11 @@ func cancelTx(ctx context.Context, tx pgx.Tx, it Item, operator string) (Item, *
 	case it.Kind != KindTask:
 		return Item{}, nil, errNotATask
 	}
+	col, val, args := worlds.Add(world, it.Unit, uuid.New(), it.Unit, []byte(cancelTaskBody(it.ID)), operator)
 	cmd, err := scan(tx.QueryRow(ctx,
-		`INSERT INTO `+workTable+` (id, unit, kind, body, state, operator)
-		 VALUES ($1, $2, 'command', $3, 'queued', $4) RETURNING `+columns,
-		uuid.New(), it.Unit, []byte(cancelTaskBody(it.ID)), operator))
+		`INSERT INTO `+workTable+` (id, unit, kind, body, state, operator`+col+`)
+		 VALUES ($1, $2, 'command', $3, 'queued', $4`+val+`) RETURNING `+columns,
+		args...))
 	if err != nil {
 		return Item{}, nil, err
 	}
@@ -359,6 +365,8 @@ func (p *Postgres) CancelTask(ctx context.Context, unit string, id uuid.UUID, op
 		item Item
 		cmd  *Item
 	)
+	worlds := worldcol.For(p.pool)
+	world := worlds.Present(ctx)
 	err := p.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		it, err := scan(tx.QueryRow(ctx, `SELECT `+columns+` FROM `+workTable+` WHERE id = $1 FOR UPDATE`, id))
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -370,7 +378,7 @@ func (p *Postgres) CancelTask(ctx context.Context, unit string, id uuid.UUID, op
 		if it.Unit != unit {
 			return ErrWrongUnit
 		}
-		item, cmd, err = cancelTx(ctx, tx, it, operator)
+		item, cmd, err = cancelTx(ctx, tx, worlds, world, it, operator)
 		return err
 	})
 	return item, cmd, err
@@ -378,6 +386,8 @@ func (p *Postgres) CancelTask(ctx context.Context, unit string, id uuid.UUID, op
 
 func (p *Postgres) CancelJob(ctx context.Context, job uuid.UUID, operator string) ([]Item, error) {
 	var out []Item
+	worlds := worldcol.For(p.pool)
+	world := worlds.Present(ctx)
 	err := p.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		out = nil
 		rows, err := tx.Query(ctx,
@@ -392,7 +402,7 @@ func (p *Postgres) CancelJob(ctx context.Context, job uuid.UUID, operator string
 			return err
 		}
 		for _, it := range open {
-			got, _, err := cancelTx(ctx, tx, it, operator)
+			got, _, err := cancelTx(ctx, tx, worlds, world, it, operator)
 			if err != nil {
 				return err
 			}
@@ -408,6 +418,8 @@ func (p *Postgres) StopUnit(ctx context.Context, unit, operator string, onlyIfOp
 	if err := validateBody(KindCommand, body); err != nil {
 		return nil, Item{}, Item{}, false, err
 	}
+	worlds := worldcol.For(p.pool)
+	world := worlds.Present(ctx)
 	err = p.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		// Key space 1: a unit stop never contends with a step enqueue whose
 		// text hashed equal, since keys 1 and 2 partition the 64-bit advisory
@@ -454,10 +466,11 @@ func (p *Postgres) StopUnit(ctx context.Context, unit, operator string, onlyIfOp
 				target = it
 			}
 		}
+		col, val, args := worlds.Add(world, unit, uuid.New(), unit, []byte(body), operator)
 		stop, err = scan(tx.QueryRow(ctx,
-			`INSERT INTO `+workTable+` (id, unit, kind, body, state, operator)
-			 VALUES ($1, $2, 'command', $3, 'queued', $4) RETURNING `+columns,
-			uuid.New(), unit, []byte(body), operator))
+			`INSERT INTO `+workTable+` (id, unit, kind, body, state, operator`+col+`)
+			 VALUES ($1, $2, 'command', $3, 'queued', $4`+val+`) RETURNING `+columns,
+			args...))
 		if err != nil {
 			return err
 		}

@@ -267,10 +267,13 @@ func (f *Fallback) drop(e Event, err error) {
 func (f *Fallback) Query(ctx context.Context, q Query) (Page, error) {
 	if p := f.store(); p != nil {
 		page, err := p.Query(ctx, q)
-		if err == nil || errors.Is(err, ErrInvalid) {
+		// Memory holds no worlds, so a world filter has no second answer.
+		if err == nil || errors.Is(err, ErrInvalid) || q.World != "" {
 			return page, err
 		}
 		f.log.Warn("event_query_fallback", logging.Fields{"error": err.Error()})
+	} else if q.World != "" {
+		return Page{}, errors.Join(ErrUnavailable, ErrNoPrimary)
 	}
 	return f.mem.Query(ctx, q)
 }

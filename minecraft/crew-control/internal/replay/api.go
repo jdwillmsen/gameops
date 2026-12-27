@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/auth"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/roster"
 )
 
 // MaxSpan bounds one request's range: a replay window is minutes to hours,
@@ -75,6 +77,8 @@ func (a *API) MountOperator(mux *http.ServeMux, g Gate, knownUnit func(string) b
 		if err != nil {
 			switch {
 			case r.Context().Err() != nil:
+			case errors.Is(err, ErrInvalid):
+				reply(w, http.StatusBadRequest, map[string]string{"error": "no world filter yet"})
 			case errors.Is(err, ErrUnavailable):
 				reply(w, http.StatusServiceUnavailable, map[string]string{"error": "position store unavailable"})
 			default:
@@ -118,6 +122,12 @@ func parse(r *http.Request, knownUnit func(string) bool) (Query, int, error) {
 			return q, http.StatusNotFound, errors.New("unknown unit")
 		}
 		q.Unit = u
+	}
+	if r.URL.Query().Has("world") {
+		if !roster.ValidWorld(get("world")) {
+			return q, http.StatusBadRequest, errors.New("bad world")
+		}
+		q.World = get("world")
 	}
 	q.Limit = DefaultLimit
 	if s := get("limit"); s != "" {

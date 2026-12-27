@@ -14,6 +14,7 @@ import (
 
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/prune"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/work"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/worldcol"
 )
 
 const (
@@ -99,6 +100,8 @@ func (p *Postgres) Append(ctx context.Context, ev []Event) error {
 		return errBadRow
 	}
 	ext := p.extended(ctx)
+	worlds := worldcol.For(p.pool)
+	world := worlds.Present(ctx)
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
 	// One insert for the whole batch: the poller hands over a tick's worth
@@ -123,11 +126,17 @@ func (p *Postgres) Append(ctx context.Context, ev []Event) error {
 			row = append(row, nullable(e.ReasonCode), e.DurationMS, e.Attempt, nullable(e.SessionID),
 				nullable(e.CrewVersion), e.CauseRef, nullable(e.Outcome))
 		}
+		if world {
+			row = append(row, worlds.Of(e.Unit))
+		}
 		rows = append(rows, row)
 	}
 	cols := []string{"unit", "at", "kind", "severity", "task_id", "job_id", "x", "y", "z", "payload"}
 	if ext {
 		cols = append(cols, "reason_code", "duration_ms", "attempt", "session_id", "crew_version", "cause_ref", "outcome")
+	}
+	if world {
+		cols = append(cols, "world")
 	}
 	link := ext && needsCauseLink(ev)
 	// Read before the insert, so every row past it is this batch's or a later
@@ -266,6 +275,9 @@ func (p *Postgres) Query(ctx context.Context, q Query) (Page, error) {
 	if !ext && (q.ReasonCode != "" || q.Outcome != "" || q.SessionID != "" || q.CauseRef != 0) {
 		return Page{}, fmt.Errorf("%w: analytic filters need the extended schema", ErrInvalid)
 	}
+	if q.World != "" && !worldcol.For(p.pool).Present(ctx) {
+		return Page{}, fmt.Errorf("%w: the world filter needs the world schema", ErrInvalid)
+	}
 	limit := defaultLimit
 	if q.Limit > 0 {
 		limit = min(q.Limit, maxLimit)
@@ -278,6 +290,9 @@ func (p *Postgres) Query(ctx context.Context, q Query) (Page, error) {
 	add := func(cond string, v any) {
 		args = append(args, v)
 		where = append(where, fmt.Sprintf(cond, len(args)))
+	}
+	if q.World != "" {
+		add("world = $%d", q.World)
 	}
 	if q.Unit != "" {
 		add("unit = $%d", q.Unit)

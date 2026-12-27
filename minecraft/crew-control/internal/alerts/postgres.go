@@ -5,6 +5,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/worldcol"
 )
 
 const alertTable = "minecraft.crew_alert"
@@ -34,6 +36,12 @@ func (p *Postgres) Load(ctx context.Context) ([]Alert, error) {
 // sees a half-written list and an alert that left the engine's list leaves
 // the table too.
 func (p *Postgres) Save(ctx context.Context, alerts []Alert) error {
+	worlds := worldcol.For(p.pool)
+	world := worlds.Present(ctx)
+	set := ""
+	if world {
+		set = "world = EXCLUDED.world, "
+	}
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -44,13 +52,15 @@ func (p *Postgres) Save(ctx context.Context, alerts []Alert) error {
 	batch := &pgx.Batch{}
 	for _, a := range alerts {
 		ids = append(ids, a.ID)
-		batch.Queue(`INSERT INTO `+alertTable+` (id, rule, unit, name, severity, state, text, since, resolved_at, acked, muted_until, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now())
+		col, val, args := worlds.Add(world, a.Unit,
+			a.ID, a.Rule, a.Unit, a.Name, a.Severity, a.State, a.Text, a.Since, a.ResolvedAt, a.Acked, a.MutedUntil)
+		batch.Queue(`INSERT INTO `+alertTable+` (id, rule, unit, name, severity, state, text, since, resolved_at, acked, muted_until, updated_at`+col+`)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now()`+val+`)
 			ON CONFLICT (id) DO UPDATE SET rule = EXCLUDED.rule, unit = EXCLUDED.unit, name = EXCLUDED.name,
 				severity = EXCLUDED.severity, state = EXCLUDED.state, text = EXCLUDED.text, since = EXCLUDED.since,
 				resolved_at = EXCLUDED.resolved_at, acked = EXCLUDED.acked, muted_until = EXCLUDED.muted_until,
-				updated_at = now()`,
-			a.ID, a.Rule, a.Unit, a.Name, a.Severity, a.State, a.Text, a.Since, a.ResolvedAt, a.Acked, a.MutedUntil)
+				`+set+`updated_at = now()`,
+			args...)
 	}
 	batch.Queue(`DELETE FROM `+alertTable+` WHERE NOT (id = ANY($1))`, ids)
 	res := tx.SendBatch(ctx, batch)

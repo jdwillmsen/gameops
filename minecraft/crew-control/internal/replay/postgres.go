@@ -12,6 +12,7 @@ import (
 
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/prune"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/work"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/worldcol"
 )
 
 const table = "minecraft.crew_position"
@@ -47,18 +48,30 @@ func (p *Postgres) Append(ctx context.Context, s []Sample) error {
 	if len(s) == 0 {
 		return nil
 	}
+	worlds := worldcol.For(p.pool)
+	world := worlds.Present(ctx)
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
+	cols := []string{"unit", "at", "x", "y", "z"}
+	if world {
+		cols = append(cols, "world")
+	}
 	rows := make([][]any, len(s))
 	for i, x := range s {
 		rows[i] = []any{x.Unit, x.At, x.X, x.Y, x.Z}
+		if world {
+			rows[i] = append(rows[i], worlds.Of(x.Unit))
+		}
 	}
 	_, err := p.pool.CopyFrom(ctx, pgx.Identifier{"minecraft", "crew_position"},
-		[]string{"unit", "at", "x", "y", "z"}, pgx.CopyFromRows(rows))
+		cols, pgx.CopyFromRows(rows))
 	return wrap(err)
 }
 
 func (p *Postgres) Query(ctx context.Context, q Query) (Page, error) {
+	if q.World != "" && !worldcol.For(p.pool).Present(ctx) {
+		return Page{}, fmt.Errorf("%w: the world filter needs the world schema", ErrInvalid)
+	}
 	limit := q.limit()
 	var (
 		where []string
@@ -67,6 +80,9 @@ func (p *Postgres) Query(ctx context.Context, q Query) (Page, error) {
 	add := func(cond string, v any) {
 		args = append(args, v)
 		where = append(where, fmt.Sprintf(cond, len(args)))
+	}
+	if q.World != "" {
+		add("world = $%d", q.World)
 	}
 	if q.Unit != "" {
 		add("unit = $%d", q.Unit)

@@ -52,6 +52,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/roster"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/telemetry"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/work"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/worldcol"
 	"github.com/jdwillmsen/gameops/minecraft/internal/squad"
 )
 
@@ -338,6 +339,8 @@ func main() {
 	storeDone := make(chan struct{})
 	go func() {
 		openStore(ctx, release, store, &world, &sched, eventLog, poller, held, places, dsn, os.Getenv("WORK_STORE") == "memory", log, fleet.PruneFinished, func(pool *pgxpool.Pool) {
+			worldcol.For(pool).Configure(func(unit string) string { return worldsOf(units)[unit] },
+				func() { log.Info("world_columns_present", nil) })
 			go alerts.Persist(ctx, alertEngine, alerts.NewPostgres(pool), log)
 			positions.SetPrimary(replay.NewPostgres(pool))
 			auditPool.Store(pool)
