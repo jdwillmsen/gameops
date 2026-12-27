@@ -9,13 +9,13 @@ depends:
   - minecraft/internal/
 tasks:
   build: CGO_ENABLED=0 minecraft/crew/raknet/go.sh build -o /dev/null ./minecraft/crew/...
-  test: minecraft/crew/raknet/check-dockerfile.sh && go run ./tools/components verify-test-shards -component crew-raknet && minecraft/crew/raknet/go.sh test -race $(go list ./minecraft/crew/... | grep -v '/internal/skill$') && minecraft/crew/raknet/go.sh test -race -run '^Test(Build|Shaft|Mine|Fell|Upkeep|Go|Navigate|Smelt|Return)' ./minecraft/crew/internal/skill && minecraft/crew/raknet/go.sh test -race -skip '^Test(Build|Shaft|Mine|Fell|Upkeep|Go|Navigate|Smelt|Return)' ./minecraft/crew/internal/skill && minecraft/crew/raknet/go.sh test -race -run 'Wrap|SplitDuplicate' github.com/sandertv/go-raknet
-  ci_test: minecraft/crew/raknet/check-dockerfile.sh && minecraft/crew/raknet/go.sh test -race $(go list ./minecraft/crew/... | grep -v '/internal/skill$') && minecraft/crew/raknet/go.sh test -json -race -run '^Test(Build|Shaft|Mine|Fell|Upkeep|Go|Navigate|Smelt|Return)' ./minecraft/crew/internal/skill && minecraft/crew/raknet/go.sh test -race -run 'Wrap|SplitDuplicate' github.com/sandertv/go-raknet
-  ci_remainder: minecraft/crew/raknet/go.sh test -json -race -skip '^Test(Build|Shaft|Mine|Fell|Upkeep|Go|Navigate|Smelt|Return)' ./minecraft/crew/internal/skill
+  test: minecraft/crew/raknet/check-dockerfile.sh && go run ./tools/components verify-test-shards -component crew-raknet && minecraft/crew/raknet/go.sh test -race $(go list ./minecraft/crew/... | grep -v '/internal/skill$') && minecraft/crew/raknet/go.sh test -race -run '^Test(Build|Shaft|Mine|Fell|Upkeep|Navigate|Smelt|Return)' ./minecraft/crew/internal/skill && minecraft/crew/raknet/go.sh test -race -skip '^Test(Build|Shaft|Mine|Fell|Upkeep|Navigate|Smelt|Return)' ./minecraft/crew/internal/skill && minecraft/crew/raknet/go.sh test -race -run 'Wrap|SplitDuplicate' github.com/sandertv/go-raknet
+  ci_test: minecraft/crew/raknet/check-dockerfile.sh && minecraft/crew/raknet/go.sh test -race $(go list ./minecraft/crew/... | grep -v '/internal/skill$') && minecraft/crew/raknet/go.sh test -race -run '^Test(Build|Shaft|Mine|Fell|Upkeep|Navigate|Smelt|Return)' ./minecraft/crew/internal/skill && minecraft/crew/raknet/go.sh test -race -run 'Wrap|SplitDuplicate' github.com/sandertv/go-raknet
+  ci_remainder: minecraft/crew/raknet/go.sh test -race -skip '^Test(Build|Shaft|Mine|Fell|Upkeep|Navigate|Smelt|Return)' ./minecraft/crew/internal/skill
   lint: minecraft/crew/raknet/go.sh vet ./minecraft/crew/...
 test_shard:
   package: ./minecraft/crew/internal/skill
-  run: ^Test(Build|Shaft|Mine|Fell|Upkeep|Go|Navigate|Smelt|Return)
+  run: ^Test(Build|Shaft|Mine|Fell|Upkeep|Navigate|Smelt|Return)
 release:
   tag: crew-raknet
   artifacts: [image]

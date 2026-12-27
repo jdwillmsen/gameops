@@ -207,6 +207,19 @@ func Validate(root string, ms []Manifest) []error {
 			if m.Tasks.CITest == "" || m.Tasks.CIRemainder == "" {
 				bad(m, "tasks.ci_test and tasks.ci_remainder are required with test_shard")
 			}
+			// The partition is checked against test_shard.run, which says nothing
+			// about the commands CI really runs unless they carry that pattern.
+			half := fmt.Sprintf("'%s'", m.TestShard.Run)
+			for _, want := range []struct{ key, task, flag string }{
+				{"test", m.Tasks.Test, "-run " + half},
+				{"test", m.Tasks.Test, "-skip " + half},
+				{"ci_test", m.Tasks.CITest, "-run " + half},
+				{"ci_remainder", m.Tasks.CIRemainder, "-skip " + half},
+			} {
+				if strings.Count(want.task, want.flag) != 1 {
+					bad(m, "tasks.%s must contain %s exactly once", want.key, want.flag)
+				}
+			}
 		} else if m.Tasks.CITest != "" || m.Tasks.CIRemainder != "" {
 			bad(m, "tasks.ci_test and tasks.ci_remainder require test_shard")
 		}
