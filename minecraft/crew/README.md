@@ -1085,6 +1085,20 @@ after it get their turn. A goal does not interrupt a task already running.
 An image from before goals refuses a `WORK_PLAN` with a `hold`, so revert the
 plan and the image together.
 
+A farm task with `"till": true` makes a new field instead of harvesting: the
+unit hoes the grass or dirt under the area (a built `farm_plot`, or flat
+ground) and plants `crop`, which it then has to name, with a hoe and seed from
+`chest`. It breaks only the short grass over a bed. A later farm task with the
+same area and chest harvests the field. It pours no water, so a plot with none
+within four blocks stays dry and grows slowly. The result names up to six of
+the cells left unplanted, and why.
+
+```json
+{"template": "farm", "till": true, "crop": "wheat",
+ "chest": {"x": 0, "y": 64, "z": 0},
+ "area": {"min": {"x": 10, "y": 64, "z": 10}, "max": {"x": 14, "y": 64, "z": 14}}}
+```
+
 `bootstrap` takes a unit that holds nothing, or only logs, to a table, a chest,
 wooden and stone tools and a furnace, in one task:
 

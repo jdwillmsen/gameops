@@ -569,6 +569,12 @@ unit (`{"unit","ok","id"?,"error"?}`), so one unit failing never hides or
 undoes the others. It needs an operator session and `X-Crew-Request`, answers
 `no-store`, and the destination is never logged.
 
+## Farm tasks
+
+A `farm` task with `"till": true` and a `crop` hoes the area's soil and plants
+it instead of harvesting; the queue refuses `till` without a `crop`. The queue
+form offers it as "Till and plant a plot".
+
 ## Repair and build tasks
 
 `repair_build` (a `mender`) and `build_blueprint` (a `builder`) are the two

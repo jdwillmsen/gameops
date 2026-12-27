@@ -571,7 +571,7 @@ function buildPanel() {
   home.addEventListener('click', () => act(home, () => send(unitPath('/tasks'), RETURN_HOME, () => 'Return home queued.')));
 
   const kind = h('select', { id: 'template' },
-    ...[['gather:cobblestone', 'Gather cobblestone'], ['gather:oak_log', 'Chop oak_log'], ['haul:cobblestone', 'Haul cobblestone'], ['haul:oak_log', 'Haul oak_log'], ['farm', 'Farm a plot'], ['build', 'Build a blueprint']]
+    ...[['gather:cobblestone', 'Gather cobblestone'], ['gather:oak_log', 'Chop oak_log'], ['haul:cobblestone', 'Haul cobblestone'], ['haul:oak_log', 'Haul oak_log'], ['farm', 'Farm a plot'], ['farm:till', 'Till and plant a plot'], ['build', 'Build a blueprint']]
       .map(([value, textContent]) => h('option', { value, textContent })));
   kind.setAttribute('aria-label', 'Template');
   const qty = h('input', { type: 'number', step: '1', min: '1', max: '256', value: '8' });
@@ -590,7 +590,7 @@ function buildPanel() {
   const cropRow = h('label', {}, 'Empty farmland ', crop);
   const syncKind = () => {
     const hauling = kind.value.startsWith('haul');
-    const farming = kind.value === 'farm';
+    const farming = kind.value.startsWith('farm');
     const building = kind.value === 'build';
     from.row.hidden = !hauling;
     qtyRow.hidden = farming || building;
@@ -605,7 +605,7 @@ function buildPanel() {
   queue.addEventListener('submit', ev => {
     ev.preventDefault();
     const [template, item] = kind.value.split(':');
-    const b = taskBody({ template, item, qty: qty.value, chest: chest.read(), from: from.read(), crop: crop.value, min: plotMin.read(), max: plotMax.read(), blueprint: blueprint.value, at: corner.read(), rotation: rotation.value });
+    const b = taskBody({ template, item, qty: qty.value, chest: chest.read(), from: from.read(), crop: crop.value, till: item === 'till', min: plotMin.read(), max: plotMax.read(), blueprint: blueprint.value, at: corner.read(), rotation: rotation.value });
     if (b.error) { say(b.error); return; }
     act(queue.querySelector('[type=submit]'), () => send(unitPath('/tasks'), b.body, () => 'Queued.'));
   });

@@ -226,6 +226,14 @@ test('farm body names the plot, the chest and only a chosen crop', () => {
   assert.equal(describeItem({ kind: 'task', body: { ...body, crop: 'wheat' } }), 'farm wheat');
 });
 
+test('till names the crop it plants', () => {
+  const form = { template: 'farm', till: true, min: p(0, 64, 0), max: p(8, 64, 8), chest: p(-2, 64, -2), crop: 'wheat' };
+  const { body } = taskBody(form);
+  assert.equal(body.till, true);
+  assert.equal(describeItem({ kind: 'task', body }), 'till and plant wheat');
+  assert.match(taskBody({ ...form, crop: '' }).error, /crop/);
+});
+
 test('a bad farm plot is refused', () => {
   const form = { template: 'farm', min: p(0, 64, 0), max: p(8, 64, 8), chest: p(-2, 64, -2), crop: '' };
   assert.match(taskBody({ ...form, min: p(9, 64, 0) }).error, /corner/);

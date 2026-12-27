@@ -461,6 +461,9 @@ func validateTemplate(body []byte) error {
 		if t.Crop != "" && !slices.Contains(taskcontract.FarmCrops, t.Crop) {
 			return errors.New("crop must be wheat, carrots, potatoes or beetroot")
 		}
+		if t.Till && t.Crop == "" {
+			return errors.New("till needs a crop to plant")
+		}
 		return t.Chest.check()
 	case "come", "follow":
 		var t taskcontract.Player
