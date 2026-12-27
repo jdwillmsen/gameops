@@ -80,3 +80,13 @@ func TestReplaceKeepsAMobAnotherChunkAlsoLists(t *testing.T) {
 		}
 	}
 }
+
+func TestKeptMobKeepsItsUniqueID(t *testing.T) {
+	src := makeWorld(t, merge(chunkRecords(here, "old"), listing(here, a2), map[string]string{actorPrefix + a2: actor(t, 1)}))
+	dst := makeWorld(t, merge(chunkRecords(here, "new"), listing(here, a1), map[string]string{actorPrefix + a1: loot(t, 1)}))
+	p := mustPlan(t, src, dst, reviewed(t, dst, "0 1 1 replace"))
+	got := mustApply(t, dst, p)
+	if _, twin := got[actorPrefix+a2]; twin || got[string(here.digestKey())] != a1 || p.Report["actors skipped: UniqueID in use"] != 1 {
+		t.Errorf("twin of the kept mob: listed %q, report %v", got[string(here.digestKey())], p.Report)
+	}
+}

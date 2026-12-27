@@ -319,6 +319,8 @@ func build(src, dst *world, list []entry) (plan, error) {
 			}
 			if cur != nil && classify(cur) == classCarrying && !elsewhere[id] && !listedAfter[id] {
 				listedAfter[id] = true
+				// It stays, so its UniqueID is still taken.
+				delete(dropped, id)
 				stays[e.Chunk] = append(stays[e.Chunk], id)
 				p.Report["mobs carrying items, kept"]++
 			}
