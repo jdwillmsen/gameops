@@ -90,3 +90,39 @@ func TestKeptMobKeepsItsUniqueID(t *testing.T) {
 		t.Errorf("twin of the kept mob: listed %q, report %v", got[string(here.digestKey())], p.Report)
 	}
 }
+
+func TestUndoDoesNotRestoreAUniqueIDNowInUse(t *testing.T) {
+	src := makeWorld(t, chunkRecords(here, "old"))
+	dst := makeWorld(t, merge(chunkRecords(here, "new"), listing(here, a1), map[string]string{actorPrefix + a1: actor(t, 7)}))
+	p := mustPlan(t, src, dst, reviewed(t, dst, "0 1 1 replace"))
+	mustApply(t, dst, p)
+	server(t, dst, merge(listing(away, a2), map[string]string{actorPrefix + a2: actor(t, 7)}))
+	_, report, err := undo(dst, p, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := contents(t, dst)
+	sound(t, got)
+	if _, twin := got[actorPrefix+a1]; twin || got[string(here.digestKey())] != "" || got[actorPrefix+a2] == "" {
+		t.Errorf("twin restored: here %q", got[string(here.digestKey())])
+	}
+	if report["actors not brought back: UniqueID in use"] != 1 {
+		t.Errorf("report %v", report)
+	}
+}
+
+// The copy the restore wrote goes in the same undo, so it holds nothing back.
+func TestUndoRestoresAMobWhoseUniqueIDTheUndoFrees(t *testing.T) {
+	src := makeWorld(t, merge(chunkRecords(here, "old"), listing(here, a2), map[string]string{actorPrefix + a2: actor(t, 7)}))
+	dst := makeWorld(t, merge(chunkRecords(here, "new"), listing(here, a1), map[string]string{actorPrefix + a1: actor(t, 7)}))
+	p := mustPlan(t, src, dst, reviewed(t, dst, "0 1 1 replace"))
+	mustApply(t, dst, p)
+	if _, _, err := undo(dst, p, true); err != nil {
+		t.Fatal(err)
+	}
+	got := contents(t, dst)
+	sound(t, got)
+	if got[actorPrefix+a1] != actor(t, 7) || got[string(here.digestKey())] != a1 {
+		t.Errorf("not restored: here %q", got[string(here.digestKey())])
+	}
+}

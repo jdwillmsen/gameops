@@ -130,6 +130,40 @@ func undo(dir string, p plan, stopped bool) (string, map[string]int, error) {
 			}
 		}
 	}
+	current := map[string]bool{}
+	for _, ids := range nowList {
+		for _, id := range ids {
+			current[id] = true
+		}
+	}
+	// removes reports a record this undo deletes.
+	removes := func(id string) bool {
+		if _, ok := place[id]; ok || records[id] == nil || elsewhere[id] {
+			return false
+		}
+		o, planned := restored[id]
+		return ours(id) || !protected(records[id]) && (current[id] || planned && o.Old == nil)
+	}
+	// A record the restore removed must not come back beside another actor that
+	// has since taken its UniqueID.
+	for id, o := range restored {
+		if _, ok := place[id]; !ok || o.Old == nil || records[id] != nil {
+			continue
+		}
+		uid, ok, err := uniqueID(o.Old)
+		if err != nil {
+			return "", nil, err
+		}
+		if ok && slices.ContainsFunc(idx.unique[uid], func(x string) bool {
+			other, planned := restored[x]
+			// One going back to its own earlier value makes no new pair.
+			reverts := planned && other.Old != nil && same(records[x], other.New)
+			return x != id && !removes(x) && !reverts
+		}) {
+			delete(place, id)
+			report["actors not brought back: UniqueID in use"]++
+		}
+	}
 	for _, e := range p.Entries {
 		c := e.Chunk
 		var ids []string
@@ -162,12 +196,6 @@ func undo(dir string, p plan, stopped bool) (string, map[string]int, error) {
 			}
 		}
 	}
-	current := map[string]bool{}
-	for _, ids := range nowList {
-		for _, id := range ids {
-			current[id] = true
-		}
-	}
 	for id, v := range records {
 		o, planned := restored[id]
 		key := []byte(actorPrefix + id)
@@ -180,10 +208,7 @@ func undo(dir string, p plan, stopped bool) (string, map[string]int, error) {
 			}
 			continue
 		}
-		if v == nil || elsewhere[id] {
-			continue
-		}
-		if ours(id) || (!protected(v) && (current[id] || planned && o.Old == nil)) {
+		if removes(id) {
 			if err := set(key, nil); err != nil {
 				return "", nil, err
 			}
