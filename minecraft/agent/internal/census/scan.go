@@ -3,11 +3,13 @@ package census
 import (
 	"context"
 	"fmt"
+	"os"
 
 	"github.com/df-mc/goleveldb/leveldb"
-	"github.com/df-mc/goleveldb/leveldb/opt"
 	"github.com/df-mc/goleveldb/leveldb/util"
 	"github.com/sandertv/gophertunnel/minecraft/nbt"
+
+	"github.com/jdwillmsen/gameops/minecraft/pkg/worldview"
 )
 
 // actorPrefix marks a saved entity. The 8 bytes after it are the actor id
@@ -93,18 +95,24 @@ func (s ScanStats) Unreadable() bool {
 
 // Scan reads every entity out of a Bedrock world's LevelDB.
 //
-// The database is opened read-only: the census must never be able to modify
-// a world, and the archive it usually reads is the only copy of that day's
-// backup.
+// The database is opened read-only, on a view of the world's files (see
+// worldview.OpenStill): the census must never be able to modify a world, and
+// the archive it usually reads is the only copy of that day's backup. Writes
+// still only in the world's logs are counted with the rest.
 //
 // The walk covers several hundred megabytes, so it stops at the first
 // cancellation rather than holding a terminating pod open to the end of it.
 func Scan(ctx context.Context, dbPath string) ([]Entity, ScanStats, error) {
-	db, err := leveldb.OpenFile(dbPath, &opt.Options{ReadOnly: true})
+	work, err := os.MkdirTemp("", "census-view-")
 	if err != nil {
-		return nil, ScanStats{}, fmt.Errorf("open world %s: %w", dbPath, err)
+		return nil, ScanStats{}, fmt.Errorf("make a view of the world: %w", err)
 	}
-	defer db.Close()
+	defer func() { _ = os.RemoveAll(work) }()
+	db, done, err := worldview.OpenStill(dbPath, work)
+	if err != nil {
+		return nil, ScanStats{}, fmt.Errorf("read %s: %w", dbPath, err)
+	}
+	defer done()
 
 	// Two passes: digp records must all be read before any actor can be
 	// placed, because an actor's dimension lives in the chunk record rather

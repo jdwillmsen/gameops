@@ -231,6 +231,13 @@ Every report carries a provenance line - `world taken at <time> via snapshot`
 or `via archive` - so a green run always says which of the two it read and how
 old that world was. The scan itself is identical either way.
 
+The scan counts what the server would see, including the writes that are only
+in the world's logs, which the LevelDB library used here would otherwise skip
+without an error. It reads through links under `$TMPDIR`, so nothing is copied
+or written into the world. A write cut off at the end of the newest log is
+normal in a snapshot and is left out; damage anywhere else in the logs fails
+the run.
+
 The snapshot is only preferred while it is the fresher of the two. These are
 the outcomes:
 
