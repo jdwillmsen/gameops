@@ -326,7 +326,7 @@ func main() {
 	insightDone := make(chan struct{})
 	go func() {
 		r := insight.NewRunner(eventLog, insights)
-		watchUnits(r, units, poller, life.Get, store.Open)
+		watchUnits(r, units, poller, life.Get, store.Open, log)
 		r.Run(ctx)
 		close(insightDone)
 	}()
@@ -485,7 +485,9 @@ func onlineUnits(p *telemetry.Poller) map[string]bool {
 
 // watchUnits tells the rules what the roster and the poller know of each unit.
 func watchUnits(r *insight.Runner, units roster.View, p *telemetry.Poller,
-	record func(string) (lifecycle.Record, bool), open func(context.Context, string) ([]work.Item, error)) {
+	record func(string) (lifecycle.Record, bool), open func(context.Context, string) ([]work.Item, error),
+	log *logging.Logger) {
+	open = warnUnread(open, log)
 	r.Activity = func(ctx context.Context) map[string]insight.UnitNow {
 		snap, progress := p.SnapshotWithProgress()
 		out := unitActivity(ctx, snap, progress, record, open)

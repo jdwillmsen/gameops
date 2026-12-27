@@ -102,8 +102,9 @@ func attempt(s stall, seen bool, now time.Time, u UnitNow, pass bool) stall {
 		return fresh
 	case s.task != u.Task:
 		// A new task counts from nothing, so a count already there is work
-		// done. A build's also holds the cells it found right.
-		if u.Progress > 0 && u.Template != "build_blueprint" {
+		// done. A build's also holds the cells it found right, and a craft's
+		// the items the unit already had.
+		if u.Progress > 0 && u.Template != "build_blueprint" && u.Template != "craft" {
 			return fresh
 		}
 		s.task, s.template, s.retried = u.Task, u.Template, true

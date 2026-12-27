@@ -831,7 +831,7 @@ func TestTheRulesAreToldWhichUnitsAreInTheWorld(t *testing.T) {
 	defer cancel()
 	go poller.Run(ctx)
 	r := insight.NewRunner(events.NewMemory(), insight.NewTracker())
-	watchUnits(r, units, poller, nil, nil)
+	watchUnits(r, units, poller, nil, nil, logging.New("error"))
 
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		if online := r.Online(); online["crew-01"] && online["crew-02"] {
@@ -880,7 +880,7 @@ func TestTheRulesAreToldWhatUnitsSayOfTheirPlans(t *testing.T) {
 	r := insight.NewRunner(events.NewMemory(), insight.NewTracker())
 	watchUnits(r, units, poller,
 		func(string) (lifecycle.Record, bool) { return lifecycle.Record{}, false },
-		func(context.Context, string) ([]work.Item, error) { return nil, nil })
+		func(context.Context, string) ([]work.Item, error) { return nil, nil }, logging.New("error"))
 	got := r.Activity(ctx)
 	if u := got["crew-01"]; !u.PlanDue || u.PlanDoneAt.IsZero() {
 		t.Errorf("planned unit = %+v", u)

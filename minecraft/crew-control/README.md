@@ -1327,7 +1327,8 @@ that anything is broken.
 A warning is one per unit, not one per attempt. A retry of the same template
 keeps it, and clears it only by advancing its counter (by moving, for `goto`,
 `come`, `return_home`, `bootstrap`, `iron_age` and `enchanting_table`, which
-count nothing). A completed or cancelled task,
+count nothing). The count a retried `craft` or `build_blueprint` starts with is
+work already there and clears nothing. A completed or cancelled task,
 work of another template, or 2 minutes with no retry and nothing queued also
 clear it, as does a queue that reads empty when no task had started. A queue
 that cannot be read holds it.
