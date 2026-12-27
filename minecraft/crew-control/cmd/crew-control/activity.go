@@ -46,7 +46,7 @@ func unitActivity(ctx context.Context, snap []telemetry.Status, progress map[str
 	defer cancel()
 	out := make(map[string]insight.UnitNow, len(snap))
 	for _, s := range snap {
-		u := insight.UnitNow{Online: s.Online, Dead: s.Dead, UnderAttack: s.UnderAttack, Health: s.Health, DayPhase: s.DayPhase, Seen: s.Seen}
+		u := insight.UnitNow{Online: s.Online, Dead: s.Dead, UnderAttack: s.UnderAttack, Health: s.Health, DayPhase: s.DayPhase, Seen: s.Seen, Gone: s.Stopped || s.Lost}
 		if r, ok := record(s.ID); ok {
 			u.Held = r.Held() || !r.State.InService()
 			u.Degraded = r.Degraded != ""

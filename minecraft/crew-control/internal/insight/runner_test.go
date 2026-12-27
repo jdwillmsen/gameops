@@ -294,9 +294,10 @@ func TestUnitsOwnReportSettlesATaskWithNoEndEvent(t *testing.T) {
 		now  UnitNow
 		want int
 	}{
-		{"idle", UnitNow{Online: true}, 0},
-		{"on a task whose start was missed", UnitNow{Online: true, Task: uuid.NewString()}, 0},
-		{"offline", UnitNow{}, 0},
+		{"idle", UnitNow{Online: true, Seen: t0}, 0},
+		{"on a task whose start was missed", UnitNow{Online: true, Seen: t0, Task: uuid.NewString()}, 0},
+		{"offline", UnitNow{Seen: t0}, 0},
+		{"stopped or offline, and never polled", UnitNow{Gone: true}, 0},
 	} {
 		if got := slowWarnings(slowTask(t, id), map[string]UnitNow{"slow": tc.now}); got != tc.want {
 			t.Errorf("%s: %d slow-task warnings, want %d", tc.name, got, tc.want)
@@ -311,7 +312,7 @@ func TestATaskStillRunningWarnsAfterARestart(t *testing.T) {
 		report map[string]UnitNow
 	}{
 		{"unit reports it", map[string]UnitNow{"slow": {Online: true, Task: id.String()}}},
-		{"unit has no report", map[string]UnitNow{}},
+		{"unit not polled yet", map[string]UnitNow{"slow": {}}},
 	} {
 		if got := slowWarnings(slowTask(t, id), tc.report); got != 1 {
 			t.Errorf("%s: %d slow-task warnings, want 1", tc.name, got)
@@ -336,7 +337,7 @@ func TestAReportDoesNotForgetATaskPastTheLookback(t *testing.T) {
 	now, running := t0, true
 	r.Now = func() time.Time { return now }
 	r.Activity = func(context.Context) map[string]UnitNow {
-		u := UnitNow{Online: running}
+		u := UnitNow{Online: running, Seen: t0}
 		if running {
 			u.Task = id.String()
 		}

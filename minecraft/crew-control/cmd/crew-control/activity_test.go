@@ -206,3 +206,12 @@ func TestTheRulesQueueReadsAreLoggedWhenTheyFail(t *testing.T) {
 		t.Errorf("%d log lines for a failed read, want 1", n)
 	}
 }
+
+func TestAStoppedOrLostUnitIsGone(t *testing.T) {
+	got := unitActivity(context.Background(), []telemetry.Status{
+		{ID: "stopped", Stopped: true}, {ID: "lost", Lost: true}, {ID: "unpolled"},
+	}, nil, func(string) (lifecycle.Record, bool) { return lifecycle.Record{}, false }, nil)
+	if !got["stopped"].Gone || !got["lost"].Gone || got["unpolled"].Gone {
+		t.Errorf("stopped %+v lost %+v unpolled %+v", got["stopped"], got["lost"], got["unpolled"])
+	}
+}

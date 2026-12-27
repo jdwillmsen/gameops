@@ -23,6 +23,9 @@ type UnitNow struct {
 	DayPhase    string
 	// Seen is the last poll the unit answered.
 	Seen time.Time
+	// Gone is a unit known not to be running anything: declared stopped, or
+	// counted offline.
+	Gone bool
 	// Task and Template are the running task, both empty when it has none.
 	Task, Template string
 	// Skill is the step of the task in hand, empty from a unit that does not

@@ -59,6 +59,9 @@ type Status struct {
 	Dead    bool         `json:"dead"`
 	Task    *TaskSummary `json:"task"`
 	Seen    time.Time    `json:"seen"`
+	// Lost says enough polls in a row have failed to count the unit offline,
+	// which Online alone cannot tell from a unit not asked yet.
+	Lost bool `json:"-"`
 }
 
 type TaskSummary struct {
@@ -380,7 +383,7 @@ func (p *Poller) tick(ctx context.Context) {
 		next := p.statuses[i]
 		if res.err == nil {
 			p.failures[i] = 0
-			next.Online = true
+			next.Online, next.Lost = true, false
 			next.Seen = now
 			next.Role = ""
 			if roles[res.st.Unit.Role] {
@@ -426,6 +429,7 @@ func (p *Poller) tick(ctx context.Context) {
 			p.failures[i]++
 			if p.failures[i] >= offlineAfter {
 				// Stale health or task on an offline unit would read as live.
+				next.Lost = true
 				next.Online, next.Health, next.Hunger, next.Task, next.Dead, next.Effects = false, nil, nil, nil, false, nil
 				next.DayPhase, next.Raining, next.UnderAttack, next.Dim = "", false, false, ""
 				p.positions[i] = Position{ID: p.units[i].ID, World: p.units[i].World}
