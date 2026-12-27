@@ -9,6 +9,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -213,5 +214,39 @@ func TestAStoppedOrLostUnitIsGone(t *testing.T) {
 	}, nil, func(string) (lifecycle.Record, bool) { return lifecycle.Record{}, false }, nil)
 	if !got["stopped"].Gone || !got["lost"].Gone || got["unpolled"].Gone {
 		t.Errorf("stopped %+v lost %+v unpolled %+v", got["stopped"], got["lost"], got["unpolled"])
+	}
+}
+
+func TestASuccessfulPollClearsLost(t *testing.T) {
+	var up atomic.Bool
+	unit := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !up.Load() {
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprint(w, `{}`)
+	}))
+	defer unit.Close()
+	units, err := roster.Parse(fmt.Sprintf(`[{"id":"crew-01","name":"Agate","url":%q}]`, unit.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	poller := telemetry.NewPoller(units, &http.Client{}, 100*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go poller.Run(ctx)
+	wait := func(what string, ok func(telemetry.Status) bool) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); !ok(poller.Snapshot()[0]); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("unit never %s: %+v", what, poller.Snapshot()[0])
+			}
+		}
+	}
+	wait("lost", func(s telemetry.Status) bool { return s.Lost })
+	up.Store(true)
+	wait("polled", func(s telemetry.Status) bool { return s.Online })
+	if poller.Snapshot()[0].Lost {
+		t.Fatal("still lost after a successful poll")
 	}
 }
