@@ -771,6 +771,46 @@ func TestFellCountsALogCutFromTheGroundAsAFightBegan(t *testing.T) {
 	wantLeftBehind(t, st, err, out, 1)
 }
 
+// The break lands with the fight already on, after the skill was stopped.
+func TestFellCountsALogSeenGoneOnlyDuringAFight(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name  string
+		after string
+		left  int
+	}{
+		{"gone", "air", 1},
+		{"out of sight", "", 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			w := oak(7)
+			w.fill("air", treeX, 2, treeZ, treeX, 7, treeZ)
+			r := fellRig(t, w, 3)
+			out := &capture{}
+			// The logger comes with the skill's own options only.
+			f := NewFell(w, r.self, "oak_log", "oak_log", "axe", 1, 0, nil, WithLogger(out)).(*Fell)
+			stepUntil(t, r, f, func() bool { return f.mine.sessionOpen })
+			log := f.mine.target
+			f.Stop(r)
+			if tt.after == "" {
+				delete(w, log)
+			} else {
+				w[log] = tt.after
+			}
+			f.Resume()
+			if got := f.leftBehind(); got != tt.left {
+				t.Fatalf("left behind = %d, want %d", got, tt.left)
+			}
+			if tt.left == 0 {
+				return
+			}
+			st, err := r.run(f, 4000)
+			wantLeftBehind(t, st, err, out, tt.left)
+		})
+	}
+}
+
 // Logs the unit set out with are not the drops of what it went on to cut.
 func TestFellSaysADropWasLeftBehindThoughItAlreadyHeldLogs(t *testing.T) {
 	t.Parallel()
