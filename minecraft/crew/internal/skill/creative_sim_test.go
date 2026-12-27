@@ -24,7 +24,7 @@ var extraBlocks = map[string]int32{
 	"white_concrete": 204, "red_concrete": 205, "sea_lantern": 206,
 	"farmland": 208, "carrot": 210,
 	"melon_seeds": 211, "pumpkin_seeds": 212, "pumpkin": 213, "melon_block": 214,
-	"smooth_stone": 215, "lever": 216, "dispenser": 217,
+	"smooth_stone": 215, "lever": 216, "dispenser": 217, "glass_pane": 218,
 }
 
 // sownAs names the block a seed becomes on the server.

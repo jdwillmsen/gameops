@@ -13,7 +13,7 @@ import (
 var serverItems = strings.Fields(`
 	bookshelf carrot cauldron chest cobblestone cobblestone_wall comparator
 	composter crafting_table dandelion dirt dispenser farmland fence_gate
-	furnace glass grass_block hay_block hopper ladder lantern lever melon_block
+	furnace glass glass_pane grass_block hay_block hopper ladder lantern lever melon_block
 	melon_seeds oak_fence oak_log oak_planks observer poppy pumpkin
 	pumpkin_seeds quartz_block red_concrete redstone redstone_lamp
 	redstone_torch repeater sea_lantern smooth_stone spruce_planks sticky_piston
