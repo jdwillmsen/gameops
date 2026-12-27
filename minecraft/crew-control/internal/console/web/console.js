@@ -597,6 +597,9 @@ function buildPanel() {
     for (const row of [plotMin.row, plotMax.row, cropRow]) row.hidden = !farming;
     for (const row of [...buildRows, buildNote]) row.hidden = !building;
     chest.row.firstChild.textContent = hauling ? 'To chest' : 'Chest';
+    const tilling = kind.value === 'farm:till';
+    cropRow.firstChild.textContent = tilling ? 'Crop ' : 'Empty farmland ';
+    crop.options[0].textContent = tilling ? 'choose a crop' : 'leave bare';
   };
   kind.addEventListener('change', syncKind);
   syncKind();

@@ -260,11 +260,13 @@ func (b *Build) workSoil(c BuildCell) outcome {
 	return next
 }
 
-// occupied says something other than the ground, the crop or grass stands in the
+// occupied says something other than the ground, the planned crop or grass stands in the
 // cell, or over the soil of a bed.
 func (b *Build) occupied(c BuildCell, name string) bool {
 	free := func(at protocol.BlockPos, name string) bool {
-		return name == "air" || grasses[name] || b.seedAt(at) != "" && blueprint.Crop(name)
+		return name == "air" || grasses[name] || slices.ContainsFunc(b.spec.Cells, func(p BuildCell) bool {
+			return p.Pos == at && p.Block == name
+		})
 	}
 	if c.Block != "farmland" {
 		return !b.matches(c) && !free(c.Pos, name)

@@ -110,17 +110,18 @@ func (o *onceCarrying) Step(ctx context.Context, a Actuator) (Status, error) {
 
 func TestTillKeepsWhatIsPutDownDuringTheRun(t *testing.T) {
 	s := newTillPlot(t, slotStack{idHoe, 1, 600}, slotStack{idWheatSeeds, 9, 601})
-	crop, bed := protocol.BlockPos{6, 1, 6}, protocol.BlockPos{4, 0, 6}
+	crop, bed, other := protocol.BlockPos{6, 1, 6}, protocol.BlockPos{4, 0, 6}, protocol.BlockPos{5, 1, 6}
 	sk := NewTill(s.cw, s.r.self, tillPlot, "wheat", tillChest, WithScaffold(record(t)))
 	o := &onceCarrying{Skill: sk, have: func() bool { return s.r.have("wheat_seeds") > 0 }, do: func() {
 		s.w[crop], s.w[bed] = "chest", "oak_planks"
+		s.w[below(other)], s.w[other] = "farmland", "carrots"
 	}}
 	st, err := s.r.run(o, 120000)
 	if o.do != nil {
 		t.Fatal("the unit never fetched seeds")
 	}
-	if st != Done || err != nil || s.w[crop] != "chest" || s.w[bed] != "oak_planks" || s.planted(t) != 7 {
-		t.Fatalf("%v, %v, %q, %q, planted %d: %s", st, err, s.w[crop], s.w[bed], s.planted(t), resultText(sk))
+	if st != Done || err != nil || s.w[crop] != "chest" || s.w[bed] != "oak_planks" || s.w[other] != "carrots" || s.planted(t) != 6 {
+		t.Fatalf("%v, %v, %q, %q, %q, planted %d: %s", st, err, s.w[crop], s.w[bed], s.w[other], s.planted(t), resultText(sk))
 	}
 }
 
