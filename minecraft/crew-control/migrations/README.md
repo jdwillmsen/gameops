@@ -17,6 +17,8 @@ platform repo is where they ship.
 | `V15__minecraft_crew_drop_unused_indexes.sql`, `.configmap.yaml` | Drops the seven crew indexes that showed no scans over four weeks in prd. Idempotent. Apply after V12 and V14. |
 | `V16__minecraft_crew_export_audit.sql`, `.configmap.yaml` | The `crew_export_audit` table, one row per event-window export. Independent of the others. Until it is applied the export still works and only the log line records it. |
 | `V17__minecraft_crew_worlds.sql`, `.configmap.yaml` | A `world` column (default `crew-lab`) on the seven crew tables, the ledger's world-keyed unique indexes, and the empty `crew_world` and `crew_unit` tables. Needs V16 first only for version order. |
+| `V18__minecraft_crew_event_world_index.sql`, `.configmap.yaml` | `(world, at, id)` on `crew_event`, built concurrently. The Flyway job needs `FLYWAY_POSTGRESQL_TRANSACTIONAL_LOCK=false`. |
+| `V19__minecraft_crew_position_world_index.sql`, `.configmap.yaml` | The same on `crew_position`. |
 
 Migrations only add: a test fails on a `DROP`, `DELETE`, `UPDATE`, `RENAME` or
 `ALTER COLUMN`. The one exception is V15, which a test limits to dropping
