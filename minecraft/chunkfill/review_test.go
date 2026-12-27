@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -27,5 +28,40 @@ func TestNamedOrEnchantedWeaponIsCarried(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// loot is a wild mob that picked something up.
+func loot(t *testing.T, uid int64) string {
+	t.Helper()
+	return actor(t, uid, map[string]any{"Mainhand": []any{map[string]any{"Name": "minecraft:white_wool", "Count": uint8(1)}}})
+}
+
+func mustApply(t *testing.T, dst string, p plan) map[string]string {
+	t.Helper()
+	if _, err := apply(dst, p, true); err != nil {
+		t.Fatal(err)
+	}
+	got := contents(t, dst)
+	sound(t, got)
+	return got
+}
+
+func TestReplaceChecksAnUnlistedRecordBeforeOverwriting(t *testing.T) {
+	source := func(mob string) string {
+		return makeWorld(t, merge(chunkRecords(here, "old"), listing(here, a1), map[string]string{actorPrefix + a1: mob}))
+	}
+	target := func(mob string) string {
+		return makeWorld(t, merge(chunkRecords(here, "new"), map[string]string{actorPrefix + a1: mob}))
+	}
+	dst := target(actor(t, 1, wolf, named))
+	_, err := planFor(source(actor(t, 1, wolf)), dst, reviewed(t, dst, "0 1 1 replace"))
+	if err == nil || !strings.Contains(err.Error(), "protected entity (minecraft:wolf)") {
+		t.Errorf("an unlisted pet was not protected: %v", err)
+	}
+	dst = target(loot(t, 1))
+	got := mustApply(t, dst, mustPlan(t, source(actor(t, 1)), dst, reviewed(t, dst, "0 1 1 replace")))
+	if got[actorPrefix+a1] != loot(t, 1) || got[string(here.digestKey())] != a1 {
+		t.Error("an unlisted carrying mob was overwritten")
 	}
 }
