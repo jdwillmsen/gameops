@@ -424,8 +424,8 @@ the reason, so a stranger learns nothing; the reason is in the log as
 
 **Log events** (never a challenge, credential id, invite or cookie value):
 `ceremony_started` (`kind`, and `operator` for an enrolment), `operator_enrolled`,
-`operator_login`, `login_refused`, `invite_refused`, `enrol_failed`,
-`login_failed`, and `client_ceremony_failed` (`kind`, `stage` begin, credential
+`operator_login`, `login_refused`, `invite_refused` (`reason` `used` or
+`wrong`), `enrol_failed`, `login_failed`, and `client_ceremony_failed` (`kind`, `stage` begin, credential
 or finish, and the browser's error name) from the page's `POST /auth/report`,
 which is limited to 20 a minute for the whole server.
 
@@ -652,7 +652,8 @@ Sign-in logs one JSON line per step, never a code, challenge, credential id
 or cookie: `ceremony_started` (`kind` `login` or `register`, plus `operator`
 for a register) when a begin request is answered, then `operator_login` or
 `operator_enrolled`, or a refusal (`login_refused` with a `reason`,
-`invite_refused`, `enrol_failed`, `login_failed`). A failure that never
+`invite_refused` with `reason` `used` for the operator's real code once
+spent or `wrong` for anything else, `enrol_failed`, `login_failed`). A failure that never
 reaches the server, such as the browser refusing the passkey prompt, is sent
 by the page to `POST /auth/report` and logged as `client_ceremony_failed`
 with `kind`, `stage` (`begin`, `credential`, `finish`) and `error` (a
