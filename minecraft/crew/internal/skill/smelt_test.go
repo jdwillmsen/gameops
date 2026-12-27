@@ -1,6 +1,7 @@
 package skill
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -952,41 +953,45 @@ func TestSmeltInterruptedAtAnyTickStillLoadsWhatIsNeeded(t *testing.T) {
 		{name: "enough already", slot: idCoal, in: 2, fuel: idCoal, fuelStack: []int{1}, rawStacks: []int{8, 8}, qty: 16, fuelLeft: 1},
 	} {
 		for _, idle := range []int{0, 1, 3 * cookTicks} {
-			for k := 1; k < 70; k++ {
-				r, w, f := smeltRig(t)
-				if c.in > 0 {
-					f.stock(1, c.slot, c.in)
-				}
-				slot := 0
-				for _, n := range c.rawStacks {
-					r.give(slot, idRawIron, n)
-					slot++
-				}
-				for _, n := range c.fuelStack {
-					r.give(slot, c.fuel, n)
-					slot++
-				}
-				s := newSmelt(t, w, r, "raw_iron", c.qty, nil)
-				st, err := Running, error(nil)
-				for i := 0; i < k && st == Running; i++ {
-					st, err = s.Step(t.Context(), r)
-				}
-				if st == Running {
-					s.(Stopper).Stop(r)
-					for range idle {
-						if err := r.Tick(act.Input{}); err != nil {
-							t.Fatal(err)
-						}
+			// Each sweep builds its own rigs, so they can share the cores.
+			t.Run(fmt.Sprintf("%s idle %d", c.name, idle), func(t *testing.T) {
+				t.Parallel()
+				for k := 1; k < 70; k++ {
+					r, w, f := smeltRig(t)
+					if c.in > 0 {
+						f.stock(1, c.slot, c.in)
 					}
-					s.(Resumer).Resume()
-					st, err = r.run(s, 9000)
+					slot := 0
+					for _, n := range c.rawStacks {
+						r.give(slot, idRawIron, n)
+						slot++
+					}
+					for _, n := range c.fuelStack {
+						r.give(slot, c.fuel, n)
+						slot++
+					}
+					s := newSmelt(t, w, r, "raw_iron", c.qty, nil)
+					st, err := Running, error(nil)
+					for i := 0; i < k && st == Running; i++ {
+						st, err = s.Step(t.Context(), r)
+					}
+					if st == Running {
+						s.(Stopper).Stop(r)
+						for range idle {
+							if err := r.Tick(act.Input{}); err != nil {
+								t.Fatal(err)
+							}
+						}
+						s.(Resumer).Resume()
+						st, err = r.run(s, 9000)
+					}
+					fuel := r.have("coal") + r.have("oak_planks")
+					if st != Done || err != nil || r.have("iron_ingot") != c.qty || fuel != c.fuelLeft || f.slots[1].count != 0 {
+						t.Fatalf("%s, stopped at tick %d for %d: %v %v, %d ingots, %d fuel carried, %d left in the slot",
+							c.name, k, idle, st, err, r.have("iron_ingot"), fuel, f.slots[1].count)
+					}
 				}
-				fuel := r.have("coal") + r.have("oak_planks")
-				if st != Done || err != nil || r.have("iron_ingot") != c.qty || fuel != c.fuelLeft || f.slots[1].count != 0 {
-					t.Fatalf("%s, stopped at tick %d for %d: %v %v, %d ingots, %d fuel carried, %d left in the slot",
-						c.name, k, idle, st, err, r.have("iron_ingot"), fuel, f.slots[1].count)
-				}
-			}
+			})
 		}
 	}
 }

@@ -68,22 +68,25 @@ func TestNavigateComesDownFromAnywhereOnTheLedge(t *testing.T) {
 	t.Parallel()
 	for f := ladderFacing(2); f <= 5; f++ {
 		for _, h := range []int32{1, 2, 4, 8, 16, 31} {
-			// The goal is the ladder's foot, the cell before it, and well clear.
-			for _, gb := range []int32{0, -1, -5} {
-				var failed []string
-				for _, a := range []float32{-4, -1, -0.4, 0, 0.3, 1, 4} {
-					for _, b := range []float32{0.8, 1, 1.3, 2, 3, 5} {
-						r, sw := f.rig(t, h, a, b)
-						goal := f.cell(0, 1, gb)
-						if st, err := r.run(NewNavigate(sw, r.self, goal, 0.8), 1500); st != Done {
-							failed = append(failed, fmt.Sprintf("(%v,%v) %v at %v", a, b, err, r.Pose().Feet))
+			t.Run(fmt.Sprintf("facing %d %d high", f, h), func(t *testing.T) {
+				t.Parallel()
+				// The goal is the ladder's foot, the cell before it, and well clear.
+				for _, gb := range []int32{0, -1, -5} {
+					var failed []string
+					for _, a := range []float32{-4, -1, -0.4, 0, 0.3, 1, 4} {
+						for _, b := range []float32{0.8, 1, 1.3, 2, 3, 5} {
+							r, sw := f.rig(t, h, a, b)
+							goal := f.cell(0, 1, gb)
+							if st, err := r.run(NewNavigate(sw, r.self, goal, 0.8), 1500); st != Done {
+								failed = append(failed, fmt.Sprintf("(%v,%v) %v at %v", a, b, err, r.Pose().Feet))
+							}
 						}
 					}
+					if len(failed) > 0 {
+						t.Errorf("facing %d, %d high, goal %d: %d failed, first %s", f, h, gb, len(failed), failed[0])
+					}
 				}
-				if len(failed) > 0 {
-					t.Errorf("facing %d, %d high, goal %d: %d failed, first %s", f, h, gb, len(failed), failed[0])
-				}
-			}
+			})
 		}
 	}
 }
@@ -92,23 +95,26 @@ func TestANavigatorInterruptedOnTheWayDownALadderArrives(t *testing.T) {
 	t.Parallel()
 	for f := ladderFacing(2); f <= 5; f++ {
 		for _, b := range []float32{1, 3} {
-			var failed []string
-			for n := 1; n < 140; n++ {
-				r, sw := f.rig(t, 8, 0, b)
-				nav := NewNavigate(sw, r.self, f.cell(0, 1, -3), 0.8).(*Navigate)
-				ticks := 0
-				r.onTick = func() {
-					if ticks++; ticks == n {
-						nav.Resume()
+			t.Run(fmt.Sprintf("facing %d from %v back", f, b), func(t *testing.T) {
+				t.Parallel()
+				var failed []string
+				for n := 1; n < 140; n++ {
+					r, sw := f.rig(t, 8, 0, b)
+					nav := NewNavigate(sw, r.self, f.cell(0, 1, -3), 0.8).(*Navigate)
+					ticks := 0
+					r.onTick = func() {
+						if ticks++; ticks == n {
+							nav.Resume()
+						}
+					}
+					if st, err := r.run(nav, 1500); st != Done {
+						failed = append(failed, fmt.Sprintf("tick %d: %v at %v", n, err, r.Pose().Feet))
 					}
 				}
-				if st, err := r.run(nav, 1500); st != Done {
-					failed = append(failed, fmt.Sprintf("tick %d: %v at %v", n, err, r.Pose().Feet))
+				if len(failed) > 0 {
+					t.Errorf("facing %d from %v back: %d failed, first %s", f, b, len(failed), failed[0])
 				}
-			}
-			if len(failed) > 0 {
-				t.Errorf("facing %d from %v back: %d failed, first %s", f, b, len(failed), failed[0])
-			}
+			})
 		}
 	}
 }
