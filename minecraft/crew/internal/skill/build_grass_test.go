@@ -117,3 +117,19 @@ func TestBuildCountsDirtClickedOnAChestThatGrassesOver(t *testing.T) {
 		t.Errorf("clicks %d, report %+v", clicks, rep)
 	}
 }
+
+func TestRepairDoesNotCountDirtThatGrassedOverAsPutRight(t *testing.T) {
+	at := protocol.BlockPos{6, 1, 5}
+	w := flatWorld(14)
+	r, cw := clickRig(t, w)
+	placed := r.onPlaced
+	r.onPlaced = func(u *protocol.UseItemTransactionData, p protocol.BlockPos, yaw float32) {
+		placed(u, p, yaw)
+		w[at] = "grass_block"
+	}
+	sk := NewRepair(cw, r.self, RepairSpec{Plan: planOf(t, "fill 6 1 5 6 1 5 dirt"), Area: areaOf(6, 1, 5, 6, 1, 5)}).(*Repair)
+	r.run(sk, 4000)
+	if text, _ := sk.Report(); w[at] != "grass_block" || sk.changed != 0 {
+		t.Errorf("%d changed: %s", sk.changed, text)
+	}
+}

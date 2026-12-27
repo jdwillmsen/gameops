@@ -1097,7 +1097,7 @@ func (b *Build) placeCell(a Actuator) outcome {
 	if b.place == nil {
 		item, block := b.lays(c)
 		b.place = newPlaceAs(b.world, b.self, c.Pos, item, block, WithLogger(b.log))
-		b.place.(*Place).late = b.refused[b.cur] > 0
+		b.place.(*Place).late, b.place.(*Place).grows = b.refused[b.cur] > 0, true
 		if b.perched() {
 			b.place.(*Place).ap.reach, b.place.(*Place).ap.stay = placeReach, true
 		}

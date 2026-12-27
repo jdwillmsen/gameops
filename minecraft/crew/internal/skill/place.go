@@ -65,7 +65,10 @@ type Place struct {
 	waited   int
 	retried  bool
 	// late says an earlier click may still be shown, at any point.
-	late   bool
+	late bool
+	// grows takes grass for the dirt it has grown on. Arena repair does not: its
+	// plan is put back as it was.
+	grows  bool
 	placed bool
 }
 
@@ -276,7 +279,7 @@ func (p *Place) confirm(a Actuator) outcome {
 // stands says the world shows the wanted block at the target.
 func (p *Place) stands() bool {
 	name, known := p.world.Block(p.target)
-	return known && (name == p.makes || grassed(p.makes, name) || placedAs(p.item, name))
+	return known && (name == p.makes || p.grows && grassed(p.makes, name) || placedAs(p.item, name))
 }
 
 func (p *Place) done() outcome {
