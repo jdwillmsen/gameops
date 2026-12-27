@@ -139,7 +139,8 @@ func TestValidateRequiresRegistryReadmeForImage(t *testing.T) {
 func TestValidateTestShardConfiguration(t *testing.T) {
 	root := t.TempDir()
 	valid := Manifest{Name: "crew", Kind: "service", Language: "go", Dir: "crew/",
-		Tasks:     Tasks{Build: "build", Test: "test", CITest: "ci", CIRemainder: "remainder"},
+		Tasks: Tasks{Build: "build", Test: "go test -run '^TestLong' && go test -skip '^TestLong'",
+			CITest: "go test -run '^TestLong'", CIRemainder: "go test -skip '^TestLong'"},
 		TestShard: TestShard{Package: "./skill", Run: "^TestLong"}}
 	if errs := Validate(root, []Manifest{valid}); len(errs) != 0 {
 		t.Fatalf("valid shard config rejected: %v", errs)
@@ -153,6 +154,19 @@ func TestValidateTestShardConfiguration(t *testing.T) {
 		m.TestShard = shard
 		if errs := Validate(root, []Manifest{m}); len(errs) == 0 {
 			t.Errorf("invalid shard config accepted: %+v", shard)
+		}
+	}
+	for name, tasks := range map[string]Tasks{
+		"full run skips nothing":        {Test: "go test -run '^TestLong'", CITest: valid.Tasks.CITest, CIRemainder: valid.Tasks.CIRemainder},
+		"CI runs another pattern":       {Test: valid.Tasks.Test, CITest: "go test -run '^TestLonger'", CIRemainder: valid.Tasks.CIRemainder},
+		"the remainder skips too much":  {Test: valid.Tasks.Test, CITest: valid.Tasks.CITest, CIRemainder: "go test -skip '^Test'"},
+		"the remainder repeats the run": {Test: valid.Tasks.Test, CITest: valid.Tasks.CITest, CIRemainder: valid.Tasks.CITest},
+	} {
+		m := valid
+		tasks.Build = "build"
+		m.Tasks = tasks
+		if errs := Validate(root, []Manifest{m}); len(errs) == 0 {
+			t.Errorf("accepted: %s", name)
 		}
 	}
 }

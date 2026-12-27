@@ -8,13 +8,13 @@ depends:
   - minecraft/internal/
 tasks:
   build: CGO_ENABLED=0 go build -o /dev/null ./minecraft/crew/...
-  test: go run ./tools/components verify-test-shards -component crew && go test -race $(go list ./minecraft/crew/... | grep -v '/internal/skill$') && go test -race -run '^Test(Build|Shaft|Mine|Fell|Upkeep|Go|Navigate|Smelt|Return)' ./minecraft/crew/internal/skill && go test -race -skip '^Test(Build|Shaft|Mine|Fell|Upkeep|Go|Navigate|Smelt|Return)' ./minecraft/crew/internal/skill
-  ci_test: go test -race $(go list ./minecraft/crew/... | grep -v '/internal/skill$') && go test -json -race -run '^Test(Build|Shaft|Mine|Fell|Upkeep|Go|Navigate|Smelt|Return)' ./minecraft/crew/internal/skill
-  ci_remainder: go test -json -race -skip '^Test(Build|Shaft|Mine|Fell|Upkeep|Go|Navigate|Smelt|Return)' ./minecraft/crew/internal/skill
+  test: go run ./tools/components verify-test-shards -component crew && go test -race $(go list ./minecraft/crew/... | grep -v '/internal/skill$') && go test -race -run '^Test(Build|Shaft|Mine|Fell|Upkeep|Navigate|Smelt|Return)' ./minecraft/crew/internal/skill && go test -race -skip '^Test(Build|Shaft|Mine|Fell|Upkeep|Navigate|Smelt|Return)' ./minecraft/crew/internal/skill
+  ci_test: go test -race $(go list ./minecraft/crew/... | grep -v '/internal/skill$') && go test -race -run '^Test(Build|Shaft|Mine|Fell|Upkeep|Navigate|Smelt|Return)' ./minecraft/crew/internal/skill
+  ci_remainder: go test -race -skip '^Test(Build|Shaft|Mine|Fell|Upkeep|Navigate|Smelt|Return)' ./minecraft/crew/internal/skill
   lint: test -z "$(gofmt -l minecraft/crew)" && go vet ./minecraft/crew/...
 test_shard:
   package: ./minecraft/crew/internal/skill
-  run: ^Test(Build|Shaft|Mine|Fell|Upkeep|Go|Navigate|Smelt|Return)
+  run: ^Test(Build|Shaft|Mine|Fell|Upkeep|Navigate|Smelt|Return)
 release:
   tag: crew
   artifacts: [image]
