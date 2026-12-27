@@ -195,14 +195,24 @@ func TestEveryRouteButAUnitsCutsAStalledBody(t *testing.T) {
 	own := map[string]bool{"GET /v1/units/stream": true, "/healthz": true}
 	console := http.NewServeMux()
 	consolepkg.Mount(console)
-	url := limited(t, "http://127.0.0.1:1", func(mux *http.ServeMux) {
+	stubs := func(mux *http.ServeMux) {
 		for pattern := range all {
 			method, p := concrete(pattern)
 			if _, registered := console.Handler(httptest.NewRequest(method, p, nil)); registered != pattern && !own[pattern] {
 				mux.HandleFunc(pattern, func(_ http.ResponseWriter, r *http.Request) { _, _ = io.Copy(io.Discard, r.Body) })
 			}
 		}
-	})
+	}
+	var url string
+	func() {
+		defer func() {
+			if p := recover(); p != nil {
+				t.Fatalf("newHandler could not register a route after this test had: "+
+					"if newHandler gained a route of its own, add its pattern to own above\n%v", p)
+			}
+		}()
+		url = limited(t, "http://127.0.0.1:1", stubs)
+	}()
 	// The proxy and the detail route are not on the mux.
 	targets := map[string]bool{"POST /units/crew-01/camera": false, "GET /units/crew-01/detail": false, "POST /nowhere": false}
 	maps.Copy(targets, all)
@@ -242,8 +252,11 @@ func unitMounts(t *testing.T) func(*http.ServeMux) {
 	}
 	return func(mux *http.ServeMux) {
 		api := work.Routes(mux, work.NewMemory(), units, "token", nil)
-		(&lifecycle.UnitAPI{Tracker: lifecycle.New(nil), Declared: func(string) (lifecycle.Declaration, bool) {
-			return lifecycle.Declaration{}, false
+		life := lifecycle.New(func(lifecycle.Change) {})
+		life.Restore(nil, time.Now())
+		life.Tick(time.Now(), []lifecycle.Unit{{ID: "crew-01", Name: "Agate"}}, true, nil)
+		(&lifecycle.UnitAPI{Tracker: life, Declared: func(string) (lifecycle.Declaration, bool) {
+			return lifecycle.Declaration{}, true
 		}}).Mount(api)
 		squad.Routes(mux, squad.NewStore(), units, "token")
 	}
@@ -251,26 +264,28 @@ func unitMounts(t *testing.T) func(*http.ServeMux) {
 
 func TestAUnitsSlowReportIsNotCut(t *testing.T) {
 	url := limited(t, "http://127.0.0.1:1", unitMounts(t))
-	report := func(t *testing.T, path string, pause time.Duration) int {
-		t.Helper()
-		conn, in := dial(t, url)
-		send(t, conn, "POST "+path+" HTTP/1.1\r\nHost: crew\r\nAuthorization: Bearer token\r\nContent-Length: 2\r\n\r\n{")
-		time.Sleep(pause)
-		send(t, conn, "}")
-		res, err := http.ReadResponse(in, nil)
-		if err != nil {
-			t.Fatalf("%s: %v", path, err)
-		}
-		_ = res.Body.Close()
-		return res.StatusCode
-	}
-	for _, path := range []string{"/v1/units/crew-01/events", "/v1/units/crew-01/phase", "/v1/squads/a/status"} {
-		t.Run(path, func(t *testing.T) {
-			// The empty report is refused; what matters is that it is refused
-			// for what it says, the same however long it took.
-			want := report(t, path, 0)
-			if got := report(t, path, 3*testBodyTimeout); got != want {
-				t.Fatalf("slow %d, prompt %d", got, want)
+	for _, c := range []struct {
+		path, body string
+		want       int
+	}{
+		{"/v1/units/crew-01/unit-events", `{}`, http.StatusNoContent},
+		{"/v1/units/crew-01/hello", `{"session_id":"0a1b2c3d","phase":"joining","name":"Agate"}`, http.StatusOK},
+		{"/v1/squads/a/status", `{"unit":"crew-01"}`, http.StatusNoContent},
+	} {
+		t.Run(c.path, func(t *testing.T) {
+			conn, in := dial(t, url)
+			send(t, conn, "POST "+c.path+" HTTP/1.1\r\nHost: crew\r\nAuthorization: Bearer token\r\n"+
+				"Content-Length: "+strconv.Itoa(len(c.body))+"\r\n\r\n"+c.body[:1])
+			time.Sleep(3 * testBodyTimeout)
+			send(t, conn, c.body[1:])
+			res, err := http.ReadResponse(in, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			if res.StatusCode != c.want {
+				out, _ := io.ReadAll(res.Body)
+				t.Fatalf("status %d %q, want %d", res.StatusCode, out, c.want)
 			}
 		})
 	}
