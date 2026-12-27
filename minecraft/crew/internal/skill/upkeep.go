@@ -507,6 +507,10 @@ func (u *ToolUpkeep) Step(ctx context.Context, a Actuator) (Status, error) {
 	u.craftWait = max(u.craftWait-1, 0)
 	u.visitWait = max(u.visitWait-1, 0)
 	u.holdWait = max(u.holdWait-1, 0)
+	// A fell is not stepped while a tool is made, and a drop can arrive then.
+	if f, ok := u.inner.(*Fell); ok {
+		f.tally()
+	}
 	if u.chain != nil {
 		st, err := u.chain.Step(ctx, a)
 		if st != Running {

@@ -137,11 +137,16 @@ type Fell struct {
 	// The logs whose drops are being collected, and the cells the unit has gone
 	// to for one it saw lying elsewhere.
 	fallen []protocol.BlockPos
-	// Every pillar's logs, which fallen drops once the next one is collected.
+	// Logs that may be cut though the mine skill never saw them go, and every
+	// pillar's, which fallen drops once the next one is collected.
 	hewn      map[protocol.BlockPos]bool
 	visited   map[protocol.BlockPos]bool
 	collected int
 	colWait   int
+
+	// How many of the item have arrived, and the count they are seen against.
+	arrived, held int
+	tallied       bool
 }
 
 // NewFell breaks logs of a kind until qty more of item are in the inventory.
@@ -178,6 +183,12 @@ func (f *Fell) emit(event string, fields map[string]any) {
 
 // Stop releases whichever break session is open.
 func (f *Fell) Stop(a Actuator) {
+	// A log can go before the mine skill is stepped to see it.
+	if m := f.mine; m.sessionOpen {
+		if name, known := f.world.Block(m.target); known && name != m.block {
+			f.hewn[m.target] = true
+		}
+	}
 	if f.brk.open {
 		f.brk.open = false
 		p := a.Pose()
@@ -240,6 +251,7 @@ func (f *Fell) Step(ctx context.Context, a Actuator) (Status, error) {
 	if err := overworld(f.self()); err != nil {
 		return f.fail(a, err)
 	}
+	f.tally()
 	for {
 		p := a.Pose()
 		var o outcome
@@ -360,14 +372,26 @@ func (f *Fell) finish(a Actuator, err error) outcome {
 	return outcome{st: st, err: err}
 }
 
-// leftBehind is how many cut logs never reached the inventory. It is counted
-// only when asked, so a drop collected late is not one.
+// tally adds up the item as it arrives. An end count against a start count
+// would take what was crafted with or taken from the unit for never having come.
+func (f *Fell) tally() {
+	n := count(f.self(), f.mine.item)
+	if f.tallied {
+		f.arrived += max(n-f.held, 0)
+	}
+	f.held, f.tallied = n, true
+}
+
+// leftBehind is how many cut logs never reached the inventory. It is judged
+// only when asked, so a drop collected late is not one. An arrival that was no
+// drop of these logs hides a loss rather than inventing one.
 func (f *Fell) leftBehind() int {
+	f.tally()
 	cut := map[protocol.BlockPos]bool{}
 	for _, b := range f.mine.cut {
 		cut[b] = true
 	}
-	// A fight can end a pillar's break before the mine skill sees the log go.
+	// A fight can end a break before the mine skill sees the log go.
 	for b := range f.hewn {
 		if _, known := f.world.Block(b); known {
 			cut[b] = true
@@ -380,8 +404,7 @@ func (f *Fell) leftBehind() int {
 			gone++
 		}
 	}
-	got := max(count(f.self(), f.mine.item)-f.mine.baseline, 0)
-	return max(gone-got, 0)
+	return max(gone-f.arrived, 0)
 }
 
 // pillarSpot finds the ground cell beside a log from which a pillar of the
