@@ -64,7 +64,9 @@ func openView(dbDir, view string, place func(src, dst string) error) (*leveldb.D
 		return nil, err
 	}
 	for _, e := range entries {
-		if !e.Type().IsRegular() || strings.HasSuffix(e.Name(), ".log") {
+		// The view makes its own LOCK: through a link, locking it would lock
+		// the world's.
+		if !e.Type().IsRegular() || e.Name() == "LOCK" || strings.HasSuffix(e.Name(), ".log") {
 			continue
 		}
 		if err := place(filepath.Join(dbDir, e.Name()), filepath.Join(view, e.Name())); err != nil {
