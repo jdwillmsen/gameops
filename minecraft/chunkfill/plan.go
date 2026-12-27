@@ -137,7 +137,7 @@ type plan struct {
 
 type actorIndex struct {
 	owner  map[string][]chunk // actor storage key -> chunks whose digests list it
-	unique map[int64]string   // UniqueID -> storage key
+	unique map[int64][]string // UniqueID -> storage keys
 }
 
 func uniqueID(v []byte) (int64, bool, error) {
@@ -165,7 +165,7 @@ func parseDigestKey(k []byte) (chunk, bool) {
 const actorPrefix = "actorprefix"
 
 func indexActors(w *world) (actorIndex, error) {
-	idx := actorIndex{owner: map[string][]chunk{}, unique: map[int64]string{}}
+	idx := actorIndex{owner: map[string][]chunk{}, unique: map[int64][]string{}}
 	err := w.each(func(k, v []byte) error {
 		if c, ok := parseDigestKey(k); ok {
 			for i := 0; i+8 <= len(v); i += 8 {
@@ -178,7 +178,7 @@ func indexActors(w *world) (actorIndex, error) {
 				return fmt.Errorf("actor %x: %w", k, err)
 			}
 			if ok {
-				idx.unique[id] = string(k[len(actorPrefix):])
+				idx.unique[id] = append(idx.unique[id], string(k[len(actorPrefix):]))
 			}
 		}
 		return nil
@@ -413,7 +413,7 @@ func build(src, dst *world, list []entry) (plan, error) {
 			case cur != nil && (e.Mode != modeReplace || unlisted):
 				// Stored but unlisted: relink it as it is now.
 				p.Report["actors relinked"]++
-			case hasUID && idx.unique[uid] != "" && idx.unique[uid] != id && !dropped[idx.unique[uid]]:
+			case hasUID && slices.ContainsFunc(idx.unique[uid], func(o string) bool { return o != id && !dropped[o] }):
 				p.Report["actors skipped: UniqueID in use"]++
 				continue
 			case cur == nil || !bytes.Equal(cur, v):
