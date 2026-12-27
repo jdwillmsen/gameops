@@ -140,6 +140,16 @@ func hoeUses(it belief.Item) int {
 	return limit - taken + 1
 }
 
+func (b *Build) hoesCarried() int {
+	n := 0
+	for _, it := range b.self().Inventory {
+		if inventory.ToolKind(it.Name) == "hoe" {
+			n += it.Count
+		}
+	}
+	return n
+}
+
 // replaceHoe fetches a second hoe for a bed the carried one cannot till, and
 // leaves the bed as it stands when the chest has none.
 func (b *Build) replaceHoe(c BuildCell) outcome {
@@ -153,6 +163,7 @@ func (b *Build) replaceHoe(c BuildCell) outcome {
 		b.stage = bsPick
 	default:
 		b.hoeTrips++
+		b.hoesBefore = b.hoesCarried()
 		b.seekHoe, b.stage = true, bsSupply
 	}
 	return next

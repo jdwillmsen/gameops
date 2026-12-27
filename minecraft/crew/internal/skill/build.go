@@ -170,6 +170,8 @@ type Build struct {
 	// one, and hoeTrips bounds the tries at it.
 	seekHoe  bool
 	hoeTrips int
+	// hoesBefore is the hoes carried when the last such trip was set off on.
+	hoesBefore int
 	// returned says the carried scaffolding has been taken back already, and
 	// after is the stage that trip, or one with the empties, leads on to.
 	returned bool
@@ -339,6 +341,10 @@ func (b *Build) Stop(a Actuator) {
 // Resume goes back to reading the cell the unit was on, keeping the counts.
 // A pillar the unit may no longer be on is taken down before anything else.
 func (b *Build) Resume() {
+	// A trip cut short once its hoe had arrived was still made.
+	if b.seekHoe && b.hoesCarried() > b.hoesBefore {
+		b.seekHoe = false
+	}
 	// An interrupted early try is still one when the cell is picked again.
 	if b.early && b.stage != bsPick && b.stage != bsTeardown {
 		b.retry[b.cur] = true

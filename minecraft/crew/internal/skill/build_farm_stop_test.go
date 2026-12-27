@@ -384,3 +384,17 @@ func TestBuildInSurvivalReadsBucketsFromOneLook(t *testing.T) {
 		}
 	}
 }
+
+// A trip cut short once the chest has given the hoe is a trip made.
+func TestBuildInSurvivalTakesNoThirdHoeAfterACutTrip(t *testing.T) {
+	s := wornOut(t)
+	s.r.chestFor(s.chest)[25] = slotStack{idHoe, 1, 701}
+	b := s.start(record(t))
+	s.stepUntil(t, b, func() bool { return b.seekHoe && s.r.have("wooden_hoe") == 2 })
+	b.Stop(s.r)
+	b.Resume()
+	rep := s.finishBuild(t, b)
+	if s.stock(idHoe) != 1 || s.count("farmland") != 42 {
+		t.Fatalf("%d hoes left in the chest, %d beds, %+v", s.stock(idHoe), s.count("farmland"), rep)
+	}
+}
