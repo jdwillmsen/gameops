@@ -7,6 +7,7 @@ import (
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/scaffold"
 )
 
@@ -347,5 +348,39 @@ func TestBuildInSurvivalTillsALostBedBeforeItsCrop(t *testing.T) {
 	rep := s.run(t)
 	if wrong := s.wrong(s.cells); len(wrong) > 0 || rep.Placed != rep.Total {
 		t.Fatalf("wrong %v, report %+v", wrong, rep)
+	}
+}
+
+// The server can answer between any two looks at the inventory, so the count
+// and the stacks have to come from one.
+func TestBuildInSurvivalReadsBucketsFromOneLook(t *testing.T) {
+	own := belief.Item{Slot: 35, Name: "bucket", Count: 1, StackNetworkID: 1}
+	emptied := belief.Item{Slot: 4, Name: "bucket", Count: 1, StackNetworkID: 2}
+	held := belief.Snapshot{Inventory: []belief.Item{own, emptied}}
+	deposited := belief.Snapshot{Inventory: []belief.Item{own}}
+	for _, noting := range []bool{true, false} {
+		for answered := range 6 {
+			looks, after := 0, 6
+			self := func() belief.Snapshot {
+				if looks++; looks > after {
+					return deposited
+				}
+				return held
+			}
+			b := NewBuild(nil, self, BuildSpec{Materials: &tillChest}, WithScaffold(record(t)))
+			b.stage, b.ownEmpties = bsPick, 1
+			if noting {
+				looks, after = 0, answered
+			}
+			b.noteBuckets()
+			if noting {
+				looks, after = 0, 0
+			} else {
+				looks, after = 0, answered
+			}
+			if got := b.countOwn(); got != 1 {
+				t.Errorf("answered after look %d while noting %v: %d of its own, want 1", answered, noting, got)
+			}
+		}
 	}
 }
