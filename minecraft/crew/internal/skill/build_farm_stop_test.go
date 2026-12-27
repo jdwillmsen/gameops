@@ -1,9 +1,12 @@
 package skill
 
 import (
+	"context"
 	"testing"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/scaffold"
 )
 
 // The seed can be eaten after it was fetched and before the grass over a bed is
@@ -77,6 +80,105 @@ func TestBuildInSurvivalFetchesWhatAHungryUnitAte(t *testing.T) {
 		short := max(6-spares, 0)
 		if eaten != 6 || s.count("carrots") != 42-short || rep.Lacking["carrot"] != short {
 			t.Errorf("%d spares: %d eaten, %d planted, report %+v", spares, eaten, s.count("carrots"), rep)
+		}
+	}
+}
+
+func (s *tillSite) start(j *scaffold.Journal) *Build {
+	chest := s.chest
+	return NewBuild(s.cw, s.r.self, BuildSpec{Cells: s.cells, Materials: &chest}, WithScaffold(j))
+}
+
+// stepUntil runs b up to the point a fight, a meal or a cancel takes the unit.
+func (s *tillSite) stepUntil(t *testing.T, b *Build, cond func() bool) {
+	t.Helper()
+	for range 120000 {
+		if cond() {
+			return
+		}
+		if st, err := b.Step(context.Background(), s.r); st != Running {
+			t.Fatalf("the build ended first: %v, %v, %+v", st, err, b.Report())
+		}
+	}
+	t.Fatal("never got there")
+}
+
+func (s *tillSite) finishBuild(t *testing.T, b *Build) BuildReport {
+	t.Helper()
+	if st, err := s.r.run(b, 120000); st != Done || err != nil {
+		t.Fatalf("%v, %v, %+v", st, err, b.Report())
+	}
+	return b.Report()
+}
+
+func (s *tillSite) chestOpen() bool {
+	open, _, _ := s.r.Container()
+	return open
+}
+
+// A build that was cancelled, or lost with its session, leaves what it emptied
+// on the unit. The next one takes it back, and never a bucket the unit came
+// with.
+func TestBuildInSurvivalGivesBackWhatAStoppedBuildEmptied(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		own  int
+		stop bool
+	}{{"cancelled", 0, true}, {"session lost", 0, false}, {"cancelled with its own", 1, true}, {"session lost with its own", 1, false}} {
+		s := newTillSite(t, "wheat_field", 0)
+		if tc.own > 0 {
+			s.r.give(35, idBucket, tc.own)
+		}
+		j := record(t)
+		b := s.start(j)
+		s.stepUntil(t, b, func() bool { return !s.chestOpen() && s.r.have("bucket") > tc.own })
+		if tc.stop {
+			b.Stop(s.r)
+		}
+		s.finishBuild(t, s.start(j))
+		if held, back := s.r.have("bucket"), s.stock(idBucket); held != tc.own || back != 7 {
+			t.Errorf("%s: the unit holds %d empty buckets and the chest %d", tc.name, held, back)
+		}
+	}
+}
+
+func TestBuildInSurvivalKeepsABucketItCannotCallItsLastBuilds(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// between changes what the unit carries, and returns the record the
+		// next build is given.
+		between func(*tillSite, *scaffold.Journal) *scaffold.Journal
+		poured  bool
+		kept    int
+	}{
+		// Nothing outlives the process to say the bucket was not the unit's.
+		{"after a restart", func(_ *tillSite, _ *scaffold.Journal) *scaffold.Journal { return record(t) }, true, 1},
+		{"given one since", func(s *tillSite, j *scaffold.Journal) *scaffold.Journal {
+			s.r.give(35, idBucket, 1)
+			return j
+		}, false, 1},
+		// What went may have been the emptied one, so the unit's own stays.
+		{"parted with one since", func(s *tillSite, j *scaffold.Journal) *scaffold.Journal {
+			s.r.give(35, 0, 0)
+			return j
+		}, true, 1},
+	} {
+		s := newTillSite(t, "wheat_field", 0)
+		if tc.name == "parted with one since" {
+			s.r.give(35, idBucket, 1)
+		}
+		j := record(t)
+		b := s.start(j)
+		s.stepUntil(t, b, func() bool {
+			if !tc.poured {
+				return s.chestOpen()
+			}
+			return !s.chestOpen() && s.count("water") == 1
+		})
+		b.Stop(s.r)
+		s.finishBuild(t, s.start(tc.between(s, j)))
+		if held := s.r.have("bucket"); held != tc.kept {
+			t.Errorf("%s: the unit holds %d empty buckets, want %d", tc.name, held, tc.kept)
 		}
 	}
 }

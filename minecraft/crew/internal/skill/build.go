@@ -173,8 +173,9 @@ type Build struct {
 	returned bool
 	after    buildStage
 	// ownEmpties is the empty buckets the unit came with: any past that many
-	// was emptied here and goes back to the chest. A full one it came with is
-	// not among them, being what a build that stopped short leaves behind.
+	// was emptied by a build and goes back to the chest. A full one it came
+	// with is not among them, being what a build that stopped short leaves
+	// behind.
 	// handedBack says this visit has tried them, so a chest that cannot take
 	// them is not asked again until the next.
 	ownEmpties int
@@ -297,6 +298,8 @@ func (b *Build) Step(ctx context.Context, a Actuator) (Status, error) {
 			o = b.waitRefused(a)
 		}
 		if !o.again {
+			// A death or a lost session drops a build without stopping it.
+			b.noteBuckets()
 			if o.st == Failed {
 				b.Stop(a)
 			}
@@ -312,6 +315,7 @@ func (b *Build) fail(a Actuator, err error) (Status, error) {
 
 // Stop aborts a break in progress and shuts a materials chest left open.
 func (b *Build) Stop(a Actuator) {
+	b.noteBuckets()
 	if b.teardown != nil {
 		b.teardown.Stop(a)
 	}
@@ -360,7 +364,7 @@ func (b *Build) Resume() {
 func (b *Build) planCells(a Actuator) outcome {
 	items := a.ItemTable()
 	_, canRead := b.world.(StateWorld)
-	b.ownEmpties = count(b.self(), "bucket")
+	b.ownEmpties = b.countOwn()
 	if !b.spec.DryRun {
 		if err := b.adoptScaffolding(); err != nil {
 			return outcome{st: Failed, err: err}
