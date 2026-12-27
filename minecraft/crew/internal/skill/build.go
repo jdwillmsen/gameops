@@ -165,9 +165,11 @@ type Build struct {
 	soiled map[int]bool
 	noBed  map[protocol.BlockPos]string
 	lacks  map[string]bool
-	// seekHoe asks the next trip for a second hoe, once a build, when the one
-	// carried has too few uses to clear another bed for.
-	seekHoe, soughtHoe bool
+	// seekHoe asks for a second hoe, when the one carried has too few uses to
+	// clear another bed for, until a trip has been made for it. A build makes
+	// one, and hoeTrips bounds the tries at it.
+	seekHoe  bool
+	hoeTrips int
 	// returned says the carried scaffolding has been taken back already, and
 	// after is the stage that trip, or one with the empties, leads on to.
 	returned bool

@@ -20,6 +20,10 @@ import (
 // from the placement table, which has no entry for every stem.
 var sow = place.Recipe{Support: "bottom", Face: "top", Hit: [3]float32{0.5, 1, 0.5}, Soil: "farmland"}
 
+// maxHoeTrips bounds the trips for a second hoe that a fight or a meal can cut
+// short.
+const maxHoeTrips = 3
+
 // hoes are the items that till, best first.
 var hoes = []string{"netherite_hoe", "diamond_hoe", "iron_hoe", "stone_hoe", "copper_hoe", "golden_hoe", "wooden_hoe"}
 
@@ -142,14 +146,16 @@ func hoeUses(it belief.Item) int {
 // leaves the bed as it stands when the chest has none.
 func (b *Build) replaceHoe(c BuildCell) outcome {
 	switch {
-	case b.soughtHoe:
+	// A trip still wanted was cut short and is made again.
+	case b.hoeTrips > 0 && !b.seekHoe, b.hoeTrips >= maxHoeTrips:
 		return b.leaveOut(c, blueprint.Hoe)
 	// Fetching from a pillar would mean walking off it.
 	case b.perched():
 		b.perch.held = append(b.perch.held, b.cur)
 		b.stage = bsPick
 	default:
-		b.seekHoe, b.soughtHoe, b.stage = true, true, bsSupply
+		b.hoeTrips++
+		b.seekHoe, b.stage = true, bsSupply
 	}
 	return next
 }
