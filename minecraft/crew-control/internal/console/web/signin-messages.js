@@ -65,10 +65,24 @@ const BY_REMOVE = {
 
 const FALLBACK = ['Sign-in failed.', 'Try again; if it keeps happening, tell the owner.'];
 
+// The owner is who "ask the owner" sends everyone else to, so those two dead
+// ends name where a new code comes from instead. It follows only what was typed
+// into the page, never what the server knows about operators.
+const NEW_CODE = 'see "Lost passkey" in docs/runbooks/crew-console-passkeys.md.';
+
+function forOwner(err, kind) {
+  if (kind === 'login' && err?.name === 'NotAllowedError') {
+    return ['No passkey was used.', `The prompt was cancelled, timed out, or this device has no passkey for this console. Try again, or get a new code: ${NEW_CODE}`];
+  }
+  if (err?.refused && err.code === 'invite_used') return [BY_CODE.invite_used[0], `For a new code, ${NEW_CODE}`];
+  return null;
+}
+
 // err is whatever the page caught: a refusal carries `status` and `code`, a
 // request that never answered `network`, a browser rejection a `name`.
-export function explain(err, kind) {
-  let pair;
+export function explain(err, kind, operator = '') {
+  let pair = operator.trim().toLowerCase() === 'owner' ? forOwner(err, kind) : null;
+  if (pair) return { text: pair[0], next: pair[1] };
   if (err && err.network) pair = ['The console could not be reached.', 'Check your connection and try again.'];
   else if (err && err.refused) pair = (kind === 'remove' && BY_REMOVE[err.code]) || BY_CODE[err.code] || BY_STATUS[err.status] || FALLBACK;
   else if (err && err.name) pair = (BY_DOM[kind] || {})[err.name] || FALLBACK;

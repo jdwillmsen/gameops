@@ -32,3 +32,33 @@ test('a browser rejection is explained by its name and the kind of ceremony', ()
 test('an unreachable server is a connection problem', () => {
   assert.match(explain({ network: true }, 'login').next, /connection/);
 });
+
+const HELP = /"Lost passkey" in docs\/runbooks\/crew-console-passkeys\.md/;
+const cancelled = { name: 'NotAllowedError' };
+const used = { refused: true, status: 403, code: 'invite_used' };
+
+test('the owner is told where a new code comes from', () => {
+  assert.match(explain(cancelled, 'login', 'owner').next, HELP);
+  assert.match(explain(cancelled, 'login', ' Owner ').next, HELP);
+  assert.match(explain(used, 'register', 'owner').next, HELP);
+  assert.equal(explain(cancelled, 'login', 'owner').text, 'No passkey was used.');
+});
+
+test('everyone else reads what they read before', () => {
+  for (const operator of ['josh', 'owner2', '', undefined]) {
+    assert.match(explain(cancelled, 'login', operator).next, /ask the owner/, operator);
+    assert.equal(explain(used, 'register', operator).next, 'Ask the owner for a new invite.', operator);
+  }
+});
+
+test('only those two failures differ for the owner', () => {
+  for (const [err, kind] of [
+    [{ refused: true, status: 403, code: 'invite_refused' }, 'register'],
+    [{ refused: true, status: 401, code: 'login_refused' }, 'login'],
+    [{ refused: true, status: 429, code: 'slow_down' }, 'register'],
+    [{ network: true }, 'login'],
+    [{ name: 'SecurityError' }, 'login'],
+    [cancelled, 'register'],
+    [cancelled, 'remove'],
+  ]) assert.deepEqual(explain(err, kind, 'owner'), explain(err, kind), `${kind} ${err.code ?? err.name}`);
+});

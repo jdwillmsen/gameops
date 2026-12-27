@@ -85,13 +85,15 @@ async function guarded(button, kind, work) {
   if (button.disabled) return;
   button.disabled = true;
   say('');
+  // Read now: the field can be edited while the passkey prompt is open.
+  const operator = $('operator').value;
   try {
     await work();
     signedIn = true;
     await takeAppearance();
     location.assign('/');
   } catch (err) {
-    const m = explain(err, kind);
+    const m = explain(err, kind, operator);
     say(m.text, m.next);
     report(kind, err);
     button.disabled = false;
