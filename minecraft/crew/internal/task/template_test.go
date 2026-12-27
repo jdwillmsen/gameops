@@ -798,3 +798,14 @@ func TestGatherKeepsItsToolOnlyWhereAsked(t *testing.T) {
 		}
 	}
 }
+
+func TestFarmTillExpandsToTheTillSkillAlone(t *testing.T) {
+	tpl, err := ParseTemplate([]byte(`{"template":"farm","till":true,"crop":"wheat","chest":{"x":-2,"y":64,"z":-2},"area":{"min":{"x":0,"y":64,"z":0},"max":{"x":4,"y":64,"z":4}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	skills, err := Expand(tpl, nil, nil)
+	if err != nil || len(skills) != 1 || skills[0].Name() != "till" {
+		t.Fatalf("%v, %v", skills, err)
+	}
+}

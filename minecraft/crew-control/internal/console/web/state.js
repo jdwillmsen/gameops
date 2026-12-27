@@ -82,7 +82,8 @@ export function playerBody(template, name) {
 // Home is the unit's own setting, so the task names no place.
 export const RETURN_HOME = { template: 'return_home' };
 
-// form: { min, max, chest } as raw points, crop '' to sow only what is harvested.
+// form: { min, max, chest } as raw points, crop '' to sow only what is harvested,
+// till to make and plant a new field instead.
 function farmBody(form) {
   const min = readPoint(form.min), max = readPoint(form.max), chest = readPoint(form.chest);
   const bad = min.error || max.error || chest.error;
@@ -92,7 +93,9 @@ function farmBody(form) {
   if (spans.some(n => n > PLOT_SPAN)) return { error: `the plot must span at most ${PLOT_SPAN} blocks on each axis` };
   if (form.crop && !FARM_CROPS.includes(form.crop)) return { error: 'unknown crop' };
   const body = { template: 'farm', area: { min: min.point, max: max.point }, chest: chest.point };
+  if (form.till && !form.crop) return { error: 'name the crop to plant' };
   if (form.crop) body.crop = form.crop;
+  if (form.till) body.till = true;
   return { body };
 }
 
@@ -151,7 +154,7 @@ export function describeItem(it) {
   if (!b) return 'task';
   if (b.template === 'gather_and_deposit') return `gather ${b.item} x${b.qty}`;
   if (b.template === 'haul') return 'haul ' + Object.entries(b.items || {}).map(([k, n]) => `${k} x${n}`).join(', ');
-  if (b.template === 'farm') return b.crop ? `farm ${b.crop}` : 'farm';
+  if (b.template === 'farm') return b.till ? `till and plant ${b.crop}` : b.crop ? `farm ${b.crop}` : 'farm';
   if (b.template === 'goto' && b.to) return `go to ${b.to.x} ${b.to.y} ${b.to.z}`;
   if (b.template === 'come') return `come to ${b.player || 'a player'}`;
   if (b.template === 'follow') return `follow ${b.player || 'a player'}`;

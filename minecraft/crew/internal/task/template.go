@@ -125,6 +125,8 @@ type Template struct {
 	// Crop is what farm sows in farmland it finds empty. Without it only the
 	// cells the run harvests itself are sown.
 	Crop string `json:"crop,omitempty"`
+	// Till has farm hoe the area's soil and plant Crop instead of harvesting.
+	Till bool `json:"till,omitempty"`
 	// Animal, Pairs, Cull and Keep are tend_animals': the kind, the pairs to
 	// feed, the adults to kill at most and the adults always left.
 	Animal string `json:"animal,omitempty"`
@@ -547,7 +549,8 @@ func parsePlant(body []byte) (Template, error) {
 
 // parseFarm reads {"template":"farm","area":{...},"chest":{...}} and an
 // optional "crop". The area's y range holds the crops, one block above the
-// farmland.
+// farmland. With "till" the task makes and plants the field and harvests
+// nothing.
 func parseFarm(body []byte) (Template, error) {
 	var raw struct {
 		Template string `json:"template"`
@@ -557,6 +560,7 @@ func parseFarm(body []byte) (Template, error) {
 		} `json:"area"`
 		Chest *Chest `json:"chest"`
 		Crop  string `json:"crop"`
+		Till  bool   `json:"till"`
 	}
 	if err := decodeStrict(body, &raw); err != nil {
 		return Template{}, err
@@ -577,7 +581,10 @@ func parseFarm(body []byte) (Template, error) {
 	if raw.Crop != "" && !skill.IsCrop(raw.Crop) {
 		return Template{}, errors.New("crop must be wheat, carrots, potatoes or beetroot")
 	}
-	return Template{Template: raw.Template, Area: &a, Chest: *raw.Chest, Crop: raw.Crop}, nil
+	if raw.Till && raw.Crop == "" {
+		return Template{}, errors.New("till needs a crop to plant")
+	}
+	return Template{Template: raw.Template, Area: &a, Chest: *raw.Chest, Crop: raw.Crop, Till: raw.Till}, nil
 }
 
 func (a Area) validate() error {
@@ -980,6 +987,9 @@ func Expand(t Template, world skill.ChestWorld, self func() belief.Snapshot, opt
 	}
 	if t.Template == farmTemplate && t.Area != nil {
 		chest := protocol.BlockPos{t.Chest.X, t.Chest.Y, t.Chest.Z}
+		if t.Till {
+			return []skill.Skill{skill.NewTill(world, self, skillArea(t.Area), t.Crop, chest, opts...)}, nil
+		}
 		return []skill.Skill{
 			skill.NewFarm(world, self, skillArea(t.Area), t.Crop, opts...),
 			skill.NewFarmStore(world, self, chest, opts...),
