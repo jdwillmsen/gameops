@@ -86,6 +86,54 @@ func TestRepairNeverPlacesFromASecondHalf(t *testing.T) {
 	}
 }
 
+func TestRepairKeepsCorrectStandingSecondHalves(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		plan  string
+		block string
+		state map[string]any
+	}{
+		{"door", `fill 6 2 5 6 2 5 iron_door ["door_hinge_bit"=false,"upper_block_bit"=true,"minecraft:cardinal_direction"="east"]`, "iron_door", map[string]any{"door_hinge_bit": uint8(1), "upper_block_bit": uint8(1), "minecraft:cardinal_direction": "east"}},
+		{"bed", `fill 5 1 5 5 1 5 bed ["direction"=1,"head_piece_bit"=true,"occupied_bit"=false]`, "bed", map[string]any{"direction": int32(1), "head_piece_bit": uint8(1), "occupied_bit": uint8(1)}},
+		{"tall plant", `fill 6 2 5 6 2 5 tall_grass ["upper_block_bit"=true]`, "tall_grass", map[string]any{"upper_block_bit": uint8(1)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := flatWorld(14)
+			at := protocol.BlockPos{6, 2, 5}
+			if tc.name == "bed" {
+				at = protocol.BlockPos{5, 1, 5}
+			}
+			w[at] = tc.block
+			r, cw := clickRig(t, w)
+			cw.states[at] = tc.state
+			sk := NewRepair(cw, r.self, RepairSpec{Plan: planOf(t, tc.plan), Area: areaOf(at.X(), at.Y(), at.Z(), at.X(), at.Y(), at.Z())})
+			if st, err := r.run(sk, 2000); st != Done || err != nil {
+				t.Fatalf("%v, %v", st, err)
+			}
+			if len(r.cleared) != 0 || r.placeClicks != 0 {
+				t.Errorf("cleared %v and clicked %d times", r.cleared, r.placeClicks)
+			}
+		})
+	}
+}
+
+func TestRepairClearsWrongBlockFromASecondHalf(t *testing.T) {
+	w := flatWorld(14)
+	at := protocol.BlockPos{6, 2, 5}
+	w[at] = "stone"
+	r, cw := clickRig(t, w)
+	sk := NewRepair(cw, r.self, RepairSpec{
+		Plan: planOf(t, `fill 6 2 5 6 2 5 iron_door ["upper_block_bit"=true,"minecraft:cardinal_direction"="east"]`),
+		Area: areaOf(6, 2, 5, 6, 2, 5),
+	})
+	if st, err := r.run(sk, 3000); st != Done || err != nil {
+		t.Fatalf("%v, %v", st, err)
+	}
+	if len(r.cleared) != 1 || r.cleared[0] != at {
+		t.Errorf("cleared %v, want %v", r.cleared, at)
+	}
+}
+
 func TestRepairWaitsForBedSupport(t *testing.T) {
 	w := flatWorld(14)
 	r, cw := partsBedRig(t, w)
@@ -94,8 +142,8 @@ func TestRepairWaitsForBedSupport(t *testing.T) {
 	if st, err := r.run(sk, 2000); st != Done || err != nil {
 		t.Fatalf("%v, %v", st, err)
 	}
-	if r.placeClicks != 0 {
-		t.Errorf("placed unsupported bed with %d clicks", r.placeClicks)
+	if text, _ := sk.(Reporter).Report(); r.placeClicks != 0 || !strings.Contains(text, "unstable 1") {
+		t.Errorf("placed unsupported bed with %d clicks: %s", r.placeClicks, text)
 	}
 }
 func TestRepairClearsFromTheTopDown(t *testing.T) {
