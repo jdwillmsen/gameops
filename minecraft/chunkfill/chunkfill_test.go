@@ -18,9 +18,16 @@ func rec(c chunk, tag byte, rest ...byte) string {
 	return string(append(append(c.prefix(), tag), rest...))
 }
 
-func actor(t *testing.T, uid int64) string {
+// actor is a wild mob unless extra says otherwise.
+func actor(t *testing.T, uid int64, extra ...map[string]any) string {
 	t.Helper()
-	b, err := nbt.MarshalEncoding(map[string]any{"UniqueID": uid}, nbt.LittleEndian)
+	m := map[string]any{"UniqueID": uid, "identifier": "minecraft:zombie"}
+	for _, e := range extra {
+		for k, v := range e {
+			m[k] = v
+		}
+	}
+	b, err := nbt.MarshalEncoding(m, nbt.LittleEndian)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,10 +155,7 @@ func TestFillRepairReplaceAndUndo(t *testing.T) {
 	}
 	dst := makeWorld(t, start)
 	before := clone(t, dst)
-	list, err := readList(strings.NewReader("0 1 1 fill\n0 2 1 repair\n1 3 1 replace\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	list := reviewed(t, dst, "0 1 1 fill\n0 2 1 repair\n1 3 1 replace\n")
 	s, err := openWorld(src)
 	if err != nil {
 		t.Fatal(err)
@@ -173,7 +177,7 @@ func TestFillRepairReplaceAndUndo(t *testing.T) {
 	if p, err = readPlan(planFile); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := apply(dst, p); err != nil {
+	if _, err := apply(dst, p, true); err != nil {
 		t.Fatal(err)
 	}
 	got := contents(t, dst)
@@ -196,7 +200,7 @@ func TestFillRepairReplaceAndUndo(t *testing.T) {
 	if err != nil || diff.Wrong+diff.Unplanned != 0 || diff.Planned != len(p.Ops) {
 		t.Fatalf("verify: %+v %v %v", diff, notes, err)
 	}
-	if _, err := apply(dst, p); err == nil {
+	if _, err := apply(dst, p, true); err == nil {
 		t.Error("applying twice was not refused")
 	}
 
@@ -207,7 +211,7 @@ func TestFillRepairReplaceAndUndo(t *testing.T) {
 	if _, err := appendLog(dst, &b); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := undo(dst, p); err != nil {
+	if _, _, err := undo(dst, p, true); err != nil {
 		t.Fatal(err)
 	}
 	after, orig := contents(t, dst), contents(t, before)
@@ -230,6 +234,8 @@ func TestRefusals(t *testing.T) {
 		"fill over a chunk":       "0 1 1 fill",
 		"blocks changed":          "0 1 1 replace 000000000000000000000000",
 		"chunk not in the source": "0 5 5 fill",
+		"replace unpinned":        "0 1 1 replace",
+		"repair unpinned":         "0 1 1 repair",
 	} {
 		list, err := readList(strings.NewReader(line))
 		if err != nil {

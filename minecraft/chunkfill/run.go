@@ -2,9 +2,9 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"maps"
-	"slices"
 
 	"github.com/df-mc/goleveldb/leveldb"
 )
@@ -12,7 +12,10 @@ import (
 func same(a, b []byte) bool { return (a == nil) == (b == nil) && bytes.Equal(a, b) }
 
 // apply writes the plan, only if every key is still as the plan found it.
-func apply(dir string, p plan) (string, error) {
+func apply(dir string, p plan, stopped bool) (string, error) {
+	if err := requireStopped(dir, stopped); err != nil {
+		return "", err
+	}
 	w, err := openWorld(dir)
 	if err != nil {
 		return "", err
@@ -38,102 +41,26 @@ func apply(dir string, p plan) (string, error) {
 	return appendLog(dir, &batch)
 }
 
-// undo puts the listed chunks back as they were before the plan, whatever the
-// server has done inside them since. Nothing outside those chunks is touched.
-func undo(dir string, p plan) (string, map[string]int, error) {
-	report := map[string]int{}
-	w, err := openWorld(dir)
-	if err != nil {
-		return "", nil, err
-	}
-	defer w.close()
-	listed := map[chunk]bool{}
-	for _, e := range p.Entries {
-		listed[e.Chunk] = true
-	}
-	before := map[string][]byte{}
-	for _, r := range p.Before {
-		before[string(r.Key)] = r.Value
-	}
-	var batch leveldb.Batch
-	set := func(k []byte, v []byte) error {
-		cur, err := w.get(k)
-		if err != nil || same(cur, v) {
-			return err
-		}
-		if v == nil {
-			batch.Delete(k)
-			report["keys removed"]++
-		} else {
-			batch.Put(k, v)
-			report["keys put back"]++
+type difference struct{ Planned, Unplanned, Wrong, Dangling int }
+
+// dangling returns the actors a world lists without holding their record.
+func dangling(w *world) (map[string]bool, error) {
+	listed, held := map[string]bool{}, map[string]bool{}
+	err := w.each(func(k, v []byte) error {
+		if _, ok := parseDigestKey(k); ok {
+			for _, id := range splitIDs(v) {
+				listed[id] = true
+			}
+		} else if bytes.HasPrefix(k, []byte(actorPrefix)) {
+			held[string(k[len(actorPrefix):])] = true
 		}
 		return nil
+	})
+	for id := range held {
+		delete(listed, id)
 	}
-	now, err := load(w, listed)
-	if err != nil {
-		return "", nil, err
-	}
-	idx, err := indexActors(w)
-	if err != nil {
-		return "", nil, err
-	}
-	for _, e := range p.Entries {
-		c := e.Chunk
-		// Records the chunk has gained since have no earlier value.
-		for _, k := range sortedKeys(now[c]) {
-			if before[k] == nil {
-				if err := set([]byte(k), nil); err != nil {
-					return "", nil, err
-				}
-			}
-		}
-		key := c.digestKey()
-		cur, err := w.get(key)
-		if err != nil {
-			return "", nil, err
-		}
-		keep := splitIDs(before[string(key)])
-		for _, id := range splitIDs(cur) {
-			if !slices.Contains(keep, id) && idx.owner[id] == c {
-				if err := set([]byte(actorPrefix+id), nil); err != nil {
-					return "", nil, err
-				}
-			}
-		}
-		if err := set(key, before[string(key)]); err != nil {
-			return "", nil, err
-		}
-	}
-	for _, r := range p.Before {
-		if _, digest := parseDigestKey(r.Key); !digest {
-			if err := set(r.Key, r.Value); err != nil {
-				return "", nil, err
-			}
-		}
-	}
-	for _, o := range p.Ops {
-		if !bytes.HasPrefix(o.Key, []byte(actorPrefix)) {
-			continue
-		}
-		// An added actor that has since walked elsewhere keeps its record.
-		owner, ok := idx.owner[string(o.Key[len(actorPrefix):])]
-		if o.Old == nil && ok && !listed[owner] {
-			report["actors left in the chunk they moved to"]++
-			continue
-		}
-		if err := set(o.Key, o.Old); err != nil {
-			return "", nil, err
-		}
-	}
-	if batch.Len() == 0 {
-		return "", report, nil
-	}
-	path, err := appendLog(dir, &batch)
-	return path, report, err
+	return listed, err
 }
-
-type difference struct{ Planned, Unplanned, Wrong int }
 
 // verify compares every key and value of the world before and after.
 func verify(beforeDir, afterDir string, p plan) (difference, []string, error) {
@@ -198,10 +125,25 @@ func verify(beforeDir, afterDir string, p plan) (difference, []string, error) {
 			notes = append(notes, fmt.Sprintf("planned key %x is in neither world", k))
 		}
 	}
-	if err := ca.done(); err != nil {
+	if err := errors.Join(ca.done(), cb.done()); err != nil {
 		return d, nil, err
 	}
-	return d, notes, cb.done()
+	// Only those the change left behind: some worlds already hold a few.
+	was, err := dangling(a)
+	if err != nil {
+		return d, nil, err
+	}
+	is, err := dangling(b)
+	if err != nil {
+		return d, nil, err
+	}
+	for id := range is {
+		if !was[id] {
+			d.Dangling++
+			notes = append(notes, fmt.Sprintf("actor %x is listed without a record", id))
+		}
+	}
+	return d, notes, nil
 }
 
 type comparison struct{ Identical, SameBlocks, Differ, Absent int }

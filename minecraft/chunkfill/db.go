@@ -5,13 +5,11 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 
 	"github.com/df-mc/goleveldb/leveldb"
 	"github.com/df-mc/goleveldb/leveldb/journal"
@@ -29,35 +27,6 @@ type world struct {
 }
 
 type manifest struct{ logNum, nextFile, lastSeq uint64 }
-
-func readRecords(path string, f func([]byte) error) error {
-	file, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-	jr := journal.NewReader(file, nil, false, true)
-	for {
-		r, err := jr.Next()
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("%s: %w", path, err)
-		}
-		b, err := io.ReadAll(r)
-		if errors.Is(err, io.ErrUnexpectedEOF) {
-			// A torn tail: the write never completed, for the server too.
-			continue
-		}
-		if err != nil {
-			return fmt.Errorf("%s: %w", path, err)
-		}
-		if err := f(b); err != nil {
-			return fmt.Errorf("%s: %w", path, err)
-		}
-	}
-}
 
 func readManifest(dir string) (manifest, error) {
 	var m manifest
@@ -309,30 +278,13 @@ func (w *world) each(f func(k, v []byte) error) error {
 	return c.done()
 }
 
-// inUse reports whether a running server holds the world's lock.
-func inUse(dir string) (bool, error) {
-	f, err := os.OpenFile(filepath.Join(dir, "LOCK"), os.O_RDWR, 0)
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	defer f.Close()
-	lk := syscall.Flock_t{Type: syscall.F_WRLCK}
-	if err := syscall.FcntlFlock(f.Fd(), syscall.F_GETLK, &lk); err != nil {
-		return false, err
-	}
-	return lk.Type != syscall.F_UNLCK, nil
-}
-
 // appendLog writes the batch as a new log after every existing one. No existing
 // file is opened for writing: the server replays the new log on its next start,
 // and until then deleting it restores the database byte for byte. One journal
 // record holds the whole batch, so a torn write applies nothing.
 func appendLog(dir string, batch *leveldb.Batch) (string, error) {
-	if busy, err := inUse(dir); err != nil || busy {
-		return "", fmt.Errorf("world is open by another process (err %v): stop the server first", err)
+	if err := inUse(dir); err != nil {
+		return "", err
 	}
 	scratch := &world{log: map[string][]byte{}}
 	m, end, highest, err := scratch.replayLogs(dir)
@@ -340,10 +292,13 @@ func appendLog(dir string, batch *leveldb.Batch) (string, error) {
 		return "", err
 	}
 	path := filepath.Join(dir, fmt.Sprintf("%06d.log", max(highest+1, m.nextFile+1)))
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	// Written under a name no replay reads, so a stopped write leaves no log.
+	tmp := path + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
 	if err != nil {
 		return "", err
 	}
+	defer os.Remove(tmp)
 	defer f.Close()
 	head := binary.LittleEndian.AppendUint64(nil, end+1)
 	head = binary.LittleEndian.AppendUint32(head, uint32(batch.Len()))
@@ -359,7 +314,10 @@ func appendLog(dir string, batch *leveldb.Batch) (string, error) {
 		err = f.Sync()
 	}
 	if err != nil {
-		os.Remove(path)
+		return "", err
+	}
+	// Link rather than rename: it cannot replace a log that is already there.
+	if err := os.Link(tmp, path); err != nil {
 		return "", err
 	}
 	d, err := os.Open(dir)
