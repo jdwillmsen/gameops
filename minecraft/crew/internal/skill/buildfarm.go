@@ -250,13 +250,21 @@ func (b *Build) workSoil(c BuildCell) outcome {
 			b.stage = bsBreak
 			return next
 		// The unit may have eaten what it fetched.
-		case seed != "" && !b.soughtSeed && !b.lacks[seed] && !b.perched():
+		case seed != "" && b.toPlant(over) && !b.soughtSeed && !b.lacks[seed] && !b.perched():
 			b.soughtSeed, b.stage = true, bsSupply
 			return next
 		}
 	}
 	b.stage = bsStepOff
 	return next
+}
+
+// toPlant says the crop at pos is still to be planted, and so is in the load a
+// trip takes.
+func (b *Build) toPlant(pos protocol.BlockPos) bool {
+	return slices.ContainsFunc(slices.Concat(b.queue, b.deferred, b.last, b.sown), func(i int) bool {
+		return b.spec.Cells[i].Pos == pos && blueprint.Crop(b.spec.Cells[i].Block)
+	})
 }
 
 // seedAt is what sows the crop the plan has at pos, or nothing.
