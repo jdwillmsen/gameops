@@ -152,6 +152,10 @@ type Worker struct {
 	LastJoin   func() time.Time
 	JoinSettle time.Duration
 	maxSettle  time.Duration
+	// LiveReady reports whether the map's live feed delivered a valid record.
+	// LiveStartWait bounds how long the first refresh waits for that record.
+	LiveReady     func() bool
+	LiveStartWait time.Duration
 	// RenderTimeout bounds one dimension's render; zero means no bound.
 	RenderTimeout time.Duration
 	// NetherLevels are extra cuts of the nether, each rendered into a
@@ -277,6 +281,32 @@ func (o Outcome) String() string {
 // client keeps reconnecting must not stop the map being refreshed.
 const defaultMaxSettle = 5 * time.Minute
 
+const defaultLiveStartWait = time.Minute
+
+func (w *Worker) waitForLive(ctx context.Context) bool {
+	if w.LiveReady == nil {
+		return true
+	}
+	wait := w.LiveStartWait
+	if wait == 0 {
+		wait = defaultLiveStartWait
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	for !w.LiveReady() {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-timer.C:
+			return true
+		case <-tick.C:
+		}
+	}
+	return true
+}
+
 // settle waits out the time after a join, and says false if ctx ended first.
 func (w *Worker) settle(ctx context.Context) bool {
 	if w.LastJoin == nil {
@@ -307,9 +337,12 @@ func (w *Worker) settle(ctx context.Context) bool {
 // retryAfter is how soon a cycle that mirrored nothing is tried again.
 const retryAfter = time.Minute
 
-// Run cycles immediately and then every interval until ctx ends, sooner
-// after a cycle that got nowhere.
+// Run waits for the live feed's first record when configured, then cycles
+// until ctx ends, sooner after a cycle that got nowhere.
 func (w *Worker) Run(ctx context.Context, interval time.Duration) {
+	if !w.waitForLive(ctx) {
+		return
+	}
 	failures := 0
 	for {
 		if !w.settle(ctx) {

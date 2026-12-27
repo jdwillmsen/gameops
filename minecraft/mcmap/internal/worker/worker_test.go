@@ -23,14 +23,21 @@ import (
 )
 
 type fakeSyncer struct {
-	calls int
-	err   error
+	calls  int
+	err    error
+	called chan struct{}
 	// idle is a snapshot that found the world as the last one left it.
 	idle bool
 }
 
 func (f *fakeSyncer) Sync(context.Context) (mirror.Stats, error) {
 	f.calls++
+	if f.called != nil {
+		select {
+		case f.called <- struct{}{}:
+		default:
+		}
+	}
 	if f.idle {
 		return mirror.Stats{Files: 3}, f.err
 	}
@@ -805,5 +812,76 @@ func TestRun_TakesNoSnapshotRightAfterAJoin(t *testing.T) {
 	w.Run(ctx, time.Minute)
 	if s.calls != 0 {
 		t.Errorf("%d snapshots taken while a player was loading in", s.calls)
+	}
+}
+
+func TestRun_WaitsForLiveFeedAndThenSettlesItsFirstJoin(t *testing.T) {
+	s := &fakeSyncer{called: make(chan struct{}, 1)}
+	w := newWorker(s, &fakeRenderer{}, "")
+	w.JoinSettle = 40 * time.Millisecond
+	w.LiveStartWait = time.Second
+	w.maxSettle = time.Second
+	ready := make(chan struct{})
+	joined := time.Time{}
+	w.LiveReady = func() bool {
+		select {
+		case <-ready:
+			return true
+		default:
+			return false
+		}
+	}
+	w.LastJoin = func() time.Time { return joined }
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	done := make(chan struct{})
+	go func() {
+		w.Run(ctx, time.Minute)
+		close(done)
+	}()
+
+	time.Sleep(20 * time.Millisecond)
+	if s.calls != 0 {
+		t.Fatalf("took %d snapshots before the live feed was ready", s.calls)
+	}
+	joined = time.Now()
+	close(ready)
+	select {
+	case <-s.called:
+	case <-ctx.Done():
+		t.Fatal("worker did not take a snapshot after the join settled")
+	}
+	cancel()
+	<-done
+	if s.calls != 1 {
+		t.Fatalf("took %d snapshots after the first join settled", s.calls)
+	}
+}
+
+func TestRunWithoutLiveFeedStillRefreshes(t *testing.T) {
+	s := &fakeSyncer{}
+	w := newWorker(s, &fakeRenderer{}, "")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	w.Run(ctx, time.Minute)
+	if s.calls == 0 {
+		t.Fatal("map without a live feed did not refresh")
+	}
+}
+
+func TestRunRefreshesWhenLiveFeedNeverProvidesACompleteSample(t *testing.T) {
+	s := &fakeSyncer{}
+	w := newWorker(s, &fakeRenderer{}, "")
+	w.LiveReady = func() bool { return false }
+	w.LiveStartWait = 25 * time.Millisecond
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	w.Run(ctx, time.Minute)
+	if s.calls == 0 {
+		t.Fatal("worker did not refresh after the live startup wait elapsed")
+	}
+	if elapsed := time.Since(started); elapsed < w.LiveStartWait {
+		t.Fatalf("worker refreshed after %v, before startup wait %v", elapsed, w.LiveStartWait)
 	}
 }

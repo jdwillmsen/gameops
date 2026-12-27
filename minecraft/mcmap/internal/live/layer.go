@@ -6,6 +6,8 @@ import (
 	"math"
 	"sync"
 	"time"
+
+	"github.com/jdwillmsen/gameops/minecraft/mcmap/internal/render"
 )
 
 // maxBlock is past the edge of any Bedrock world, and keeps a block
@@ -35,9 +37,22 @@ type Layer struct {
 
 	flush sync.Mutex
 
-	mu        sync.Mutex
-	heartbeat time.Time
-	interval  float64
+	mu              sync.Mutex
+	heartbeat       time.Time
+	interval        float64
+	ready           bool
+	players         map[string]struct{}
+	gen             int64
+	haveGen         bool
+	completeGen     int64
+	haveCompleteGen bool
+	sample          map[string]*playerDimension
+	playerJoin      time.Time
+}
+
+type playerDimension struct {
+	parts [][]Entity
+	have  []bool
 }
 
 // New builds a Layer that draws nothing older than ttl and at most max
@@ -73,6 +88,14 @@ func (l *Layer) Ingest(raw RawRecord, now time.Time) {
 	if at.IsZero() || at.After(now) {
 		at = now
 	}
+	l.mu.Lock()
+	if rec.Kind == Players {
+		l.notePlayers(rec, at)
+	}
+	if rec.Kind == Tick {
+		l.beat(rec, at)
+	}
+	l.mu.Unlock()
 
 	if rec.Kind == Counts {
 		result := resultDropped
@@ -90,18 +113,89 @@ func (l *Layer) Ingest(raw RawRecord, now time.Time) {
 		}
 	}
 
-	if rec.Kind == Tick {
-		l.mu.Lock()
-		l.beat(rec, at)
-		l.mu.Unlock()
-	}
-
 	metricFrames.WithLabelValues(l.Store.Apply(rec, at)).Inc()
 	metricLastFrame.Set(float64(at.UnixMilli()) / 1000)
 	metricIngestLag.Observe(now.Sub(at).Seconds())
 	if rec.SentMillis > 0 {
 		metricLogLag.Observe(max(0, at.Sub(time.UnixMilli(rec.SentMillis)).Seconds()))
 	}
+}
+
+func (l *Layer) notePlayers(rec Record, at time.Time) {
+	if l.haveGen && rec.Gen < l.gen {
+		l.players = nil
+		l.sample = nil
+		l.haveCompleteGen = false
+	} else if l.haveGen && rec.Gen == l.gen && l.haveCompleteGen && rec.Gen <= l.completeGen {
+		return
+	}
+	if !l.haveGen || rec.Gen != l.gen {
+		l.gen, l.haveGen = rec.Gen, true
+		l.sample = make(map[string]*playerDimension, len(render.Dimensions))
+	}
+	part := l.sample[rec.Dimension]
+	if part == nil || len(part.parts) != rec.Parts {
+		part = &playerDimension{parts: make([][]Entity, rec.Parts), have: make([]bool, rec.Parts)}
+		l.sample[rec.Dimension] = part
+	}
+	if part.have[rec.Part] {
+		return
+	}
+	part.parts[rec.Part] = rec.Items
+	part.have[rec.Part] = true
+	if !l.completePlayerSample() {
+		return
+	}
+	current := make(map[string]struct{})
+	for _, dimension := range render.Dimensions {
+		for _, items := range l.sample[dimension].parts {
+			for _, player := range items {
+				current[player.ID] = struct{}{}
+			}
+		}
+	}
+	for id := range current {
+		if _, wasPresent := l.players[id]; !wasPresent {
+			l.playerJoin = at
+		}
+	}
+	l.players = current
+	l.ready = true
+	l.completeGen, l.haveCompleteGen = rec.Gen, true
+	l.sample = nil
+}
+
+func (l *Layer) completePlayerSample() bool {
+	if l.sample == nil {
+		return false
+	}
+	for _, dimension := range render.Dimensions {
+		part := l.sample[dimension]
+		if part == nil {
+			return false
+		}
+		for _, have := range part.have {
+			if !have {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// Ready reports whether the live feed has delivered a complete player sample.
+func (l *Layer) Ready() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.ready
+}
+
+// LastPlayerJoin is when a player first appeared in a live sample after
+// being absent from the previous sample.
+func (l *Layer) LastPlayerJoin() time.Time {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.playerJoin
 }
 
 // annotate gives each entity of a record the surface under it. They share
