@@ -3,6 +3,7 @@ package trainer
 import (
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -14,6 +15,9 @@ import (
 
 // ErrLocked means another trainer already holds the family in this store.
 var ErrLocked = errors.New("trainer: family is already being trained")
+
+// closeFile is a variable so tests can make a close fail.
+var closeFile = (*os.File).Close
 
 // Lock takes the exclusive training lock for one family of the store and
 // returns its release. Two trainers on the same champion would each promote
@@ -37,14 +41,14 @@ func (s *Store) Lock(f tactics.Family) (release func(), err error) {
 	}
 	if err := flockExclusive(file); err != nil {
 		holder := holderPID(file)
-		file.Close()
+		cerr := closeFile(file)
 		if errors.Is(err, errWouldBlock) {
 			if holder != "" {
-				return nil, fmt.Errorf("%w: %s in %s is held by pid %s", ErrLocked, f, s.dir, holder)
+				return nil, errors.Join(fmt.Errorf("%w: %s in %s is held by pid %s", ErrLocked, f, s.dir, holder), cerr)
 			}
-			return nil, fmt.Errorf("%w: %s in %s", ErrLocked, f, s.dir)
+			return nil, errors.Join(fmt.Errorf("%w: %s in %s", ErrLocked, f, s.dir), cerr)
 		}
-		return nil, err
+		return nil, errors.Join(err, cerr)
 	}
 	// Best effort: a failed PID write only costs a less helpful message.
 	if err := file.Truncate(0); err == nil {
@@ -63,7 +67,9 @@ func (s *Store) Lock(f tactics.Family) (release func(), err error) {
 			s.held[f]--
 			s.mu.Unlock()
 			// Closing drops the flock; the file stays so the next holder reuses it.
-			file.Close()
+			if err := closeFile(file); err != nil {
+				log.Printf("trainer: closing the lock file %s: %v", path, err)
+			}
 		})
 	}, nil
 }
