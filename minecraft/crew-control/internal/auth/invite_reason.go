@@ -16,3 +16,11 @@ func (iv *Invites) refusal(op, code string) string {
 	}
 	return codeInviteRefused
 }
+
+// logReason words a refusal for the log, which never carries the code.
+func logReason(refusal string) string {
+	if refusal == codeInviteUsed {
+		return "used"
+	}
+	return "wrong"
+}
