@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/go-gl/mathgl/mgl32"
@@ -142,22 +143,29 @@ func (f *Farm) Report() (string, bool) {
 		msg += fmt.Sprintf(", left %d bare", f.left)
 	}
 	if len(f.missed) > 0 {
-		msg += "; left ripe " + f.missedCells()
+		msg += "; " + f.missedCells()
 	}
 	return msg, true
 }
 
-// missedCells names the ripe crops left standing, and why.
+// missedCells says how many ripe crops were left standing, why, and where the
+// first few are. The count leads, as a long result is cut short on its way to
+// the controller.
 func (f *Farm) missedCells() string {
-	var out []string
+	var where, why []string
 	for _, c := range f.cells {
-		if err := f.missed[c]; err != nil {
-			out = append(out, fmt.Sprintf("%d,%d,%d (%v)", c.X(), c.Y(), c.Z(), err))
+		err := f.missed[c]
+		if err == nil {
+			continue
+		}
+		where = append(where, fmt.Sprintf("%d,%d,%d", c.X(), c.Y(), c.Z()))
+		if !slices.Contains(why, err.Error()) {
+			why = append(why, err.Error())
 		}
 	}
-	msg := strings.Join(out[:min(len(out), farmNamed)], ", ")
-	if len(out) > farmNamed {
-		msg += fmt.Sprintf(" and %d more", len(out)-farmNamed)
+	msg := fmt.Sprintf("left %d ripe (%s) at %s", len(where), strings.Join(why, "; "), strings.Join(where[:min(len(where), farmNamed)], ", "))
+	if len(where) > farmNamed {
+		msg += fmt.Sprintf(" and %d more", len(where)-farmNamed)
 	}
 	return msg
 }
@@ -647,15 +655,24 @@ type FarmStore struct {
 	world ChestWorld
 	self  func() belief.Snapshot
 	chest protocol.BlockPos
+	farm  Skill
 	opts  []Option
 
 	feet  mgl32.Vec3
 	steps *Lazy
 }
 
-// NewFarmStore deposits the surplus of a farm into the chest.
-func NewFarmStore(world ChestWorld, self func() belief.Snapshot, chest protocol.BlockPos, opts ...Option) Skill {
-	return &FarmStore{world: world, self: self, chest: chest, opts: opts}
+// NewFarmStore deposits the surplus of the farm run before it into the chest.
+func NewFarmStore(world ChestWorld, self func() belief.Snapshot, chest protocol.BlockPos, farm Skill, opts ...Option) Skill {
+	return &FarmStore{world: world, self: self, chest: chest, farm: farm, opts: opts}
+}
+
+// Report is the farm's: a task keeps only its last step's.
+func (s *FarmStore) Report() (string, bool) {
+	if r, ok := s.farm.(Reporter); ok {
+		return r.Report()
+	}
+	return "", false
 }
 
 func (s *FarmStore) Name() string {

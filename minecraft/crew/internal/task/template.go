@@ -990,10 +990,8 @@ func Expand(t Template, world skill.ChestWorld, self func() belief.Snapshot, opt
 		if t.Till {
 			return []skill.Skill{skill.NewTill(world, self, skillArea(t.Area), t.Crop, chest, opts...)}, nil
 		}
-		return []skill.Skill{
-			skill.NewFarm(world, self, skillArea(t.Area), t.Crop, opts...),
-			skill.NewFarmStore(world, self, chest, opts...),
-		}, nil
+		farm := skill.NewFarm(world, self, skillArea(t.Area), t.Crop, opts...)
+		return []skill.Skill{farm, skill.NewFarmStore(world, self, chest, farm, opts...)}, nil
 	}
 	if t.Template == animalsTemplate {
 		return expandAnimals(t, world, self, opts)
