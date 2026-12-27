@@ -275,12 +275,14 @@ Not live-checked: a fight on the pillar (the sim covers a resume at every
 step), a 2-block pillar, a cobblestone pillar, and the saplings the leaves
 drop are left on the ground.
 
-**A drop left behind.** A gather that runs out of logs while a cut
-one never reached the inventory fails as `no_pickup`, not
-`no_reachable_target`: the unit was in reach of its work, so walking it home
-would not help. The count is taken when the skill gives up, from the cells it
-cut against what the inventory gained, so a drop that arrived late is not
-counted. Plain mining is unchanged, since its blocks can drop by chance.
+**A drop left behind.** A gather that runs out of logs while a cut one never
+reached the inventory fails as `no_pickup`, not `no_reachable_target`: the unit
+was in reach of its work, so walking it home would not help. The count is taken
+when the skill gives up, so a drop that arrived late is not counted. It sets the
+cells cut against the logs that arrived, not end count against start count: tool
+upkeep crafts an axe from them mid-gather. Where it cannot tell, such as a log
+taken from the chest for that axe, it stays with no reachable log. Plain mining
+is unchanged, since its blocks can drop by chance.
 
 ## 2026-10-19: units dig a stair shaft and a branch mine
 

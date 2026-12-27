@@ -668,6 +668,141 @@ func TestFellWithEveryDropCollectedSaysNoLogIsLeft(t *testing.T) {
 	}
 }
 
+// axeless is a chopper that upkeep will craft an axe for out of the logs it
+// fells, asked for more logs than the 18 standing.
+func axeless(t *testing.T) (*shop, *ToolUpkeep, *Fell) {
+	t.Helper()
+	w := flatWorld(20)
+	w.fill("oak_log", 9, 1, 9, 11, 2, 11)
+	w.fill("chest", 8, 1, 5, 8, 1, 5)
+	s := newShop(newRig(t, w, feetAt(2, 1, 2)))
+	f := NewFell(w, s.self, "oak_log", "oak_log", "axe", 100, 0, []MineOption{Reporting(WithLogger(&s.log))}).(*Fell)
+	return s, NewToolUpkeep(w, s.self, chestPos, "axe", f, WithLogger(&s.log)).(*ToolUpkeep), f
+}
+
+// loseLog removes the drop of the log just cut.
+func loseLog(t *testing.T, r *rig) {
+	t.Helper()
+	if n := len(r.drops); n == 0 || r.drops[n-1].item != idOakLog {
+		t.Fatalf("no log just dropped: %v", r.drops)
+	}
+	r.drops = r.drops[:len(r.drops)-1]
+}
+
+func TestFellDoesNotCallSpentLogsLeftBehind(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name string
+		lost bool
+		// late holds one drop back until upkeep is at work, where only the
+		// spending and the arrival together would show.
+		late bool
+	}{
+		{name: "every drop collected"},
+		{name: "one drop lost", lost: true},
+		{name: "one collected while the axe is made", late: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s, up, _ := axeless(t)
+			held := false
+			st, err := s.run(t, up, 8000, func() bool {
+				if (tt.lost || tt.late) && !held && s.breaks == 2 {
+					held = true
+					loseLog(t, s.rig)
+				}
+				if tt.late && held && len(s.crafted) == 0 && up.chain != nil && s.have("oak_log") >= 3 {
+					tt.late = false
+					s.pickUp(idOakLog)
+				}
+				return false
+			})
+			if len(s.crafted) == 0 || s.have("wooden_axe") != 1 {
+				t.Fatalf("no axe was made from the logs; crafted %v", s.crafted)
+			}
+			want := "no reachable oak_log within 24 blocks"
+			if tt.lost {
+				want = "no pickup for 1 cut oak_log, left behind"
+			}
+			if st != Failed || err == nil || err.Error() != want {
+				t.Errorf("status %v, err %v; want %q", st, err, want)
+			}
+		})
+	}
+}
+
+func TestFellDoesNotCallLogsTakenFromItLeftBehind(t *testing.T) {
+	t.Parallel()
+	w := oak(7)
+	r := fellRig(t, w, 3)
+	f := NewFell(w, r.self, "oak_log", "oak_log", "axe", 8, 0, nil).(*Fell)
+	stepUntil(t, r, f, func() bool { return r.have("oak_log") == 3 })
+	// Seen by the skill before one is taken, as a later tick would have it.
+	stepUntil(t, r, f, func() bool { return f.held == 3 })
+	// One, as more than two gone at once reads to the mine skill as misses.
+	for i, st := range r.inv {
+		if st.item == idOakLog {
+			r.inv[i].count--
+			r.send(&packet.InventorySlot{Slot: uint32(i), NewItem: instance(r.inv[i])})
+			break
+		}
+	}
+	st, err := r.run(f, 4000)
+	if st != Failed || err == nil || err.Error() != "no reachable oak_log within 24 blocks" {
+		t.Errorf("status %v, err %v", st, err)
+	}
+	if got := r.have("oak_log"); got != 6 {
+		t.Errorf("oak_log = %d, want every log but the one taken", got)
+	}
+}
+
+func TestFellCountsALogCutFromTheGroundAsAFightBegan(t *testing.T) {
+	t.Parallel()
+	w := oak(7)
+	w.fill("air", treeX, 2, treeZ, treeX, 7, treeZ)
+	r := fellRig(t, w, 3)
+	out := &capture{}
+	f := NewFell(w, r.self, "oak_log", "oak_log", "axe", 1, 0, []MineOption{Reporting(WithLogger(out))}).(*Fell)
+	r.refusePickups = true
+	stepUntil(t, r, f, func() bool { return r.breaks == 1 })
+	f.Stop(r)
+	f.Resume()
+	st, err := r.run(f, 4000)
+	wantLeftBehind(t, st, err, out, 1)
+}
+
+// Logs the unit set out with are not the drops of what it went on to cut.
+func TestFellSaysADropWasLeftBehindThoughItAlreadyHeldLogs(t *testing.T) {
+	t.Parallel()
+	w := oak(7)
+	w.fill("air", treeX, 2, treeZ, treeX, 7, treeZ)
+	r := fellRig(t, w, 3)
+	r.give(2, idOakLog, 4)
+	r.refusePickups = true
+	out := &capture{}
+	f := NewFell(w, r.self, "oak_log", "oak_log", "axe", 1, 0, []MineOption{Reporting(WithLogger(out))})
+	st, err := r.run(f, 4000)
+	wantLeftBehind(t, st, err, out, 1)
+}
+
+// A server may refuse a break after showing it, and then nothing was dropped.
+func TestFellDoesNotCountALogThatWasPutBack(t *testing.T) {
+	t.Parallel()
+	w := oak(7)
+	w.fill("air", treeX, 1, treeZ, treeX, 6, treeZ)
+	r := fellRig(t, w, 3)
+	out := &capture{}
+	f := NewFell(w, r.self, "oak_log", "oak_log", "axe", 1, 0, []MineOption{Reporting(WithLogger(out))}).(*Fell)
+	r.refusePickups = true
+	stepUntil(t, r, f, func() bool { return len(f.mine.cut) == 1 })
+	w[f.mine.cut[0]] = "oak_log"
+	loseLog(t, r)
+	st, err := r.run(f, 4000)
+	if st != Failed || err == nil || err.Error() != "no reachable oak_log within 24 blocks" {
+		t.Errorf("status %v, err %v", st, err)
+	}
+}
+
 // Drops a full pack refuses are gone to once a cell, however many lie there.
 func TestFellTriesEachStrayCellOnce(t *testing.T) {
 	t.Parallel()
