@@ -799,6 +799,33 @@ func TestGatherKeepsItsToolOnlyWhereAsked(t *testing.T) {
 	}
 }
 
+// farmableWorld is a cellWorld whose blocks can be asked for their states.
+type farmableWorld struct{ cellWorld }
+
+func (w farmableWorld) State(p protocol.BlockPos) (string, map[string]any, bool) {
+	n, ok := w.Block(p)
+	return n, nil, ok
+}
+
+func TestAFarmTaskEndsWithWhatTheHarvestDid(t *testing.T) {
+	tpl, err := ParseTemplate([]byte(`{"template":"farm","chest":{"x":-2,"y":64,"z":-2},"area":{"min":{"x":0,"y":64,"z":0},"max":{"x":4,"y":64,"z":4}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := newHarness(t, time.Minute, 1)
+	h.r.newSkills = func(tpl Template) ([]skill.Skill, error) {
+		return Expand(tpl, farmableWorld{}, func() belief.Snapshot { return h.snap })
+	}
+	tk, err := h.r.Submit(tpl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.tick(6)
+	if got := stateOf(t, h.r, tk.ID); got.State != Done || got.Reason != "nothing was ripe" {
+		t.Errorf("task = %+v, want the harvest's report as its result", got)
+	}
+}
+
 func TestFarmTillExpandsToTheTillSkillAlone(t *testing.T) {
 	tpl, err := ParseTemplate([]byte(`{"template":"farm","till":true,"crop":"wheat","chest":{"x":-2,"y":64,"z":-2},"area":{"min":{"x":0,"y":64,"z":0},"max":{"x":4,"y":64,"z":4}}}`))
 	if err != nil {

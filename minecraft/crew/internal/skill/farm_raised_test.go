@@ -1,6 +1,7 @@
 package skill
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -83,7 +84,7 @@ func TestFarmHarvestsEveryCropOfAFarmPlot(t *testing.T) {
 			if len(f.r.cleared) != 24 || len(f.sown) != 24 || f.farmland() != 24 {
 				t.Fatalf("broke %d, sowed %d, %d beds left", len(f.r.cleared), len(f.sown), f.farmland())
 			}
-			if st, err = f.r.run(NewFarmStore(f.w, f.r.self, chest), 1000); st != Done || err != nil {
+			if st, err = f.r.run(NewFarmStore(f.w, f.r.self, chest, s), 1000); st != Done || err != nil {
 				t.Fatalf("storing: status %v, err %v", st, err)
 			}
 			if f.r.have("wheat") != 0 || f.r.jumps != 0 {
@@ -123,33 +124,53 @@ func TestFarmHarvestsARaisedFieldWithBlocksBesideIt(t *testing.T) {
 	}
 }
 
-func TestFarmNamesTheRipeCropsItLeft(t *testing.T) {
+// The storing step comes last, so its report is the one a farm task keeps.
+func TestAFarmTasksResultSaysWhichRipeCropsItLeft(t *testing.T) {
 	f, _ := raisedSim(t, protocol.BlockPos{3, 1, 10}, []string{
 		"fffffffffff", "fffffffffff", "fffffffffff", "fffffffffff", "fffffffffff", "fffffffffff",
 		"fffffffffff", "fffffffffff", "fffffffffff", "fffffffffff", "fffffffffff",
 	}, false)
+	chest := protocol.BlockPos{3, 1, 3}
+	f.w.put(3, 1, 3, "chest", nil)
 	f.r.give(0, idWheatSeeds, 64)
 	f.r.give(1, idWheatSeeds, 64)
-	s := NewFarm(f.w, f.r.self, Area{Min: protocol.BlockPos{6, 2, 6}, Max: protocol.BlockPos{16, 2, 16}}, "")
-	if err := s.Ready(f.r.self()); err != nil {
-		t.Fatal(err)
-	}
-	st, err := f.r.run(s, 40000)
-	if st != Done || err != nil {
-		t.Fatalf("status %v, err %v, want the harvest kept", st, err)
+	farm := NewFarm(f.w, f.r.self, Area{Min: protocol.BlockPos{6, 2, 6}, Max: protocol.BlockPos{16, 2, 16}}, "")
+	store := NewFarmStore(f.w, f.r.self, chest, farm)
+	for _, s := range []Skill{farm, store} {
+		if err := s.Ready(f.r.self()); err != nil {
+			t.Fatal(err)
+		}
+		if st, err := f.r.run(s, 40000); st != Done || err != nil {
+			t.Fatalf("%s: status %v, err %v, want the harvest cut and stored", s.Name(), st, err)
+		}
 	}
 	cut := len(f.r.cleared)
 	if cut == 0 || cut == 121 {
 		t.Fatalf("broke %d of 121, want the middle of the field out of reach", cut)
 	}
-	got := report(s)
-	want := fmt.Sprintf("harvested %d, replanted %d; left ripe ", cut, cut)
-	if !strings.HasPrefix(got, want) || !strings.Contains(got, "cannot reach crop without trampling farmland") ||
-		!strings.HasSuffix(got, fmt.Sprintf(" and %d more", 121-cut-farmNamed)) {
-		t.Errorf("report = %q, want it to name the %d crops left ripe, and why", got, 121-cut)
+	got := report(store)
+	want := fmt.Sprintf("harvested %d, replanted %d; left %d ripe (cannot reach crop without trampling farmland) at ", cut, cut, 121-cut)
+	if !strings.HasPrefix(got, want) || !strings.HasSuffix(got, fmt.Sprintf(" and %d more", 121-cut-farmNamed)) {
+		t.Errorf("result = %q, want it to count and name the %d crops left ripe, and why", got, 121-cut)
 	}
-	if f.r.jumps != 0 || f.farmland() != 121 {
-		t.Errorf("%d jumps, %d beds left, want no jump and every bed whole", f.r.jumps, f.farmland())
+	if f.r.have("wheat") != 0 || f.r.jumps != 0 || f.farmland() != 121 {
+		t.Errorf("%d wheat carried, %d jumps, %d beds left, want it stored without a jump and every bed whole", f.r.have("wheat"), f.r.jumps, f.farmland())
+	}
+}
+
+// The controller is sent the first 400 bytes of a result.
+func TestAFarmReportFitsWhatIsSent(t *testing.T) {
+	f := NewFarm(nil, nil, Area{Min: protocol.BlockPos{-499, -60, -499}, Max: protocol.BlockPos{-436, -60, -436}}, "").(*Farm)
+	f.cells = f.plotCells()
+	for i, c := range f.cells {
+		f.missed[c] = errFarmNoTrample
+		if i%2 == 0 {
+			f.missed[c] = errors.New("no progress after 3 replans")
+		}
+	}
+	f.harvest, f.planted, f.left = 4096, 4096, 4096
+	if got := report(f); len(got) > 400 || !strings.Contains(got, "left 4096 ripe") || !strings.HasSuffix(got, " and 4090 more") {
+		t.Errorf("%d bytes: %q", len(got), got)
 	}
 }
 
@@ -165,7 +186,7 @@ func TestFarmStoreReachesTheChestFromEverySideOfAFarmPlot(t *testing.T) {
 					continue
 				}
 				f.r.give(0, idWheat, 20)
-				st, err := f.r.run(NewFarmStore(f.w, f.r.self, chest), 200)
+				st, err := f.r.run(NewFarmStore(f.w, f.r.self, chest, nil), 200)
 				if st != Done || err != nil || f.r.have("wheat") != 0 || f.r.jumps != 0 {
 					t.Errorf("turned %v from %v: status %v, err %v, %d wheat carried, %d jumps, want it stored in ten seconds", turned, at, st, err, f.r.have("wheat"), f.r.jumps)
 				}
@@ -192,7 +213,7 @@ func TestFarmStoreLeavesALevelFieldFromAnyBed(t *testing.T) {
 			f.r.Actuator = act.New(f.r, 1, act.Pose{Feet: feetAt(float32(x), 1.9375, float32(z)), OnGround: true}, path.NewSolid(f.w))
 			f.r.Actuator.ItemNames(itemTable)
 			f.r.give(0, idWheat, 20)
-			st, err := f.r.run(NewFarmStore(f.w, f.r.self, chest), 400)
+			st, err := f.r.run(NewFarmStore(f.w, f.r.self, chest, nil), 400)
 			if st != Done || err != nil || f.r.have("wheat") != 0 || f.farmland() != 25 {
 				t.Errorf("from %d,%d: status %v, err %v, %d wheat carried, %d beds left", x, z, st, err, f.r.have("wheat"), f.farmland())
 			}

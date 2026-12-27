@@ -1088,9 +1088,10 @@ plan and the image together.
 A unit never jumps beside farmland, since landing on it turns it back to dirt.
 Beds a block above the ground, as in `farm_plot`, are worked from the ground
 beside them, up to three deep from the nearest side. Ripe crops it could not get
-to stay standing: the task still stores what it cut, and its result names up to
-six of them, and why. A harvest that reached nothing fails. What drops on the
-beds further in is out of the unit's reach and is not picked up.
+to stay standing: the task still stores what it cut, and its result says how many
+it left, why, and where the first six are. A harvest that reached nothing fails.
+What drops on the beds further in is out of the unit's reach and is not picked
+up.
 
 A farm task with `"till": true` makes a new field instead of harvesting: the
 unit hoes the grass or dirt under the area (a built `farm_plot`, or flat
