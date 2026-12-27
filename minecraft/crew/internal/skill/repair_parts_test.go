@@ -1,6 +1,7 @@
 package skill
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -8,11 +9,12 @@ import (
 )
 
 const (
-	idBed int32 = 220
+	idBed     int32 = 220
+	idLantern int32 = 221
 )
 
 func init() {
-	for name, id := range map[string]int32{"bed": idBed} {
+	for name, id := range map[string]int32{"bed": idBed, "lantern": idLantern} {
 		itemTable = append(itemTable, protocol.ItemEntry{Name: "minecraft:" + name, RuntimeID: int16(id)})
 		creativeIDs[id] = uint32(800 + id)
 	}
@@ -94,5 +96,48 @@ func TestRepairWaitsForBedSupport(t *testing.T) {
 	}
 	if r.placeClicks != 0 {
 		t.Errorf("placed unsupported bed with %d clicks", r.placeClicks)
+	}
+}
+func TestRepairClearsFromTheTopDown(t *testing.T) {
+	t.Parallel()
+	w := flatWorld(14)
+	for y := int32(1); y <= 3; y++ {
+		w[protocol.BlockPos{6, y, 5}] = "stone"
+	}
+	r, cw := clickRig(t, w)
+	sk := NewRepair(cw, r.self, RepairSpec{Plan: planOf(t, "fill 6 1 5 6 3 5 air"), Area: areaOf(6, 1, 5, 6, 3, 5)})
+	if st, err := r.run(sk, 4000); st != Done || err != nil {
+		t.Fatalf("%v, %v", st, err)
+	}
+	var levels []int32
+	for _, p := range r.cleared {
+		levels = append(levels, p.Y())
+	}
+	if !slices.Equal(levels, []int32{3, 2, 1}) {
+		t.Errorf("broke at %v", levels)
+	}
+}
+
+func TestRepairHangsALanternAfterWhatHoldsIt(t *testing.T) {
+	t.Parallel()
+	w := flatWorld(14)
+	r, cw := clickRig(t, w)
+	r.alsoPlaces = map[int32]string{idLantern: "lantern"}
+	r.onPlaced = func(u *protocol.UseItemTransactionData, at protocol.BlockPos, _ float32) {
+		if w[at] == "lantern" {
+			cw.states[at] = map[string]any{"hanging": u.BlockFace == 0}
+		}
+	}
+	// The end rod is ordered with the attached blocks, as the lantern is, and
+	// is above it.
+	r.alsoPlaces[222] = "end_rod"
+	plan := planOf(t, "fill 6 2 5 6 2 5 lantern [\"hanging\"=true]\nfill 6 3 5 6 3 5 sea_lantern")
+	w[protocol.BlockPos{7, 3, 5}] = "stone"
+	sk := NewRepair(cw, r.self, RepairSpec{Plan: plan, Area: areaOf(6, 2, 5, 6, 3, 5)})
+	if st, err := r.run(sk, 6000); st != Done || err != nil {
+		t.Fatalf("%v, %v", st, err)
+	}
+	if text, _ := sk.(Reporter).Report(); !strings.HasSuffix(text, "nothing left to repair") {
+		t.Errorf("%s", text)
 	}
 }
