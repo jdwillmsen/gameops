@@ -69,10 +69,12 @@ jobs:
       - if: matrix.dir == 'minecraft/crew'
         run: python3 -m pip install numpy
       - name: verify skill test partition
-        if: matrix.dir == 'minecraft/crew' || matrix.dir == 'minecraft/crew/raknet'
-        env:
-          COMPONENT: ${{ matrix.name }}
-        run: go run ./tools/components verify-test-shards -component "$COMPONENT"
+        if: matrix.dir == 'minecraft/crew'
+        run: go run ./tools/components verify-test-shards -component crew
+      # Listed with the pinned modules the raknet tests run with.
+      - name: verify raknet skill test partition
+        if: matrix.dir == 'minecraft/crew/raknet'
+        run: minecraft/crew/raknet/go.sh run ./tools/components verify-test-shards -component crew-raknet
       - name: lint
         if: matrix.lint != ''
         run: ${{ matrix.lint }}
@@ -90,6 +92,8 @@ jobs:
           file: ${{ matrix.dir }}/Dockerfile
           push: false
 
+  # No Python here: the only test that needs it is in internal/repair, which
+  # the crew component job runs.
   crew-skill-remainder:
     needs: plan
     if: contains(needs.plan.outputs.matrix, '"name":"crew"')
