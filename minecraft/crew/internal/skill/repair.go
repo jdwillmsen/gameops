@@ -300,6 +300,15 @@ func (r *Repair) cell() outcome {
 			continue
 		}
 		curName, wantName := baseName(cur), baseName(rc.Block)
+		if secondPart(rc.Block) {
+			if !repair.IsAir(cur) && !isLiquid(curName) {
+				r.target, r.want, r.curRect = pos, rc.Block, rc
+				r.ap, r.broke, r.waited, r.retried, r.place = approach{world: r.world, target: pos}, false, 0, false, nil
+				r.phase = rpBreak
+				return next
+			}
+			continue
+		}
 		if curName == wantName && !r.replaceable(rc.Block, pos) {
 			// The block is there with other states, and either no click sets
 			// them or it is not one that is safe to break.
@@ -320,6 +329,9 @@ func (r *Repair) cell() outcome {
 			}
 			if name, _ := repair.Placement(rc.Block); repair.Falls(name) {
 				r.unstable++
+				continue
+			}
+			if isRepairBed(rc.Block) && !bedSupported(r.world, pos) {
 				continue
 			}
 		}
@@ -384,6 +396,11 @@ func (r *Repair) breakCell(a Actuator) outcome {
 		return outcome{st: Running}
 	}
 	if name, known := r.world.Block(r.target); known && name == "air" {
+		if secondPart(r.want) {
+			r.changed++
+			r.phase = rpCell
+			return next
+		}
 		if repair.IsAir(r.want) {
 			r.changed++
 			r.phase = rpCell
@@ -457,11 +474,69 @@ func (r *Repair) holds(pos protocol.BlockPos, name string, states map[string]any
 // fall, or nothing is there to click for its states.
 func (r *Repair) unheld(want string, pos protocol.BlockPos) bool {
 	name, _ := repair.Placement(want)
+	if firstPart(want) {
+		partner := pos
+		switch name {
+		case "bed":
+			_, states := repair.Placement(want)
+			direction, _ := stateInt(states["direction"])
+			direction = (direction%4 + 4) % 4
+			off := [4][3]int32{{0, 0, 1}, {-1, 0, 0}, {0, 0, -1}, {1, 0, 0}}[direction]
+			partner = protocol.BlockPos{pos.X() + off[0], pos.Y(), pos.Z() + off[2]}
+			if !bedSupported(r.world, pos) {
+				return true
+			}
+		default:
+			partner = protocol.BlockPos{pos.X(), pos.Y() + 1, pos.Z()}
+		}
+		if block, known := r.world.Block(partner); known && !repair.IsAir(block) {
+			return true
+		}
+	}
 	if repair.Falls(name) {
 		return wouldDrop(r.world, pos)
 	}
 	name, states, exact := exactly(want)
 	return exact && !r.clickable(name, states, pos)
+}
+
+func isRepairBed(want string) bool {
+	name, _ := repair.Placement(want)
+	return name == "bed" || strings.HasSuffix(name, "_bed")
+}
+
+func bedSupported(world path.Blocks, pos protocol.BlockPos) bool {
+	below, known := world.Block(protocol.BlockPos{pos.X(), pos.Y() - 1, pos.Z()})
+	return known && !path.Passable(below) && !isLiquid(below)
+}
+
+func stateBool(v any) (bool, bool) {
+	n, ok := stateInt(v)
+	return n != 0, ok
+}
+
+func firstPart(want string) bool {
+	name, states := repair.Placement(want)
+	if !twoBlocks(name) {
+		return false
+	}
+	if upper, _ := stateBool(states["upper_block_bit"]); upper {
+		return false
+	}
+	if head, _ := stateBool(states["head_piece_bit"]); head {
+		return false
+	}
+	return true
+}
+
+func secondPart(want string) bool {
+	name, states := repair.Placement(want)
+	if !twoBlocks(name) {
+		return false
+	}
+	upper, _ := stateBool(states["upper_block_bit"])
+	head, _ := stateBool(states["head_piece_bit"])
+	return upper || head
 }
 
 // wouldDrop says a gravity block at pos would not stay. A cell below that
@@ -512,7 +587,12 @@ func exactly(want string) (string, map[string]any, bool) {
 	if door {
 		delete(states, "door_hinge_bit")
 	}
-	if len(states) == 0 || twoBlocks(name) && !door {
+	bed := name == "bed" || strings.HasSuffix(name, "_bed")
+	if bed {
+		delete(states, "head_piece_bit")
+		delete(states, "occupied_bit")
+	}
+	if len(states) == 0 || twoBlocks(name) && !door && !bed {
 		return name, nil, false
 	}
 	if blueprint.ClickDerivable(states) {
