@@ -1,8 +1,14 @@
 package main
 
 import (
+	"errors"
+	"io/fs"
+	"os"
 	"strings"
+	"sync"
 	"testing"
+
+	"github.com/df-mc/goleveldb/leveldb"
 )
 
 // A weapon a mob spawns with may still be one a player lost once it carries a
@@ -124,5 +130,44 @@ func TestUndoRestoresAMobWhoseUniqueIDTheUndoFrees(t *testing.T) {
 	sound(t, got)
 	if got[actorPrefix+a1] != actor(t, 7) || got[string(here.digestKey())] != a1 {
 		t.Errorf("not restored: here %q", got[string(here.digestKey())])
+	}
+}
+
+// Two appends at once pick the same log name; only one may publish it, and what
+// it publishes must be its own batch.
+func TestAppendsAtOnceKeepTheirOwnBatches(t *testing.T) {
+	for range 50 {
+		dir := makeWorld(t, map[string]string{"a": "1"})
+		var wg sync.WaitGroup
+		var paths [4]string
+		var errs [4]error
+		for i := range paths {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				var b leveldb.Batch
+				b.Put([]byte("k"), []byte{byte(i)})
+				paths[i], errs[i] = appendLog(dir, &b)
+			}()
+		}
+		wg.Wait()
+		for i, path := range paths {
+			if errs[i] != nil {
+				if !errors.Is(errs[i], fs.ErrExist) {
+					t.Fatalf("append %d: %v", i, errs[i])
+				}
+				continue
+			}
+			var got []byte
+			if err := readRecords(path, func(b []byte) error { got = append(got, b[len(b)-1]); return nil }); err != nil {
+				t.Fatal(err)
+			}
+			if len(got) != 1 || got[0] != byte(i) {
+				t.Fatalf("append %d published %v", i, got)
+			}
+			if st, err := os.Stat(path); err != nil || st.Mode().Perm() != 0o644 {
+				t.Fatalf("the new log: %v, %v", st.Mode(), err)
+			}
+		}
 	}
 }

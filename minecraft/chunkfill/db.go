@@ -293,13 +293,18 @@ func appendLog(dir string, batch *leveldb.Batch) (string, error) {
 	}
 	path := filepath.Join(dir, fmt.Sprintf("%06d.log", max(highest+1, m.nextFile+1)))
 	// Written under a name no replay reads, so a stopped write leaves no log.
-	tmp := path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	// Each append has its own, so two at once cannot replace each other's batch.
+	f, err := os.CreateTemp(dir, "chunkfill-*.tmp")
 	if err != nil {
 		return "", err
 	}
+	tmp := f.Name()
 	defer os.Remove(tmp)
 	defer f.Close()
+	// The server must be able to read the log; CreateTemp makes it private.
+	if err := f.Chmod(0o644); err != nil {
+		return "", err
+	}
 	head := binary.LittleEndian.AppendUint64(nil, end+1)
 	head = binary.LittleEndian.AppendUint32(head, uint32(batch.Len()))
 	jw := journal.NewWriter(f)
