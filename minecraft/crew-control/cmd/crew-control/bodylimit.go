@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net"
 	"net/http"
 	"path"
 
@@ -9,6 +10,13 @@ import (
 
 // bodyTimeout is a variable so that tests need not wait it out.
 var bodyTimeout = auth.BodyTimeout
+
+// serve runs srv on ln with every request given to its handler: Go would
+// otherwise answer OPTIONS * itself, and read that body with no limit.
+func serve(srv *http.Server, ln net.Listener) error {
+	srv.DisableGeneralOptionsHandler = true
+	return srv.Serve(ln)
+}
 
 // untimedRoutes are the patterns only a unit calls, which take their bodies at the
 // unit's pace. One left out of here is still served, with the limit.
