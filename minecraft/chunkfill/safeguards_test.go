@@ -588,7 +588,7 @@ func TestReplaceKeepsCarryingMob(t *testing.T) {
 	// The source lists the same mob in the other replaced chunk.
 	src := makeWorld(t, merge(chunkRecords(here, "old"), chunkRecords(there, "old"), listing(there, a1), map[string]string{actorPrefix + a1: loot(0)}))
 	dst := makeWorld(t, merge(chunkRecords(here, "new"), chunkRecords(there, "new"), listing(here, a1), map[string]string{actorPrefix + a1: loot(1)}))
-	list := reviewed(t, dst, "0 1 1 replace\n0 2 1 replace")
+	list := reviewed(t, dst, "0 2 1 replace\n0 1 1 replace")
 	server(t, dst, map[string]string{actorPrefix + a1: loot(2)})
 	p := mustPlan(t, src, dst, list)
 	if _, err := apply(dst, p, true); err != nil {
