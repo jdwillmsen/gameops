@@ -136,8 +136,8 @@ type plan struct {
 }
 
 type actorIndex struct {
-	owner  map[string]chunk // actor storage key -> chunk whose digest lists it
-	unique map[int64]string // UniqueID -> storage key
+	owner  map[string][]chunk // actor storage key -> chunks whose digests list it
+	unique map[int64]string   // UniqueID -> storage key
 }
 
 func uniqueID(v []byte) (int64, bool, error) {
@@ -165,11 +165,12 @@ func parseDigestKey(k []byte) (chunk, bool) {
 const actorPrefix = "actorprefix"
 
 func indexActors(w *world) (actorIndex, error) {
-	idx := actorIndex{owner: map[string]chunk{}, unique: map[int64]string{}}
+	idx := actorIndex{owner: map[string][]chunk{}, unique: map[int64]string{}}
 	err := w.each(func(k, v []byte) error {
 		if c, ok := parseDigestKey(k); ok {
 			for i := 0; i+8 <= len(v); i += 8 {
-				idx.owner[string(v[i:i+8])] = c
+				id := string(v[i : i+8])
+				idx.owner[id] = append(idx.owner[id], c)
 			}
 		} else if bytes.HasPrefix(k, []byte(actorPrefix)) {
 			id, ok, err := uniqueID(v)
@@ -254,8 +255,8 @@ func build(src, dst *world, list []entry) (plan, error) {
 	}
 	// Actors a chunk outside the plan lists stay where they are.
 	elsewhere := map[string]bool{}
-	for id, c := range idx.owner {
-		if !listed[c] {
+	for id, owners := range idx.owner {
+		if slices.ContainsFunc(owners, func(c chunk) bool { return !listed[c] }) {
 			elsewhere[id] = true
 		}
 	}
@@ -290,7 +291,9 @@ func build(src, dst *world, list []entry) (plan, error) {
 				return p, err
 			}
 			for _, id := range splitIDs(v) {
-				dropped[id] = true
+				if !elsewhere[id] {
+					dropped[id] = true
+				}
 			}
 		}
 	}
@@ -372,7 +375,7 @@ func build(src, dst *world, list []entry) (plan, error) {
 				if cur != nil {
 					continue
 				}
-			} else if owner, ok := idx.owner[id]; ok && owner != c && !dropped[id] {
+			} else if !dropped[id] && slices.ContainsFunc(idx.owner[id], func(o chunk) bool { return o != c }) {
 				p.Report["actors skipped: now in another chunk"]++
 				continue
 			}
@@ -418,7 +421,7 @@ func build(src, dst *world, list []entry) (plan, error) {
 			if !slices.Contains(ids, id) {
 				ids = append(ids, id)
 			}
-			idx.owner[id] = c
+			idx.owner[id] = append(idx.owner[id], c)
 		}
 		newDigest := []byte(strings.Join(ids, ""))
 		if len(ids) == 0 && oldDigest == nil {
