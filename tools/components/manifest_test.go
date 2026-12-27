@@ -135,3 +135,24 @@ func TestValidateRequiresRegistryReadmeForImage(t *testing.T) {
 		t.Fatalf("got %v", errs)
 	}
 }
+
+func TestValidateTestShardConfiguration(t *testing.T) {
+	root := t.TempDir()
+	valid := Manifest{Name: "crew", Kind: "service", Language: "go", Dir: "crew/",
+		Tasks:     Tasks{Build: "build", Test: "test", CITest: "ci", CIRemainder: "remainder"},
+		TestShard: TestShard{Package: "./skill", Run: "^TestLong"}}
+	if errs := Validate(root, []Manifest{valid}); len(errs) != 0 {
+		t.Fatalf("valid shard config rejected: %v", errs)
+	}
+	for _, shard := range []TestShard{
+		{Package: "./skill", Run: "["},
+		{Package: "./skill", Run: "^Test/part"},
+		{Package: "", Run: "^TestLong"},
+	} {
+		m := valid
+		m.TestShard = shard
+		if errs := Validate(root, []Manifest{m}); len(errs) == 0 {
+			t.Errorf("invalid shard config accepted: %+v", shard)
+		}
+	}
+}
