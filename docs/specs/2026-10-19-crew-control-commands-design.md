@@ -6,7 +6,7 @@
 
 ## Why
 
-The console at `crew.prd.jdwlabs.com` can only watch. Every command still comes from a script on the operator's machine that calls a unit's token-guarded `POST /v1/tasks` over a port-forward. The owner and Josh want to command units from the console.
+The console at `crew.prd.jdwlabs.com` can only watch. Every command still comes from a script on the operator's machine that calls a unit's token-guarded `POST /v1/tasks` over a port-forward. The owner and Alex want to command units from the console.
 
 ## Done when
 
@@ -18,16 +18,16 @@ On `crew.prd.jdwlabs.com`:
 ## Owner decisions (2026-10-19)
 
 - **Sign-in:** crew-control has its own sign-in, with passkeys on `crew.prd.jdwlabs.com`. It does not reuse the FWB map's sign-in, so the map is untouched. This replaces answer 1 in the console design.
-- **Operators:** the owner and Josh.
+- **Operators:** the owner and Alex.
 
 ## Design
 
 ### 1. Operators and enrolment (my calls)
 
-- **Who.** The chart lists operators as `crew.control.operators: [{id: owner, name: …}, {id: josh, name: …}]`. The ids are stable short slugs, not gamertags or XUIDs. Crew has no Xbox identity to tie them to, because the lab runs offline.
+- **Who.** The chart lists operators as `crew.control.operators: [{id: owner, name: …}, {id: alex, name: …}]`. The ids are stable short slugs, not gamertags or XUIDs. Crew has no Xbox identity to tie them to, because the lab runs offline.
 - **Enrolment needs an invite**, because a passkey proves only that the same device came back, not who enrolled it.
   - The owner creates a Secret, `crew-control-invites`, with one key per operator id and a random value. The README gives the exact command. The value never passes through Git or an agent's shell.
-  - The owner sends Josh his invite out of band.
+  - The owner sends Alex his invite out of band.
   - Opening `/signin#operator=<id>&invite=<code>` lets that operator register a passkey. The code is compared in constant time against the Secret's value for that id.
   - An invite is single-use: crew-control records a hash of each used code. A new device needs a new value in the Secret, which the owner rotates.
 - **Limits.** Up to 5 passkeys per operator. The owner removes one by deleting it from the store file (README). There is no removal UI in this step.

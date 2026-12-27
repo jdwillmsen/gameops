@@ -77,7 +77,7 @@ func TestALateAnswerIsStillWhisperedAfterTheConnectionDies(t *testing.T) {
 	joins.connected()
 	handlePlayerList(context.Background(), wire(t,
 		addEntry(selfXUID, "ServerAgent"),
-		addEntry(playerXUID, "LightKing0221"),
+		addEntry(playerXUID, "ExampleFriend"),
 	), selfXUID, siblingBotXUIDs(), log, bus.New(), playerRoster, store.Nop{}, joins)
 
 	// The player asks, and the model is still thinking when the connection
@@ -100,7 +100,7 @@ func TestALateAnswerIsStillWhisperedAfterTheConnectionDies(t *testing.T) {
 	if len(ran) != 1 {
 		t.Fatalf("bridge commands = %v, want exactly one tellraw", ran)
 	}
-	if !strings.HasPrefix(ran[0], `tellraw @a[name="LightKing0221"] `) {
+	if !strings.HasPrefix(ran[0], `tellraw @a[name="ExampleFriend"] `) {
 		t.Errorf("command = %q, want it targeted at the player who asked", ran[0])
 	}
 	if !strings.Contains(ran[0], answer) {

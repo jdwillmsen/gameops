@@ -55,11 +55,11 @@ func TestIssuedInviteEnrolsAnotherDeviceOnce(t *testing.T) {
 func TestIssuedInviteSurvivesARestartAndExpires(t *testing.T) {
 	e := newEnv(t)
 	c, _ := enrolled(t, e, "owner", "owner-code-0001")
-	code := makeInvite(t, c, "josh")
+	code := makeInvite(t, c, "alex")
 	e.build(opJSON)
-	mustOK(t, e.client().post("/auth/register/options", map[string]string{"operator": "josh", "invite": code}), "after restart")
+	mustOK(t, e.client().post("/auth/register/options", map[string]string{"operator": "alex", "invite": code}), "after restart")
 	e.clk.advance(issuedTTL)
-	rec := e.client().enrol(newSoftKey(t), "josh", code)
+	rec := e.client().enrol(newSoftKey(t), "alex", code)
 	refusedWith(t, http.StatusForbidden, codeInviteRefused, rec.Code, rec.Body.String())
 }
 
@@ -68,7 +68,7 @@ func TestIssuedInviteIsOnlyForItsOperatorAndOnlyTheLatest(t *testing.T) {
 	c, _ := enrolled(t, e, "owner", "owner-code-0001")
 	first := makeInvite(t, c, "owner")
 	second := makeInvite(t, c, "owner")
-	for name, req := range map[string][2]string{"replaced": {"owner", first}, "other operator": {"josh", second}} {
+	for name, req := range map[string][2]string{"replaced": {"owner", first}, "other operator": {"alex", second}} {
 		rec := e.client().enrol(newSoftKey(t), req[0], req[1])
 		if rec.Code != http.StatusForbidden {
 			t.Errorf("%s: %d %s", name, rec.Code, rec.Body)
@@ -79,12 +79,12 @@ func TestIssuedInviteIsOnlyForItsOperatorAndOnlyTheLatest(t *testing.T) {
 func TestNobodyIsInvitedIntoAnAccountAlreadyInUse(t *testing.T) {
 	e := newEnv(t)
 	c, _ := enrolled(t, e, "owner", "owner-code-0001")
-	early := makeInvite(t, c, "josh")
-	enrolled(t, e, "josh", "josh-code-0002")
+	early := makeInvite(t, c, "alex")
+	enrolled(t, e, "alex", "alex-code-0002")
 
-	rec := c.post("/auth/invites", map[string]string{"operator": "josh"})
+	rec := c.post("/auth/invites", map[string]string{"operator": "alex"})
 	refusedWith(t, http.StatusForbidden, codeInviteForbidden, rec.Code, rec.Body.String())
-	rec = e.client().enrol(newSoftKey(t), "josh", early)
+	rec = e.client().enrol(newSoftKey(t), "alex", early)
 	refusedWith(t, http.StatusForbidden, codeInviteRefused, rec.Code, rec.Body.String())
 	list := c.do(http.MethodGet, "/auth/invites", nil, false)
 	if got := strings.TrimSpace(list.Body.String()); got != `{"blocked":"","operators":[{"id":"owner","name":"Owner"}]}` {
@@ -141,7 +141,7 @@ func TestNobodyIsInvitedIntoAnXboxAccount(t *testing.T) {
 	c := x.client()
 	x.invite("owner", "owner-code-0001")
 	mustOK(t, c.enrol(newSoftKey(t), "owner", "owner-code-0001"), "enrol")
-	rec := c.post("/auth/invites", map[string]string{"operator": "josh"})
+	rec := c.post("/auth/invites", map[string]string{"operator": "alex"})
 	refusedWith(t, http.StatusForbidden, codeInviteForbidden, rec.Code, rec.Body.String())
 	makeInvite(t, c, "owner")
 }
@@ -161,7 +161,7 @@ func TestInvitesAreRateLimited(t *testing.T) {
 func TestOneOperatorsInviteLimitDoesNotBlockAnother(t *testing.T) {
 	e := newEnv(t)
 	c, _ := enrolled(t, e, "owner", "owner-code-0001")
-	josh, _ := enrolled(t, e, "josh", "josh-code-0002")
+	alex, _ := enrolled(t, e, "alex", "alex-code-0002")
 	mustOK(t, e.client().enrol(newSoftKey(t), "owner", makeInvite(t, c, "owner")), "second device")
 	for range issueBurst - 1 {
 		makeInvite(t, c, "owner")
@@ -171,7 +171,7 @@ func TestOneOperatorsInviteLimitDoesNotBlockAnother(t *testing.T) {
 		refusedWith(t, http.StatusTooManyRequests, "slow_down", rec.Code, rec.Body.String())
 	}
 	for range issueBurst {
-		makeInvite(t, josh, "josh")
+		makeInvite(t, alex, "alex")
 	}
 }
 
@@ -211,9 +211,9 @@ func TestInvitesFromAllOperatorsHaveACeiling(t *testing.T) {
 func TestForbiddenInvitesUseNoAllowance(t *testing.T) {
 	e := newEnv(t)
 	c, _ := enrolled(t, e, "owner", "owner-code-0001")
-	enrolled(t, e, "josh", "josh-code-0002")
+	enrolled(t, e, "alex", "alex-code-0002")
 	for range issueBurst + 1 {
-		rec := c.post("/auth/invites", map[string]string{"operator": "josh"})
+		rec := c.post("/auth/invites", map[string]string{"operator": "alex"})
 		refusedWith(t, http.StatusForbidden, codeInviteForbidden, rec.Code, rec.Body.String())
 	}
 	for range issueBurst {
@@ -224,7 +224,7 @@ func TestForbiddenInvitesUseNoAllowance(t *testing.T) {
 func TestTheLimitCountsTheInviterNotTheInvited(t *testing.T) {
 	e := newEnv(t)
 	c, _ := enrolled(t, e, "owner", "owner-code-0001")
-	targets := []string{"owner", "josh"}
+	targets := []string{"owner", "alex"}
 	for i := range issueBurst {
 		makeInvite(t, c, targets[i%len(targets)])
 	}

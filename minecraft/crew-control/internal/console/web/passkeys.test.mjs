@@ -6,10 +6,10 @@ import { explain } from './signin-messages.js';
 const owner = { name: 'aaaaaaaaaa', operatorName: 'Owner' };
 
 test('an inviter is named, whether it is still held, removed or unknown', () => {
-  const by = name => ({ invitedBy: { name, operator: 'josh' } });
+  const by = name => ({ invitedBy: { name, operator: 'alex' } });
   assert.equal(inviterText(by(owner.name), [owner]), 'Owner \u00b7 aaaaaa');
   assert.match(inviterText(by(owner.name), [owner], owner.name), /signed in with/);
-  assert.match(inviterText(by('bbbbbbbbbb'), [owner]), /since removed, josh \u00b7 bbbbbb/);
+  assert.match(inviterText(by('bbbbbbbbbb'), [owner]), /since removed, alex \u00b7 bbbbbb/);
   assert.match(inviterText({ invitedBy: null }, [owner]), /Nobody on record/);
 });
 

@@ -372,7 +372,7 @@ worlds:
     places: [...]            # today's CREW_PLACES, now per world
     return_place: store      # offboarding target
     visibility: public       # public | operators
-    operators: [owner, josh] # who may command units in this world; default all
+    operators: [owner, alex] # who may command units in this world; default all
 units:
   - { id: crew-01, name: Agate, world: crew-lab, role: miner }
 ```

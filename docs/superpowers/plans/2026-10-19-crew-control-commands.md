@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Signed-in operators (the owner and Josh) can command crew units from `crew.prd.jdwlabs.com`: queue tasks, stop a unit and send it to a point, and see the queue and history. Anonymous viewers can do none of it (JDW-116).
+**Goal:** Signed-in operators (the owner and Alex) can command crew units from `crew.prd.jdwlabs.com`: queue tasks, stop a unit and send it to a point, and see the queue and history. Anonymous viewers can do none of it (JDW-116).
 
 **Architecture:**
 - **Sign-in.** crew-control gets its own passkey sign-in, enrolled by invite codes, with sessions in an HMAC cookie. All of it lives on a small PVC.
@@ -315,7 +315,7 @@ type Store interface {
 
 - **crew-control env:**
   - `PUBLIC_ORIGIN=https://<route.host>`
-  - `CREW_OPERATORS` from `crew.control.operators` (owner and josh; display names "Jake" and "Josh")
+  - `CREW_OPERATORS` from `crew.control.operators` (owner and alex; display names "Sam" and "Alex")
   - `CREW_INVITES_DIR=/invites`, mounted from Secret `crew-control-invites` (`optional: true`)
   - `WORK_TOKEN` from Secret `crew-work` key `token` (`optional: true`)
   - `PG_*` from the ExternalSecret, with host, port and db as in the agent's values
@@ -324,7 +324,7 @@ type Store interface {
 - **Route allow-list:** add Exact `/signin`, PathPrefix `/auth` and PathPrefix `/v1/work`. The test asserts `/v1/units/crew-01/work` and `/v1/units/crew-01/events` stay unrouted, even though `/v1/units` is a prefix.
   - Gateway PathPrefix `/v1/units` would match them. Change the rule to Exact `/v1/units/stream` and re-run the test.
 - **README:** how to rotate an invite or the work token with `kubectl create secret … --dry-run=client -o yaml | kubectl apply -f -`, generating values with `openssl rand -hex 24` inside the command so nothing is echoed. Also how to read an invite to send it: `kubectl get secret … -o jsonpath | base64 -d` is the owner's command, not an agent's.
-- [ ] **Secrets (owner-approved).** Before merging the chart, create `crew-work` (key `token`) and `crew-control-invites` (keys `owner` and `josh`) in `jdwillmsen-prd`. Generate each value inside the command, never echo or print it, and verify only that the keys exist (`kubectl get secret -o jsonpath='{.data}' | jq 'keys'`).
+- [ ] **Secrets (owner-approved).** Before merging the chart, create `crew-work` (key `token`) and `crew-control-invites` (keys `owner` and `alex`) in `jdwillmsen-prd`. Generate each value inside the command, never echo or print it, and verify only that the keys exist (`kubectl get secret -o jsonpath='{.data}' | jq 'keys'`).
 - [ ] Open the PR, merge when green, wait for Argo Synced and Healthy, and confirm crew-control and the units are Ready and the units log no `control_unreachable`.
 
 ### Task 10: Prove it live
@@ -337,5 +337,5 @@ type Store interface {
   - every unit logs `control_connected` and no `control_unreachable`;
   - crew-control's Postgres store is reachable: `/healthz` stays 200, and the log line `work_store_ready` is present (Task 4 adds it).
 - [ ] The signed-in part of the done condition (queue a chop on Basalt, watch it finish, stop Agate mid-task) needs a real passkey, which agents never mint. Hand it to the owner as a 3-step checklist: enrol, queue the chop, press Stop on Agate. Watch the store and units while they do it, and record the outcome. The Task 7 Playwright run with a virtual authenticator is the automated evidence for the same flow.
-- [ ] Post the result on JDW-116 for the owner and Josh (@mention Josh Sorenson `712020:d6193b5a-6dec-476b-b165-921248cccda6`), with the invite instructions for Josh, which the owner sends.
+- [ ] Post the result on JDW-116 for the owner and Alex (@mention Alex Example `<account-id>`), with the invite instructions for Alex, which the owner sends.
 - [ ] Move JDW-116 to Done, and update the memory `crew-smart-bots-plan.md`.

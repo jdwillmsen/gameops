@@ -308,4 +308,4 @@ func (s *Scheduler) Cancel(ctx context.Context, id uuid.UUID, operator string) (
   - Start "Parallel demo": it should end `done`, which is JDW-117's done condition.
   - Start "Stock goal store: oak_log 32, cobblestone 32": it should end `done`, with steps on at least two bots and the store showing at least 32 of each, seen after the start.
 
-  Give them the checklist, then post the results on JDW-117 (@mention Josh) and move it to Done when the owner confirms.
+  Give them the checklist, then post the results on JDW-117 (@mention Alex) and move it to Done when the owner confirms.

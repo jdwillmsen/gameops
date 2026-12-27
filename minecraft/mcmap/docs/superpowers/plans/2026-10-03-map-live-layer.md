@@ -52,7 +52,7 @@ These are the guardrails the epic and the ticket are built on. Each has a verifi
 One line per record, under 3,500 bytes of JSON so the 4 KB ceiling that makes the *next* line start with a NUL byte is never reached (probe evidence, 2026-09-28).
 
 ```
-[<ts> INFO] [Scripting] MCMAP1 {"gen":417,"tick":8340,"dim":"overworld","kind":"players","part":0,"parts":1,"more":0,"items":[{"i":"-42949672","n":"Dotablaze","x":120,"y":64,"z":-310,"r":-37}]}
+[<ts> INFO] [Scripting] MCMAP1 {"gen":417,"tick":8340,"dim":"overworld","kind":"players","part":0,"parts":1,"more":0,"items":[{"i":"-42949672","n":"ExamplePlayer","x":128.5,"y":64,"z":-256,"r":-37}]}
 ```
 
 - `MCMAP1` is a sentinel plus format version. mcmap ignores any `[Scripting]` line without it, so other packs' output and a future `MCMAP2` are both harmless.

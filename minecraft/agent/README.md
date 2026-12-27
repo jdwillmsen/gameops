@@ -257,8 +257,9 @@ mooshrooms by colour, because the plain type count cannot answer "where is the
 nearest cold cow". Each variant lists its count and its nearest herds -
 clusters chained within the concentration radius, so a pen of twenty is one
 line rather than twenty - with each herd's flat x/z distance from a reference
-point. That point is FWB's base, x=168 z=248, unless `-reference-x` and
-`-reference-z` say otherwise.
+point. That point is set by `-reference-x` and
+`-reference-z`, for example `-reference-x 1000 -reference-z -2000`; without
+them the built-in default applies.
 
 | Variant | Read from |
 |---|---|

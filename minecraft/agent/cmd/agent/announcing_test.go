@@ -431,11 +431,11 @@ func TestPlayerLookupResolvesAnOfflinePlayerFromTheProfileStore(t *testing.T) {
 // player who is actually here is the better answer.
 func TestPlayerLookupPrefersTheLiveRoster(t *testing.T) {
 	lookup := playerLookup{
-		live:    onlineRoster(present("2535400000000001", "Dotablaze")),
-		archive: recordedNames{byName: map[string]string{"Dotablaze": "2535400000000009"}},
+		live:    onlineRoster(present("2535400000000001", "ExamplePlayer")),
+		archive: recordedNames{byName: map[string]string{"ExamplePlayer": "2535400000000009"}},
 	}
 
-	xuid, ok, err := lookup.XUIDFor(context.Background(), "Dotablaze")
+	xuid, ok, err := lookup.XUIDFor(context.Background(), "ExamplePlayer")
 	if err != nil {
 		t.Fatalf("XUIDFor: %v", err)
 	}
@@ -464,7 +464,7 @@ func TestPlayerLookupReportsANameNobodyHasEverHeld(t *testing.T) {
 func TestPlayerLookupSurfacesAFailedLookup(t *testing.T) {
 	lookup := playerLookup{live: roster.New(), archive: recordedNames{err: errors.New("connection refused")}}
 
-	if _, ok, err := lookup.XUIDFor(context.Background(), "Dotablaze"); err == nil || ok {
+	if _, ok, err := lookup.XUIDFor(context.Background(), "ExamplePlayer"); err == nil || ok {
 		t.Errorf("XUIDFor = (ok %v, err %v), want the failure surfaced", ok, err)
 	}
 }

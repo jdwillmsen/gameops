@@ -184,14 +184,14 @@ func TestAnnounceToAPlayerWhispersAndQueues(t *testing.T) {
 	cmd := announceCommand(t, "announce")
 	store := &fakeAnnounceStore{enabled: true}
 	deliverer := &fakeAnnounceDeliverer{}
-	roster := fakeAnnounceRoster{offline: map[string]string{"Dotablaze": "xuid-dota"}}
+	roster := fakeAnnounceRoster{offline: map[string]string{"ExamplePlayer": "xuid-example"}}
 	pctx := &plugin.Context{Announcements: store, Deliverer: deliverer, Roster: roster}
 
 	before := time.Now()
 	reply, err := cmd.Run(context.Background(), pctx, plugin.Invocation{
 		ActorXUID:       "op",
 		ActorPermission: plugin.PermissionOperator,
-		Args:            []string{"@Dotablaze", "the", "farm", "moved"},
+		Args:            []string{"@ExamplePlayer", "the", "farm", "moved"},
 	})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
@@ -200,8 +200,8 @@ func TestAnnounceToAPlayerWhispersAndQueues(t *testing.T) {
 		t.Fatalf("got %d announcements, want 1", len(store.inserted))
 	}
 	a := store.inserted[0]
-	if a.TargetKind != announce.TargetPlayer || a.TargetValue != "xuid-dota" {
-		t.Errorf("target = %s/%s, want player/xuid-dota", a.TargetKind, a.TargetValue)
+	if a.TargetKind != announce.TargetPlayer || a.TargetValue != "xuid-example" {
+		t.Errorf("target = %s/%s, want player/xuid-example", a.TargetKind, a.TargetValue)
 	}
 	if a.Delivery != announce.DeliveryWhisper {
 		t.Errorf("delivery = %s, want whisper", a.Delivery)
@@ -215,7 +215,7 @@ func TestAnnounceToAPlayerWhispersAndQueues(t *testing.T) {
 	if d := a.ExpiresAt.Sub(before); d < 6*24*time.Hour || d > 8*24*time.Hour {
 		t.Errorf("expiry = %v out, want about 7 days", d)
 	}
-	if !strings.Contains(reply, "Dotablaze") {
+	if !strings.Contains(reply, "ExamplePlayer") {
 		t.Errorf("reply %q should name the whispered player", reply)
 	}
 	if !strings.Contains(strings.ToLower(reply), "queued") {
@@ -226,7 +226,7 @@ func TestAnnounceToAPlayerWhispersAndQueues(t *testing.T) {
 	if len(deliverer.sent) != 1 {
 		t.Fatalf("the deliverer was asked to send %d times, want 1", len(deliverer.sent))
 	}
-	if deliverer.sent[0].TargetValue != "xuid-dota" {
+	if deliverer.sent[0].TargetValue != "xuid-example" {
 		t.Errorf("delivered target = %q, want the resolved xuid", deliverer.sent[0].TargetValue)
 	}
 }
@@ -238,15 +238,15 @@ func TestAnnounceToAnOnlinePlayerResolvesFromTheLiveRoster(t *testing.T) {
 	store := &fakeAnnounceStore{enabled: true}
 	deliverer := &fakeAnnounceDeliverer{sentNow: 1}
 	roster := fakeAnnounceRoster{
-		online:  map[string]string{"Dotablaze": "xuid-live"},
-		offline: map[string]string{"Dotablaze": "xuid-stale"},
+		online:  map[string]string{"ExamplePlayer": "xuid-live"},
+		offline: map[string]string{"ExamplePlayer": "xuid-stale"},
 	}
 	pctx := &plugin.Context{Announcements: store, Deliverer: deliverer, Roster: roster}
 
 	reply, err := cmd.Run(context.Background(), pctx, plugin.Invocation{
 		ActorXUID:       "op",
 		ActorPermission: plugin.PermissionOperator,
-		Args:            []string{"@Dotablaze", "the", "farm", "moved"},
+		Args:            []string{"@ExamplePlayer", "the", "farm", "moved"},
 	})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
@@ -257,7 +257,7 @@ func TestAnnounceToAnOnlinePlayerResolvesFromTheLiveRoster(t *testing.T) {
 	if got := store.inserted[0].TargetValue; got != "xuid-live" {
 		t.Errorf("target = %q, want the connected player rather than the recorded one", got)
 	}
-	if reply != "Told Dotablaze." {
+	if reply != "Told ExamplePlayer." {
 		t.Errorf("reply = %q, want it to report the delivery that happened", reply)
 	}
 }
@@ -321,18 +321,18 @@ func TestAnnounceToAPlayerWhoseWhisperFailedKeepsTheQueuePromise(t *testing.T) {
 	pctx := &plugin.Context{
 		Announcements: &fakeAnnounceStore{enabled: true},
 		Deliverer:     &fakeAnnounceDeliverer{outcome: announce.OutcomeFailed},
-		Roster:        fakeAnnounceRoster{online: map[string]string{"Dotablaze": "xuid-live"}},
+		Roster:        fakeAnnounceRoster{online: map[string]string{"ExamplePlayer": "xuid-live"}},
 	}
 
 	reply, err := cmd.Run(context.Background(), pctx, plugin.Invocation{
 		ActorXUID:       "op",
 		ActorPermission: plugin.PermissionOperator,
-		Args:            []string{"@Dotablaze", "the", "farm", "moved"},
+		Args:            []string{"@ExamplePlayer", "the", "farm", "moved"},
 	})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if !strings.Contains(reply, "Dotablaze") || !strings.Contains(strings.ToLower(reply), "queued") {
+	if !strings.Contains(reply, "ExamplePlayer") || !strings.Contains(strings.ToLower(reply), "queued") {
 		t.Errorf("reply = %q, want both halves — the send that failed and the queue still standing behind it", reply)
 	}
 }
@@ -377,7 +377,7 @@ func TestAnnounceFailsRatherThanGuessWhenTheLookupBreaks(t *testing.T) {
 	if _, err := cmd.Run(context.Background(), pctx, plugin.Invocation{
 		ActorXUID:       "op",
 		ActorPermission: plugin.PermissionOperator,
-		Args:            []string{"@Dotablaze", "hello"},
+		Args:            []string{"@ExamplePlayer", "hello"},
 	}); err == nil {
 		t.Error("a broken lookup was treated as a player who does not exist")
 	}
@@ -566,13 +566,13 @@ func TestAnnounceRefusesAnUnknownPlayerRatherThanStoreIt(t *testing.T) {
 func TestAnnounceNowAndPlayerTargetIsRefused(t *testing.T) {
 	cmd := announceCommand(t, "announce")
 	store := &fakeAnnounceStore{enabled: true}
-	roster := fakeAnnounceRoster{online: map[string]string{"Dotablaze": "xuid-dota"}}
+	roster := fakeAnnounceRoster{online: map[string]string{"ExamplePlayer": "xuid-example"}}
 	pctx := &plugin.Context{Announcements: store, Deliverer: &fakeAnnounceDeliverer{}, Roster: roster}
 
 	reply, err := cmd.Run(context.Background(), pctx, plugin.Invocation{
 		ActorXUID:       "op",
 		ActorPermission: plugin.PermissionOperator,
-		Args:            []string{"@Dotablaze", "!now", "hello"},
+		Args:            []string{"@ExamplePlayer", "!now", "hello"},
 	})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
@@ -879,13 +879,13 @@ func TestAnnounceNowDoesNotBlameTheRosterForAWhisperItCouldNotRecord(t *testing.
 	pctx := &plugin.Context{
 		Announcements: &fakeAnnounceStore{enabled: true},
 		Deliverer:     &fakeAnnounceDeliverer{uncounted: true},
-		Roster:        fakeAnnounceRoster{online: map[string]string{"LightKing0221": "xuid-1"}},
+		Roster:        fakeAnnounceRoster{online: map[string]string{"ExampleFriend": "xuid-1"}},
 	}
 
 	reply, err := cmd.Run(context.Background(), pctx, plugin.Invocation{
 		ActorXUID:       "op",
 		ActorPermission: plugin.PermissionOperator,
-		Args:            []string{"@LightKing0221", "your", "waypoint", "is", "at", "spawn"},
+		Args:            []string{"@ExampleFriend", "your", "waypoint", "is", "at", "spawn"},
 	})
 	if err != nil {
 		t.Fatalf("Run: %v", err)

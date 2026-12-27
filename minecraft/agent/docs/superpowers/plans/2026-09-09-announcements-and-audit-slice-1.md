@@ -1000,7 +1000,7 @@ func TestAnnounceFlagsParseOnlyBeforeTheBody(t *testing.T) {
 }
 
 func TestAnnounceToAPlayerWhispersAndQueues(t *testing.T) {
-	// "!announce @Dotablaze the farm moved" targets that player, whispers,
+	// "!announce @ExamplePlayer the farm moved" targets that player, whispers,
 	// and gets the seven-day expiry.
 }
 

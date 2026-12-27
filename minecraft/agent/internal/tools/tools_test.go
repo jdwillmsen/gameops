@@ -54,11 +54,11 @@ func TestInvokePassesCallerAndTruncates(t *testing.T) {
 			return strings.Repeat("x", MaxToolResultChars+50), nil
 		},
 	})
-	out, err := r.Invoke(context.Background(), "echo_caller", nil, "2535417035391439")
+	out, err := r.Invoke(context.Background(), "echo_caller", nil, "2535400000000002")
 	if err != nil {
 		t.Fatalf("Invoke: %v", err)
 	}
-	if gotCaller != "2535417035391439" {
+	if gotCaller != "2535400000000002" {
 		t.Errorf("caller = %q, want the XUID the loop injected", gotCaller)
 	}
 	if len(out) != MaxToolResultChars {

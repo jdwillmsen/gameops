@@ -149,7 +149,7 @@ browser ──HTTPS──► crew-control ──HTTP (cluster)──► crew-01 
 
 ## Owner answers (2026-10-19)
 
-1. **Who can command units:** the owner and Josh, through the map's sign-in
+1. **Who can command units:** the owner and Alex, through the map's sign-in
    (passkeys now, Xbox sign-in once JDW-71 lands), with an allow-list in the
    chart.
 2. **The view-only console stays public.** Task names and status are shown to

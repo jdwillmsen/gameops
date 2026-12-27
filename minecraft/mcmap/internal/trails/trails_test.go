@@ -53,9 +53,9 @@ func count(reply Reply) int {
 
 func TestATrailIsWhereAPlayerWent(t *testing.T) {
 	r := New(time.Hour, 100)
-	end := walk(r, "Dotablaze", start, 100, 5)
+	end := walk(r, "ExamplePlayer", start, 100, 5)
 	trail := only(t, r.Trails("overworld", "", time.Time{}, end))
-	if trail.Name != "Dotablaze" || len(trail.Segments) != 1 || len(trail.Segments[0]) != 5 {
+	if trail.Name != "ExamplePlayer" || len(trail.Segments) != 1 || len(trail.Segments[0]) != 5 {
 		t.Fatalf("trail = %+v", trail)
 	}
 	if first, last := trail.Segments[0][0], trail.Segments[0][4]; first != (Point{start.Unix(), 100, 64, 0}) || last != (Point{start.Unix() + 4, 140, 64, 0}) {
@@ -233,11 +233,11 @@ func TestAnAnswerCarriesOnlySoManyPoints(t *testing.T) {
 
 func TestTrailsCanBeAskedForByPlayerAndSince(t *testing.T) {
 	r := New(time.Hour, 100)
-	end := walk(r, "Dotablaze", start, 0, 10)
+	end := walk(r, "ExamplePlayer", start, 0, 10)
 	walk(r, "Steve", start, 500, 10)
 
-	if got := only(t, r.Trails("overworld", "dotablaze", time.Time{}, end)); got.Name != "Dotablaze" {
-		t.Errorf("asked for dotablaze, got %s", got.Name)
+	if got := only(t, r.Trails("overworld", "exampleplayer", time.Time{}, end)); got.Name != "ExamplePlayer" {
+		t.Errorf("asked for exampleplayer, got %s", got.Name)
 	}
 	if got := r.Trails("overworld", "Herobrine", time.Time{}, end); len(got.Players) != 0 {
 		t.Errorf("a player nobody has seen = %+v", got.Players)
@@ -326,7 +326,7 @@ func TestAReplyForALongTrailIsTheNewestPointsAndDoesNotCopyTheRest(t *testing.T)
 		if i%line == 0 {
 			stamp = stamp.Add(time.Duration(i/line) * time.Minute)
 		}
-		r.Record("overworld", stamp, []live.Entity{player("Dotablaze", float64(20*i), 0)})
+		r.Record("overworld", stamp, []live.Entity{player("ExamplePlayer", float64(20*i), 0)})
 	}
 	end := at(held).Add(held / line * time.Minute)
 

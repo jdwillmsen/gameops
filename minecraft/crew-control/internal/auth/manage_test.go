@@ -154,7 +154,7 @@ func theft(t *testing.T, e *env) (owner, thief, second, third member) {
 	owner = seeded(t, e, "owner", "owner-code-0001")
 	thief = owner.invitesAnother(t, "owner")
 	second = thief.invitesAnother(t, "owner")
-	third = second.invitesAnother(t, "josh")
+	third = second.invitesAnother(t, "alex")
 	return owner, thief, second, third
 }
 
@@ -191,7 +191,7 @@ func TestListShowsWhoInvitedWhom(t *testing.T) {
 func TestRemovalTakesTheChainAndEndsIt(t *testing.T) {
 	e := newEnv(t)
 	owner, thief, second, third := theft(t, e)
-	pending := makeInvite(t, third.c, "josh")
+	pending := makeInvite(t, third.c, "alex")
 	kept := makeInvite(t, owner.c, "owner")
 	log := e.logs()
 
@@ -208,7 +208,7 @@ func TestRemovalTakesTheChainAndEndsIt(t *testing.T) {
 			t.Errorf("removed %d signed in again: %d", i, got.Code)
 		}
 	}
-	if got := e.client().enrol(newSoftKey(t), "josh", pending); got.Code != http.StatusForbidden {
+	if got := e.client().enrol(newSoftKey(t), "alex", pending); got.Code != http.StatusForbidden {
 		t.Fatalf("an invite from a removed passkey: %d %s", got.Code, got.Body)
 	}
 	raw, _ := os.ReadFile(filepath.Join(e.data, "invites-issued.json"))
@@ -288,7 +288,7 @@ func TestRemovalIsForTheListThatWasShown(t *testing.T) {
 
 	asked := owner.c.askToRemove(thief.name, thief.name, second.name, third.name)
 	mustOK(t, asked, "options")
-	late := third.invitesAnother(t, "josh")
+	late := third.invitesAnother(t, "alex")
 	rec = owner.confirm(t, asked)
 	refusedWith(t, http.StatusConflict, codeListChanged, rec.Code, rec.Body.String())
 	mustOK(t, late.c.me(), "nothing was removed")
@@ -304,24 +304,24 @@ func TestRemovalNeverLeavesNoPasskey(t *testing.T) {
 	refusedWith(t, http.StatusConflict, codeLastPasskey, rec.Code, rec.Body.String())
 
 	// A passkey of someone no longer an operator is not a way back in.
-	josh := seeded(t, e, "josh", "josh-code-0002")
+	alex := seeded(t, e, "alex", "alex-code-0002")
 	e.build(`[{"id":"owner","name":"Owner"}]`)
 	rec = owner.c.askToRemove(owner.name, owner.name)
 	refusedWith(t, http.StatusConflict, codeLastPasskey, rec.Code, rec.Body.String())
-	mustOK(t, owner.remove(t, josh.name, josh.name), "the unlisted one can go")
+	mustOK(t, owner.remove(t, alex.name, alex.name), "the unlisted one can go")
 }
 
 func TestRemovingYourOwnPasskeySignsYouOut(t *testing.T) {
 	e := newEnv(t)
 	owner := seeded(t, e, "owner", "owner-code-0001")
-	josh := seeded(t, e, "josh", "josh-code-0002")
+	alex := seeded(t, e, "alex", "alex-code-0002")
 	phone := owner.invitesAnother(t, "owner")
 	rec := phone.remove(t, phone.name, phone.name)
 	mustOK(t, rec, "remove own")
 	if !strings.Contains(rec.Body.String(), `"signedOut":true`) || phone.c.cookies[SessionCookie] != nil {
 		t.Fatalf("not signed out: %s", rec.Body)
 	}
-	mustOK(t, josh.c.me(), "others stay")
+	mustOK(t, alex.c.me(), "others stay")
 }
 
 func TestRemovalNeedsThePasskeyItself(t *testing.T) {
@@ -382,13 +382,13 @@ func TestRemovalRequestsAreGuarded(t *testing.T) {
 func TestTwoRemovalsAtOnce(t *testing.T) {
 	e := newEnv(t)
 	owner := seeded(t, e, "owner", "owner-code-0001")
-	josh := seeded(t, e, "josh", "josh-code-0002")
+	alex := seeded(t, e, "alex", "alex-code-0002")
 	everyone := func(string) bool { return true }
 	var wg sync.WaitGroup
 	errs := make([]error, 2)
 	for i, q := range []removal{
-		{target: josh.name, actor: owner.name, expect: []string{josh.name}, listed: everyone},
-		{target: owner.name, actor: josh.name, expect: []string{owner.name}, listed: everyone},
+		{target: alex.name, actor: owner.name, expect: []string{alex.name}, listed: everyone},
+		{target: owner.name, actor: alex.name, expect: []string{owner.name}, listed: everyone},
 	} {
 		wg.Add(1)
 		go func() {
@@ -408,7 +408,7 @@ func TestNothingIsStoredForAnInviterRemovedMeanwhile(t *testing.T) {
 	e := newEnv(t)
 	seeded(t, e, "owner", "owner-code-0001")
 	k := newSoftKey(t)
-	err := e.a.keys.Add(Passkey{ID: k.id, Operator: "josh", UserHandle: randomBytes(32), InvitedBy: "gone"})
+	err := e.a.keys.Add(Passkey{ID: k.id, Operator: "alex", UserHandle: randomBytes(32), InvitedBy: "gone"})
 	if !errors.Is(err, ErrInviterGone) || len(held(t, e)) != 1 {
 		t.Fatalf("%v", err)
 	}
@@ -527,7 +527,7 @@ func TestXbox_RemovalNeedsARecentSignIn(t *testing.T) {
 		t.Fatalf("%+v", l)
 	}
 	// The stolen passkey is the owner's only one, so they need another left.
-	josh := seeded(t, x.env, "josh", "josh-code-0002")
+	alex := seeded(t, x.env, "alex", "alex-code-0002")
 
 	x.clk.advance(issueFreshFor + 1)
 	rec := owner.askToRemove(stolen.name, stolen.name, other.name)
@@ -537,7 +537,7 @@ func TestXbox_RemovalNeedsARecentSignIn(t *testing.T) {
 	mustOK(t, owner.askToRemove(stolen.name, stolen.name, other.name), "options")
 	rec = owner.postFrom(origin, "/auth/passkeys/remove", []byte(`{}`))
 	mustOK(t, rec, "remove")
-	if got := held(t, x.env); !slices.Equal(got, []string{josh.name}) || stolen.c.me().Code != http.StatusUnauthorized {
+	if got := held(t, x.env); !slices.Equal(got, []string{alex.name}) || stolen.c.me().Code != http.StatusUnauthorized {
 		t.Fatalf("held %v", got)
 	}
 }
@@ -628,9 +628,9 @@ func TestRemovalKeepsInvitesForPeopleItDidNotTouch(t *testing.T) {
 	e := newEnv(t)
 	owner := seeded(t, e, "owner", "owner-code-0001")
 	phone := owner.invitesAnother(t, "owner")
-	waiting := makeInvite(t, owner.c, "josh")
+	waiting := makeInvite(t, owner.c, "alex")
 	mustOK(t, owner.remove(t, phone.name, phone.name), "remove")
-	mustOK(t, e.client().enrol(newSoftKey(t), "josh", waiting), "josh's invite")
+	mustOK(t, e.client().enrol(newSoftKey(t), "alex", waiting), "alex's invite")
 }
 
 // A passkey used without the person being verified is only a device in hand.
@@ -685,10 +685,10 @@ func TestXbox_ARemovalCannotFinishAfterTheSignInGoesStale(t *testing.T) {
 func TestRemovalDoesNotReviveAnOlderInvite(t *testing.T) {
 	e := newEnv(t)
 	owner := seeded(t, e, "owner", "owner-code-0001")
-	early := makeInvite(t, owner.c, "josh")
-	josh := seeded(t, e, "josh", "josh-code-0002")
-	mustOK(t, owner.remove(t, josh.name, josh.name), "remove")
-	rec := e.client().enrol(newSoftKey(t), "josh", early)
+	early := makeInvite(t, owner.c, "alex")
+	alex := seeded(t, e, "alex", "alex-code-0002")
+	mustOK(t, owner.remove(t, alex.name, alex.name), "remove")
+	rec := e.client().enrol(newSoftKey(t), "alex", early)
 	refusedWith(t, http.StatusForbidden, codeInviteRefused, rec.Code, rec.Body.String())
 }
 
@@ -700,9 +700,9 @@ func TestSigningOutCancelsAnInviteMadeWithACopiedSession(t *testing.T) {
 	owner := seeded(t, e, "owner", "owner-code-0001")
 	thief := &client{e: e, cookies: maps.Clone(owner.c.cookies)}
 	planted := seeded(t, e, "owner", makeInvite(t, thief, "owner"))
-	invite := makeInvite(t, thief, "josh")
+	invite := makeInvite(t, thief, "alex")
 	usable := func() int {
-		return e.client().post("/auth/register/options", map[string]string{"operator": "josh", "invite": invite}).Code
+		return e.client().post("/auth/register/options", map[string]string{"operator": "alex", "invite": invite}).Code
 	}
 
 	mustOK(t, owner.c.login(owner.k, owner.c.handle()), "the owner's own sign-in")

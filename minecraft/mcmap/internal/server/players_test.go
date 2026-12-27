@@ -49,14 +49,14 @@ type playerAnswer struct {
 
 var savedAt = time.Date(2026, 10, 5, 4, 0, 0, 0, time.UTC)
 
-// withPlayers is a server whose live feed has Dotablaze online as id -9 and
+// withPlayers is a server whose live feed has ExamplePlayer online as id -9 and
 // whose save holds a record for id -9 and none for the others.
 func withPlayers(t *testing.T) *Server {
 	t.Helper()
 	s, _ := withTrails(t)
 	s.Live = live.New(10*time.Second, 1000, nil)
 	now := time.Now()
-	s.Live.Ingest(live.RawRecord{At: now, Data: `{"gen":1,"dim":"overworld","kind":"players","part":0,"parts":1,"more":0,"items":[{"i":"-9","n":"Dotablaze","x":1,"y":64,"z":1}]}`}, now)
+	s.Live.Ingest(live.RawRecord{At: now, Data: `{"gen":1,"dim":"overworld","kind":"players","part":0,"parts":1,"more":0,"items":[{"i":"-9","n":"ExamplePlayer","x":1,"y":64,"z":1}]}`}, now)
 	s.Live.Flush(now)
 	lvl := 7
 	store := &players.Store{}
@@ -80,13 +80,13 @@ func askPlayer(t *testing.T, s *Server, path string) playerAnswer {
 func TestPlayerDetailsJoinTheSaveAndTheTrailsByTheLiveId(t *testing.T) {
 	s := withPlayers(t)
 	got := askPlayer(t, s, "/api/players/-9")
-	if got.Name != "Dotablaze" || got.Saved.State != "known" || got.Saved.Record == nil || *got.Saved.Record.Level != 7 {
+	if got.Name != "ExamplePlayer" || got.Saved.State != "known" || got.Saved.Record == nil || *got.Saved.Record.Level != 7 {
 		t.Fatalf("saved = %+v", got)
 	}
 	if got.Saved.AsOf == nil || !got.Saved.AsOf.Equal(savedAt) {
 		t.Errorf("asOf = %v, want when the snapshot was taken", got.Saved.AsOf)
 	}
-	if got.Trails.State != "known" || got.Trails.Stats == nil || got.Trails.Stats.Name != "Dotablaze" ||
+	if got.Trails.State != "known" || got.Trails.Stats == nil || got.Trails.Stats.Name != "ExamplePlayer" ||
 		got.Trails.Stats.LastDimension != "overworld" || got.Trails.Stats.Blocks != 50 || len(got.Trails.Stats.Days) != 1 {
 		t.Errorf("trails = %+v %+v", got.Trails, got.Trails.Stats)
 	}
@@ -113,7 +113,7 @@ func TestPlayerDetailsWithNoRecordYetStillHaveTheTrails(t *testing.T) {
 // A name asked for must not override the name the live feed has for the id.
 func TestPlayerDetailsTrustTheLiveFeedOverTheNameAsked(t *testing.T) {
 	s := withPlayers(t)
-	if got := askPlayer(t, s, "/api/players/-9?name=steve"); got.Name != "Dotablaze" {
+	if got := askPlayer(t, s, "/api/players/-9?name=steve"); got.Name != "ExamplePlayer" {
 		t.Errorf("name = %q", got.Name)
 	}
 }
@@ -203,7 +203,7 @@ func TestPlayerDetailsCarryLiveVitalsOnlyForAnOnlinePlayer(t *testing.T) {
 		t.Errorf("a pack that sends no vitals still gave %+v", got.Live)
 	}
 	now := time.Now()
-	s.Live.Ingest(live.RawRecord{At: now, Data: `{"gen":3,"dim":"overworld","kind":"players","part":0,"parts":1,"more":0,"items":[{"i":"-9","n":"Dotablaze","x":1,"y":64,"z":1,"h":13,"hm":20,"xl":31}]}`}, now)
+	s.Live.Ingest(live.RawRecord{At: now, Data: `{"gen":3,"dim":"overworld","kind":"players","part":0,"parts":1,"more":0,"items":[{"i":"-9","n":"ExamplePlayer","x":1,"y":64,"z":1,"h":13,"hm":20,"xl":31}]}`}, now)
 	got := askPlayer(t, s, "/api/players/-9")
 	if got.Live == nil || *got.Live.Health != 13 || *got.Live.MaxHealth != 20 || *got.Live.Level != 31 || got.Live.Dimension != "overworld" {
 		t.Errorf("live = %+v", got.Live)

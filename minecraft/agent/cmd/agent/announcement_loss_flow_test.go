@@ -310,7 +310,7 @@ func TestAFreshArrivalsBacklogSurvivesTheJoinMoment(t *testing.T) {
 		defer cancel()
 		in := newIncident(t, ctx, joinedAt, freshJoinGrace)
 
-		in.connect(t, "LightKing0221")
+		in.connect(t, "ExampleFriend")
 		time.Sleep(scenarioPublishAfter)
 		in.publishBacklog(t)
 
@@ -321,12 +321,12 @@ func TestAFreshArrivalsBacklogSurvivesTheJoinMoment(t *testing.T) {
 		// Greeting first, then the backlog: three lines is the whole
 		// transcript, and the drain wakes a scaled 8s after the arrival.
 		lines := in.voice.waitForLines(t, 3, "the backlog never reached the player")
-		t.Logf("what LightKing0221's client received:%s", formatTimeline(lines, joinedAt))
+		t.Logf("what ExampleFriend's client received:%s", formatTimeline(lines, joinedAt))
 
 		if len(lines) != 3 {
 			t.Fatalf("got %d lines, want exactly 3 (greeting + two announcements):%s", len(lines), formatTimeline(lines, joinedAt))
 		}
-		if want := "chat (everyone): Welcome, LightKing0221!"; lines[0].text != want {
+		if want := "chat (everyone): Welcome, ExampleFriend!"; lines[0].text != want {
 			t.Errorf("line 1 = %q, want the greeting %q -- the greeting owns the join moment", lines[0].text, want)
 		}
 		for n, want := range []string{
@@ -362,12 +362,12 @@ func TestAFreshArrivalsBacklogSurvivesTheJoinMoment(t *testing.T) {
 		defer cancel()
 		in := newIncident(t, ctx, joinedAt, 0)
 
-		in.connect(t, "LightKing0221")
+		in.connect(t, "ExampleFriend")
 		time.Sleep(scenarioPublishAfter)
 		in.publishBacklog(t)
 
 		lines := in.voice.waitForLines(t, 2, "the announcements were not even attempted")
-		t.Logf("what LightKing0221's client received (pre-fix wiring):%s", formatTimeline(lines, joinedAt))
+		t.Logf("what ExampleFriend's client received (pre-fix wiring):%s", formatTimeline(lines, joinedAt))
 		if since := lines[0].at.Sub(joinedAt); since >= freshJoinGrace {
 			t.Fatalf("the first whisper landed %s after the arrival: this case only reproduces the incident inside the %s grace", since, freshJoinGrace)
 		}

@@ -15,9 +15,9 @@ import (
 
 const (
 	ownerXUID  = "2535400000000001"
-	joshXUID   = "2535400000000002"
+	alexXUID   = "2535400000000002"
 	strangerID = "2535400000000099"
-	accounts   = `[{"operator":"owner","xuid":"` + ownerXUID + `"},{"operator":"josh","xuid":"` + joshXUID + `"}]`
+	accounts   = `[{"operator":"owner","xuid":"` + ownerXUID + `"},{"operator":"alex","xuid":"` + alexXUID + `"}]`
 )
 
 type xboxEnv struct {
@@ -71,15 +71,15 @@ func TestXbox_AnAllowedAccountSignsInAsItsOperator(t *testing.T) {
 	x := newXboxEnv(t, accounts)
 	log := x.logs()
 	c := x.client()
-	rec := x.signIn(c, xboxtest.Account{XUID: joshXUID, Gamertag: "JoshGT"})
+	rec := x.signIn(c, xboxtest.Account{XUID: alexXUID, Gamertag: "AlexGT"})
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/" {
 		t.Fatalf("callback = %d to %q", rec.Code, rec.Header().Get("Location"))
 	}
 	me := c.me()
-	if me.Code != http.StatusOK || !strings.Contains(me.Body.String(), `"id":"josh"`) {
+	if me.Code != http.StatusOK || !strings.Contains(me.Body.String(), `"id":"alex"`) {
 		t.Fatalf("me = %d %s", me.Code, me.Body)
 	}
-	if strings.Contains(me.Body.String(), joshXUID) {
+	if strings.Contains(me.Body.String(), alexXUID) {
 		t.Error("the account number was sent to the browser")
 	}
 	if post := c.post("/auth/logout", map[string]string{}); post.Code != http.StatusOK {
@@ -89,10 +89,10 @@ func TestXbox_AnAllowedAccountSignsInAsItsOperator(t *testing.T) {
 		t.Error("still signed in after logout")
 	}
 	l := log()
-	if !strings.Contains(l, `"method":"xbox"`) || !strings.Contains(l, joshXUID) {
+	if !strings.Contains(l, `"method":"xbox"`) || !strings.Contains(l, alexXUID) {
 		t.Errorf("login not recorded:\n%s", l)
 	}
-	lacks(t, l, "JoshGT")
+	lacks(t, l, "AlexGT")
 	lacks(t, l, x.fake.Secrets...)
 }
 
@@ -175,7 +175,7 @@ func TestXbox_MicrosoftFailuresKeepTheirOwnWords(t *testing.T) {
 func TestXbox_RemovingTheAccountOrOperatorEndsTheSession(t *testing.T) {
 	x := newXboxEnv(t, accounts)
 	c := x.client()
-	x.signIn(c, xboxtest.Account{XUID: joshXUID, Gamertag: "J"})
+	x.signIn(c, xboxtest.Account{XUID: alexXUID, Gamertag: "J"})
 	if c.me().Code != http.StatusOK {
 		t.Fatal("not signed in")
 	}
@@ -260,7 +260,7 @@ func TestXbox_ConfigRefusesWhatCouldGrantAccessByMistake(t *testing.T) {
 	ops := []Operator{{ID: "owner", Name: "Owner"}}
 	for name, raw := range map[string]string{
 		"unknown operator": `[{"operator":"nobody","xuid":"1"}]`,
-		"gamertag":         `[{"operator":"owner","xuid":"JoshGT"}]`,
+		"gamertag":         `[{"operator":"owner","xuid":"AlexGT"}]`,
 		"duplicate":        `[{"operator":"owner","xuid":"1"},{"operator":"owner","xuid":"1"}]`,
 		"unknown field":    `[{"operator":"owner","xuid":"1","admin":true}]`,
 		"trailing":         `[] []`,
