@@ -170,7 +170,9 @@ func chunkActors(w *world, c chunk) (records, error) {
 	return out, nil
 }
 
-type comparison struct{ Identical, SameBlocks, Differ, Absent int }
+// ActorsOnly is kept apart from SameBlocks so that mobs, which differ all the
+// time, cannot hide a biome or version that differs.
+type comparison struct{ Identical, ActorsOnly, SameBlocks, Differ, Absent int }
 
 // compare reports how the listed chunks of two worlds differ.
 func compare(srcDir, dstDir string, list []entry) (n comparison, err error) {
@@ -209,6 +211,8 @@ func compare(srcDir, dstDir string, list []entry) (n comparison, err error) {
 			n.Absent++
 		case maps.EqualFunc(s[c], d[c], bytes.Equal) && maps.EqualFunc(sa, da, bytes.Equal):
 			n.Identical++
+		case maps.EqualFunc(s[c], d[c], bytes.Equal):
+			n.ActorsOnly++
 		case fingerprint(c, s[c]) == fingerprint(c, d[c]):
 			n.SameBlocks++
 		default:
