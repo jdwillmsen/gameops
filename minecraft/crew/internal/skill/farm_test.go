@@ -287,6 +287,58 @@ func TestFarmRaisedPlotOutOfReachFailsWithoutTrampling(t *testing.T) {
 	}
 }
 
+func TestFarmReachesALevelFieldFromLowerGround(t *testing.T) {
+	f := newFarmSim(t)
+	plot := Area{Min: protocol.BlockPos{9, 2, 4}, Max: protocol.BlockPos{21, 2, 20}}
+	for x := int32(6); x < 24; x++ {
+		for z := int32(0); z < 24; z++ {
+			soil := "dirt"
+			if x >= plot.Min.X() && x <= plot.Max.X() && z >= plot.Min.Z() && z <= plot.Max.Z() {
+				soil = "farmland"
+			}
+			f.w.put(x, 0, z, "dirt", nil)
+			f.w.put(x, 1, z, soil, nil)
+		}
+	}
+	f.w.put(15, 2, 12, "wheat", map[string]any{"growth": int32(7)})
+	f.r.give(0, idWheatSeeds, 1)
+	s := NewFarm(f.w, f.r.self, plot, "")
+	if err := s.Ready(f.r.self()); err != nil {
+		t.Fatal(err)
+	}
+	st, err := f.r.run(s, 4000)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if len(f.r.cleared) != 1 || len(f.sown) != 1 {
+		t.Fatalf("broke %v, sowed %v, want the crop in the middle harvested and replanted", f.r.cleared, f.sown)
+	}
+}
+
+func TestFarmHarvestsEveryCropOfARaisedPlotInReach(t *testing.T) {
+	f := newFarmSim(t)
+	plot := Area{Min: protocol.BlockPos{8, 2, 9}, Max: protocol.BlockPos{13, 2, 11}}
+	for x := plot.Min.X(); x <= plot.Max.X(); x++ {
+		for z := plot.Min.Z(); z <= plot.Max.Z(); z++ {
+			f.w.put(x, 0, z, "dirt", nil)
+			f.w.put(x, 1, z, "farmland", nil)
+			f.w.put(x, 2, z, "wheat", map[string]any{"growth": int32(7)})
+		}
+	}
+	f.r.give(0, idWheatSeeds, 32)
+	s := NewFarm(f.w, f.r.self, plot, "")
+	if err := s.Ready(f.r.self()); err != nil {
+		t.Fatal(err)
+	}
+	st, err := f.r.run(s, 8000)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v, report %q", st, err, report(s))
+	}
+	if len(f.r.cleared) != 18 || len(f.sown) != 18 || f.r.jumps != 0 {
+		t.Fatalf("broke %d, sowed %d, jumped %d, want all 18 harvested and replanted without a jump", len(f.r.cleared), len(f.sown), f.r.jumps)
+	}
+}
+
 func TestFarmResumedAfterTheCutStillReplants(t *testing.T) {
 	f := newFarmSim(t)
 	f.crop(9, 10, 7)

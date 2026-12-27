@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
@@ -78,6 +79,10 @@ type Farm struct {
 	// and open that the server still holds that break.
 	cutting bool
 	open    bool
+	// raised says the walk onto the field ended below it, and edge that the
+	// cell in hand is worked from the ground beside it.
+	raised bool
+	edge   bool
 	// sowing is the second pass, over farmland standing empty.
 	sowing bool
 	left   int
@@ -332,20 +337,16 @@ func (f *Farm) sowable(c protocol.BlockPos) (string, bool) {
 
 func (f *Farm) walk(a Actuator) outcome {
 	if f.nav == nil {
-		// Farmland stops short of a full block, so feet on it are in its
-		// own cell, not the crop's.
-		to := below(f.cell)
-		// Rounding up farmland's low top keeps a unit already standing on the
-		// field from reading a level plot as raised.
-		if to.Y() >= int32(math.Floor(float64(a.Pose().Feet.Y())+0.1)) {
-			stand, ok := f.safeCropStand()
-			if !ok {
-				f.lastErr, f.phase, f.owed, f.cutting = errFarmNoTrample, fmNext, false, false
-				return next
-			}
-			to = stand
+		stand, ok := protocol.BlockPos{}, false
+		if f.raised {
+			stand, ok = f.safeCropStand()
 		}
-		f.nav = newNavigator(f.world, to, farmStand)
+		if f.edge = ok; !ok {
+			// Farmland stops short of a full block, so feet on it are in its
+			// own cell, not the crop's.
+			stand = below(f.cell)
+		}
+		f.nav = newNavigator(f.ground(), stand, farmStand)
 	}
 	st, err := f.nav.step(a)
 	var te tickError
@@ -357,6 +358,16 @@ func (f *Farm) walk(a Actuator) outcome {
 	}
 	f.nav = nil
 	if st == Failed {
+		// Only a jump gets the unit up here, and landing would trample the
+		// soil, so it works what it can reach from the ground. This is asked
+		// once the walk has stopped: where the unit set out from says nothing
+		// about how high the field stands.
+		if !f.edge && f.underField(a.Pose().Feet) {
+			if f.raised = true; f.canStandBeside() {
+				return next
+			}
+			err = errFarmNoTrample
+		}
 		// One cell out of reach must not end the harvest.
 		f.lastErr, f.phase, f.owed, f.cutting = err, fmNext, false, false
 		return next
@@ -370,6 +381,56 @@ func (f *Farm) walk(a Actuator) outcome {
 		f.phase = fmNext
 	}
 	return next
+}
+
+// underField says the unit stands on the ground beside soil a block higher.
+func (f *Farm) underField(feet mgl32.Vec3) bool {
+	// Rounding up farmland's low top puts feet on the field above its soil.
+	x, y, z := int32(math.Floor(float64(feet.X()))), int32(math.Floor(float64(feet.Y())+0.1)), int32(math.Floor(float64(feet.Z())))
+	for dx := int32(-1); dx <= 1; dx++ {
+		for dz := int32(-1); dz <= 1; dz++ {
+			if f.farmland(protocol.BlockPos{x + dx, y, z + dz}) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ground is the world the unit walks in: all of it, or, working from beside a
+// raised field, one with no way over the field.
+func (f *Farm) ground() path.Blocks {
+	if f.edge {
+		return offField{f.world}
+	}
+	return f.world
+}
+
+// offField is the world with water for farmland, which no walk is planned over.
+type offField struct{ path.Blocks }
+
+func (o offField) Block(p protocol.BlockPos) (string, bool) {
+	name, known := o.Blocks.Block(p)
+	if name == "farmland" {
+		return "water", known
+	}
+	return name, known
+}
+
+// State keeps the shapes of the world behind it, which a plain Blocks loses.
+func (o offField) State(p protocol.BlockPos) (string, map[string]any, bool) {
+	if s, ok := o.Blocks.(path.States); ok {
+		if name, props, known := s.State(p); name != "farmland" {
+			return name, props, known
+		}
+	}
+	name, known := o.Block(p)
+	return name, nil, known
+}
+
+func (f *Farm) canStandBeside() bool {
+	_, ok := f.safeCropStand()
+	return ok
 }
 
 func (f *Farm) safeCropStand() (protocol.BlockPos, bool) {
@@ -480,13 +541,13 @@ func (f *Farm) inCell(a Actuator) bool {
 
 func (f *Farm) stepAside(a Actuator) outcome {
 	if f.nav == nil {
-		to, ok := standNear(f.world, f.cell, a.Pose(), farmApart)
+		to, ok := standNear(f.ground(), f.cell, a.Pose(), farmApart)
 		if !ok {
 			f.leftBare("no room to stand beside it")
 			f.phase, f.owed = fmNext, false
 			return next
 		}
-		f.nav = newNavigator(f.world, to, farmStand)
+		f.nav = newNavigator(f.ground(), to, farmStand)
 	}
 	st, err := f.nav.step(a)
 	var te tickError
