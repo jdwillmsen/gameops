@@ -1,6 +1,7 @@
 package skill
 
 import (
+	"fmt"
 	"math"
 	"testing"
 
@@ -481,7 +482,7 @@ func aside(t *testing.T, prepare func(simWorld), at ...mgl32.Vec3) (*rig, *Fell,
 	}
 	r := fellRig(t, w, 3)
 	out := &capture{}
-	f := NewFell(w, r.self, "oak_log", "oak_log", "axe", 1, 0, nil, WithDrops(rigDrops{r}), WithLogger(out)).(*Fell)
+	f := NewFell(w, r.self, "oak_log", "oak_log", "axe", 1, 0, []MineOption{Reporting(WithLogger(out))}, WithDrops(rigDrops{r}), WithLogger(out)).(*Fell)
 	stepUntil(t, r, f, func() bool { return f.phase == fCut })
 	r.refusePickups = true
 	stepUntil(t, r, f, func() bool { return f.phase == fCollect })
@@ -575,6 +576,94 @@ func TestFellGoesAfterALogThatLandedAside(t *testing.T) {
 				t.Errorf("status %v, err %v, oak_log %d; want it left", st, err, r.have("oak_log"))
 			}
 			onGround(t, r)
+		})
+	}
+}
+
+func wantLeftBehind(t *testing.T, st Status, err error, out *capture, left int) {
+	t.Helper()
+	want := fmt.Sprintf("no pickup for %d cut oak_log, left behind", left)
+	if st != Failed || err == nil || err.Error() != want {
+		t.Errorf("status %v, err %v; want %q", st, err, want)
+	}
+	var lines []map[string]any
+	for _, l := range out.lines {
+		if l.event == "mine_no_source" {
+			lines = append(lines, l.fields)
+		}
+	}
+	if len(lines) != 1 || lines[0]["why"] != "drop_lost" || lines[0]["left"] != left {
+		t.Errorf("mine_no_source = %v, want one with why drop_lost and left %d", lines, left)
+	}
+}
+
+// With the only tree cut and its drop in a hole the unit cannot get back out
+// of, saying no log could be reached would hide what happened.
+func TestFellSaysADropCutFromAPillarWasLeftBehind(t *testing.T) {
+	t.Parallel()
+	hole := func(w simWorld) { w.fill("air", treeX, -1, treeZ-3, treeX, 0, treeZ-3) }
+	r, f, out := aside(t, hole, lying(treeX, -1, treeZ-3))
+	st, err := r.run(f, 4000)
+	wantLeftBehind(t, st, err, out, 1)
+	onGround(t, r)
+}
+
+func TestFellSaysADropCutFromTheGroundWasLeftBehind(t *testing.T) {
+	t.Parallel()
+	w := oak(7)
+	w.fill("air", treeX, 2, treeZ, treeX, 7, treeZ)
+	r := fellRig(t, w, 3)
+	r.refusePickups = true
+	out := &capture{}
+	f := NewFell(w, r.self, "oak_log", "oak_log", "axe", 1, 0, []MineOption{Reporting(WithLogger(out))})
+	st, err := r.run(f, 4000)
+	wantLeftBehind(t, st, err, out, 1)
+}
+
+// The block can go before the skill sees it go, with a fight in between.
+func TestFellCountsALogThatFellAsAFightBegan(t *testing.T) {
+	t.Parallel()
+	w := oak(7)
+	w.fill("air", treeX, 1, treeZ, treeX, 6, treeZ)
+	r := fellRig(t, w, 3)
+	out := &capture{}
+	f := NewFell(w, r.self, "oak_log", "oak_log", "axe", 1, 0, []MineOption{Reporting(WithLogger(out))}).(*Fell)
+	r.refusePickups = true
+	stepUntil(t, r, f, func() bool { return r.breaks == 1 })
+	f.Stop(r)
+	f.Resume()
+	st, err := r.run(f, 4000)
+	wantLeftBehind(t, st, err, out, 1)
+}
+
+func TestFellWithEveryDropCollectedSaysNoLogIsLeft(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name string
+		late bool
+	}{
+		{"collected at once", false},
+		{"one collected after the unit gave up waiting for it", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			w := oak(7)
+			r := fellRig(t, w, 3)
+			out := &capture{}
+			f := NewFell(w, r.self, "oak_log", "oak_log", "axe", 8, 0, []MineOption{Reporting(WithLogger(out))}).(*Fell)
+			if tt.late {
+				r.refusePickups = true
+				stepUntil(t, r, f, func() bool { return f.mine.misses == 1 })
+				r.refusePickups = false
+			}
+			st, err := r.run(f, 4000)
+			if st != Failed || err == nil || err.Error() != "no reachable oak_log within 24 blocks" {
+				t.Errorf("status %v, err %v", st, err)
+			}
+			if got := r.have("oak_log"); got != 7 {
+				t.Errorf("oak_log = %d, want all 7", got)
+			}
+			wantSourceLog(t, out, whyNoneLeft, "mine_no_source")
 		})
 	}
 }

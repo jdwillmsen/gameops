@@ -93,7 +93,7 @@ var reasonRules = []reasonRule{
 	{regexp.MustCompile(`^no [a-z_ ]+ in inventory$|^not enough blocks to shelter`), ReasonMissingTool},
 	{regexp.MustCompile(`^the shelter was breached$`), ReasonUnsafeNearby},
 	{regexp.MustCompile(`trapped with no walking path|climbing out of a trap|still no path after climbing|no way down from the pillar`), ReasonTrapClimbFailed},
-	{regexp.MustCompile(`no pickup after \d+ breaks`), ReasonNoPickup},
+	{regexp.MustCompile(`no pickup after \d+ breaks|^no pickup for \d+ cut [a-z_]+, left behind$`), ReasonNoPickup},
 	{regexp.MustCompile(`server rejected the (deposit|withdrawal|source stack)`), ReasonDepositRejected},
 	{regexp.MustCompile(`inventory did not show`), ReasonInventoryDesync},
 	{regexp.MustCompile(`wire down|session ended|connection (lost|closed)`), ReasonSessionLost},
