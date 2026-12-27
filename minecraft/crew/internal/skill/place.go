@@ -13,6 +13,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/repair"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/world/shape"
 )
 
@@ -239,6 +240,11 @@ func (p *Place) standsInTarget(feet mgl32.Vec3) bool {
 }
 
 func (p *Place) place(a Actuator) outcome {
+	// The server would take the click and drop the block, which the unit's
+	// chunks never show, so it would read as placed.
+	if repair.Falls(p.item) && wouldDrop(p.world, p.target) {
+		return p.cellFailed(fmt.Errorf("%w: %s would fall", act.ErrNoSupport, p.item))
+	}
 	err := a.PlaceBlock(p.target, p.item)
 	switch {
 	case err == nil:
