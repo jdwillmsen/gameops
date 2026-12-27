@@ -70,7 +70,7 @@ func (f *farmSim) farmland() int { return f.w.count("farmland") }
 func TestFarmHarvestsEveryCropOfAFarmPlot(t *testing.T) {
 	for _, turned := range []bool{false, true} {
 		t.Run(fmt.Sprintf("turned %v", turned), func(t *testing.T) {
-			f, _ := raisedSim(t, protocol.BlockPos{3, 1, 10}, farmPlotSoil, turned)
+			f, chest := raisedSim(t, protocol.BlockPos{3, 1, 10}, farmPlotSoil, turned)
 			f.r.give(0, idWheatSeeds, 32)
 			s := NewFarm(f.w, f.r.self, raisedBeds, "")
 			if err := s.Ready(f.r.self()); err != nil {
@@ -83,8 +83,11 @@ func TestFarmHarvestsEveryCropOfAFarmPlot(t *testing.T) {
 			if len(f.r.cleared) != 24 || len(f.sown) != 24 || f.farmland() != 24 {
 				t.Fatalf("broke %d, sowed %d, %d beds left", len(f.r.cleared), len(f.sown), f.farmland())
 			}
-			if f.r.jumps != 0 {
-				t.Fatalf("jumped %d times on a farm", f.r.jumps)
+			if st, err = f.r.run(NewFarmStore(f.w, f.r.self, chest), 1000); st != Done || err != nil {
+				t.Fatalf("storing: status %v, err %v", st, err)
+			}
+			if f.r.have("wheat") != 0 || f.r.jumps != 0 {
+				t.Fatalf("%d wheat still carried, %d jumps, want all of it stored without a jump", f.r.have("wheat"), f.r.jumps)
 			}
 		})
 	}
@@ -150,6 +153,53 @@ func TestFarmNamesTheRipeCropsItLeft(t *testing.T) {
 	}
 }
 
+// A walk planned over the raised beds stops below them at a jump the unit will
+// not make, and the visit went on trying for minutes.
+func TestFarmStoreReachesTheChestFromEverySideOfAFarmPlot(t *testing.T) {
+	for _, turned := range []bool{false, true} {
+		for x := int32(7); x <= 13; x++ {
+			for z := int32(7); z <= 13; z++ {
+				at := protocol.BlockPos{x, 1, z}
+				f, chest := raisedSim(t, at, farmPlotSoil, turned)
+				if f.w.simWorld[at] != "air" {
+					continue
+				}
+				f.r.give(0, idWheat, 20)
+				st, err := f.r.run(NewFarmStore(f.w, f.r.self, chest), 200)
+				if st != Done || err != nil || f.r.have("wheat") != 0 || f.r.jumps != 0 {
+					t.Errorf("turned %v from %v: status %v, err %v, %d wheat carried, %d jumps, want it stored in ten seconds", turned, at, st, err, f.r.have("wheat"), f.r.jumps)
+				}
+			}
+		}
+	}
+}
+
+// The beds at the low side of a level field are ones the unit could not get
+// back onto, but it can be standing on one when the harvest ends.
+func TestFarmStoreLeavesALevelFieldFromAnyBed(t *testing.T) {
+	for x := int32(6); x <= 10; x++ {
+		for z := int32(6); z <= 10; z++ {
+			f, _ := raisedSim(t, protocol.BlockPos{x, 1, z}, []string{
+				"fffffsssss", "fffffsssss", "fffffsssss", "fffffsssss", "fffffsssss",
+			}, false)
+			for c := range f.w.simWorld {
+				if f.w.simWorld[c] == "wheat" {
+					f.w.put(c.X(), c.Y(), c.Z(), "air", nil)
+				}
+			}
+			chest := protocol.BlockPos{14, 2, 8}
+			f.w.put(14, 2, 8, "chest", nil)
+			f.r.Actuator = act.New(f.r, 1, act.Pose{Feet: feetAt(float32(x), 1.9375, float32(z)), OnGround: true}, path.NewSolid(f.w))
+			f.r.Actuator.ItemNames(itemTable)
+			f.r.give(0, idWheat, 20)
+			st, err := f.r.run(NewFarmStore(f.w, f.r.self, chest), 400)
+			if st != Done || err != nil || f.r.have("wheat") != 0 || f.farmland() != 25 {
+				t.Errorf("from %d,%d: status %v, err %v, %d wheat carried, %d beds left", x, z, st, err, f.r.have("wheat"), f.farmland())
+			}
+		}
+	}
+}
+
 func TestHoplessKeepsAStepUpAsAFloor(t *testing.T) {
 	f, _ := raisedSim(t, protocol.BlockPos{3, 1, 10}, []string{"...", ".f.", ".f."}, false)
 	f.w.put(6, 1, 7, "stone_slab", nil)
@@ -163,5 +213,8 @@ func TestHoplessKeepsAStepUpAsAFloor(t *testing.T) {
 		if got, _ := h.Block(c); got != want {
 			t.Errorf("%v = %q, want %q", c, got, want)
 		}
+	}
+	if _, known := h.BlockHash(protocol.BlockPos{7, 0, 7}); !known {
+		t.Error("no hash for a block of the world behind it")
 	}
 }

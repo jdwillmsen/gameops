@@ -62,11 +62,13 @@ const drainTicks = 10
 // Deposit moves an item from the inventory into a chest.
 type Deposit struct {
 	world ChestWorld
-	self  func() belief.Snapshot
-	chest protocol.BlockPos
-	item  string
-	qty   int
-	log   Logger
+	// ground is the world the walk is planned in.
+	ground ChestWorld
+	self   func() belief.Snapshot
+	chest  protocol.BlockPos
+	item   string
+	qty    int
+	log    Logger
 
 	started bool
 	base    int
@@ -111,7 +113,7 @@ func NewDepositChest(world ChestWorld, self func() belief.Snapshot, chest protoc
 	for _, f := range opts {
 		f(&o)
 	}
-	return &Deposit{world: world, self: self, chest: chest, item: item, qty: qty, log: o.log, exit: pitExit{journal: o.scaffold, log: o.log}, rejected: map[int]bool{}}
+	return &Deposit{world: world, ground: world, self: self, chest: chest, item: item, qty: qty, log: o.log, exit: pitExit{journal: o.scaffold, log: o.log}, rejected: map[int]bool{}}
 }
 
 func (d *Deposit) Name() string { return "deposit_chest" }
@@ -202,7 +204,7 @@ func (d *Deposit) start(a Actuator) outcome {
 		d.phase = dOpen
 		return next
 	}
-	nav, res := d.reach.pick(d.world, d.chest, p)
+	nav, res := d.reach.pick(d.ground, d.chest, p)
 	switch res {
 	case approachNone:
 		return d.failed(a, errors.New("no standing spot within reach of the chest"))
