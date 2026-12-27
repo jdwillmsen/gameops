@@ -280,9 +280,11 @@ reached the inventory fails as `no_pickup`, not `no_reachable_target`: the unit
 was in reach of its work, so walking it home would not help. The count is taken
 when the skill gives up, so a drop that arrived late is not counted. It sets the
 cells cut against the logs that arrived, not end count against start count: tool
-upkeep crafts an axe from them mid-gather. Where it cannot tell, such as a log
-taken from the chest for that axe, it stays with no reachable log. Plain mining
-is unchanged, since its blocks can drop by chance.
+upkeep crafts an axe from them mid-gather. It can still be wrong both ways. Logs
+taken from the chest for that axe can hide a lost one. A log that arrives in the
+same step as another is spent, or during an interrupt that takes logs away, goes
+uncounted and reads as left behind; that needs a stray drop at that moment.
+Plain mining is unchanged, since its blocks can drop by chance.
 
 ## 2026-10-19: units dig a stair shaft and a branch mine
 
