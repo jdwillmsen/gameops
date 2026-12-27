@@ -326,6 +326,21 @@ func build(src, dst *world, list []entry) (plan, error) {
 			}
 		}
 	}
+	// A fill or repair keeps the record the target holds under a key the source
+	// lists, so its UniqueID stays taken although a replaced chunk lets it go.
+	kept := map[string]bool{}
+	for _, e := range list {
+		if e.Mode == modeReplace {
+			continue
+		}
+		v, err := src.get(e.Chunk.digestKey())
+		if err != nil {
+			return p, err
+		}
+		for _, id := range splitIDs(v) {
+			kept[id] = true
+		}
+	}
 	for _, e := range list {
 		c, s, d := e.Chunk, from[e.Chunk], have[e.Chunk]
 		for _, k := range sortedKeys(s) {
@@ -413,7 +428,7 @@ func build(src, dst *world, list []entry) (plan, error) {
 			case cur != nil && (e.Mode != modeReplace || unlisted):
 				// Stored but unlisted: relink it as it is now.
 				p.Report["actors relinked"]++
-			case hasUID && slices.ContainsFunc(idx.unique[uid], func(o string) bool { return o != id && !dropped[o] }):
+			case hasUID && slices.ContainsFunc(idx.unique[uid], func(o string) bool { return o != id && (!dropped[o] || kept[o]) }):
 				p.Report["actors skipped: UniqueID in use"]++
 				continue
 			case cur == nil || !bytes.Equal(cur, v):

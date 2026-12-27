@@ -347,3 +347,17 @@ func TestUndoRestoresBothOfAPairTheWorldAlreadyHeld(t *testing.T) {
 		t.Errorf("not put back: listed %q, report %v", got[string(here.digestKey())], report)
 	}
 }
+
+// A repair keeps the target's record, so its UniqueID is not freed by another
+// chunk of the same list that replaces the one listing it.
+func TestRepairKeptRecordKeepsItsUniqueID(t *testing.T) {
+	src := makeWorld(t, merge(chunkRecords(here, "old"), chunkRecords(there, "old"), listing(here, a2), listing(there, a1),
+		map[string]string{actorPrefix + a1: actor(t, 9), actorPrefix + a2: actor(t, 7)}))
+	dst := makeWorld(t, merge(chunkRecords(here, "new"), chunkRecords(there, "hole"), listing(here, a1),
+		map[string]string{actorPrefix + a1: actor(t, 7)}))
+	p := mustPlan(t, src, dst, reviewed(t, dst, "0 1 1 replace\n0 2 1 repair"))
+	got := mustApply(t, dst, p)
+	if _, twin := got[actorPrefix+a2]; twin || got[actorPrefix+a1] != actor(t, 7) || p.Report["actors skipped: UniqueID in use"] != 1 {
+		t.Errorf("twin of the relinked record: here %q, report %v", got[string(here.digestKey())], p.Report)
+	}
+}
