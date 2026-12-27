@@ -39,6 +39,7 @@ const (
 	whyNoneLeft  = "none_left"
 	whyNoWay     = "no_way"
 	whyNotLoaded = "not_loaded"
+	whyDropLost  = "drop_lost"
 )
 
 // How far round a stand cell a block can be and still be in reach of it.
@@ -315,8 +316,9 @@ func (m *Mine) foundWork() {
 }
 
 // logNoSource reports why the skill gave up. It is apart from the failure
-// because a Fell goes on to try a pillar after its Mine finds nothing.
-func (m *Mine) logNoSource() {
+// because a Fell goes on to try a pillar after its Mine finds nothing. left is
+// how many cut blocks' drops the caller knows never arrived.
+func (m *Mine) logNoSource(left int) {
 	if m.log == nil {
 		return
 	}
@@ -331,7 +333,11 @@ func (m *Mine) logNoSource() {
 			why = whyNoneLeft
 		}
 	}
-	m.log.Info("mine_no_source", map[string]any{"block": m.block, "why": why, "walked_back": m.walkLogged})
+	fields := map[string]any{"block": m.block, "why": why, "walked_back": m.walkLogged}
+	if left > 0 {
+		fields["why"], fields["left"] = whyDropLost, left
+	}
+	m.log.Info("mine_no_source", fields)
 }
 
 func (m *Mine) areaUnloaded() bool {

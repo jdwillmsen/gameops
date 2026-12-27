@@ -439,7 +439,7 @@ func (m *Mine) noReach(a Actuator, p act.Pose) outcome {
 	if m.seek == nil || m.hold || m.seek.rounds >= maxSeekRounds {
 		m.unseen = !m.hold && m.unloaded(p)
 		if !m.quietNoSource {
-			m.logNoSource()
+			m.logNoSource(0)
 		}
 		return m.failed(a, m.noSource(p))
 	}

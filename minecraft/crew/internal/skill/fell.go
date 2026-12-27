@@ -3,6 +3,7 @@ package skill
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"sort"
 	"strings"
@@ -135,7 +136,9 @@ type Fell struct {
 	colsInit bool
 	// The logs whose drops are being collected, and the cells the unit has gone
 	// to for one it saw lying elsewhere.
-	fallen    []protocol.BlockPos
+	fallen []protocol.BlockPos
+	// Every pillar's logs, which fallen drops once the next one is collected.
+	hewn      map[protocol.BlockPos]bool
 	visited   map[protocol.BlockPos]bool
 	collected int
 	colWait   int
@@ -150,7 +153,7 @@ func NewFell(world ChestWorld, self func() belief.Snapshot, block, item, tool st
 		f(&o)
 	}
 	return &Fell{
-		world: world, self: self, log: o.log, drops: o.drops, ruled: map[protocol.BlockPos]bool{},
+		world: world, self: self, log: o.log, drops: o.drops, ruled: map[protocol.BlockPos]bool{}, hewn: map[protocol.BlockPos]bool{},
 		mine: newFellMine(NewMineBlockWith(world, self, block, item, tool, qty, radius, mineOpts...).(*Mine)),
 	}
 }
@@ -347,10 +350,38 @@ func (f *Fell) plan(a Actuator, p act.Pose) outcome {
 func (f *Fell) finish(a Actuator, err error) outcome {
 	var ns noSourceError
 	if errors.As(err, &ns) {
-		f.mine.logNoSource()
+		left := f.leftBehind()
+		if left > 0 {
+			err = fmt.Errorf("no pickup for %d cut %s, left behind", left, f.mine.item)
+		}
+		f.mine.logNoSource(left)
 	}
 	st, err := f.fail(a, err)
 	return outcome{st: st, err: err}
+}
+
+// leftBehind is how many cut logs never reached the inventory. It is counted
+// only when asked, so a drop collected late is not one.
+func (f *Fell) leftBehind() int {
+	cut := map[protocol.BlockPos]bool{}
+	for _, b := range f.mine.cut {
+		cut[b] = true
+	}
+	// A fight can end a pillar's break before the mine skill sees the log go.
+	for b := range f.hewn {
+		if _, known := f.world.Block(b); known {
+			cut[b] = true
+		}
+	}
+	gone := 0
+	for b := range cut {
+		// A server may put a refused break back.
+		if name, known := f.world.Block(b); !known || name != f.mine.block {
+			gone++
+		}
+	}
+	got := max(count(f.self(), f.mine.item)-f.mine.baseline, 0)
+	return max(gone-got, 0)
 }
 
 // pillarSpot finds the ground cell beside a log from which a pillar of the
@@ -888,6 +919,9 @@ func (f *Fell) initCollect() {
 		add(b.X(), b.Z(), b.Y())
 	}
 	f.fallen = f.mine.felled
+	for _, b := range f.fallen {
+		f.hewn[b] = true
+	}
 	f.felled += len(f.mine.felled)
 	f.expect = f.mine.baseline + f.mine.broken + f.felled
 	f.mine.felled = nil

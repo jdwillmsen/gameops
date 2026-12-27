@@ -770,7 +770,11 @@ and takes the pillar apart. It waits under each cut log for its drop. If it is
 still short of logs it then walks to matching items lying within six blocks
 sideways of those logs, whoever dropped them, visiting each spot once. It only
 goes where the item is within one block in height of the pillar's foot and the
-way there needs no leap and no drop of more than one block. The pillar needs one hotbar stack holding at least
+way there needs no leap and no drop of more than one block. If the logs run out
+with a cut one's drop still missing, the task fails with `no pickup for 1 cut
+oak_log, left behind` rather than saying there is no log to reach, and
+`mine_no_source` reads `why` `drop_lost` with the number `left`. That failure is
+`no_pickup`, so it does not count towards walking home. The pillar needs one hotbar stack holding at least
 as many blocks as the pillar is tall; without one, the unit only takes logs it
 can reach from the ground.
 
@@ -806,7 +810,7 @@ gone by the time it arrived. A chopper with logs within 12 blocks deals with the
 from where it is, and a chancy item with `search` set (saplings, sticks) never
 walks back, as it explores instead. Logged once as `mine_walk_back`; a gather
 that then gives up logs `mine_no_source` with `why`: `too_far`, `none_left`,
-`no_way` or `not_loaded`.
+`no_way`, `not_loaded` or, for felled logs, `drop_lost`.
 
 `search` is optional and makes the unit find the block itself when none is
 loaded near it. It is a wider box in the same shape as `area`, up to 400 blocks
@@ -1724,7 +1728,7 @@ resets neither the count nor the wait, however long it took to fail.
 | `kit_visit_timeout` | the whole visit overran | `visit took too long` | kit visit |
 | `session_lost` | connection ended mid-task | `session ended`, `wire down` | runner |
 | `deposit_rejected` | server refused a chest transfer | `server rejected the deposit with status 6` | deposit, withdraw |
-| `no_pickup` | breaks yielded no item | `no pickup after 3 breaks` | mining skills |
+| `no_pickup` | breaks yielded no item | `no pickup after 3 breaks`, `no pickup for 1 cut oak_log, left behind` | mining skills |
 | `no_reachable_target` | nowhere to stand within reach, or nothing of the kind to reach | `no standing spot within reach of the chest`, `no reachable stone in the area`, `no oak_log found in search area` | chest, place, observe, explore |
 | `trap_climb_failed` | could not climb out of a trap | `climbing out of a trap: ...` | climb |
 | `inventory_desync` | inventory never showed the transfer | `inventory did not show the deposit within 40 ticks` | deposit, withdraw |

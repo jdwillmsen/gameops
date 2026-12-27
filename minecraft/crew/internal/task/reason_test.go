@@ -33,6 +33,7 @@ func TestReasonCode(t *testing.T) {
 		{"walking to the goal: no path (in a hole)", ReasonNoPath},
 		{"walking to the goal: no path (shut in)", ReasonNoPath},
 		{"no pickup after 3 breaks", ReasonNoPickup},
+		{"no pickup for 2 cut oak_log, left behind", ReasonNoPickup},
 		{"climbing out of a trap: still no path after climbing 4 blocks", ReasonTrapClimbFailed},
 		{"trapped with no walking path and out of blocks to climb with", ReasonTrapClimbFailed},
 		{"inventory did not show the deposit within 40 ticks", ReasonInventoryDesync},
