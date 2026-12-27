@@ -45,8 +45,15 @@ func replayLogs(dbDir, view string) (err error) {
 	defer func() { err = errors.Join(err, out.Close()) }()
 	w := journal.NewWriter(out)
 	next := m.lastSeq + 1
-	for i, path := range logs {
+	// cut is the log that stopped part-way through a write. Only the log being
+	// written can, so no later one may hold writes. Empty ones are left by a
+	// crash between starting a log and recording it in the manifest.
+	cut := ""
+	for _, path := range logs {
 		torn, err := readRecords(path, func(b []byte) error {
+			if cut != "" {
+				return fmt.Errorf("writes follow %s, which is cut short", filepath.Base(cut))
+			}
 			if len(b) < batchHeader {
 				return errors.New("batch is cut short")
 			}
@@ -73,9 +80,8 @@ func replayLogs(dbDir, view string) (err error) {
 		if err != nil {
 			return err
 		}
-		// Only the log being written can stop part-way through a write.
-		if torn && i != len(logs)-1 {
-			return fmt.Errorf("%s: cut short, with a newer log after it", path)
+		if torn && cut == "" {
+			cut = path
 		}
 	}
 	return w.Close()
