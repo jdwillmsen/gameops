@@ -191,6 +191,102 @@ func TestFarmHarvestsOnlyRipeCropsInThePlotAndReplants(t *testing.T) {
 	}
 }
 
+func TestFarmPicksUpSeedsOnLevelField(t *testing.T) {
+	f := newFarmSim(t)
+	f.crop(9, 10, 7)
+	s := f.skill()
+	if err := s.Ready(f.r.self()); err != nil {
+		t.Fatal(err)
+	}
+	st, err := f.r.run(s, 4000)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if len(f.sown) != 1 || f.r.have("wheat_seeds") != 0 {
+		t.Fatalf("sowed %v, seeds %d, want the dropped seed picked up and replanted", f.sown, f.r.have("wheat_seeds"))
+	}
+}
+
+func TestFarmWalksIntoAWideLevelField(t *testing.T) {
+	f := newFarmSim(t)
+	plot := Area{Min: protocol.BlockPos{8, 1, 8}, Max: protocol.BlockPos{24, 1, 24}}
+	for x := plot.Min.X(); x <= plot.Max.X(); x++ {
+		for z := plot.Min.Z(); z <= plot.Max.Z(); z++ {
+			f.w.put(x, 0, z, "farmland", nil)
+			f.w.put(x, 1, z, "air", nil)
+		}
+	}
+	for _, c := range [][2]int32{{15, 16}, {17, 16}, {16, 14}, {16, 18}} {
+		f.crop(c[0], c[1], 7)
+	}
+	f.r.give(0, idWheatSeeds, 8)
+	s := NewFarm(f.w, f.r.self, plot, "")
+	if err := s.Ready(f.r.self()); err != nil {
+		t.Fatal(err)
+	}
+	st, err := f.r.run(s, 8000)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v, report %q", st, err, report(s))
+	}
+	if len(f.r.cleared) != 4 || len(f.sown) != 4 || f.r.jumps != 0 {
+		t.Fatalf("broke %d, sowed %d, jumped %d, want 4 crops in the middle harvested and replanted without a jump", len(f.r.cleared), len(f.sown), f.r.jumps)
+	}
+}
+
+func TestFarmHarvestsAndReplantsRaisedPlot(t *testing.T) {
+	f := newFarmSim(t)
+	plot := Area{Min: protocol.BlockPos{8, 2, 9}, Max: protocol.BlockPos{13, 2, 11}}
+	for x := plot.Min.X(); x <= plot.Max.X(); x++ {
+		for z := plot.Min.Z(); z <= plot.Max.Z(); z++ {
+			f.w.put(x, 0, z, "dirt", nil)
+			f.w.put(x, 1, z, "farmland", nil)
+		}
+	}
+	f.r.Actuator = act.New(f.r, 1, act.Pose{Feet: feetAt(3, 1, 10), OnGround: true}, path.NewSolid(f.w))
+	f.r.Actuator.ItemNames(itemTable)
+	f.w.put(9, 2, 10, "wheat", map[string]any{"growth": int32(7)})
+	f.r.give(0, idWheatSeeds, 1)
+	s := NewFarm(f.w, f.r.self, plot, "")
+	if err := s.Ready(f.r.self()); err != nil {
+		t.Fatal(err)
+	}
+	st, err := f.r.run(s, 4000)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if len(f.r.cleared) != 1 || len(f.sown) != 1 {
+		t.Fatalf("broke %v, sowed %v, report %q, seeds %d, pose %+v, last error %v, want the raised crop harvested and replanted", f.r.cleared, f.sown, report(s), f.r.have("wheat_seeds"), f.r.Pose(), s.(*Farm).lastErr)
+	}
+	if f.r.jumps != 0 {
+		t.Fatalf("jumped %d times while working above farmland", f.r.jumps)
+	}
+}
+
+func TestFarmRaisedPlotOutOfReachFailsWithoutTrampling(t *testing.T) {
+	f := newFarmSim(t)
+	plot := Area{Min: protocol.BlockPos{8, 2, 8}, Max: protocol.BlockPos{24, 2, 24}}
+	for x := plot.Min.X(); x <= plot.Max.X(); x++ {
+		for z := plot.Min.Z(); z <= plot.Max.Z(); z++ {
+			f.w.put(x, 0, z, "dirt", nil)
+			f.w.put(x, 1, z, "farmland", nil)
+		}
+	}
+	f.r.Actuator = act.New(f.r, 1, act.Pose{Feet: feetAt(3, 1, 10), OnGround: true}, path.NewSolid(f.w))
+	f.r.Actuator.ItemNames(itemTable)
+	f.w.put(16, 2, 16, "wheat", map[string]any{"growth": int32(7)})
+	s := NewFarm(f.w, f.r.self, plot, "")
+	if err := s.Ready(f.r.self()); err != nil {
+		t.Fatal(err)
+	}
+	st, err := f.r.run(s, 4000)
+	if st != Failed || err == nil || !strings.Contains(err.Error(), "cannot reach crop without trampling farmland") {
+		t.Fatalf("status %v, err %v, report %q, last %v, want a no-trampling reach error", st, err, report(s), s.(*Farm).lastErr)
+	}
+	if len(f.r.cleared) != 0 || f.r.jumps != 0 {
+		t.Fatalf("broke %v and jumped %d times, want no crop touched", f.r.cleared, f.r.jumps)
+	}
+}
+
 func TestFarmResumedAfterTheCutStillReplants(t *testing.T) {
 	f := newFarmSim(t)
 	f.crop(9, 10, 7)

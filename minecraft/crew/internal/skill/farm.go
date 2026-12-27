@@ -34,6 +34,8 @@ const (
 	farmSeedReserve = 16
 )
 
+var errFarmNoTrample = errors.New("cannot reach crop without trampling farmland")
+
 type farmPhase int
 
 const (
@@ -288,7 +290,7 @@ func (f *Farm) pick() outcome {
 			f.left++
 		}
 	}
-	if f.harvest == 0 && f.planted == 0 && f.lastErr != nil {
+	if errors.Is(f.lastErr, errFarmNoTrample) || (f.harvest == 0 && f.planted == 0 && f.lastErr != nil) {
 		return outcome{st: Failed, err: fmt.Errorf("farming: %w", f.lastErr)}
 	}
 	if f.log != nil {
@@ -332,7 +334,18 @@ func (f *Farm) walk(a Actuator) outcome {
 	if f.nav == nil {
 		// Farmland stops short of a full block, so feet on it are in its
 		// own cell, not the crop's.
-		f.nav = newNavigator(f.world, below(f.cell), farmStand)
+		to := below(f.cell)
+		// Rounding up farmland's low top keeps a unit already standing on the
+		// field from reading a level plot as raised.
+		if to.Y() >= int32(math.Floor(float64(a.Pose().Feet.Y())+0.1)) {
+			stand, ok := f.safeCropStand()
+			if !ok {
+				f.lastErr, f.phase, f.owed, f.cutting = errFarmNoTrample, fmNext, false, false
+				return next
+			}
+			to = stand
+		}
+		f.nav = newNavigator(f.world, to, farmStand)
 	}
 	st, err := f.nav.step(a)
 	var te tickError
@@ -357,6 +370,26 @@ func (f *Farm) walk(a Actuator) outcome {
 		f.phase = fmNext
 	}
 	return next
+}
+
+func (f *Farm) safeCropStand() (protocol.BlockPos, bool) {
+	best, bestD, found := protocol.BlockPos{}, float32(1e30), false
+	for dx := int32(-placeSpan); dx <= placeSpan; dx++ {
+		for dy := int32(-placeSpan); dy <= placeSpan; dy++ {
+			for dz := int32(-placeSpan); dz <= placeSpan; dz++ {
+				c := protocol.BlockPos{f.cell.X() + dx, f.cell.Y() + dy, f.cell.Z() + dz}
+				insidePlot := c.X() >= f.plot.Min.X() && c.X() <= f.plot.Max.X() && c.Z() >= f.plot.Min.Z() && c.Z() <= f.plot.Max.Z()
+				_, supportKnown := f.world.Block(below(c))
+				if insidePlot || !supportKnown || centre(f.cell).Sub(standEye(c)).Len() > mineReach-arriveSlack || !path.Standable(f.world, c) || f.farmland(c) || f.farmland(below(c)) {
+					continue
+				}
+				if d := centre(f.cell).Sub(standEye(c)).LenSqr(); d < bestD {
+					best, bestD, found = c, d, true
+				}
+			}
+		}
+	}
+	return best, found
 }
 
 func (f *Farm) cut(a Actuator) outcome {
