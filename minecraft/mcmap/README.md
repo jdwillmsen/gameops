@@ -217,6 +217,14 @@ only the server's files, so the count runs on hard links to them under
 few tens of megabytes. A count that fails is logged and counted and stops
 nothing else; the missing-chunk gauges keep their last value.
 
+The count and every other reader of the world's records see what the server
+would see, including the writes that are only in its logs. A Bedrock log
+holds batches numbered below what the manifest records, which the LevelDB
+library used here (goleveldb) skips without an error, so a reader is given a
+renumbered copy of the logs beside the links (`minecraft/pkg/worldview`). A
+write cut off at the end of the newest log is normal in a copy of a running
+world and is left out. Damage anywhere else in the logs fails the read.
+
 ### Keeping the world that was there before
 
 The mirror is overwritten by every snapshot, so until this existed it was
