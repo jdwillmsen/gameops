@@ -2328,8 +2328,10 @@ warns whenever a palette contains a repeater.
 
 A unit can place every cell of `starter_hut`, `wall_gate` and `farm_plot`
 (the plot is fenced dirt), and a creative one every cell of `wheat_field`,
-`carrot_field` and `pumpkin_melon`. The water in `auto_crop_farm` ends at the
-edge of its plan, so it stays unpoured. `well` is a dry
+`carrot_field`, `pumpkin_melon` and `auto_crop_farm`. The dispenser of
+`auto_crop_farm` pours through a glass pane, which gives it something to be
+clicked against at every turn, and the water under the pane keeps the farthest
+bed wet. `well` is a dry
 shaft one block deep, since a unit pours no water.
 
 `lab/courses.sh <lab> gallery` stamps them all east of both arenas,

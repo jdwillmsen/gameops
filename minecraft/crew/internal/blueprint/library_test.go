@@ -43,11 +43,7 @@ var stops = map[string]map[int]string{}
 
 // stranded lists, by blueprint and rotation, the recipe cells a build leaves
 // out because what they are clicked against is not there.
-var stranded = map[string]map[int]map[string]int{
-	// Turned 0, the dispenser is clicked against what it faces, and that is the
-	// cell its water goes into.
-	"auto_crop_farm": {0: {"dispenser": 1}},
-}
+var stranded = map[string]map[int]map[string]int{}
 
 func set(names ...string) map[string]bool {
 	out := map[string]bool{}
@@ -355,6 +351,25 @@ func TestAUnitSkipsOnlyTheDeclaredCells(t *testing.T) {
 		}
 		for _, p := range halves(lib[name]) {
 			t.Errorf("%s: %s", name, p)
+		}
+	}
+}
+
+// Farmland takes water up to four cells away, level with it or one above; a
+// bed past that stays dry and turns back to dirt whenever it is left bare.
+func TestEveryShippedBedHasWaterInReach(t *testing.T) {
+	for name, bp := range library(t) {
+		cells := bp.Cells(0)
+		for _, bed := range cells {
+			if bed.Block.Name != "farmland" {
+				continue
+			}
+			if !slices.ContainsFunc(cells, func(c blueprint.Cell) bool {
+				dx, dy, dz := c.Pos.X-bed.Pos.X, c.Pos.Y-bed.Pos.Y, c.Pos.Z-bed.Pos.Z
+				return c.Block.Name == "water" && (dy == 0 || dy == 1) && max(dx, -dx, dz, -dz) <= 4
+			}) {
+				t.Errorf("%s: the bed at %v has no water in reach", name, bed.Pos)
+			}
 		}
 	}
 }

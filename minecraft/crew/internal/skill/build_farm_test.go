@@ -1,6 +1,7 @@
 package skill
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
@@ -95,44 +96,38 @@ func (s *farmSite) wrong(cells []BuildCell) map[string]int {
 
 func TestBuildLaysTheLibraryFarms(t *testing.T) {
 	for _, name := range farms {
-		t.Run(name, func(t *testing.T) {
-			// Turned 0, the automatic farm's dispenser has nothing to be
-			// clicked against, farm or no farm.
-			cells := farmCells(t, name, 90)
-			s := newFarmSite(t, cells)
-			rep := s.build(t, cells)
-			// The automatic farm's channel ends at the edge of its plan, so
-			// its water stays unpoured.
-			dry := 0
-			if name == "auto_crop_farm" {
-				dry = 1
-			}
-			if wrong := s.wrong(cells); len(wrong) != dry || rep.Uncontained != dry || rep.Placed != rep.Total-dry {
-				t.Fatalf("wrong %v, report %+v", wrong, rep)
-			}
-			// A bed needs its water before it can be left bare, and a crop
-			// needs its bed.
-			kind := map[protocol.BlockPos]string{}
-			for _, c := range cells {
-				kind[c.Pos] = c.Block
-			}
-			var last, firstCrop = -1, len(s.order)
-			for i, p := range s.order {
-				switch block := kind[p]; {
-				case block == "farmland" || block == "water":
-					last = i
-				case blueprint.Crop(block):
-					firstCrop = min(firstCrop, i)
+		for _, rotation := range []int{0, 90, 180, 270} {
+			t.Run(fmt.Sprintf("%s turned %d", name, rotation), func(t *testing.T) {
+				cells := farmCells(t, name, rotation)
+				s := newFarmSite(t, cells)
+				rep := s.build(t, cells)
+				if wrong := s.wrong(cells); len(wrong) > 0 || rep.Uncontained != 0 || rep.Placed != rep.Total {
+					t.Fatalf("wrong %v, report %+v", wrong, rep)
 				}
-			}
-			if firstCrop < last {
-				t.Errorf("a crop went in at %d, before the last bed or water at %d", firstCrop, last)
-			}
-			again := s.build(t, cells)
-			if again.Placed != 0 || again.Cleared != 0 || again.AlreadyCorrect != again.Total-dry {
-				t.Errorf("a finished farm was worked again: %+v", again)
-			}
-		})
+				// A bed needs its water before it can be left bare, and a crop
+				// needs its bed.
+				kind := map[protocol.BlockPos]string{}
+				for _, c := range cells {
+					kind[c.Pos] = c.Block
+				}
+				var last, firstCrop = -1, len(s.order)
+				for i, p := range s.order {
+					switch block := kind[p]; {
+					case block == "farmland" || block == "water":
+						last = i
+					case blueprint.Crop(block):
+						firstCrop = min(firstCrop, i)
+					}
+				}
+				if firstCrop < last {
+					t.Errorf("a crop went in at %d, before the last bed or water at %d", firstCrop, last)
+				}
+				again := s.build(t, cells)
+				if again.Placed != 0 || again.Cleared != 0 || again.AlreadyCorrect != again.Total {
+					t.Errorf("a finished farm was worked again: %+v", again)
+				}
+			})
+		}
 	}
 }
 

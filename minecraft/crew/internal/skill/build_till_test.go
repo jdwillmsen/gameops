@@ -194,15 +194,10 @@ func (s *tillSite) count(block string) int {
 
 func TestBuildInSurvivalTillsAndPlantsTheLibraryFarms(t *testing.T) {
 	for _, name := range farms {
-		for _, rotation := range []int{90, 180} {
+		for _, rotation := range []int{0, 90, 180, 270} {
 			s := newTillSite(t, name, rotation)
-			// The automatic farm's channel ends at the edge of its plan.
-			dry := 0
-			if name == "auto_crop_farm" {
-				dry = 1
-			}
 			rep := s.run(t)
-			if wrong := s.wrong(s.cells); len(wrong) != dry || rep.Placed != rep.Total-dry || rep.Cleared != 0 || len(rep.Lacking) != 0 {
+			if wrong := s.wrong(s.cells); len(wrong) > 0 || rep.Placed != rep.Total || rep.Cleared != 0 || len(rep.Lacking) != 0 {
 				t.Fatalf("%s turned %d: wrong %v, report %+v", name, rotation, wrong, rep)
 			}
 			// Water goes in before any bed is tilled, and each crop follows its
@@ -216,7 +211,7 @@ func TestBuildInSurvivalTillsAndPlantsTheLibraryFarms(t *testing.T) {
 				}
 			}
 			again := s.run(t)
-			if again.Placed != 0 || again.Cleared != 0 || again.AlreadyCorrect != again.Total-dry {
+			if again.Placed != 0 || again.Cleared != 0 || again.AlreadyCorrect != again.Total {
 				t.Errorf("%s turned %d: a finished farm was worked again: %+v", name, rotation, again)
 			}
 		}
