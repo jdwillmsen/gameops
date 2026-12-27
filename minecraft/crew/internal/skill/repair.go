@@ -301,6 +301,9 @@ func (r *Repair) cell() outcome {
 		}
 		curName, wantName := baseName(cur), baseName(rc.Block)
 		if secondPart(rc.Block) {
+			if curName == wantName {
+				continue
+			}
 			if !repair.IsAir(cur) && !isLiquid(curName) {
 				r.target, r.want, r.curRect = pos, rc.Block, rc
 				r.ap, r.broke, r.waited, r.retried, r.place = approach{world: r.world, target: pos}, false, 0, false, nil
@@ -332,6 +335,7 @@ func (r *Repair) cell() outcome {
 				continue
 			}
 			if isRepairBed(rc.Block) && !bedSupported(r.world, pos) {
+				r.unstable++
 				continue
 			}
 		}
