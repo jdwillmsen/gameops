@@ -383,6 +383,14 @@ test('a passkey is removed with everything enrolled from it, at phone and deskto
     const third = await inviteDevice(second.page);
     devices.push(third);
 
+    const lastUsed = async name => (await passkeys(owner.page)).find(p => p.name === name).lastUsed;
+    assert.ok(!await lastUsed(middle), 'enrolling is not a use');
+    await second.context.clearCookies();
+    await second.page.goto(`${ORIGIN}/signin`);
+    await second.page.click('#login');
+    await reachConsole(second.page);
+    assert.ok(await lastUsed(middle), 'a sign-in records when the passkey was used');
+
     const remove = () => owner.page.locator(`button[data-passkey="${middle}"]`).click();
     assert.equal(await (await listed()).count(), before + 2);
     for (const [width, height, name] of [[390, 844, 'phone'], [1280, 900, 'desktop']]) {
@@ -416,6 +424,13 @@ test('a passkey is removed with everything enrolled from it, at phone and deskto
     await shoot(owner.page, 'desktop-removed');
     for (const d of [second, third]) {
       assert.equal(await d.page.evaluate(async () => (await fetch('/auth/me')).status), 401, 'its session ended');
+      // The authenticator still holds the passkey; only the server has forgotten it.
+      assert.equal((await d.cdp.send('WebAuthn.getCredentials', { authenticatorId: d.authenticatorId })).credentials.length, 1);
+      await d.page.goto(`${ORIGIN}/signin`);
+      await d.page.click('#login');
+      await d.page.waitForFunction(() => document.getElementById('msg').textContent !== '');
+      await shoot(d.page, `removed-signin-refused-${d === second ? 'second' : 'third'}`);
+      assert.equal(await d.page.evaluate(async () => (await fetch('/auth/me')).status), 401, 'a removed passkey cannot sign in');
     }
     assert.deepEqual(errors, []);
   } finally {
