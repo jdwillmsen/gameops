@@ -541,3 +541,44 @@ func TestGridHeldAsksWhateverWasNamed(t *testing.T) {
 		t.Errorf("held = %v", held)
 	}
 }
+
+// A vehicle destroyed under the unit sends no unlink, only its removal.
+func TestRemovingTheRiddenEntityUnseatsTheUnit(t *testing.T) {
+	tr := riding(t)
+	tr.Apply(link(42, selfUnique, protocol.EntityLinkRider))
+	tr.Apply(&packet.RemoveActor{EntityUniqueID: 42})
+	if v := tr.Vehicle(); v != 0 {
+		t.Errorf("vehicle = %d after it was removed, want 0", v)
+	}
+}
+
+func TestUnloadingOtherActorsKeepsTheSeat(t *testing.T) {
+	tr := riding(t)
+	tr.Apply(link(42, selfUnique, protocol.EntityLinkRider))
+	tr.Apply(&packet.RemoveActor{EntityUniqueID: 43})
+	tr.Apply(&packet.RemoveActor{EntityUniqueID: selfUnique + 1})
+	if v := tr.Vehicle(); v != 42 {
+		t.Errorf("vehicle = %d, want 42", v)
+	}
+}
+
+func TestDimensionChangeAloneKeepsTheSeat(t *testing.T) {
+	tr := riding(t)
+	tr.Apply(link(42, selfUnique, protocol.EntityLinkRider))
+	tr.Apply(&packet.ChangeDimension{Dimension: 1})
+	if v := tr.Vehicle(); v != 42 {
+		t.Errorf("vehicle = %d, want 42", v)
+	}
+}
+
+func TestVehicleSentAgainAfterRemovalSeatsTheUnit(t *testing.T) {
+	tr := riding(t)
+	tr.Apply(link(42, selfUnique, protocol.EntityLinkRider))
+	tr.Apply(&packet.RemoveActor{EntityUniqueID: 42})
+	tr.Apply(&packet.AddActor{EntityUniqueID: 42, EntityRuntimeID: 9, EntityLinks: []protocol.EntityLink{
+		{RiddenEntityUniqueID: 42, RiderEntityUniqueID: selfUnique, Type: protocol.EntityLinkRider},
+	}})
+	if v := tr.Vehicle(); v != 42 {
+		t.Errorf("vehicle = %d, want 42", v)
+	}
+}

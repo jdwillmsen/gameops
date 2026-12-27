@@ -223,6 +223,14 @@ func (t *Tracker) Apply(pk packet.Packet) {
 		if !t.applyLinkLocked(p.EntityLink) {
 			return
 		}
+	case *packet.RemoveActor:
+		// A vehicle destroyed under the unit sends no unlink. One it is riding
+		// cannot drop out of view, so its removal means the ride is over; a
+		// vehicle sent again brings its links with it.
+		if p.EntityUniqueID != t.s.Vehicle {
+			return
+		}
+		t.s.Vehicle = 0
 	case *packet.AddActor:
 		if !t.applyLinksLocked(p.EntityLinks) {
 			return
