@@ -16,7 +16,8 @@ const usage = `usage: components <command> [flags]
   affected -base <sha> -head <sha>         JSON matrix of components CI must run
   commits -component <name>                filter stdin SHAs to that component's
   releasable                               "<name> <tag>" per releasable component
-  get -release-tag <component>-v<semver>   key=value facts for the release workflow`
+  get -release-tag <component>-v<semver>   key=value facts for the release workflow
+  verify-test-shards -component <name>     check a component's test-list partition`
 
 func main() {
 	root, err := repoRoot()
@@ -65,6 +66,20 @@ func run(root string, args []string, stdin io.Reader, stdout io.Writer) error {
 		return nil
 	case "get":
 		return getCmd(ms, *releaseTag, stdout)
+	case "verify-test-shards":
+		m, ok := find(ms, func(m Manifest) bool { return m.Name == *component })
+		if !ok {
+			return fmt.Errorf("no component named %q", *component)
+		}
+		if m.TestShard == (TestShard{}) {
+			return fmt.Errorf("component %q has no test_shard configuration", m.Name)
+		}
+		count, err := verifyTestShards(m.TestShard.Package, m.TestShard.Run)
+		if err != nil {
+			return fmt.Errorf("%s test shards: %w", m.Name, err)
+		}
+		_, err = fmt.Fprintf(stdout, "%s test shards cover all %d tests exactly once\n", m.Name, count)
+		return err
 	}
 	return fmt.Errorf("unknown command %q\n%s", args[0], usage)
 }
@@ -75,6 +90,7 @@ type matrixRow struct {
 	Language string `json:"language"`
 	Build    string `json:"build"`
 	Test     string `json:"test"`
+	CITest   string `json:"ci_test,omitempty"`
 	Lint     string `json:"lint"`
 	Image    bool   `json:"image"`
 }
@@ -107,7 +123,7 @@ func affectedCmd(root string, ms []Manifest, base, head string, stdout io.Writer
 	for _, m := range selected {
 		img := m.Release != nil && m.Release.Image != nil
 		rows = append(rows, matrixRow{m.Name, strings.TrimSuffix(m.Dir, "/"), m.Language,
-			m.Tasks.Build, m.Tasks.Test, m.Tasks.Lint, img})
+			m.Tasks.Build, m.Tasks.Test, m.Tasks.CITest, m.Tasks.Lint, img})
 	}
 	b, err := json.Marshal(rows)
 	if err != nil {
@@ -165,6 +181,7 @@ func getCmd(ms []Manifest, tag string, stdout io.Writer) error {
 	}
 	kv := [][2]string{
 		{"name", m.Name}, {"dir", strings.TrimSuffix(m.Dir, "/")}, {"version", version}, {"test", m.Tasks.Test},
+		{"ci_remainder", m.Tasks.CIRemainder},
 		{"image", img.Name}, {"description", img.Description}, {"short_description", img.ShortDescription},
 	}
 	// Checked here as well as in Validate because this output is the one that

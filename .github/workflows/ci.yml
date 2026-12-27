@@ -68,11 +68,16 @@ jobs:
           python-version: '3.15'
       - if: matrix.dir == 'minecraft/crew'
         run: python3 -m pip install numpy
+      - name: verify skill test partition
+        if: matrix.dir == 'minecraft/crew' || matrix.dir == 'minecraft/crew/raknet'
+        env:
+          COMPONENT: ${{ matrix.name }}
+        run: go run ./tools/components verify-test-shards -component "$COMPONENT"
       - name: lint
         if: matrix.lint != ''
         run: ${{ matrix.lint }}
       - name: test
-        run: ${{ matrix.test }}
+        run: ${{ matrix.ci_test || matrix.test }}
       - name: build
         run: ${{ matrix.build }}
       - if: matrix.image
@@ -84,6 +89,42 @@ jobs:
           context: .
           file: ${{ matrix.dir }}/Dockerfile
           push: false
+
+  crew-skill-remainder:
+    needs: plan
+    if: contains(needs.plan.outputs.matrix, '"name":"crew"')
+    name: crew skill remainder
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: test remainder
+        run: |
+          set -euo pipefail
+          task="$(go run ./tools/components get -release-tag crew-v0.0.0 | sed -n 's/^ci_remainder=//p')"
+          test -n "$task"
+          bash -euo pipefail -c "$task"
+
+  crew-raknet-skill-remainder:
+    needs: plan
+    if: contains(needs.plan.outputs.matrix, '"name":"crew-raknet"')
+    name: crew-raknet skill remainder
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: test remainder
+        run: |
+          set -euo pipefail
+          task="$(go run ./tools/components get -release-tag crew-raknet-v0.0.0 | sed -n 's/^ci_remainder=//p')"
+          test -n "$task"
+          bash -euo pipefail -c "$task"
 
   # crew-control's stores are tested against a real Postgres, not only the
   # in-memory twin. The platform repo ships the migrations, so the schema is
@@ -211,7 +252,7 @@ jobs:
   # still passes here.
   ci-ok:
     if: always()
-    needs: [plan, component, crew-control-db, crew-lab-scripts]
+    needs: [plan, component, crew-control-db, crew-lab-scripts, crew-skill-remainder, crew-raknet-skill-remainder]
     runs-on: ubuntu-latest
     steps:
       - env:
@@ -219,6 +260,8 @@ jobs:
           COMPONENTS: ${{ needs.component.result }}
           DB: ${{ needs.crew-control-db.result }}
           LAB: ${{ needs.crew-lab-scripts.result }}
+          CREW_SKILL: ${{ needs.crew-skill-remainder.result }}
+          CREW_RAKNET_SKILL: ${{ needs.crew-raknet-skill-remainder.result }}
         run: |
-          echo "plan=$PLAN components=$COMPONENTS db=$DB lab=$LAB"
-          [[ "$PLAN" == success ]] && [[ "$COMPONENTS" == success || "$COMPONENTS" == skipped ]] && [[ "$DB" == success || "$DB" == skipped ]] && [[ "$LAB" == success || "$LAB" == skipped ]]
+          echo "plan=$PLAN components=$COMPONENTS db=$DB lab=$LAB crew-skill=$CREW_SKILL crew-raknet-skill=$CREW_RAKNET_SKILL"
+          [[ "$PLAN" == success ]] && [[ "$COMPONENTS" == success || "$COMPONENTS" == skipped ]] && [[ "$DB" == success || "$DB" == skipped ]] && [[ "$LAB" == success || "$LAB" == skipped ]] && [[ "$CREW_SKILL" == success || "$CREW_SKILL" == skipped ]] && [[ "$CREW_RAKNET_SKILL" == success || "$CREW_RAKNET_SKILL" == skipped ]]

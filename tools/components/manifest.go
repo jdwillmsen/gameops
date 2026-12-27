@@ -23,12 +23,13 @@ const (
 )
 
 type Manifest struct {
-	Name     string   `yaml:"name"`
-	Kind     string   `yaml:"kind"`
-	Language string   `yaml:"language"`
-	Depends  []string `yaml:"depends"`
-	Tasks    Tasks    `yaml:"tasks"`
-	Release  *Release `yaml:"release"`
+	Name      string    `yaml:"name"`
+	Kind      string    `yaml:"kind"`
+	Language  string    `yaml:"language"`
+	Depends   []string  `yaml:"depends"`
+	Tasks     Tasks     `yaml:"tasks"`
+	TestShard TestShard `yaml:"test_shard"`
+	Release   *Release  `yaml:"release"`
 	// Dir is repo-relative with a trailing slash, so a prefix match on
 	// minecraft/agent/ can never also match a sibling minecraft/agent2/.
 	Dir string `yaml:"-"`
@@ -40,9 +41,16 @@ type Manifest struct {
 }
 
 type Tasks struct {
-	Build string `yaml:"build"`
-	Test  string `yaml:"test"`
-	Lint  string `yaml:"lint"`
+	Build       string `yaml:"build"`
+	Test        string `yaml:"test"`
+	CITest      string `yaml:"ci_test"`
+	CIRemainder string `yaml:"ci_remainder"`
+	Lint        string `yaml:"lint"`
+}
+
+type TestShard struct {
+	Package string `yaml:"package"`
+	Run     string `yaml:"run"`
 }
 
 type Release struct {
@@ -181,6 +189,26 @@ func Validate(root string, ms []Manifest) []error {
 		}
 		if !oneLine(m.Tasks.Test) {
 			bad(m, "tasks.test must be one line")
+		}
+		for key, value := range map[string]string{"ci_test": m.Tasks.CITest, "ci_remainder": m.Tasks.CIRemainder} {
+			if !oneLine(value) {
+				bad(m, "tasks.%s must be one line", key)
+			}
+		}
+		if m.TestShard != (TestShard{}) {
+			if m.TestShard.Package == "" || !oneLine(m.TestShard.Package) {
+				bad(m, "test_shard.package must be a single line")
+			}
+			if m.TestShard.Run == "" || !oneLine(m.TestShard.Run) || strings.Contains(m.TestShard.Run, "/") {
+				bad(m, "test_shard.run must be a single-line top-level test pattern")
+			} else if _, err := regexp.Compile(m.TestShard.Run); err != nil {
+				bad(m, "test_shard.run is not a valid regular expression: %v", err)
+			}
+			if m.Tasks.CITest == "" || m.Tasks.CIRemainder == "" {
+				bad(m, "tasks.ci_test and tasks.ci_remainder are required with test_shard")
+			}
+		} else if m.Tasks.CITest != "" || m.Tasks.CIRemainder != "" {
+			bad(m, "tasks.ci_test and tasks.ci_remainder require test_shard")
 		}
 		for _, d := range m.Depends {
 			if !strings.HasSuffix(d, "/") {
