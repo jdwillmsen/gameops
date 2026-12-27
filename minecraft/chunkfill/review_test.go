@@ -219,3 +219,28 @@ func TestAppendSaysWhenTheLogIsAlreadyPublished(t *testing.T) {
 		t.Error("the log is not there")
 	}
 }
+
+func TestCompareSeesActors(t *testing.T) {
+	world := func(mob string) string {
+		w := chunkRecords(here, "same")
+		if mob != "" {
+			w = merge(w, listing(here, a1), map[string]string{actorPrefix + a1: mob})
+		}
+		return makeWorld(t, w)
+	}
+	list := []entry{{Chunk: here, Mode: modeRepair}}
+	for name, c := range map[string]struct {
+		src, dst string
+		want     comparison
+	}{
+		"same mob":    {actor(t, 1), actor(t, 1), comparison{Identical: 1}},
+		"missing mob": {actor(t, 1), "", comparison{SameBlocks: 1}},
+		"extra mob":   {"", actor(t, 1), comparison{SameBlocks: 1}},
+		"changed mob": {actor(t, 1), actor(t, 1, named), comparison{SameBlocks: 1}},
+	} {
+		got, err := compare(world(c.src), world(c.dst), list)
+		if err != nil || got != c.want {
+			t.Errorf("%s: %+v, %v; want %+v", name, got, err, c.want)
+		}
+	}
+}

@@ -146,6 +146,21 @@ func verify(beforeDir, afterDir string, p plan) (difference, []string, error) {
 	return d, notes, nil
 }
 
+// chunkActors returns the record of every actor the chunk lists, by storage key.
+func chunkActors(w *world, c chunk) (records, error) {
+	v, err := w.get(c.digestKey())
+	if err != nil {
+		return nil, err
+	}
+	out := records{}
+	for _, id := range splitIDs(v) {
+		if out[id], err = w.get([]byte(actorPrefix + id)); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
 type comparison struct{ Identical, SameBlocks, Differ, Absent int }
 
 // compare reports how the listed chunks of two worlds differ.
@@ -173,10 +188,17 @@ func compare(srcDir, dstDir string, list []entry) (n comparison, err error) {
 		return
 	}
 	for c := range want {
+		var sa, da records
+		if sa, err = chunkActors(src, c); err != nil {
+			return
+		}
+		if da, err = chunkActors(dst, c); err != nil {
+			return
+		}
 		switch {
 		case len(d[c]) == 0:
 			n.Absent++
-		case maps.EqualFunc(s[c], d[c], bytes.Equal):
+		case maps.EqualFunc(s[c], d[c], bytes.Equal) && maps.EqualFunc(sa, da, bytes.Equal):
 			n.Identical++
 		case fingerprint(c, s[c]) == fingerprint(c, d[c]):
 			n.SameBlocks++
