@@ -6,7 +6,7 @@
   --cc-surface: #fcfcfb;
   --cc-ink: #0b0b0b;
   --cc-ink-2: #52514e;
-  --cc-muted: #898781;
+  --cc-muted: #6b6963;
   --cc-grid: #e1e0d9;
   --cc-axis: #c3c2b7;
   --cc-border: rgba(11, 11, 11, 0.1);
@@ -54,6 +54,7 @@
   --cc-surface: #1a1a19;
   --cc-ink: #f0efec;
   --cc-ink-2: #c3c2b7;
+  --cc-muted: #898781;
   --cc-grid: #2c2c2a;
   --cc-axis: #383835;
   --cc-border: rgba(255, 255, 255, 0.1);
@@ -94,6 +95,7 @@
   --cc-surface: #1a1a19;
   --cc-ink: #f0efec;
   --cc-ink-2: #c3c2b7;
+  --cc-muted: #898781;
   --cc-grid: #2c2c2a;
   --cc-axis: #383835;
   --cc-border: rgba(255, 255, 255, 0.1);

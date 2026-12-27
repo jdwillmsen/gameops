@@ -63,7 +63,7 @@ test('text tokens read at 4.5:1 on their surface, in both modes', () => {
     const c = CHROME[mode];
     assert.ok(contrast(c.ink, surf) >= 4.5, `${mode} ink`);
     assert.ok(contrast(c.ink2, surf) >= 4.5, `${mode} ink-2`);
-    assert.ok(contrast(c.muted, surf) >= 3, `${mode} muted axis text`);
+    assert.ok(contrast(c.muted, surf) >= 4.5, `${mode} muted axis text`);
   }
 });
 
