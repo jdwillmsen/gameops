@@ -44,6 +44,7 @@ function open(colors, theme = 'custom') {
     theme: value => change(field('Theme'), value),
     reset: () => all(card, n => n.textContent === 'Start from the current theme' && n.tag === 'button')[0].click(),
     message: () => all(card, n => n.className === 'ap-bad')[0].textContent,
+    note: () => all(card, n => n.className === 'ap-note')[0].textContent,
     saved: () => globalThis.crewTheme.read(storage).colors,
   };
 }
@@ -76,5 +77,17 @@ test('starting from the current theme replaces the colours with that theme\'s', 
   assert.deepEqual(d.saved(), { bg: LIGHT['--bg'], surface: LIGHT['--surface'], text: LIGHT['--text'] });
   assert.equal(root.getAttribute('data-theme'), 'light');
   assert.equal(d.field(LABEL.text).value, d.saved().text);
+  d.close();
+});
+
+test('a refused colour is not also reported as saved', () => {
+  const d = open(night);
+  assert.equal(d.note(), 'Saved in this browser.');
+  d.pick('text')('#222222');
+  assert.match(d.message(), /^Not saved yet: /);
+  assert.equal(d.note(), '');
+  d.pick('text')(night.text);
+  assert.equal(d.message(), '');
+  assert.equal(d.note(), 'Saved in this browser.');
   d.close();
 });
