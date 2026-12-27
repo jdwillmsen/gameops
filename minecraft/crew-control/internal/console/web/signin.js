@@ -78,12 +78,17 @@ function requestOptions(pk) {
   };
 }
 
+// A signed-out answer that arrives after this is out of date.
+let signedIn = false;
+
 async function guarded(button, kind, work) {
   if (button.disabled) return;
   button.disabled = true;
   say('');
   try {
     await work();
+    signedIn = true;
+    await takeAppearance();
     location.assign('/');
   } catch (err) {
     const m = explain(err, kind);
@@ -91,6 +96,16 @@ async function guarded(button, kind, work) {
     report(kind, err);
     button.disabled = false;
   }
+}
+
+// The console paints before it knows who is signed in, so the account's theme
+// is put in this browser first. Sign-in does not wait long for it.
+function takeAppearance() {
+  const take = async () => {
+    const res = await fetch('/auth/me');
+    if (res.ok) await appearanceOperator((await res.json()).operator.id);
+  };
+  return Promise.race([take().catch(() => {}), new Promise(done => setTimeout(done, 2000))]);
 }
 
 async function register({ operator, invite }) {
@@ -161,7 +176,11 @@ xboxOffered(async path => (await fetch(path, { cache: 'no-store' })).json()).the
 async function showSession() {
   let res;
   try { res = await fetch('/auth/me'); } catch { return; }
-  if (!res.ok) return;
+  if (!res.ok) {
+    // Said, so that a theme picked while signed out is not later saved over the account's.
+    if (!signedIn) appearanceOperator(null);
+    return;
+  }
   const { operator: op } = await res.json();
   appearanceOperator(op.id);
   $('who').textContent = `Signed in as ${op.name || op.id}.`;

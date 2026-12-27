@@ -47,8 +47,8 @@ after(async () => {
   await new Promise(resolve => (proxy ? proxy.close(resolve) : resolve()));
 });
 
-async function newSession() {
-  const context = await browser.newContext({ ignoreHTTPSErrors: true });
+async function newSession(options) {
+  const context = await browser.newContext({ ignoreHTTPSErrors: true, ...options });
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
   await cdp.send('WebAuthn.enable');
@@ -263,6 +263,38 @@ test('the appearance choice follows the signed-in operator', async () => {
     await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--bg') === '#faf7f0');
     assert.deepEqual(errors, []);
   } finally {
+    await context.close();
+  }
+});
+
+test('the first console page after signing in is already in the saved theme', async () => {
+  const saver = await newSession();
+  const { context, page, cdp, authenticatorId } = await newSession({ colorScheme: 'dark' });
+  const theme = () => page.getAttribute('html', 'data-theme');
+  try {
+    await saver.context.addCookies(signedInCookies());
+    await saver.page.goto(`${ORIGIN}/healthz`);
+    assert.equal(await saver.page.evaluate(async () => (await fetch('/v1/appearance', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Crew-Request': '1' }, body: JSON.stringify({ theme: 'light', accent: 'blue', size: 'default', motion: 'system', patterns: 'off' }),
+    })).status), 200);
+
+    // The console's own request for the choice never answers, so what it shows
+    // is what it painted with.
+    await context.route('**/v1/appearance', r => (r.request().frame().url() === `${ORIGIN}/` ? null : r.continue()));
+    await cdp.send('WebAuthn.addCredential', { authenticatorId, credential: passkey });
+    await Promise.all([page.waitForResponse(`${ORIGIN}/auth/me`), page.goto(`${ORIGIN}/signin`)]);
+    // A choice made while signed out is this browser's, not the account's.
+    await page.click('#appearance-toggle');
+    await page.selectOption('.appearance select[aria-label="Theme"]', 'contrast');
+    await page.keyboard.press('Escape');
+    await page.click('#login');
+    await reachConsole(page);
+    assert.equal(await theme(), 'light');
+    assert.equal(await page.getAttribute('html', 'data-contrast'), null);
+  } finally {
+    // The server counts each use, so the next test needs the counter as it is now.
+    passkey = (await cdp.send('WebAuthn.getCredentials', { authenticatorId })).credentials[0] ?? passkey;
+    await saver.context.close();
     await context.close();
   }
 });
