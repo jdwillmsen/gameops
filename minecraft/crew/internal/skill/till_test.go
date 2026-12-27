@@ -1,6 +1,7 @@
 package skill
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -77,6 +78,76 @@ func TestTillNamesTheCellsItLeftAndBreaksNothing(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("%q does not say %q", got, want)
 		}
+	}
+}
+
+func TestTillFindsTheBedUnderGrassAndCropsInATallArea(t *testing.T) {
+	s := newTillPlot(t, slotStack{idHoe, 1, 600}, slotStack{idWheatSeeds, 9, 601})
+	s.w[protocol.BlockPos{5, 1, 5}] = "short_grass"
+	tall := Area{Min: tillPlot.Min, Max: protocol.BlockPos{6, 2, 6}}
+	for range 2 {
+		sk := NewTill(s.cw, s.r.self, tall, "wheat", tillChest, WithScaffold(record(t)))
+		if st, err := s.r.run(sk, 120000); st != Done || err != nil || resultText(sk) != "planted 9 of 9" {
+			t.Fatalf("%v, %v, %s", st, err, resultText(sk))
+		}
+	}
+}
+
+// onceCarrying runs do on the first step at which the unit carries item.
+type onceCarrying struct {
+	Skill
+	have func() bool
+	do   func()
+}
+
+func (o *onceCarrying) Step(ctx context.Context, a Actuator) (Status, error) {
+	if o.do != nil && o.have() {
+		o.do()
+		o.do = nil
+	}
+	return o.Skill.Step(ctx, a)
+}
+
+func TestTillKeepsWhatIsPutDownDuringTheRun(t *testing.T) {
+	s := newTillPlot(t, slotStack{idHoe, 1, 600}, slotStack{idWheatSeeds, 9, 601})
+	crop, bed := protocol.BlockPos{6, 1, 6}, protocol.BlockPos{4, 0, 6}
+	sk := NewTill(s.cw, s.r.self, tillPlot, "wheat", tillChest, WithScaffold(record(t)))
+	o := &onceCarrying{Skill: sk, have: func() bool { return s.r.have("wheat_seeds") > 0 }, do: func() {
+		s.w[crop], s.w[bed] = "chest", "oak_planks"
+	}}
+	st, err := s.r.run(o, 120000)
+	if o.do != nil {
+		t.Fatal("the unit never fetched seeds")
+	}
+	if st != Done || err != nil || s.w[crop] != "chest" || s.w[bed] != "oak_planks" || s.planted(t) != 7 {
+		t.Fatalf("%v, %v, %q, %q, planted %d: %s", st, err, s.w[crop], s.w[bed], s.planted(t), resultText(sk))
+	}
+}
+
+func TestTillHoesInPlaceInCreative(t *testing.T) {
+	s := newFarmSite(t, nil)
+	water := protocol.BlockPos{5, 0, 5}
+	s.w[water] = "water"
+	beds := 0
+	opened := false
+	s.r.onTick = func() {
+		for x := tillPlot.Min.X(); x <= tillPlot.Max.X(); x++ {
+			for z := tillPlot.Min.Z(); z <= tillPlot.Max.Z(); z++ {
+				opened = opened || s.w[protocol.BlockPos{x, 0, z}] == "air"
+			}
+		}
+	}
+	sk := NewTill(s.cw, s.r.self, tillPlot, "wheat", tillChest, WithScaffold(record(t)))
+	st, err := s.r.run(sk, 60000)
+	for x := tillPlot.Min.X(); x <= tillPlot.Max.X(); x++ {
+		for z := tillPlot.Min.Z(); z <= tillPlot.Max.Z(); z++ {
+			if s.w[protocol.BlockPos{x, 0, z}] == "farmland" && s.w[protocol.BlockPos{x, 1, z}] == "wheat" {
+				beds++
+			}
+		}
+	}
+	if st != Done || err != nil || opened || beds != 8 || s.w[water] != "water" {
+		t.Fatalf("%v, %v, opened %v, planted %d: %s", st, err, opened, beds, resultText(sk))
 	}
 }
 

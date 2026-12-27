@@ -573,7 +573,9 @@ undoes the others. It needs an operator session and `X-Crew-Request`, answers
 
 A `farm` task with `"till": true` and a `crop` hoes the area's soil and plants
 it instead of harvesting; the queue refuses `till` without a `crop`. The queue
-form offers it as "Till and plant a plot".
+form offers it as "Till and plant a plot". The area holds the cells the crop
+will stand in, not the soil: for a flat plot, use the y just above the ground.
+An area may span several layers.
 
 ## Repair and build tasks
 

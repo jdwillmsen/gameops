@@ -163,8 +163,12 @@ type Build struct {
 	// a later one, once the water is in. soiled marks the beds past their first,
 	// noBed says why a bed was left out, and lacks names what could not be had.
 	soiled map[int]bool
-	noBed  map[protocol.BlockPos]string
-	lacks  map[string]bool
+	// groundwork says the run works ground it was not asked to rebuild: soil is
+	// hoed where it stands, and nothing but grass is cleared, whatever turns up
+	// in a cell once the run has begun.
+	groundwork bool
+	noBed      map[protocol.BlockPos]string
+	lacks      map[string]bool
 	// seekHoe asks for a second hoe, when the one carried has too few uses to
 	// clear another bed for, until a trip has been made for it. A build makes
 	// one, and hoeTrips bounds the tries at it.
@@ -936,6 +940,10 @@ func (b *Build) giveUp(a Actuator, err error) outcome {
 func (b *Build) read(a Actuator) outcome {
 	c := b.cell()
 	name, known := b.world.Block(c.Pos)
+	if known && b.groundwork && b.occupied(c, name) {
+		b.stage = bsPick
+		return next
+	}
 	// A cell out of sight when the stamp was planned is judged here.
 	if stuck, is := b.unbreakable(c); is {
 		return outcome{st: Failed, err: cannotBreak(map[string]int{stuck: 1})}
