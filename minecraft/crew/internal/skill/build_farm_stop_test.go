@@ -442,3 +442,17 @@ func TestBuildInSurvivalNotesWhatArrivedBeforeTheStop(t *testing.T) {
 		}
 	}
 }
+
+// A crop left out of the plan is in no load, so no trip is made for its seed.
+func TestBuildInSurvivalGoesForNoSeedItWillNotPlant(t *testing.T) {
+	s := newTillSite(t, "wheat_field", 0)
+	bed := protocol.BlockPos{5, 1, 5}
+	s.lay([]BuildCell{{Pos: bed, Block: "farmland"}, {Pos: above(bed), Block: "carrots"}},
+		slotStack{idDirt, 1, 601}, slotStack{idHoe, 1, 602}, slotStack{itemID(t, "carrot"), 1, 603})
+	// Found standing when the stamp was planned, over soil that is no bed.
+	s.w[bed], s.w[above(bed)] = "grass_block", "carrots"
+	rep := s.run(t)
+	if s.r.opens != 1 || rep.Cleared != 0 {
+		t.Fatalf("%d chest visits, %+v", s.r.opens, rep)
+	}
+}
