@@ -24,6 +24,6 @@ export const SEQUENTIAL = { light: BLUE, dark: [...BLUE].reverse() };
 export const DIVERGING_MID = { light: '#f0efec', dark: '#383835' };
 
 export const CHROME = {
-  light: { ink: '#0b0b0b', ink2: '#52514e', muted: '#898781', grid: '#e1e0d9', axis: '#c3c2b7' },
+  light: { ink: '#0b0b0b', ink2: '#52514e', muted: '#6b6963', grid: '#e1e0d9', axis: '#c3c2b7' },
   dark: { ink: '#f0efec', ink2: '#c3c2b7', muted: '#898781', grid: '#2c2c2a', axis: '#383835' },
 };

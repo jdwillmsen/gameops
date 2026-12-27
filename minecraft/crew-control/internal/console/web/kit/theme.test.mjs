@@ -63,10 +63,28 @@ const painted = (file, selector, property) => {
   return found[1];
 };
 
+const chartTokens = selector => {
+  const text = sheet('../charts/charts.css');
+  const at = text.indexOf(`\n${selector} {`);
+  assert.ok(at >= 0, selector);
+  return Object.fromEntries([...text.slice(at, text.indexOf('\n}', at)).matchAll(/--([\w-]+):\s*(#[0-9a-f]+)/gi)].map(m => [m[1], m[2]]));
+};
+
 test('an item count reads on its slot in every built-in theme', () => {
   const ink = painted('../detail.css', '.dt-count', 'color');
   for (const [theme, tokens] of Object.entries(themes)) {
     assert.ok(ratio(tokens[ink], tokens.raised) >= 4.5, `${theme}: ${tokens[ink]} on ${tokens.raised}`);
+  }
+});
+
+test('chart labels read on the chart surface in every built-in theme', () => {
+  const ink = painted('../charts/charts.css', '.cc-tick', 'fill');
+  const light = chartTokens('.cc-root');
+  const charts = { light, dark: chartTokens('[data-theme="dark"] .cc-root,\n.cc-root[data-theme="dark"]') };
+  // High contrast is painted as dark, with the chart's dark tokens.
+  for (const [theme, tokens] of [['light', charts.light], ['dark', charts.dark], ['contrast', charts.dark]]) {
+    const got = ratio(tokens[ink], tokens['cc-surface']);
+    assert.ok(got >= 4.5, `${theme}: ${tokens[ink]} on ${tokens['cc-surface']} is ${got.toFixed(2)}`);
   }
 });
 
