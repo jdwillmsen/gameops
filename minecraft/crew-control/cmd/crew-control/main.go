@@ -922,7 +922,7 @@ func newHandler(units roster.View, poller *telemetry.Poller, saves detail.Source
 	// The detail route is crew-control's own, not a unit's, so it is served
 	// here rather than added to the proxy's allow-list, which is public.
 	unitDetail := detail.Handler(units, poller.Live, saves, gateFunc(who))
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	routes := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/units/") {
 			// Only this exact spelling is crew-control's; anything else
 			// under /units/ goes to the proxy, which answers what is not
@@ -938,6 +938,8 @@ func newHandler(units roster.View, poller *telemetry.Poller, saves detail.Source
 		}
 		mux.ServeHTTP(w, r)
 	})
+	// Around everything, so that a route added anywhere has the limit.
+	return auth.BoundBodies(routes, bodyTimeout, log, unitCall(mux))
 }
 
 // gateFunc adapts the operator check to the detail route's gate.
