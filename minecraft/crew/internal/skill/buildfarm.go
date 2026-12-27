@@ -42,10 +42,11 @@ func (b *Build) tills(c BuildCell) bool { return c.Block == "farmland" && b.surv
 // hoed says the bed is made from the soil in its cell with a hoe, where it
 // stands. A unit that tills makes every bed so. A creative one does where the
 // plan's water is beside the bed: cleared to be laid again, the bed would let
-// that water out, and down into whatever is under it. A unit that is neither
+// that water out, and down into whatever is under it. So does one on groundwork,
+// whose plan does not know where the water is. A unit that is neither
 // has no hoe to be had, and would look for one for ever.
 func (b *Build) hoed(c BuildCell) bool {
-	return b.tills(c) || c.Block == "farmland" && b.self().Creative && b.besideWater(c.Pos)
+	return b.tills(c) || c.Block == "farmland" && b.self().Creative && (b.groundwork || b.besideWater(c.Pos))
 }
 
 // besideWater says water of the plan stands at a side of at.
@@ -257,6 +258,20 @@ func (b *Build) workSoil(c BuildCell) outcome {
 	}
 	b.stage = bsStepOff
 	return next
+}
+
+// occupied says something other than the ground, the crop or grass stands in the
+// cell, or over the soil of a bed.
+func (b *Build) occupied(c BuildCell, name string) bool {
+	free := func(at protocol.BlockPos, name string) bool {
+		return name == "air" || grasses[name] || b.seedAt(at) != "" && blueprint.Crop(name)
+	}
+	if c.Block != "farmland" {
+		return !b.matches(c) && !free(c.Pos, name)
+	}
+	over := protocol.BlockPos{c.Pos.X(), c.Pos.Y() + 1, c.Pos.Z()}
+	above, known := b.world.Block(over)
+	return !b.matches(c) && !b.soil(c.Pos) && name != "air" || known && !free(over, above)
 }
 
 // toPlant says the crop at pos is still to be planted, and so is in the load a

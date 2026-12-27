@@ -43,6 +43,7 @@ type Till struct {
 // NewTill plants crop over the plot, whose y range holds the crop cells.
 func NewTill(world path.Blocks, self func() belief.Snapshot, plot Area, crop string, chest protocol.BlockPos, opts ...Option) Skill {
 	b := NewBuild(world, self, BuildSpec{Materials: &chest}, opts...)
+	b.groundwork = true
 	return &Till{Build: b, world: world, plot: plot, crop: crop}
 }
 
@@ -103,12 +104,13 @@ func (t *Till) choose() {
 	t.columns(func(x, z int32) {
 		var at protocol.BlockPos
 		soil, over, known := "air", "", false
-		// The highest cell of the range with something under it is the bed.
+		// The highest cell of the range with something other than growth under it
+		// is the bed.
 		for y := t.plot.Max.Y(); y >= t.plot.Min.Y(); y-- {
 			at = protocol.BlockPos{x, y, z}
 			soil, known = t.world.Block(below(at))
 			over, _ = t.world.Block(at)
-			if !known || soil != "air" {
+			if !known || soil != "air" && soil != t.crop && !grasses[soil] {
 				break
 			}
 		}
