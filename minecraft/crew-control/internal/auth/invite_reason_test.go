@@ -49,7 +49,7 @@ func TestWrongInvitesStayGeneric(t *testing.T) {
 	mustOK(t, e.client().enrol(newSoftKey(t), "owner", "owner-code-0001"), "first")
 	for _, tc := range []struct{ op, code string }{
 		{"owner", "owner-code-0002"},
-		{"josh", "owner-code-0001"},
+		{"alex", "owner-code-0001"},
 		{"nobody", "owner-code-0001"},
 		{"owner", ""},
 	} {

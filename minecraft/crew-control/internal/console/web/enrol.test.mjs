@@ -31,8 +31,8 @@ test('an operator id is lower case, as the server keeps it', () => {
 });
 
 test('an invite link carries the invite in the fragment the page reads back', () => {
-  const url = new URL(inviteLink('https://crew.test', 'josh', 'a-b_c'));
+  const url = new URL(inviteLink('https://crew.test', 'alex', 'a-b_c'));
   assert.equal(url.search, '');
   assert.equal(url.pathname, '/signin');
-  assert.deepEqual(signinParams(url.hash), { operator: 'josh', invite: 'a-b_c' });
+  assert.deepEqual(signinParams(url.hash), { operator: 'alex', invite: 'a-b_c' });
 });

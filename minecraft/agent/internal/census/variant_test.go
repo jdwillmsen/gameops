@@ -120,16 +120,17 @@ func TestAggregateCountsSoundVariants(t *testing.T) {
 
 func TestNearestHerdsOrdersByFlatDistanceFromTheReference(t *testing.T) {
 	g := VariantGroup{Herds: []Cluster{
-		{Count: 9, CentreX: 1168, CentreY: 70, CentreZ: 248},
-		{Count: 2, CentreX: 168, CentreY: -40, CentreZ: 278},
-		{Count: 5, CentreX: 468, CentreY: 70, CentreZ: 248},
+		{Count: 9, CentreX: 2000, CentreY: 70, CentreZ: -2000},
+		{Count: 2, CentreX: 1030, CentreY: -40, CentreZ: -2000},
+		{Count: 5, CentreX: 1100, CentreY: 70, CentreZ: -2000},
 	}}
-	got := g.NearestHerds(FWBBase, 2)
+	from := Point{X: 1000, Z: -2000}
+	got := g.NearestHerds(from, 2)
 	if len(got) != 2 {
 		t.Fatalf("got %d herds, want 2", len(got))
 	}
 	// The height gap on the nearest herd is ignored: flat distance is 30.
-	if d := FWBBase.Distance(got[0]); got[0].Count != 2 || d != 30 {
+	if d := from.Distance(got[0]); got[0].Count != 2 || d != 30 {
 		t.Errorf("nearest = %+v at %.1f, want the pair at 30 blocks", got[0], d)
 	}
 	if got[1].Count != 5 {

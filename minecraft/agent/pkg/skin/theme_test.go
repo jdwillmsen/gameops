@@ -33,7 +33,7 @@ func TestThemeSkinsAreValidAndOpaque(t *testing.T) {
 func TestThemeIsDeterministicAndDistinct(t *testing.T) {
 	seen := map[string]string{}
 	for _, th := range allThemes {
-		for _, name := range []string{"Agate", "Basalt", "Cobble", "Dotablaze"} {
+		for _, name := range []string{"Agate", "Basalt", "Cobble", "ExamplePlayer"} {
 			a, _ := ForTheme(name, th)
 			if b, _ := ForTheme(name, th); a != b {
 				t.Errorf("%s/%s: two skins for one bot", th, name)

@@ -223,7 +223,7 @@ func TestABacklogInterruptedByADroppedConnectionIsNotLost(t *testing.T) {
 	defer cancel()
 	in := newInterruption(t, ctx, joinedAt)
 
-	in.arrive(t, "LightKing0221")
+	in.arrive(t, "ExampleFriend")
 	time.Sleep(scenarioPublishAfter)
 	in.publishBacklog(t)
 
@@ -246,7 +246,7 @@ func TestABacklogInterruptedByADroppedConnectionIsNotLost(t *testing.T) {
 	in.backlog.waitForRows(t, 1, "the whisper that went out before the drop was never recorded")
 
 	lines := in.voice.spoken()
-	t.Logf("what LightKing0221's client received before the connection dropped:%s", formatTimeline(lines, joinedAt))
+	t.Logf("what ExampleFriend's client received before the connection dropped:%s", formatTimeline(lines, joinedAt))
 	if len(lines) != 2 {
 		t.Fatalf("got %d lines, want exactly 2 (greeting + the one announcement sent before the drop):%s", len(lines), formatTimeline(lines, joinedAt))
 	}
@@ -264,9 +264,9 @@ func TestABacklogInterruptedByADroppedConnectionIsNotLost(t *testing.T) {
 
 	// The player reconnects and the agent's next connection finds them in
 	// its opening snapshot, which is what pays the rest.
-	in.reconnectFinding(t, "LightKing0221")
+	in.reconnectFinding(t, "ExampleFriend")
 	lines = in.voice.waitForLines(t, 4, "the announcements held back by the drop were never re-delivered")
-	t.Logf("what LightKing0221's client received across both connections:%s", formatTimeline(lines, joinedAt))
+	t.Logf("what ExampleFriend's client received across both connections:%s", formatTimeline(lines, joinedAt))
 
 	for n, want := range []string{
 		"whisper to " + playerXUID + ": announcement 3: back up your builds",

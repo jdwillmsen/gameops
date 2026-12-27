@@ -264,4 +264,4 @@ Repo gameops, worktree `~/worktrees/jdwillmsen/gameops/feat/JDW-115-crew-control
   - crew-control's CPU.
 
   The pass condition is no throttled periods on any unit, and crew-control under 50m. Put the table in the jdw-deployments PR (or the gameops PR, if it is still open) and on JDW-115.
-- [ ] Post the result on JDW-115 for the owner and Josh (@mention Josh Sorenson, accountId `712020:d6193b5a-6dec-476b-b165-921248cccda6`), written for a reader with no context. Then move JDW-115 to Done and update the memory note `crew-smart-bots-plan.md`.
+- [ ] Post the result on JDW-115 for the owner and Alex (@mention Alex Example, accountId `<account-id>`), written for a reader with no context. Then move JDW-115 to Done and update the memory note `crew-smart-bots-plan.md`.

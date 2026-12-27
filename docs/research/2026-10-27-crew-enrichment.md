@@ -7,7 +7,7 @@ packet, not a spec page.
 
 ## How to read this
 
-- **Audience.** The owner and Josh Sorenson reviewing the fleet. The questions
+- **Audience.** The owner and Alex Example reviewing the fleet. The questions
   they ask are "is it healthy", "why did it stop", "is it getting worse" and,
   soon, "which world is behaving differently".
 - **Cost** is the code surface plus the standing cost: bytes per poll, series

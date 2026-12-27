@@ -50,8 +50,8 @@ func TestWhichWaypointQuestionsNameAnotherPlayer(t *testing.T) {
 		{"alex", "where is Alex's base", false},
 		// A gamertag carrying a space is still the asker naming himself,
 		// in both shapes.
-		{"Jake W", "where is Jake W's base", false},
-		{"Jake W", "look up the waypoint called base for Jake W", false},
+		{"Sam T", "where is Sam T's base", false},
+		{"Sam T", "look up the waypoint called base for Sam T", false},
 
 		// Half a match is not a match. Each of these carries one of the two
 		// signals and not the other, and each is a question the model

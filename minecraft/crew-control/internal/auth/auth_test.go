@@ -20,7 +20,7 @@ import (
 const (
 	origin = "https://crew.example"
 	rpID   = "crew.example"
-	opJSON = `[{"id":"owner","name":"Owner"},{"id":"josh","name":"Josh"}]`
+	opJSON = `[{"id":"owner","name":"Owner"},{"id":"alex","name":"Alex"}]`
 )
 
 type clock struct{ t time.Time }
@@ -52,7 +52,7 @@ func newEnv(t *testing.T) *env {
 	t.Helper()
 	e := &env{t: t, clk: &clock{time.Unix(1_790_000_000, 0)}, data: t.TempDir(), invites: t.TempDir()}
 	e.invite("owner", "owner-code-0001")
-	e.invite("josh", "josh-code-0002")
+	e.invite("alex", "alex-code-0002")
 	e.build(opJSON)
 	return e
 }
@@ -229,8 +229,8 @@ func TestPastedInviteWhitespaceIsNotPartOfTheCode(t *testing.T) {
 func TestInviteForAnotherOperatorRefused(t *testing.T) {
 	e := newEnv(t)
 	for _, tc := range []struct{ op, code string }{
-		{"josh", "owner-code-0001"},
-		{"owner", "josh-code-0002"},
+		{"alex", "owner-code-0001"},
+		{"owner", "alex-code-0002"},
 		{"nobody", "owner-code-0001"},
 		{"owner", ""},
 		{"owner", "owner-code-0002"},
@@ -426,7 +426,7 @@ func TestSessionTamperingAndExpiry(t *testing.T) {
 		flipped = "B" + sig[1:]
 	}
 
-	forged, _ := json.Marshal(map[string]any{"op": "josh", "key": "x", "iat": e.clk.now().Unix(), "exp": e.clk.now().Add(time.Hour).Unix()})
+	forged, _ := json.Marshal(map[string]any{"op": "alex", "key": "x", "iat": e.clk.now().Unix(), "exp": e.clk.now().Add(time.Hour).Unix()})
 	for name, v := range map[string]string{
 		"flipped signature": body + "." + flipped,
 		"swapped body":      b64.EncodeToString(forged) + "." + sig,
@@ -476,7 +476,7 @@ func TestOperatorRemovedLosesSession(t *testing.T) {
 	if _, ok := e.a.Operator(requestWith(c)); !ok {
 		t.Fatal("operator not recognised")
 	}
-	e.build(`[{"id":"josh","name":"Josh"}]`)
+	e.build(`[{"id":"alex","name":"Alex"}]`)
 	if _, ok := e.a.Operator(requestWith(c)); ok {
 		t.Fatal("removed operator still has a session")
 	}
@@ -836,7 +836,7 @@ func TestStoreLimitHoldsOnItsOwn(t *testing.T) {
 	if err := p.Add(Passkey{ID: []byte{99}, Operator: "owner", UserHandle: h}); err != ErrTooMany {
 		t.Fatalf("sixth: %v", err)
 	}
-	if err := p.Add(Passkey{ID: []byte{99}, Operator: "josh", UserHandle: h}); err != nil {
+	if err := p.Add(Passkey{ID: []byte{99}, Operator: "alex", UserHandle: h}); err != nil {
 		t.Fatalf("another operator's first: %v", err)
 	}
 	if err := p.Add(Passkey{ID: []byte{98}, Operator: "owner", UserHandle: bytes.Repeat([]byte{2}, 32)}); err == nil {

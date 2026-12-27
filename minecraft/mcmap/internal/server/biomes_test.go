@@ -86,7 +86,7 @@ func TestBiomesSearchAndTrailsNeedASession(t *testing.T) {
 	s.Biomes = store
 	s.Structures = surveyed()
 	recorder := trails.New(time.Hour, 100)
-	recorder.Record("overworld", time.Now(), []live.Entity{{ID: "1", Name: "Dotablaze", X: 5, Y: 64, Z: 5}})
+	recorder.Record("overworld", time.Now(), []live.Entity{{ID: "1", Name: "ExamplePlayer", X: 5, Y: 64, Z: 5}})
 	s.Trails = recorder
 
 	h := s.Handler()
@@ -108,7 +108,7 @@ func TestBiomesSearchAndTrailsNeedASession(t *testing.T) {
 				t.Errorf("GET %s with %s = %d, want 401", path, name, rec.Code)
 			}
 			body := rec.Body.String()
-			for _, leak := range []string{"plains", "desert", "Dotablaze", "base", "PNG", "hits", "segments"} {
+			for _, leak := range []string{"plains", "desert", "ExamplePlayer", "base", "PNG", "hits", "segments"} {
 				if strings.Contains(body, leak) {
 					t.Errorf("GET %s with %s: the refusal carries %q: %s", path, name, leak, body)
 				}

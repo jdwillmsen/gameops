@@ -117,7 +117,7 @@ In `jdw-deployments/charts/crew-lab/values.yaml`, under `crew.control.xbox`:
 ```
 
 Each account is an `operator` id from `crew.control.operators` and a quoted
-XUID. Add one entry per person (`josh` has his own). Open a PR, merge it, and
+XUID. Add one entry per person (`alex` has his own). Open a PR, merge it, and
 let Argo CD roll crew-control. The pod restarts and nobody loses a session
 except those who were signed in (they sign in again; passkeys still work).
 

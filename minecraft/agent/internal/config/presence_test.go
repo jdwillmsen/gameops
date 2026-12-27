@@ -141,9 +141,9 @@ func TestPresenceControllers(t *testing.T) {
 		wantErr     string
 	}{
 		{"unset grants nobody", "", nil, ""},
-		{"one xuid", "2535428238413680", []string{"2535428238413680"}, ""},
+		{"one xuid", "2535400000000003", []string{"2535400000000003"}, ""},
 		{"list is trimmed", " 1, 2 ", []string{"1", "2"}, ""},
-		{"a gamertag is refused", "tommy1234516", nil, "not an XUID"},
+		{"a gamertag is refused", "ExampleGamer", nil, "not an XUID"},
 		{"a duplicate is refused", "1,1", nil, "listed twice"},
 	}
 	for _, c := range cases {

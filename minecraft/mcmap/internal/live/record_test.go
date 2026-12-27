@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-const playersLine = `[2026-10-05 12:00:00:123 INFO] [Scripting] MCMAP1 {"gen":417,"tick":8340,"dim":"overworld","kind":"players","part":0,"parts":1,"more":0,"items":[{"i":"-42949672","n":"Dotablaze","x":120.5,"y":64,"z":-310,"r":-37}]}`
+const playersLine = `[2026-10-05 12:00:00:123 INFO] [Scripting] MCMAP1 {"gen":417,"tick":8340,"dim":"overworld","kind":"players","part":0,"parts":1,"more":0,"items":[{"i":"-42949672","n":"ExamplePlayer","x":128.5,"y":64,"z":-256,"r":-37}]}`
 
 func payload(line string) string {
 	_, after, _ := strings.Cut(line, Sentinel)
@@ -23,7 +23,7 @@ func TestParseReadsARecordAsALineOrAsItsPayload(t *testing.T) {
 			t.Fatalf("%s: record = %+v", name, rec)
 		}
 		it := rec.Items[0]
-		if it.ID != "-42949672" || it.Name != "Dotablaze" || it.X != 120.5 || it.Y != 64 || it.Z != -310 || it.Yaw == nil || *it.Yaw != -37 {
+		if it.ID != "-42949672" || it.Name != "ExamplePlayer" || it.X != 128.5 || it.Y != 64 || it.Z != -256 || it.Yaw == nil || *it.Yaw != -37 {
 			t.Errorf("%s: item = %+v", name, it)
 		}
 	}
@@ -113,13 +113,13 @@ func TestParseRejectsUnknownKindsAndDimensions(t *testing.T) {
 func TestParseRejectsNonFiniteCoordinates(t *testing.T) {
 	good := payload(playersLine)
 	for name, in := range map[string]string{
-		"null x":         strings.Replace(good, `"x":120.5`, `"x":null`, 1),
-		"null z":         strings.Replace(good, `"z":-310`, `"z":null`, 1),
+		"null x":         strings.Replace(good, `"x":128.5`, `"x":null`, 1),
+		"null z":         strings.Replace(good, `"z":-256`, `"z":null`, 1),
 		"missing y":      strings.Replace(good, `"y":64,`, ``, 1),
-		"overflowing x":  strings.Replace(good, `"x":120.5`, `"x":1e999`, 1),
-		"x as a string":  strings.Replace(good, `"x":120.5`, `"x":"NaN"`, 1),
-		"bare NaN":       strings.Replace(good, `"x":120.5`, `"x":NaN`, 1),
-		"bare Infinity":  strings.Replace(good, `"z":-310`, `"z":-Infinity`, 1),
+		"overflowing x":  strings.Replace(good, `"x":128.5`, `"x":1e999`, 1),
+		"x as a string":  strings.Replace(good, `"x":128.5`, `"x":"NaN"`, 1),
+		"bare NaN":       strings.Replace(good, `"x":128.5`, `"x":NaN`, 1),
+		"bare Infinity":  strings.Replace(good, `"z":-256`, `"z":-Infinity`, 1),
 		"overflowing r":  strings.Replace(good, `"r":-37`, `"r":1e999`, 1),
 		"heartbeat scan": `{"gen":1,"kind":"tick","scan":1e999,"interval":1000}`,
 	} {

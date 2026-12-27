@@ -78,8 +78,8 @@ grep -Fx 'nightly.sh: rebuilding grounds' "$work/bot.out"
 grep -Fx -- "--confirm-overwrite --plan $work/plans/grounds.plan k8s:lab/server grounds" "$work/call"
 
 # A real client signs in with an Xbox ID, so it blocks the rebuild.
-run Dotablaze 1 0 'Player connected: Dotablaze, xuid: 2535473803383948' >"$work/xuid.out"
-grep -Fx 'nightly.sh: skipped grounds: player Dotablaze is online' "$work/xuid.out"
+run ExamplePlayer 1 0 'Player connected: ExamplePlayer, xuid: 2535400000000007' >"$work/xuid.out"
+grep -Fx 'nightly.sh: skipped grounds: player ExamplePlayer is online' "$work/xuid.out"
 [[ ! -e $work/call ]]
 
 # With no connect line there is no proof the player is a bot, so they count

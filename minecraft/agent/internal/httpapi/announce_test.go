@@ -258,10 +258,10 @@ func TestAnnouncementsCapTheRequestBody(t *testing.T) {
 }
 
 func TestAnnouncementsResolveAPlayerByGamertag(t *testing.T) {
-	players := fakePlayers{known: map[string]string{"Dotablaze": "2535400000000001"}}
+	players := fakePlayers{known: map[string]string{"ExamplePlayer": "2535400000000001"}}
 
 	pub := &fakePublisher{}
-	rec := post(mounted(t, testToken, pub, players), "Bearer "+testToken, `{"body":"hi","target":{"kind":"player","value":"Dotablaze"}}`)
+	rec := post(mounted(t, testToken, pub, players), "Bearer "+testToken, `{"body":"hi","target":{"kind":"player","value":"ExamplePlayer"}}`)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status = %d (%s)", rec.Code, rec.Body)
 	}
@@ -279,7 +279,7 @@ func TestAnnouncementsResolveAPlayerByGamertag(t *testing.T) {
 	}
 
 	pub = &fakePublisher{}
-	rec = post(mounted(t, testToken, pub, fakePlayers{err: errors.New("db down")}), "Bearer "+testToken, `{"body":"hi","target":{"kind":"player","value":"Dotablaze"}}`)
+	rec = post(mounted(t, testToken, pub, fakePlayers{err: errors.New("db down")}), "Bearer "+testToken, `{"body":"hi","target":{"kind":"player","value":"ExamplePlayer"}}`)
 	if rec.Code != http.StatusServiceUnavailable || len(pub.got) != 0 {
 		t.Errorf("a failed lookup = %d with %d published, want 503 and nothing", rec.Code, len(pub.got))
 	}

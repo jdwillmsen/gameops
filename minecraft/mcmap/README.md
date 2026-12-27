@@ -340,7 +340,7 @@ which returns the moment a record arrives.
 
 ```
 {"gen":417,"dim":"overworld","kind":"players","part":0,"parts":1,"more":0,
- "items":[{"i":"-42949672","n":"Dotablaze","x":120,"y":64,"z":-310,"r":-37}]}
+ "items":[{"i":"-42949672","n":"ExamplePlayer","x":128.5,"y":64,"z":-256,"r":-37}]}
 ```
 
 `gen` counts samples. `kind` is `players`, `mobs`, or `tick`, the

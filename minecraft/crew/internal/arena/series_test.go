@@ -49,7 +49,7 @@ func TestKittingEmptiesTheWarriorFirstAndChecksTheWholeKit(t *testing.T) {
 
 func TestKittingRefusesAnyoneButTheSquadsWarriorsAndLesserKits(t *testing.T) {
 	for name, c := range map[string]struct{ warrior, kit string }{
-		"a person":       {"Dotablaze", "vanguard/t5"},
+		"a person":       {"ExamplePlayer", "vanguard/t5"},
 		"a working unit": {"Agate", "vanguard/t5"},
 		"below tier 5":   {"Rusty", "vanguard/t4"},
 		"unknown role":   {"Rusty", "striker/t5"},

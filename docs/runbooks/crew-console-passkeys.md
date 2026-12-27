@@ -27,7 +27,7 @@ device, or send it to that person only.
 
 With nobody signed in there is nobody to make an invite. The owner reads the
 operator's code from the invites Secret, in their own terminal:
-`~/crew-invite-link.sh [owner|josh]` on the devbox prints the link.
+`~/crew-invite-link.sh [owner|alex]` on the devbox prints the link.
 
 ## Remove a lost or stolen passkey
 

@@ -156,7 +156,7 @@ func wordRune(r rune) bool {
 }
 
 // endsWithName reports whether s ends in name on a word boundary, so that
-// "where is jake w" is Jake W naming himself while "where is alex" is not
+// "where is sam t" is Sam T naming himself while "where is alex" is not
 // Lex naming herself.
 func endsWithName(s, name string) bool {
 	if name == "" || !strings.HasSuffix(s, name) {

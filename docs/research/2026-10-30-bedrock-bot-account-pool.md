@@ -179,7 +179,7 @@ every attempt**, so they are not read; see 3.4.
   [verified: S19]
 - Transferring account credentials to another user or entity; you are
   responsible for all activity under the account (4.a.i). [verified: S19]
-  Practical rule: the owner holds every password; Josh and agents never do.
+  Practical rule: the owner holds every password; Alex and agents never do.
 - "Don't use programs, scripts, or bots to create Microsoft accounts" and
   "Don't create or use multiple accounts to violate Microsoft policies."
   [verified: S20]

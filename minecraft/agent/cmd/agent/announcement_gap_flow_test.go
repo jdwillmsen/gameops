@@ -166,7 +166,7 @@ func TestAPublishInTheConnectionGapIsNotRecordedAgainstWhoWasThere(t *testing.T)
 	at := time.Date(2026, 9, 13, 9, 0, 0, 0, time.UTC)
 	g := newConnectionGap(t, at)
 
-	g.arrive(t, "LightKing0221")
+	g.arrive(t, "ExampleFriend")
 	// Settled in: past the grace, so nothing but the dead connection can
 	// hold this delivery back.
 	g.clock.advance(freshJoinGrace + time.Minute)
@@ -192,7 +192,7 @@ func TestAPublishInTheConnectionGapIsNotRecordedAgainstWhoWasThere(t *testing.T)
 	// which is what schedules their drain. Its wait is taken on the clock
 	// rather than slept, then the drain itself is run the way the plugin runs
 	// it when it wakes.
-	g.reconnectFinding(t, "LightKing0221")
+	g.reconnectFinding(t, "ExampleFriend")
 	g.clock.advance(announceDrainDelay + time.Second)
 	delivered, remaining, err := g.drainer.DrainForJoin(context.Background(), playerXUID, g.clock.now())
 	if err != nil {
@@ -203,7 +203,7 @@ func TestAPublishInTheConnectionGapIsNotRecordedAgainstWhoWasThere(t *testing.T)
 	}
 
 	lines := g.voice.spoken()
-	t.Logf("what LightKing0221's client received across the gap:%s", formatTimeline(lines, at))
+	t.Logf("what ExampleFriend's client received across the gap:%s", formatTimeline(lines, at))
 	want := "whisper to " + playerXUID + ": announcement 9: the nether hub is open"
 	if len(lines) != 1 || lines[0].text != want {
 		t.Errorf("transcript = %+v, want exactly one line %q", lines, want)
@@ -232,7 +232,7 @@ func TestADrainForAPlayerWhoQuitIsNotWhisperedOrRecorded(t *testing.T) {
 	at := time.Date(2026, 9, 13, 9, 0, 0, 0, time.UTC)
 	g := newConnectionGap(t, at)
 
-	g.arrive(t, "LightKing0221")
+	g.arrive(t, "ExampleFriend")
 	// Their drain is scheduled here, a full wait ahead of now.
 	g.quit(t)
 	g.clock.advance(announceDrainDelay + time.Second)
@@ -257,8 +257,8 @@ func TestADrainForAPlayerWhoQuitIsNotWhisperedOrRecorded(t *testing.T) {
 	// The half that has to keep working: the same player is still nameable,
 	// so an @server answer that was still being written when they left is
 	// addressed rather than thrown away.
-	if name, ok := g.roster.NameFor(playerXUID); !ok || name != "LightKing0221" {
-		t.Errorf("NameFor after they quit = (%q, %v), want (LightKing0221, true)", name, ok)
+	if name, ok := g.roster.NameFor(playerXUID); !ok || name != "ExampleFriend" {
+		t.Errorf("NameFor after they quit = (%q, %v), want (ExampleFriend, true)", name, ok)
 	}
 	if g.roster.IsOnline(playerXUID) {
 		t.Error("IsOnline after they quit = true, want false")
@@ -288,7 +288,7 @@ func TestAJoinDrainThatWakesAfterTheConnectionDiedIsNotWhisperedOrRecorded(t *te
 	at := time.Date(2026, 9, 13, 9, 0, 0, 0, time.UTC)
 	g := newConnectionGap(t, at)
 
-	g.arrive(t, "LightKing0221")
+	g.arrive(t, "ExampleFriend")
 	// Their drain is scheduled by that arrival, and the grace it waits out
 	// is paid here -- so nothing but the dead connection is left to hold
 	// the backlog back.
@@ -315,7 +315,7 @@ func TestAJoinDrainThatWakesAfterTheConnectionDiedIsNotWhisperedOrRecorded(t *te
 
 	// The point of holding it: the next connection finds the player in its
 	// opening snapshot, and its drain pays what the gap withheld.
-	g.reconnectFinding(t, "LightKing0221")
+	g.reconnectFinding(t, "ExampleFriend")
 	g.clock.advance(announceDrainDelay + time.Second)
 	delivered, remaining, err = g.drainer.DrainForJoin(context.Background(), playerXUID, g.clock.now())
 	if err != nil {
@@ -325,7 +325,7 @@ func TestAJoinDrainThatWakesAfterTheConnectionDiedIsNotWhisperedOrRecorded(t *te
 		t.Fatalf("drain delivered %d with %d remaining, want 1 and 0 — the announcement the gap withheld must be paid by the next connection", delivered, remaining)
 	}
 	lines := g.voice.spoken()
-	t.Logf("what LightKing0221's client received across the gap:%s", formatTimeline(lines, at))
+	t.Logf("what ExampleFriend's client received across the gap:%s", formatTimeline(lines, at))
 	want := "whisper to " + playerXUID + ": announcement 9: the nether hub is open"
 	if len(lines) != 1 || lines[0].text != want {
 		t.Errorf("transcript = %+v, want exactly one line %q", lines, want)
@@ -422,7 +422,7 @@ func TestABlindBroadcastTellsNotKnownApartFromNobody(t *testing.T) {
 	at := time.Date(2026, 9, 13, 9, 0, 0, 0, time.UTC)
 	g := newConnectionGap(t, at)
 
-	g.arrive(t, "LightKing0221")
+	g.arrive(t, "ExampleFriend")
 	g.clock.advance(freshJoinGrace + time.Minute)
 	connectionEnded(g.roster, g.joins)
 
