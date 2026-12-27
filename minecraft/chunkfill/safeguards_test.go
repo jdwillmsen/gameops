@@ -553,3 +553,21 @@ func TestWritingNeedsAStoppedServer(t *testing.T) {
 		t.Errorf("apply to a closed world: %v", err)
 	}
 }
+
+// A record nothing lists any more may still be a pet the server is moving.
+func TestUndoKeepsUnlistedProtectedRecord(t *testing.T) {
+	villager := map[string]any{"identifier": "minecraft:villager_v2"}
+	src := makeWorld(t, merge(chunkRecords(here, "old"), listing(here, a1), map[string]string{actorPrefix + a1: actor(t, 1, villager)}))
+	dst := makeWorld(t, map[string]string{"k": "v"})
+	p := mustPlan(t, src, dst, reviewed(t, dst, "0 1 1 fill"))
+	if _, err := apply(dst, p, true); err != nil {
+		t.Fatal(err)
+	}
+	server(t, dst, map[string]string{actorPrefix + a1: actor(t, 1, villager, named)}, string(here.digestKey()))
+	if _, _, err := undo(dst, p, true); err != nil {
+		t.Fatal(err)
+	}
+	if contents(t, dst)[actorPrefix+a1] == "" {
+		t.Error("a changed villager's record was deleted")
+	}
+}
