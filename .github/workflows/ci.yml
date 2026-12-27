@@ -96,10 +96,15 @@ jobs:
     # The job runs SQL from another repo, so it holds nothing worth taking.
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # The major version production runs, then the one it is planned to move
+        # to. Drop the first once production has moved.
+        postgres: ['16', '18']
     services:
       postgres:
-        # The major version production runs.
-        image: postgres:16
+        image: postgres:${{ matrix.postgres }}
         env:
           POSTGRES_PASSWORD: ci
         ports:
