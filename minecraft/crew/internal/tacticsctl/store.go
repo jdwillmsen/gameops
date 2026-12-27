@@ -240,16 +240,18 @@ func (s *Store) point(st Stage, action, name, hash string) error {
 	return nil
 }
 
+// closeFile is a variable so tests can make a close fail.
+var closeFile = (*os.File).Close
+
 func (s *Store) appendHistory(st Stage, line []byte) error {
 	f, err := os.OpenFile(filepath.Join(s.stageDir(st), historyFile), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		return err
 	}
 	if _, err := f.Write(line); err != nil {
-		f.Close()
-		return err
+		return errors.Join(err, closeFile(f))
 	}
-	return f.Close()
+	return closeFile(f)
 }
 
 func (s *Store) history(st Stage) []historyEntry {
