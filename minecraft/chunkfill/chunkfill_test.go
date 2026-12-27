@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,9 +19,16 @@ func rec(c chunk, tag byte, rest ...byte) string {
 	return string(append(append(c.prefix(), tag), rest...))
 }
 
+// encoded keeps one encoding per actor: NBT writes a map's keys in any order.
+var encoded = map[string]string{}
+
 // actor is a wild mob unless extra says otherwise.
 func actor(t *testing.T, uid int64, extra ...map[string]any) string {
 	t.Helper()
+	key := fmt.Sprint(uid, extra)
+	if v, ok := encoded[key]; ok {
+		return v
+	}
 	m := map[string]any{"UniqueID": uid, "identifier": "minecraft:zombie"}
 	for _, e := range extra {
 		for k, v := range e {
@@ -31,7 +39,8 @@ func actor(t *testing.T, uid int64, extra ...map[string]any) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return string(b)
+	encoded[key] = string(b)
+	return encoded[key]
 }
 
 func makeWorld(t *testing.T, kv map[string]string) string {
