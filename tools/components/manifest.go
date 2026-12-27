@@ -218,6 +218,8 @@ func Validate(root string, ms []Manifest) []error {
 			} {
 				if strings.Count(want.task, want.flag) != 1 {
 					bad(m, "tasks.%s must contain %s exactly once", want.key, want.flag)
+				} else if !onlySelector(want.task, want.flag, m.TestShard.Package) {
+					bad(m, "tasks.%s must run %s %s with no other -run or -skip", want.key, want.flag, m.TestShard.Package)
 				}
 			}
 		} else if m.Tasks.CITest != "" || m.Tasks.CIRemainder != "" {
@@ -237,6 +239,21 @@ func Validate(root string, ms []Manifest) []error {
 		}
 	}
 	return errs
+}
+
+var selectorPattern = regexp.MustCompile(`(^|\s)--?(test\.)?(run|skip)([=\s]|$)`)
+
+// onlySelector reports whether the command holding flag selects tests with it
+// alone and on pkg. A second selector can leave nothing to run, and go test
+// calls that a pass.
+func onlySelector(task, flag, pkg string) bool {
+	for _, command := range strings.Split(task, "&&") {
+		command = strings.TrimSpace(command)
+		if strings.Contains(command, flag) {
+			return strings.HasSuffix(command, flag+" "+pkg) && len(selectorPattern.FindAllString(command, -1)) == 1
+		}
+	}
+	return false
 }
 
 func validateRelease(root string, m Manifest, tags map[string]string, bad func(Manifest, string, ...any)) {

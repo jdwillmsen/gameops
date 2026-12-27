@@ -24,3 +24,14 @@ func TestValidateTestShards(t *testing.T) {
 		})
 	}
 }
+
+func TestTestNamePatternAcceptsUnicode(t *testing.T) {
+	for _, name := range []string{"TestBuild", "TestÉtage", "Example_x2"} {
+		if !testNamePattern.MatchString(name) {
+			t.Errorf("%q not recognised as a test", name)
+		}
+	}
+	if testNamePattern.MatchString("ok  	pkg	0.01s") {
+		t.Error("the package result line counted as a test")
+	}
+}
