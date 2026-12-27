@@ -624,6 +624,11 @@ func (b *Build) supply(a Actuator) outcome {
 		full, left = w.Full(), seen.Items
 	}
 	b.fetch, b.handedBack, b.seekHoe = nil, false, false
+	// A seed the chest was just seen without is not gone for again.
+	at := b.cell().Pos
+	if seed := b.seedAt(protocol.BlockPos{at.X(), at.Y() + 1, at.Z()}); b.soughtSeed && !b.carries(seed) && left[seed] == 0 {
+		b.lack(seed)
+	}
 	for _, item := range needs {
 		switch {
 		case b.carries(item):
