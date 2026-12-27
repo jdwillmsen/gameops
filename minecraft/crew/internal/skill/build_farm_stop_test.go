@@ -303,6 +303,17 @@ func TestBuildInSurvivalGoesAgainForASecondHoeItWasKeptFrom(t *testing.T) {
 	}
 }
 
+// A build makes one trip for a second hoe, and not one for each bed left.
+func TestBuildInSurvivalGoesOnlyOnceForASecondHoe(t *testing.T) {
+	s := wornOut(t)
+	s.r.chestFor(s.chest)[26] = slotStack{}
+	b := s.start(record(t))
+	rep := s.finishBuild(t, b)
+	if s.count("farmland") != 3 || b.hoeTrips != 1 {
+		t.Fatalf("%d beds, %d trips, %+v", s.count("farmland"), b.hoeTrips, rep)
+	}
+}
+
 // A hoe whose wear cannot be read is good for one bed, and no more is broken
 // for it.
 func TestBuildInSurvivalCountsOneUseInAHoeItCannotRead(t *testing.T) {

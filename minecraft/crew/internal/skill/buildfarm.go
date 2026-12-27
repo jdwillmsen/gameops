@@ -132,13 +132,11 @@ func (b *Build) hoeSpent() bool {
 
 // hoeUses is the tills a hoe has left. It breaks on the one that takes its
 // damage past what it can take, so a hoe with all of that taken still has one.
-// Where the damage cannot be read only that one is counted: a bed left standing
-// costs less than a block taken down for a bed never made.
+// Where the damage cannot be read both numbers are zero and only that one is
+// counted: a bed left standing costs less than a block taken down for a bed
+// never made.
 func hoeUses(it belief.Item) int {
-	taken, limit, ok := belief.Damage(it)
-	if !ok {
-		return 1
-	}
+	taken, limit, _ := belief.Damage(it)
 	return limit - taken + 1
 }
 
