@@ -157,6 +157,7 @@ func NewFell(world ChestWorld, self func() belief.Snapshot, block, item, tool st
 	for _, f := range opts {
 		f(&o)
 	}
+	mineOpts = append([]MineOption{Reporting(opts...)}, mineOpts...)
 	return &Fell{
 		world: world, self: self, log: o.log, drops: o.drops, ruled: map[protocol.BlockPos]bool{}, hewn: map[protocol.BlockPos]bool{},
 		mine: newFellMine(NewMineBlockWith(world, self, block, item, tool, qty, radius, mineOpts...).(*Mine)),
@@ -183,11 +184,10 @@ func (f *Fell) emit(event string, fields map[string]any) {
 
 // Stop releases whichever break session is open.
 func (f *Fell) Stop(a Actuator) {
-	// A log can go before the mine skill is stepped to see it.
-	if m := f.mine; m.sessionOpen {
-		if name, known := f.world.Block(m.target); known && name != m.block {
-			f.hewn[m.target] = true
-		}
+	// A log can go before the mine skill is stepped to see it, and the world
+	// may show it gone only once the fight is on.
+	if f.mine.sessionOpen {
+		f.hewn[f.mine.target] = true
 	}
 	if f.brk.open {
 		f.brk.open = false
@@ -391,7 +391,8 @@ func (f *Fell) leftBehind() int {
 	for _, b := range f.mine.cut {
 		cut[b] = true
 	}
-	// A fight can end a break before the mine skill sees the log go.
+	// A fight can end a break before the mine skill sees the log go. It may
+	// also have ended it too early, so these count only once seen gone.
 	for b := range f.hewn {
 		if _, known := f.world.Block(b); known {
 			cut[b] = true
