@@ -223,7 +223,8 @@ type cursor struct {
 
 func (w *world) cursor() *cursor {
 	it := w.db.NewIterator(nil, &opt.ReadOptions{DontFillCache: true})
-	return &cursor{w: w, it: it, baseOK: it.Next()}
+	// value starts non-nil so that an empty first record does not read as absent.
+	return &cursor{w: w, it: it, baseOK: it.Next(), value: []byte{}}
 }
 
 func (c *cursor) next() bool {

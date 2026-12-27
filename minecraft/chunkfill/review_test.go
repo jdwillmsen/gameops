@@ -171,3 +171,24 @@ func TestAppendsAtOnceKeepTheirOwnBatches(t *testing.T) {
 		}
 	}
 }
+
+// The first record is the one a fresh cursor has no buffer for.
+func TestCursorKeepsAnEmptyFirstValue(t *testing.T) {
+	inTable := makeWorld(t, map[string]string{"\x00": "", "b": "2"})
+	inLog := makeWorld(t, map[string]string{"b": "2"})
+	server(t, inLog, map[string]string{"\x00": ""})
+	for name, dir := range map[string]string{"table": inTable, "log": inLog} {
+		w, err := openWorld(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := w.cursor()
+		if !c.next() || string(c.key) != "\x00" || c.value == nil {
+			t.Errorf("%s: an empty value reads as absent: %q %#v", name, c.key, c.value)
+		}
+		if err := c.done(); err != nil {
+			t.Error(err)
+		}
+		w.close()
+	}
+}
