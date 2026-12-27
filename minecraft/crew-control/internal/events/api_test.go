@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/logging"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/auth"
 )
 
@@ -80,6 +81,24 @@ func TestHistoryIsSignedIn(t *testing.T) {
 	l2.mu.Unlock()
 	if rec := get(mux2, "/v1/events"); rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("no store: status %d, want 503", rec.Code)
+	}
+}
+
+func TestHistoryWorldFilterRequiresWorldColumns(t *testing.T) {
+	_, mux := api(t)
+	if rec := get(mux, "/v1/events?world=not%20a%20world"); rec.Code != http.StatusBadRequest {
+		t.Fatalf("bad world: %d, want 400", rec.Code)
+	}
+	if rec := get(mux, "/v1/events?world=crew-lab"); rec.Code != http.StatusBadRequest {
+		t.Fatalf("memory world filter: %d, want 400", rec.Code)
+	}
+
+	f := NewFallback(logging.New("error"))
+	seed(t, f, Event{Unit: "crew-01", At: time.Now(), Kind: "died", Severity: SevCrit})
+	m := http.NewServeMux()
+	NewAPI(f).MountOperator(m, fakeGate{signedIn: true})
+	if rec := get(m, "/v1/events?world=crew-lab"); rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("world query without database: %d, want 503", rec.Code)
 	}
 }
 

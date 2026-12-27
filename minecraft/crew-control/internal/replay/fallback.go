@@ -82,7 +82,8 @@ func (f *Fallback) Query(ctx context.Context, q Query) (Page, error) {
 				f.readDown.Store(false)
 				return page, nil
 			}
-			if ctx.Err() != nil {
+			// Memory holds no worlds, so a world filter has no second answer.
+			if ctx.Err() != nil || q.World != "" {
 				return Page{}, err
 			}
 			if !f.readDown.Swap(true) {

@@ -15,6 +15,12 @@ import (
 
 var t0 = time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
 
+func TestWorldFilterIsRejectedUntilExplorerSupportsIt(t *testing.T) {
+	if _, err := ParseParams(url.Values{"world": {"crew-lab"}}); err == nil {
+		t.Fatal("world filter should be rejected by the explorer")
+	}
+}
+
 func ev(id int64, unit, kind, sev string, at time.Duration, payload string) events.Event {
 	return events.Event{ID: id, Unit: unit, Kind: kind, Severity: sev, At: t0.Add(at), Payload: json.RawMessage(payload)}
 }

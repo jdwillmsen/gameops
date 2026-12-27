@@ -41,7 +41,9 @@ type Cursor struct {
 
 // Query reads oldest first, always: replay only runs forward.
 type Query struct {
-	Unit  string
+	Unit string
+	// World needs a store that records each sample's world.
+	World string
 	Since time.Time
 	Until time.Time
 	Limit int
@@ -55,7 +57,10 @@ type Page struct {
 	Next    *Cursor
 }
 
-var ErrUnavailable = work.ErrUnavailable
+var (
+	ErrUnavailable = work.ErrUnavailable
+	ErrInvalid     = errors.New("replay: invalid query")
+)
 
 type Store interface {
 	Append(ctx context.Context, s []Sample) error

@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/work"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/worldcol"
 )
 
 const (
@@ -267,6 +268,8 @@ func (p *Postgres) Observe(ctx context.Context, unit string, at time.Time, chest
 		names = append(names, k)
 		counts = append(counts, int32(min(v, 1<<30)))
 	}
+	worlds := worldcol.For(p.pool)
+	world := worlds.Present(ctx)
 	return p.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		pl, ok, err := p.chestAt(ctx, tx, chest)
 		if err != nil {
@@ -276,9 +279,10 @@ func (p *Postgres) Observe(ctx context.Context, unit string, at time.Time, chest
 			pl = autoChest(chest)
 			// Two units can find the same new chest at once; the loser's
 			// insert is a no-op and both then write stock to the same row.
-			if _, err := tx.Exec(ctx, `INSERT INTO `+placeTable+` (id, name, kind, min_x, min_y, min_z, max_x, max_y, max_z)
-				VALUES ($1, $2, $3, $4, $5, $6, $4, $5, $6) ON CONFLICT (id) DO NOTHING`,
-				pl.ID, pl.Name, pl.Kind, chest.X, chest.Y, chest.Z); err != nil {
+			col, val, args := worlds.Add(world, unit, pl.ID, pl.Name, pl.Kind, chest.X, chest.Y, chest.Z)
+			if _, err := tx.Exec(ctx, `INSERT INTO `+placeTable+` (id, name, kind, min_x, min_y, min_z, max_x, max_y, max_z`+col+`)
+				VALUES ($1, $2, $3, $4, $5, $6, $4, $5, $6`+val+`) ON CONFLICT (id) DO NOTHING`,
+				args...); err != nil {
 				return err
 			}
 		}
@@ -309,10 +313,15 @@ func (p *Postgres) Observe(ctx context.Context, unit string, at time.Time, chest
 				return err
 			}
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO `+stockTable+` (place_id, item, count, seen_at, unit)
-			SELECT $1, n, c, $4, $5 FROM unnest($2::text[], $3::int[]) AS t(n, c)
-			ON CONFLICT (place_id, item) DO UPDATE SET count = EXCLUDED.count, seen_at = EXCLUDED.seen_at, unit = EXCLUDED.unit`,
-			pl.ID, names, counts, at, unit)
+		col, val, args := worlds.Add(world, unit, pl.ID, names, counts, at, unit)
+		set := ""
+		if world {
+			set = ", world = EXCLUDED.world"
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO `+stockTable+` (place_id, item, count, seen_at, unit`+col+`)
+			SELECT $1, n, c, $4, $5`+val+` FROM unnest($2::text[], $3::int[]) AS t(n, c)
+			ON CONFLICT (place_id, item) DO UPDATE SET count = EXCLUDED.count, seen_at = EXCLUDED.seen_at, unit = EXCLUDED.unit`+set,
+			args...)
 		return err
 	})
 }

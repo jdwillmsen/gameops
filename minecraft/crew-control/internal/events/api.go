@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/auth"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/roster"
 )
 
 const (
@@ -114,6 +115,12 @@ func (a *API) parseQuery(r *http.Request) (Query, error) {
 	get := func(name string) string { return r.URL.Query().Get(name) }
 	if s := get("unit"); s != "" {
 		q.Unit = s
+	}
+	if r.URL.Query().Has("world") {
+		if !roster.ValidWorld(get("world")) {
+			return q, errors.New("bad world")
+		}
+		q.World = get("world")
 	}
 	if s := get("kind"); s != "" {
 		q.Kind = s
