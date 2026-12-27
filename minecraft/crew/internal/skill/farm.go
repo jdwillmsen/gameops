@@ -81,8 +81,11 @@ type Farm struct {
 	left   int
 	// sowAs is the crop the task names for empty cells, and was what each
 	// cell this run broke had been growing.
-	sowAs   string
-	was     map[protocol.BlockPos]string
+	sowAs string
+	was   map[protocol.BlockPos]string
+	// unsown holds every cell harvested and not confirmed as sown again. The
+	// world cannot say this later: its soil may be dirt by then, or unread.
+	unsown  map[protocol.BlockPos]bool
 	lastErr error
 }
 
@@ -99,7 +102,7 @@ func NewFarm(world path.Blocks, self func() belief.Snapshot, plot Area, sowAs st
 	for _, f := range opts {
 		f(&o)
 	}
-	return &Farm{world: world, self: self, plot: plot, sowAs: sowAs, was: map[protocol.BlockPos]string{}, log: o.log, opts: opts}
+	return &Farm{world: world, self: self, plot: plot, sowAs: sowAs, was: map[protocol.BlockPos]string{}, unsown: map[protocol.BlockPos]bool{}, log: o.log, opts: opts}
 }
 
 func (f *Farm) Name() string { return "farm" }
@@ -281,7 +284,7 @@ func (f *Farm) pick() outcome {
 		f.sowing, f.idx = true, 0
 	}
 	for _, c := range f.cells {
-		if f.bare(c) {
+		if f.unsown[c] || f.bare(c) {
 			f.left++
 		}
 	}
@@ -359,6 +362,7 @@ func (f *Farm) walk(a Actuator) outcome {
 func (f *Farm) cut(a Actuator) outcome {
 	if name, known := f.world.Block(f.cell); known && name != f.crop {
 		f.harvest++
+		f.unsown[f.cell] = true
 		f.phase, f.waited, f.owed, f.cutting = fmPickup, 0, true, false
 		// The server holds a finished break open, and would destroy the crop
 		// sown back into this cell.
@@ -422,6 +426,7 @@ func (f *Farm) plant(ctx context.Context, a Actuator, snap belief.Snapshot) outc
 		return outcome{st: Running}
 	case Done:
 		f.planted++
+		delete(f.unsown, f.cell)
 	default:
 		var ce cellError
 		if ctx.Err() != nil || !errors.As(err, &ce) {

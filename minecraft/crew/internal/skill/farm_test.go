@@ -42,6 +42,8 @@ type farmSim struct {
 	// seedless is a cell whose crop drops no seed, and whose neighbour may
 	// drop the seed for both.
 	seedless *protocol.BlockPos
+	// refuse makes the server ignore every seed, after running it on the cell.
+	refuse func(at protocol.BlockPos)
 }
 
 var farmPlot = Area{Min: protocol.BlockPos{8, 1, 9}, Max: protocol.BlockPos{13, 1, 11}}
@@ -127,6 +129,10 @@ func (f *farmSim) tick() {
 		at := protocol.BlockPos{u.BlockPosition.X(), u.BlockPosition.Y() + 1, u.BlockPosition.Z()}
 		stack := &f.r.inv[u.HotBarSlot]
 		feet := f.r.Actuator.Pose().Feet
+		if f.refuse != nil {
+			f.refuse(at)
+			continue
+		}
 		own := math.Abs(float64(feet.X()-float32(at.X())-0.5)) < 0.8 && math.Abs(float64(feet.Z()-float32(at.Z())-0.5)) < 0.8
 		if own || stack.item != idWheatSeeds || stack.count == 0 || f.w.simWorld[at] != "air" {
 			continue
@@ -381,5 +387,35 @@ func TestFarmAbortsABreakThatNeverLands(t *testing.T) {
 	f.stepUntil(t, s, func(farm *Farm) bool { return farm.phase != fmBreak })
 	if f.breaking != nil {
 		t.Errorf("break at %v left open", *f.breaking)
+	}
+}
+
+func TestFarmCountsEveryCutCellItDidNotReplant(t *testing.T) {
+	cases := map[string]func(*farmSim, protocol.BlockPos){
+		"soil still farmland": func(*farmSim, protocol.BlockPos) {},
+		"soil turned to dirt": func(f *farmSim, at protocol.BlockPos) { f.w.put(at.X(), at.Y()-1, at.Z(), "dirt", nil) },
+		"unreadable cell":     func(f *farmSim, at protocol.BlockPos) { delete(f.w.simWorld, at) },
+	}
+	for name, after := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newFarmSim(t)
+			f.crop(9, 10, 7)
+			f.crop(12, 11, 7)
+			f.fill()
+			f.r.give(0, idWheatSeeds, 4)
+			refused := protocol.BlockPos{9, 1, 10}
+			f.refuse = func(at protocol.BlockPos) {
+				if at == refused {
+					after(f, at)
+					return
+				}
+				f.crop(at.X(), at.Z(), 0)
+			}
+			s := f.skill()
+			f.finish(t, s)
+			if got := report(s); got != "harvested 2, replanted 1, left 1 bare" {
+				t.Errorf("report = %q", got)
+			}
+		})
 	}
 }
