@@ -184,6 +184,10 @@ type Build struct {
 	// them is not asked again until the next.
 	ownEmpties int
 	handedBack bool
+	// stopped holds from a stop to the resume. The runner stops an interrupted
+	// build again when it is cancelled, and what is carried by then may not be
+	// what the build left.
+	stopped bool
 	// waits counts the turns a cell has waited for its support.
 	waits map[int]int
 	// refused counts the ticks each cell has cost by being refused, stalled
@@ -319,7 +323,10 @@ func (b *Build) fail(a Actuator, err error) (Status, error) {
 
 // Stop aborts a break in progress and shuts a materials chest left open.
 func (b *Build) Stop(a Actuator) {
-	b.noteBuckets()
+	if !b.stopped {
+		b.noteBuckets()
+	}
+	b.stopped = true
 	if b.teardown != nil {
 		b.teardown.Stop(a)
 	}
@@ -341,6 +348,7 @@ func (b *Build) Stop(a Actuator) {
 // Resume goes back to reading the cell the unit was on, keeping the counts.
 // A pillar the unit may no longer be on is taken down before anything else.
 func (b *Build) Resume() {
+	b.stopped = false
 	// A trip cut short once its hoe had arrived was still made.
 	if b.seekHoe && b.hoesCarried() > b.hoesBefore {
 		b.seekHoe = false

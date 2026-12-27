@@ -398,3 +398,47 @@ func TestBuildInSurvivalTakesNoThirdHoeAfterACutTrip(t *testing.T) {
 		t.Fatalf("%d hoes left in the chest, %d beds, %+v", s.stock(idHoe), s.count("farmland"), rep)
 	}
 }
+
+// An interrupted build is stopped again when it is cancelled, by which time the
+// chest's bucket may have gone and one of the unit's own arrived.
+func TestBuildInSurvivalNotesNothingWhenStoppedAgain(t *testing.T) {
+	s := newTillSite(t, "wheat_field", 0)
+	j := record(t)
+	b := s.start(j)
+	s.stepUntil(t, b, func() bool { return !s.chestOpen() && s.count("water") == 1 })
+	b.Stop(s.r)
+	slot := s.emptied(t)
+	s.r.give(slot, 0, 0)
+	s.r.give(slot, idBucket, 1)
+	b.Stop(s.r)
+	s.finishBuild(t, s.start(j))
+	if held := s.r.have("bucket"); held != 1 {
+		t.Fatalf("the unit holds %d empty buckets, want 1", held)
+	}
+}
+
+// The answer to a pour can arrive after the last step, and then the stop is the
+// only look at it.
+func TestBuildInSurvivalNotesWhatArrivedBeforeTheStop(t *testing.T) {
+	for _, resumed := range []bool{false, true} {
+		s := newTillSite(t, "wheat_field", 0)
+		j := record(t)
+		b := s.start(j)
+		if resumed {
+			s.stepUntil(t, b, s.chestOpen)
+			b.Stop(s.r)
+			b.Resume()
+		}
+		s.stepUntil(t, b, func() bool { return !s.chestOpen() && s.r.have("water_bucket") == 1 })
+		for slot, held := range s.r.inv {
+			if held.item == extraBlocks["water_bucket"] && held.count > 0 {
+				s.r.give(slot, idBucket, 1)
+			}
+		}
+		b.Stop(s.r)
+		s.finishBuild(t, s.start(j))
+		if held := s.r.have("bucket"); held != 0 {
+			t.Errorf("resumed %v: the unit holds %d empty buckets, want 0", resumed, held)
+		}
+	}
+}
