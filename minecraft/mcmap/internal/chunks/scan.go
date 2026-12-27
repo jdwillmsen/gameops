@@ -11,14 +11,11 @@ package chunks
 import (
 	"context"
 	"encoding/binary"
-	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 
-	"github.com/df-mc/goleveldb/leveldb"
-	"github.com/df-mc/goleveldb/leveldb/opt"
+	"github.com/jdwillmsen/gameops/minecraft/pkg/worldview"
 )
 
 // Dimension is Bedrock's own number for a dimension, as stored in chunk keys.
@@ -93,46 +90,24 @@ func printable(k []byte) bool {
 	return true
 }
 
-// Scan lists the chunks in the LevelDB at dbDir.
+// Scan lists the chunks in the LevelDB at dbDir, the writes still only in
+// its logs included.
 //
 // Even a read-only open creates a LOCK file, and the mirror must hold only
-// the files the server has, so the scan runs on hard links to them in a
-// directory under workDir. Nothing writes the mirror while a cycle scans it.
+// the files the server has, so the scan runs on a view of them under workDir
+// (see worldview.Open). Nothing writes the mirror while a cycle scans it.
 func Scan(ctx context.Context, dbDir, workDir string) (Set, error) {
-	if err := os.MkdirAll(workDir, 0o755); err != nil {
-		return nil, err
-	}
-	// A scan killed part-way leaves its view behind, and its links keep
-	// tables the mirror has since dropped on the volume. Scans never overlap,
-	// so any view still here is one of those.
+	// A killed scan left its view under this name in older releases.
 	if stale, err := filepath.Glob(filepath.Join(workDir, "scan-*")); err == nil {
 		for _, dir := range stale {
-			os.RemoveAll(dir)
+			_ = os.RemoveAll(dir)
 		}
 	}
-	view, err := os.MkdirTemp(workDir, "scan-")
+	db, done, err := worldview.Open(dbDir, workDir)
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(view)
-	entries, err := os.ReadDir(dbDir)
-	if err != nil {
-		return nil, err
-	}
-	for _, e := range entries {
-		if !e.Type().IsRegular() {
-			continue
-		}
-		if err := linkOrCopy(filepath.Join(dbDir, e.Name()), filepath.Join(view, e.Name())); err != nil {
-			return nil, err
-		}
-	}
-
-	db, err := leveldb.OpenFile(view, &opt.Options{ReadOnly: true, ErrorIfMissing: true})
-	if err != nil {
-		return nil, fmt.Errorf("open world: %w", err)
-	}
-	defer db.Close()
+	defer done()
 	it := db.NewIterator(nil, nil)
 	defer it.Release()
 	found := Set{}
@@ -148,23 +123,4 @@ func Scan(ctx context.Context, dbDir, workDir string) (Set, error) {
 		return nil, fmt.Errorf("read world: %w", err)
 	}
 	return found, ctx.Err()
-}
-
-// linkOrCopy falls back to copying where a link cannot be made, such as
-// across filesystems.
-func linkOrCopy(src, dst string) error {
-	if err := os.Link(src, dst); err == nil {
-		return nil
-	}
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(out, in)
-	return errors.Join(err, out.Close())
 }
