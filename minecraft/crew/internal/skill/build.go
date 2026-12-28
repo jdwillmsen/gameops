@@ -150,6 +150,10 @@ type Build struct {
 	retry     map[int]bool
 	early     bool
 	level     int32
+	// stranded maps each cell the stamp would have failed on to the progress
+	// made by then, plus one. rescue is set from the first of them on.
+	stranded map[int]int
+	rescue   bool
 	// last holds the doors and water, which wait for everything else: a house
 	// stays open while there may be scaffolding inside it, or materials still
 	// to fetch.
@@ -927,6 +931,9 @@ func (b *Build) giveUp(a Actuator, err error) outcome {
 			if b.planPerch(a, err) {
 				return next
 			}
+			if b.outlast() {
+				return next
+			}
 		}
 		return outcome{st: Failed, err: fmt.Errorf("placing %s: %w", b.cell().Block, err)}
 	}
@@ -1086,13 +1093,18 @@ func (b *Build) stepOff(a Actuator) outcome {
 	if b.nav == nil {
 		var stand protocol.BlockPos
 		var ok bool
-		if b.pours(c) && !b.wade {
-			if stand, ok = b.dryStand(c, pose); !ok {
-				b.wade = true
-				return next
+		if b.rescue {
+			stand, ok = b.walkable(c, pose)
+		}
+		if !ok {
+			if b.pours(c) && !b.wade {
+				if stand, ok = b.dryStand(c, pose); !ok {
+					b.wade = true
+					return next
+				}
+			} else if stand, ok = standNear(b.world, c.Pos, pose, stepOffApart); !ok {
+				return b.giveUp(a, fmt.Errorf("%w: no standing spot beside the cell", errReach))
 			}
-		} else if stand, ok = standNear(b.world, c.Pos, pose, stepOffApart); !ok {
-			return b.giveUp(a, fmt.Errorf("%w: no standing spot beside the cell", errReach))
 		}
 		b.nav = newNavigator(b.world, stand, arriveSlack)
 	}

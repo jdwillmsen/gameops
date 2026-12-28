@@ -11,6 +11,10 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
 )
 
+// roamSpan is how far from the unit a spot to work from is looked for once the
+// plain choice of one has failed.
+const roamSpan = 4 * placeSpan
+
 var errNotSource = errors.New("the water did not settle as a source")
 
 // waterWalls are the names water stays against. Anything else counts as a way
@@ -69,7 +73,9 @@ func (b *Build) pool() map[protocol.BlockPos]bool {
 // as in the middle of a wide pool, a pour is treated as a block is.
 func (b *Build) inTheWay(c BuildCell, feet mgl32.Vec3) bool {
 	if !b.pours(c) || b.wade {
-		return bodyIn(feet, c.Pos)
+		// The walk a placement starts for itself takes the nearest spot, way
+		// there or not, so in rescue it is not left to make one.
+		return bodyIn(feet, c.Pos) || b.rescue && centre(c.Pos).Sub(eyeOf(feet)).Len() > placeReach-arriveSlack
 	}
 	reach := float32(placeReach - arriveSlack)
 	if b.perched() {
@@ -212,4 +218,43 @@ func (b *Build) confirmSource(a Actuator, c BuildCell) outcome {
 		return outcome{st: Failed, err: err}
 	}
 	return outcome{st: Running}
+}
+
+// outlast puts a cell the stamp would fail on behind the rest, for as long as
+// the cells between two refusals of it get something built. Nothing here runs
+// before that first failure, so no stamp that finishes without it is changed.
+func (b *Build) outlast() bool {
+	if b.stranded == nil {
+		b.stranded = map[int]int{}
+	}
+	if b.stranded[b.cur] == b.Progress()+1 {
+		return false
+	}
+	b.stranded[b.cur], b.rescue = b.Progress()+1, true
+	b.deferred = append(b.deferred, b.cur)
+	b.stage = bsPick
+	return true
+}
+
+// walkable is the nearest spot within reach of c that the unit has a way to,
+// which the nearest spot of all need not be. Water is poured from dry ground
+// where there is some.
+func (b *Build) walkable(c BuildCell, pose act.Pose) (protocol.BlockPos, bool) {
+	cells, _ := path.Roam(b.world, pose.Feet.X(), pose.Feet.Y(), pose.Feet.Z(), roamSpan)
+	pool := b.pool()
+	var best protocol.BlockPos
+	bestD, bestWet, found := float32(0), false, false
+	for _, stand := range cells {
+		at := centre(stand)
+		feet := mgl32.Vec3{at.X(), float32(stand.Y()), at.Z()}
+		if bodyIn(feet, c.Pos) || centre(c.Pos).Sub(standEye(stand)).Len() > placeReach-arriveSlack || !path.Standable(b.world, stand) {
+			continue
+		}
+		wet := b.pours(c) && pool[stand]
+		d := at.Sub(pose.Feet).LenSqr()
+		if !found || bestWet && !wet || bestWet == wet && d < bestD {
+			best, bestD, bestWet, found = stand, d, wet, true
+		}
+	}
+	return best, found
 }
