@@ -237,6 +237,32 @@ func TestAnnouncementsRefuseInvalidRequests(t *testing.T) {
 	}
 }
 
+func TestAnnouncementsRefuseNestedValues(t *testing.T) {
+	cases := map[string]string{
+		"body is an object":             `{"body":{"a":1},"target":{"kind":"everyone"}}`,
+		"body is a list":                `{"body":["a","b"],"target":{"kind":"everyone"}}`,
+		"body nests both":               `{"body":{"a":[{"b":[1,2]}]},"target":{"kind":"everyone"}}`,
+		"priority is an object":         `{"body":"x","priority":{"level":"urgent"},"target":{"kind":"everyone"}}`,
+		"target kind is a list":         `{"body":"x","target":{"kind":["everyone"]}}`,
+		"cut off inside a nested value": `{"body":{"a":[1,`,
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			pub := &fakePublisher{}
+			rec := post(mounted(t, testToken, pub, fakePlayers{}), "Bearer "+testToken, body)
+			if rec.Code != http.StatusBadRequest {
+				t.Errorf("status = %d, want 400 (%s)", rec.Code, rec.Body)
+			}
+			if len(pub.got) != 0 {
+				t.Error("an invalid request was published")
+			}
+			if strings.Contains(rec.Body.String(), "unknown field") {
+				t.Errorf("body %q should not contain 'unknown field'", rec.Body)
+			}
+		})
+	}
+}
+
 // The request cap is on bytes read, independent of what the JSON says.
 func TestAnnouncementsCapTheRequestBody(t *testing.T) {
 	pub := &fakePublisher{}
