@@ -300,3 +300,187 @@ func TestTickDeactivatesUnfireableRowsSoTheyCannotStarveOthers(t *testing.T) {
 		t.Errorf("fired = %+v, want only the valid schedule", store.fired)
 	}
 }
+
+type failingStore struct {
+	*claimStore
+	fireErr       map[int64]error
+	lost          map[int64]bool
+	deactivateErr error
+}
+
+func (f *failingStore) FireSchedule(ctx context.Context, s announce.Schedule, next time.Time, a announce.Announcement) (int64, bool, error) {
+	if err, ok := f.fireErr[s.ID]; ok {
+		return 0, false, err
+	}
+	if f.lost[s.ID] {
+		return 0, false, nil
+	}
+	return f.claimStore.FireSchedule(ctx, s, next, a)
+}
+
+func (f *failingStore) DeactivateSchedule(ctx context.Context, id int64) (bool, error) {
+	if f.deactivateErr != nil {
+		return false, f.deactivateErr
+	}
+	return f.claimStore.DeactivateSchedule(ctx, id)
+}
+
+func dueSchedule(id int64) announce.Schedule {
+	return announce.Schedule{
+		ID: id, Body: "test", TargetKind: announce.TargetEveryone, Priority: announce.PriorityNormal,
+		Cadence: announce.Cadence{Every: time.Hour}, NextFireAt: tickNow.Add(-time.Minute),
+	}
+}
+
+func TestTickCarriesOnPastAScheduleThatFails(t *testing.T) {
+	cases := []struct {
+		name    string
+		fireErr map[int64]error
+		lost    map[int64]bool
+	}{
+		{
+			name:    "store error",
+			fireErr: map[int64]error{2: fmt.Errorf("store error")},
+		},
+		{
+			name: "claimed by another agent",
+			lost: map[int64]bool{2: true},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := &failingStore{
+				claimStore: newClaimStore(dueSchedule(1), dueSchedule(2), dueSchedule(3)),
+				fireErr:    tc.fireErr,
+				lost:       tc.lost,
+			}
+			send := &recordingSender{}
+			s := schedulerAt(store, send, tickNow)
+
+			fired := s.Tick(context.Background())
+			if fired != 2 {
+				t.Errorf("fired = %d, want 2", fired)
+			}
+			if send.count() != 2 {
+				t.Errorf("sent = %d, want 2", send.count())
+			}
+
+			for _, id := range []int64{1, 3} {
+				row := store.row(id)
+				if !row.NextFireAt.After(tickNow) {
+					t.Errorf("row %d NextFireAt = %v, want past tickNow %v", id, row.NextFireAt, tickNow)
+				}
+			}
+
+			row2 := store.row(2)
+			wantNext := tickNow.Add(-time.Minute)
+			if !row2.NextFireAt.Equal(wantNext) {
+				t.Errorf("row 2 NextFireAt = %v, want %v (unchanged)", row2.NextFireAt, wantNext)
+			}
+		})
+	}
+}
+
+type failingSender struct {
+	mu  sync.Mutex
+	n   int
+	err error
+}
+
+func (f *failingSender) SendNow(context.Context, announce.Announcement, int64) (announce.Reach, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.n++
+	return announce.Reach{}, f.err
+}
+
+func (f *failingSender) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.n
+}
+
+// The message is stored by then, so firing again would say it twice.
+func TestTickCountsAScheduleWhoseSendFails(t *testing.T) {
+	store := newClaimStore(dueSchedule(1), dueSchedule(2))
+	send := &failingSender{err: fmt.Errorf("send failed")}
+	s := schedulerAt(store, send, tickNow)
+
+	fired := s.Tick(context.Background())
+	if fired != 2 {
+		t.Errorf("fired = %d, want 2", fired)
+	}
+	if send.count() != 2 {
+		t.Errorf("send count = %d, want 2", send.count())
+	}
+
+	for _, id := range []int64{1, 2} {
+		row := store.row(id)
+		if !row.Active {
+			t.Errorf("row %d is inactive, want active", id)
+		}
+		wantNext := tickNow.Add(-time.Minute).Add(time.Hour)
+		if !row.NextFireAt.Equal(wantNext) {
+			t.Errorf("row %d NextFireAt = %v, want %v", id, row.NextFireAt, wantNext)
+		}
+	}
+}
+
+func TestTickLeavesAnUnfireableRowActiveWhenItCannotBeDeactivated(t *testing.T) {
+	unfireable := announce.Schedule{
+		ID: 1, Body: "broken", TargetKind: announce.TargetPlayer, TargetValue: "2535400000000001",
+		Cadence: announce.Cadence{Every: time.Hour}, NextFireAt: tickNow.Add(-time.Hour),
+	}
+
+	valid := dueSchedule(2)
+
+	store := &failingStore{
+		claimStore:    newClaimStore(unfireable, valid),
+		deactivateErr: fmt.Errorf("deactivation failed"),
+	}
+	send := &recordingSender{}
+	s := schedulerAt(store, send, tickNow)
+
+	fired := s.Tick(context.Background())
+	if fired != 1 {
+		t.Errorf("fired = %d, want 1 (the valid schedule)", fired)
+	}
+
+	if !store.row(1).Active {
+		t.Error("unfireable row is inactive, but deactivation failed so it should remain active")
+	}
+
+	if send.count() != 1 {
+		t.Errorf("send count = %d, want 1", send.count())
+	}
+}
+
+func TestRunFiresAtOnceAndStopsWithItsContext(t *testing.T) {
+	store := newClaimStore(dueSchedule(1))
+	send := &recordingSender{}
+	s := schedulerAt(store, send, tickNow)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+
+	go func() {
+		s.Run(ctx)
+		close(done)
+	}()
+
+	for start := time.Now(); send.count() == 0 && time.Since(start) < 2*time.Second; {
+		time.Sleep(time.Millisecond)
+	}
+	if send.count() != 1 {
+		t.Fatalf("send count = %d, want 1 within 2s", send.count())
+	}
+
+	cancel()
+
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Run did not return within 2s of context cancellation")
+	}
+}
