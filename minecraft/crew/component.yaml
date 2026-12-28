@@ -9,7 +9,8 @@ depends:
 tasks:
   build: CGO_ENABLED=0 go build -o /dev/null ./minecraft/crew/...
   test: go run ./tools/components verify-test-shards -component crew && all="$(go list ./minecraft/crew/...)" && go test -race $(grep -v '/internal/skill$' <<<"$all") && go test -race -run '^Test(Build|Shaft|Mine|Fell|Upkeep|Navigate|Smelt|Return)' ./minecraft/crew/internal/skill && go test -race -skip '^Test(Build|Shaft|Mine|Fell|Upkeep|Navigate|Smelt|Return)' ./minecraft/crew/internal/skill
-  ci_test: all="$(go list ./minecraft/crew/...)" && go test -race $(grep -v '/internal/skill$' <<<"$all") && go test -race -run '^Test(Build|Shaft|Mine|Fell|Upkeep|Navigate|Smelt|Return)' ./minecraft/crew/internal/skill
+  ci_test: all="$(go list ./minecraft/crew/...)" && go test -race $(grep -v '/internal/skill$' <<<"$all")
+  ci_selected: go test -race -run '^Test(Build|Shaft|Mine|Fell|Upkeep|Navigate|Smelt|Return)' ./minecraft/crew/internal/skill
   ci_remainder: go test -race -skip '^Test(Build|Shaft|Mine|Fell|Upkeep|Navigate|Smelt|Return)' ./minecraft/crew/internal/skill
   lint: test -z "$(gofmt -l minecraft/crew)" && go vet ./minecraft/crew/...
 test_shard:

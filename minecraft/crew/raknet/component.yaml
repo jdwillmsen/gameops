@@ -10,7 +10,8 @@ depends:
 tasks:
   build: CGO_ENABLED=0 minecraft/crew/raknet/go.sh build -o /dev/null ./minecraft/crew/...
   test: minecraft/crew/raknet/check-dockerfile.sh && minecraft/crew/raknet/go.sh run ./tools/components verify-test-shards -component crew-raknet && all="$(minecraft/crew/raknet/go.sh list ./minecraft/crew/...)" && minecraft/crew/raknet/go.sh test -race $(grep -v '/internal/skill$' <<<"$all") && minecraft/crew/raknet/go.sh test -race -run '^Test(Build|Shaft|Mine|Fell|Upkeep|Navigate|Smelt|Return)' ./minecraft/crew/internal/skill && minecraft/crew/raknet/go.sh test -race -skip '^Test(Build|Shaft|Mine|Fell|Upkeep|Navigate|Smelt|Return)' ./minecraft/crew/internal/skill && minecraft/crew/raknet/go.sh test -race -run 'Wrap|SplitDuplicate' github.com/sandertv/go-raknet
-  ci_test: minecraft/crew/raknet/check-dockerfile.sh && all="$(minecraft/crew/raknet/go.sh list ./minecraft/crew/...)" && minecraft/crew/raknet/go.sh test -race $(grep -v '/internal/skill$' <<<"$all") && minecraft/crew/raknet/go.sh test -race -run '^Test(Build|Shaft|Mine|Fell|Upkeep|Navigate|Smelt|Return)' ./minecraft/crew/internal/skill && minecraft/crew/raknet/go.sh test -race -run 'Wrap|SplitDuplicate' github.com/sandertv/go-raknet
+  ci_test: minecraft/crew/raknet/check-dockerfile.sh && all="$(minecraft/crew/raknet/go.sh list ./minecraft/crew/...)" && minecraft/crew/raknet/go.sh test -race $(grep -v '/internal/skill$' <<<"$all") && minecraft/crew/raknet/go.sh test -race -run 'Wrap|SplitDuplicate' github.com/sandertv/go-raknet
+  ci_selected: minecraft/crew/raknet/go.sh test -race -run '^Test(Build|Shaft|Mine|Fell|Upkeep|Navigate|Smelt|Return)' ./minecraft/crew/internal/skill
   ci_remainder: minecraft/crew/raknet/go.sh test -race -skip '^Test(Build|Shaft|Mine|Fell|Upkeep|Navigate|Smelt|Return)' ./minecraft/crew/internal/skill
   lint: minecraft/crew/raknet/go.sh vet ./minecraft/crew/...
 test_shard:

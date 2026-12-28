@@ -181,7 +181,7 @@ func getCmd(ms []Manifest, tag string, stdout io.Writer) error {
 	}
 	kv := [][2]string{
 		{"name", m.Name}, {"dir", strings.TrimSuffix(m.Dir, "/")}, {"version", version}, {"test", m.Tasks.Test},
-		{"ci_remainder", m.Tasks.CIRemainder},
+		{"ci_selected", m.Tasks.CISelected}, {"ci_remainder", m.Tasks.CIRemainder},
 		{"image", img.Name}, {"description", img.Description}, {"short_description", img.ShortDescription},
 	}
 	// Checked here as well as in Validate because this output is the one that

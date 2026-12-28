@@ -94,10 +94,14 @@ jobs:
 
   # No Python here: the only test that needs it is in internal/repair, which
   # the crew component job runs.
-  crew-skill-remainder:
+  crew-skill:
     needs: plan
     if: contains(needs.plan.outputs.matrix, '"name":"crew"')
-    name: crew skill remainder
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [selected, remainder]
+    name: crew skill ${{ matrix.half }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
@@ -105,17 +109,23 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: test remainder
+      - name: test ${{ matrix.half }}
+        env:
+          HALF: ${{ matrix.half }}
         run: |
           set -euo pipefail
-          task="$(go run ./tools/components get -release-tag crew-v0.0.0 | sed -n 's/^ci_remainder=//p')"
+          task="$(go run ./tools/components get -release-tag crew-v0.0.0 | sed -n "s/^ci_$HALF=//p")"
           test -n "$task"
           bash -euo pipefail -c "$task"
 
-  crew-raknet-skill-remainder:
+  crew-raknet-skill:
     needs: plan
     if: contains(needs.plan.outputs.matrix, '"name":"crew-raknet"')
-    name: crew-raknet skill remainder
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [selected, remainder]
+    name: crew-raknet skill ${{ matrix.half }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
@@ -123,10 +133,12 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: test remainder
+      - name: test ${{ matrix.half }}
+        env:
+          HALF: ${{ matrix.half }}
         run: |
           set -euo pipefail
-          task="$(go run ./tools/components get -release-tag crew-raknet-v0.0.0 | sed -n 's/^ci_remainder=//p')"
+          task="$(go run ./tools/components get -release-tag crew-raknet-v0.0.0 | sed -n "s/^ci_$HALF=//p")"
           test -n "$task"
           bash -euo pipefail -c "$task"
 
@@ -257,7 +269,7 @@ jobs:
   # still passes here.
   ci-ok:
     if: always()
-    needs: [plan, component, crew-control-db, crew-lab-scripts, crew-skill-remainder, crew-raknet-skill-remainder]
+    needs: [plan, component, crew-control-db, crew-lab-scripts, crew-skill, crew-raknet-skill]
     runs-on: ubuntu-latest
     steps:
       - env:
@@ -265,8 +277,8 @@ jobs:
           COMPONENTS: ${{ needs.component.result }}
           DB: ${{ needs.crew-control-db.result }}
           LAB: ${{ needs.crew-lab-scripts.result }}
-          CREW_SKILL: ${{ needs.crew-skill-remainder.result }}
-          CREW_RAKNET_SKILL: ${{ needs.crew-raknet-skill-remainder.result }}
+          CREW_SKILL: ${{ needs.crew-skill.result }}
+          CREW_RAKNET_SKILL: ${{ needs.crew-raknet-skill.result }}
         run: |
           echo "plan=$PLAN components=$COMPONENTS db=$DB lab=$LAB crew-skill=$CREW_SKILL crew-raknet-skill=$CREW_RAKNET_SKILL"
           [[ "$PLAN" == success ]] && [[ "$COMPONENTS" == success || "$COMPONENTS" == skipped ]] && [[ "$DB" == success || "$DB" == skipped ]] && [[ "$LAB" == success || "$LAB" == skipped ]] && [[ "$CREW_SKILL" == success || "$CREW_SKILL" == skipped ]] && [[ "$CREW_RAKNET_SKILL" == success || "$CREW_RAKNET_SKILL" == skipped ]]

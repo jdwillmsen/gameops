@@ -44,6 +44,7 @@ type Tasks struct {
 	Build       string `yaml:"build"`
 	Test        string `yaml:"test"`
 	CITest      string `yaml:"ci_test"`
+	CISelected  string `yaml:"ci_selected"`
 	CIRemainder string `yaml:"ci_remainder"`
 	Lint        string `yaml:"lint"`
 }
@@ -190,7 +191,7 @@ func Validate(root string, ms []Manifest) []error {
 		if !oneLine(m.Tasks.Test) {
 			bad(m, "tasks.test must be one line")
 		}
-		for key, value := range map[string]string{"ci_test": m.Tasks.CITest, "ci_remainder": m.Tasks.CIRemainder} {
+		for key, value := range map[string]string{"ci_test": m.Tasks.CITest, "ci_selected": m.Tasks.CISelected, "ci_remainder": m.Tasks.CIRemainder} {
 			if !oneLine(value) {
 				bad(m, "tasks.%s must be one line", key)
 			}
@@ -204,8 +205,8 @@ func Validate(root string, ms []Manifest) []error {
 			} else if _, err := regexp.Compile(m.TestShard.Run); err != nil {
 				bad(m, "test_shard.run is not a valid regular expression: %v", err)
 			}
-			if m.Tasks.CITest == "" || m.Tasks.CIRemainder == "" {
-				bad(m, "tasks.ci_test and tasks.ci_remainder are required with test_shard")
+			if m.Tasks.CITest == "" || m.Tasks.CISelected == "" || m.Tasks.CIRemainder == "" {
+				bad(m, "tasks.ci_test, tasks.ci_selected and tasks.ci_remainder are required with test_shard")
 			}
 			// The partition is checked against test_shard.run, which says nothing
 			// about the commands CI really runs unless they carry that pattern.
@@ -213,7 +214,7 @@ func Validate(root string, ms []Manifest) []error {
 			for _, want := range []struct{ key, task, flag string }{
 				{"test", m.Tasks.Test, "-run " + half},
 				{"test", m.Tasks.Test, "-skip " + half},
-				{"ci_test", m.Tasks.CITest, "-run " + half},
+				{"ci_selected", m.Tasks.CISelected, "-run " + half},
 				{"ci_remainder", m.Tasks.CIRemainder, "-skip " + half},
 			} {
 				if strings.Count(want.task, want.flag) != 1 {
@@ -222,8 +223,8 @@ func Validate(root string, ms []Manifest) []error {
 					bad(m, "tasks.%s must run %s %s with no other -run or -skip", want.key, want.flag, m.TestShard.Package)
 				}
 			}
-		} else if m.Tasks.CITest != "" || m.Tasks.CIRemainder != "" {
-			bad(m, "tasks.ci_test and tasks.ci_remainder require test_shard")
+		} else if m.Tasks.CITest != "" || m.Tasks.CISelected != "" || m.Tasks.CIRemainder != "" {
+			bad(m, "tasks.ci_test, tasks.ci_selected and tasks.ci_remainder require test_shard")
 		}
 		for _, d := range m.Depends {
 			if !strings.HasSuffix(d, "/") {
