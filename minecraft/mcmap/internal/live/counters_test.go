@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -425,4 +426,79 @@ func testutilCounter(t *testing.T, c prometheus.Counter) float64 {
 		t.Fatal(err)
 	}
 	return m.GetCounter().GetValue()
+}
+
+func TestTheLastCountsAreSavedOnTheWayOut(t *testing.T) {
+	l, c := newCounted(t)
+	ingest(l, countsLine(5, 1, boDelta), epoch)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		c.Run(ctx)
+		close(done)
+	}()
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Run did not finish in 2 seconds after cancel")
+	}
+	again := &Counters{Path: c.Path}
+	if err := again.Load(); err != nil {
+		t.Fatal(err)
+	}
+	bo, _ := again.Lookup("-22")
+	if bo.Broken != 1 {
+		t.Errorf("broken = %d, want 1", bo.Broken)
+	}
+}
+
+func TestAFailedSaveOnTheWayOutStillEnds(t *testing.T) {
+	blocker := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := &Counters{Path: filepath.Join(blocker, "counters.json")}
+	l := New(time.Minute, 100, nil)
+	l.Counters = c
+	ingest(l, countsLine(5, 1, boDelta), epoch)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		c.Run(ctx)
+		close(done)
+	}()
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Run did not finish in 2 seconds")
+	}
+	if err := c.Save(); err == nil {
+		t.Fatal("expected Save to return an error")
+	}
+	bo, ok := c.Lookup("-22")
+	if !ok || bo.Broken != 1 {
+		t.Errorf("expected Broken == 1, got ok=%v bo=%+v", ok, bo)
+	}
+}
+
+func TestReadingStopsAtTheSizeLimit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "counters.json")
+	if err := os.WriteFile(path, []byte(`{"version":1,"players":{}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+
+	n, err := io.Copy(io.Discard, &limited{f: f, left: 10})
+	if err == nil || !strings.Contains(err.Error(), "over the size limit") {
+		t.Errorf("err = %v, want one that names the size limit", err)
+	}
+	if n != 10 {
+		t.Errorf("read %d bytes, want 10", n)
+	}
 }
