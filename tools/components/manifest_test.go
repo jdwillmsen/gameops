@@ -140,7 +140,7 @@ func TestValidateTestShardConfiguration(t *testing.T) {
 	root := t.TempDir()
 	valid := Manifest{Name: "crew", Kind: "service", Language: "go", Dir: "crew/",
 		Tasks: Tasks{Build: "build", Test: "go test -run '^TestLong' ./skill && go test -skip '^TestLong' ./skill",
-			CITest: "go test -run '^TestLong' ./skill", CIRemainder: "go test -skip '^TestLong' ./skill"},
+			CITest: "go test ./rest", CISelected: "go test -run '^TestLong' ./skill", CIRemainder: "go test -skip '^TestLong' ./skill"},
 		TestShard: TestShard{Package: "./skill", Run: "^TestLong"}}
 	if errs := Validate(root, []Manifest{valid}); len(errs) != 0 {
 		t.Fatalf("valid shard config rejected: %v", errs)
@@ -157,13 +157,14 @@ func TestValidateTestShardConfiguration(t *testing.T) {
 		}
 	}
 	for name, tasks := range map[string]Tasks{
-		"full run skips nothing":        {Test: "go test -run '^TestLong' ./skill", CITest: valid.Tasks.CITest, CIRemainder: valid.Tasks.CIRemainder},
-		"CI runs another pattern":       {Test: valid.Tasks.Test, CITest: "go test -run '^TestLonger' ./skill", CIRemainder: valid.Tasks.CIRemainder},
-		"the remainder skips too much":  {Test: valid.Tasks.Test, CITest: valid.Tasks.CITest, CIRemainder: "go test -skip '^Test' ./skill"},
-		"the remainder repeats the run": {Test: valid.Tasks.Test, CITest: valid.Tasks.CITest, CIRemainder: valid.Tasks.CITest},
-		"a second selector empties it":  {Test: valid.Tasks.Test, CITest: valid.Tasks.CITest, CIRemainder: "go test -run '^$' -skip '^TestLong' ./skill"},
-		"a -test.run form empties it":   {Test: valid.Tasks.Test, CITest: valid.Tasks.CITest, CIRemainder: "go test -test.run='^$' -skip '^TestLong' ./skill"},
-		"the remainder is elsewhere":    {Test: valid.Tasks.Test, CITest: valid.Tasks.CITest, CIRemainder: "go test -skip '^TestLong' ./other"},
+		"full run skips nothing":        {Test: "go test -run '^TestLong' ./skill", CITest: valid.Tasks.CITest, CISelected: valid.Tasks.CISelected, CIRemainder: valid.Tasks.CIRemainder},
+		"CI runs another pattern":       {Test: valid.Tasks.Test, CITest: valid.Tasks.CITest, CISelected: "go test -run '^TestLonger' ./skill", CIRemainder: valid.Tasks.CIRemainder},
+		"the remainder skips too much":  {Test: valid.Tasks.Test, CITest: valid.Tasks.CITest, CISelected: valid.Tasks.CISelected, CIRemainder: "go test -skip '^Test' ./skill"},
+		"the remainder repeats the run": {Test: valid.Tasks.Test, CITest: valid.Tasks.CITest, CISelected: valid.Tasks.CISelected, CIRemainder: valid.Tasks.CISelected},
+		"nothing runs the selected":     {Test: valid.Tasks.Test, CITest: valid.Tasks.CITest, CIRemainder: valid.Tasks.CIRemainder},
+		"a second selector empties it":  {Test: valid.Tasks.Test, CITest: valid.Tasks.CITest, CISelected: valid.Tasks.CISelected, CIRemainder: "go test -run '^$' -skip '^TestLong' ./skill"},
+		"a -test.run form empties it":   {Test: valid.Tasks.Test, CITest: valid.Tasks.CITest, CISelected: valid.Tasks.CISelected, CIRemainder: "go test -test.run='^$' -skip '^TestLong' ./skill"},
+		"the remainder is elsewhere":    {Test: valid.Tasks.Test, CITest: valid.Tasks.CITest, CISelected: valid.Tasks.CISelected, CIRemainder: "go test -skip '^TestLong' ./other"},
 	} {
 		m := valid
 		tasks.Build = "build"
