@@ -32,7 +32,7 @@ func draining(life *lifecycle.Tracker) func(string) bool {
 // which get no task at all, and the draining ones, which are handed only the
 // return.
 func busyFor(held, out func(string) bool) func(string) bool {
-	return func(id string) bool { return held(id) || out(id) }
+	return func(id string) bool { return held != nil && held(id) || out != nil && out(id) }
 }
 
 // returnChests is the chests of a world's return place, none when the world

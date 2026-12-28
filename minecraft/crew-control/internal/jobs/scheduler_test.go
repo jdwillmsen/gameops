@@ -45,6 +45,8 @@ type rig struct {
 	roster  []string
 	checks  Checks
 	notes   []uuid.UUID
+	// out, when set before scheduler, is the units leaving service.
+	out func(unit string) bool
 	// notifyWork, when set before scheduler, receives NotifyWork.
 	notifyWork func(unit string)
 	s          *Scheduler
@@ -64,6 +66,7 @@ func (r *rig) scheduler() *Scheduler {
 	return New(Config{
 		Jobs: r.jobs, Work: r.work, Checks: r.checks, Now: r.clock.Now,
 		Units:      r.units,
+		Leaving:    r.out,
 		Notify:     func(id uuid.UUID) { r.notes = append(r.notes, id) },
 		NotifyWork: r.notifyWork,
 	})
@@ -999,5 +1002,41 @@ func TestWorkOnARemovedUnitMovesOn(t *testing.T) {
 				t.Fatalf("step stayed on %s", got.Unit)
 			}
 		})
+	}
+}
+
+// A step tied to one unit cannot move, so it waits outside the queue while
+// that unit is being taken out of service.
+func TestAPinnedStepIsNotQueuedOnAUnitLeavingService(t *testing.T) {
+	r := newRig(t, "u1", "u2")
+	out := map[string]bool{}
+	r.out = func(id string) bool { return out[id] }
+	r.s = r.scheduler()
+	first, second := step("first"), step("second", "first")
+	first.Unit, second.Unit = "u1", "u1"
+	j := r.job(first, second)
+	r.tick()
+	queued := r.item(r.get(j.ID), "first")
+
+	out["u1"] = true
+	r.tick()
+	j = r.get(j.ID)
+	if s := byKey(j, "first"); s.State != StepWaiting || s.Attempts != 0 {
+		t.Fatalf("first = %s after %d attempts, want waiting with none spent", s.State, s.Attempts)
+	}
+	if it, err := r.work.Get(ctx, queued.ID); err != nil || it.State != work.Cancelled {
+		t.Fatalf("queued item = %s, %v", it.State, err)
+	}
+	r.tick()
+	for _, u := range []string{"u1", "u2"} {
+		if open, err := r.work.Open(ctx, u); err != nil || len(open) != 0 {
+			t.Fatalf("%s holds %d items, %v", u, len(open), err)
+		}
+	}
+
+	out["u1"] = false
+	r.tick()
+	if it := r.item(r.get(j.ID), "first"); it.Unit != "u1" || it.State != work.Queued {
+		t.Fatalf("first is %s on %s", it.State, it.Unit)
 	}
 }

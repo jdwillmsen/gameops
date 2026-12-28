@@ -29,6 +29,10 @@ type Config struct {
 	// Declared reports whether a unit still exists. Work on one that does not
 	// will never be reported on. Nil treats every unit as declared.
 	Declared func(unit string) bool
+	// Leaving reports a unit being taken out of service. A step tied to it
+	// waits outside the queue, since no other unit may do it and this one is
+	// handed none. Nil means no unit is leaving.
+	Leaving func(unit string) bool
 	// NotifyWork is called with a unit whose work the scheduler changed.
 	NotifyWork func(unit string)
 	Log        *logging.Logger
@@ -200,28 +204,35 @@ func (p *pass) units() ([]ledger.UnitStatus, error) {
 // step can go to another one. It is not a failed attempt. If the unit took
 // the item in the meantime, nothing moves.
 func (p *pass) release(st *Step, it work.Item) (bool, error) {
+	reason := "unit offline, reassigned"
 	if st.Unit != "" {
-		return false, nil
-	}
-	units, err := p.units()
-	if err != nil {
-		return false, err
-	}
-	for _, u := range units {
-		if u.ID != it.Unit || (u.Online && !u.Dead) {
-			continue
+		// A tied step waits for an offline unit where it is queued.
+		if !p.leaving(it.Unit) {
+			return false, nil
 		}
-		_, cancelled, err := p.s.cfg.Work.CancelQueued(p.ctx, it.Unit, it.ID, "unit offline, reassigned")
-		if err != nil || !cancelled {
+		reason = "unit_draining"
+	} else {
+		units, err := p.units()
+		if err != nil {
 			return false, err
 		}
-		p.s.cfg.NotifyWork(it.Unit)
-		// WorkID stays so the next pick steers away from this unit.
-		st.State, st.Attempts, p.changed = StepWaiting, st.Attempts-1, true
-		p.s.info("job_step_released", p.j.ID, st.Key)
-		return true, nil
+		if !slices.ContainsFunc(units, func(u ledger.UnitStatus) bool { return u.ID == it.Unit && (!u.Online || u.Dead) }) {
+			return false, nil
+		}
 	}
-	return false, nil
+	_, cancelled, err := p.s.cfg.Work.CancelQueued(p.ctx, it.Unit, it.ID, reason)
+	if err != nil || !cancelled {
+		return false, err
+	}
+	p.s.cfg.NotifyWork(it.Unit)
+	// WorkID stays so the next pick steers away from this unit.
+	st.State, st.Attempts, p.changed = StepWaiting, st.Attempts-1, true
+	p.s.info("job_step_released", p.j.ID, st.Key)
+	return true, nil
+}
+
+func (p *pass) leaving(unit string) bool {
+	return p.s.cfg.Leaving != nil && p.s.cfg.Leaving(unit)
 }
 
 // settleMoving closes out the item of a step being moved off a unit where no
@@ -471,6 +482,9 @@ func (p *pass) assign() error {
 			continue
 		}
 		unit := st.Unit
+		if unit != "" && p.leaving(unit) {
+			continue
+		}
 		if unit == "" {
 			units, err := p.units()
 			if err != nil {

@@ -337,7 +337,7 @@ func main() {
 
 	storeDone := make(chan struct{})
 	go func() {
-		openStore(ctx, release, store, &world, &sched, eventLog, poller, busyFor(held, draining(life)), places, dsn, os.Getenv("WORK_STORE") == "memory", log, fleet.PruneFinished, func(pool *pgxpool.Pool) {
+		openStore(ctx, release, store, &world, &sched, eventLog, poller, held, draining(life), places, dsn, os.Getenv("WORK_STORE") == "memory", log, fleet.PruneFinished, func(pool *pgxpool.Pool) {
 			worldcol.For(pool).Configure(func(unit string) string { return worldsOf(units)[unit] },
 				func() { log.Info("world_columns_present", nil) })
 			go alerts.Persist(ctx, alertEngine, alerts.NewPostgres(pool), log)
@@ -620,7 +620,7 @@ func postgresDSN() (string, error) {
 // The memory store needs an explicit opt-in: a production deployment that
 // lost its PG_HOST would otherwise run on a queue that vanishes on restart,
 // and nothing would say so. Unconfigured behaves like a database that is down.
-func openStore(ctx context.Context, release *releaser, store *work.Lazy, world *atomic.Pointer[ledger.Ledger], sched *atomic.Pointer[jobs.Scheduler], eventLog *events.Lazy, poller *telemetry.Poller, held func(string) bool, places []ledger.Place, dsn string, memory bool, log *logging.Logger, observe prune.Observer, onPool ...func(*pgxpool.Pool)) {
+func openStore(ctx context.Context, release *releaser, store *work.Lazy, world *atomic.Pointer[ledger.Ledger], sched *atomic.Pointer[jobs.Scheduler], eventLog *events.Lazy, poller *telemetry.Poller, held, leaving func(string) bool, places []ledger.Place, dsn string, memory bool, log *logging.Logger, observe prune.Observer, onPool ...func(*pgxpool.Pool)) {
 	var (
 		backend work.Store
 		led     ledger.Ledger
@@ -689,7 +689,7 @@ func openStore(ctx context.Context, release *releaser, store *work.Lazy, world *
 	store.Set(backend)
 
 	units := func(ctx context.Context) ([]ledger.UnitStatus, error) {
-		return unitStatuses(ctx, withoutHeld(poller.Snapshot(), held), backend)
+		return unitStatuses(ctx, withoutHeld(poller.Snapshot(), busyFor(held, leaving)), backend)
 	}
 	checks := jobs.DefaultChecks()
 	checks[jobs.KindStock] = jobs.StockCheck(led, units, time.Now)
@@ -697,6 +697,7 @@ func openStore(ctx context.Context, release *releaser, store *work.Lazy, world *
 	scheduler := jobs.New(jobs.Config{
 		Jobs: js, Work: backend, Checks: checks, Log: log, Units: units,
 		Declared:   declared,
+		Leaving:    leaving,
 		Notify:     func(uuid.UUID) { poller.PublishJobs() },
 		NotifyWork: poller.PublishWork,
 	})

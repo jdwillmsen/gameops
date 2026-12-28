@@ -225,9 +225,10 @@ An operator drains a unit from its panel to take it out of service. Nothing it
 carries is dropped or destroyed.
 
 1. **Draining.** Its queued tasks are cancelled and queued job steps move to
-   other units. The task it is running has 10 minutes, then is cancelled. It
-   holds no squad place from the start, so command passes at once and it is not
-   sent into fights; it still defends itself.
+   other units; a step tied to this unit, as in a craft job, waits for it
+   instead, until the job's deadline. The task it is running has 10 minutes,
+   then is cancelled. It holds no squad place from the start, so command passes
+   at once and it is not sent into fights; it still defends itself.
 2. **Offboarding.** It is sent `return_inventory` into the chests of the
    world's `return_place`. Only its own report of an empty inventory, armour
    and offhand, taken after the task ended, counts. After two returns that
