@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -115,6 +117,47 @@ func TestHandleEvents_IncludesBackfillFlag(t *testing.T) {
 	}
 	if !bytes.Contains(rec.Body.Bytes(), []byte(`"backfill":true`)) {
 		t.Errorf("body = %s, want a backfilled event with \"backfill\":true", rec.Body.String())
+	}
+}
+
+// Callers handle everything they are given, so an event sent again would be
+// acted on twice.
+func TestHandleEvents_SinceReturnsOnlyNewerEvents(t *testing.T) {
+	c := testConsole()
+	c.Events.IngestBackfill("Player connected: Steve, xuid: 111", time.Now())
+	c.Events.IngestBackfill("Player connected: Alex, xuid: 222", time.Now())
+	c.Events.IngestBackfill("Player disconnected: Steve, xuid: 111", time.Now())
+	mux := testServer(t, c)
+	all := c.Events.Since(0)
+	if len(all) != 3 {
+		t.Fatalf("%d events ingested, want 3", len(all))
+	}
+
+	for path, want := range map[string][]Event{
+		"/events": all,
+		fmt.Sprintf("/events?since=%d", all[0].ID): all[1:],
+		fmt.Sprintf("/events?since=%d", all[2].ID): {},
+	} {
+		rec := getAuthed(t, mux, path)
+		var got []Event
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d, %v", path, rec.Code, err)
+		}
+		if got == nil {
+			t.Errorf("GET %s answered null, want a list", path)
+		}
+		if !slices.EqualFunc(got, want, func(a, b Event) bool { return a.ID == b.ID }) {
+			t.Errorf("GET %s = %+v, want %+v", path, got, want)
+		}
+	}
+}
+
+func TestHandleEvents_RefusesABadSince(t *testing.T) {
+	mux := testServer(t, testConsole())
+	for _, bad := range []string{"abc", "1.5", "99999999999999999999"} {
+		if rec := getAuthed(t, mux, "/events?since="+bad); rec.Code != http.StatusBadRequest {
+			t.Errorf("GET /events?since=%s = %d, want 400", bad, rec.Code)
+		}
 	}
 }
 
