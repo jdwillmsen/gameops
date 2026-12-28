@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -333,5 +334,146 @@ func TestKBHedgesAPartialMatch(t *testing.T) {
 	}
 	if !strings.Contains(reply, "gold farm") {
 		t.Errorf("reply = %q, want the nearest topic still offered", reply)
+	}
+}
+
+func TestKBUsageReplies(t *testing.T) {
+	cmd := kbCommand(t)
+	cases := []struct {
+		name      string
+		args      []string
+		wantReply string
+	}{
+		{
+			name:      "no args",
+			args:      []string{},
+			wantReply: "Usage: !kb <topic>, !kb list, !kb set <topic> <text>, !kb del <topic>.",
+		},
+		{
+			name:      "set with insufficient args",
+			args:      []string{"set", "rules"},
+			wantReply: "Usage: !kb set <topic> <text>.",
+		},
+		{
+			name:      "del with insufficient args",
+			args:      []string{"del"},
+			wantReply: "Usage: !kb del <topic>.",
+		},
+		{
+			name:      "list on empty store",
+			args:      []string{"list"},
+			wantReply: "I know nothing yet. An operator can teach me with !kb set.",
+		},
+		{
+			name:      "unknown topic",
+			args:      []string{"gold", "farm"},
+			wantReply: "I don't know anything about gold farm.",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			pctx := &plugin.Context{Knowledge: newFakeKnowledge()}
+			reply, err := cmd.Run(context.Background(), pctx, plugin.Invocation{
+				ActorXUID:       "test",
+				ActorPermission: plugin.PermissionOperator,
+				Args:            tc.args,
+			})
+			if err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+			if reply != tc.wantReply {
+				t.Errorf("reply = %q, want %q", reply, tc.wantReply)
+			}
+		})
+	}
+}
+
+func TestKBListNamesTheTopics(t *testing.T) {
+	cmd := kbCommand(t)
+	fake := newFakeKnowledge()
+	if err := fake.Upsert(context.Background(), "gold", "under spawn", "op"); err != nil {
+		t.Fatalf("Upsert: %v", err)
+	}
+	pctx := &plugin.Context{Knowledge: fake}
+	reply, err := cmd.Run(context.Background(), pctx, plugin.Invocation{
+		ActorXUID:       "visitor",
+		ActorPermission: plugin.PermissionVisitor,
+		Args:            []string{"list"},
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if reply != "I know about: gold" {
+		t.Errorf("reply = %q, want %q", reply, "I know about: gold")
+	}
+}
+
+func TestKBDeleteRequiresOperator(t *testing.T) {
+	cmd := kbCommand(t)
+	fake := newFakeKnowledge()
+	if err := fake.Upsert(context.Background(), "gold", "under spawn", "op"); err != nil {
+		t.Fatalf("Upsert: %v", err)
+	}
+	pctx := &plugin.Context{Knowledge: fake}
+	reply, err := cmd.Run(context.Background(), pctx, plugin.Invocation{
+		ActorXUID:       "member",
+		ActorPermission: plugin.PermissionMember,
+		Args:            []string{"del", "gold"},
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if reply != "Only an operator can make me forget." {
+		t.Errorf("reply = %q, want %q", reply, "Only an operator can make me forget.")
+	}
+	if _, ok := fake.entries["gold"]; !ok {
+		t.Error("gold should still be in the store")
+	}
+}
+
+type failingKnowledge struct{ err error }
+
+func (f *failingKnowledge) Lookup(_ context.Context, _ string, _ int) ([]knowledge.Entry, error) {
+	return nil, f.err
+}
+func (f *failingKnowledge) Upsert(_ context.Context, _, _, _ string) error {
+	return f.err
+}
+func (f *failingKnowledge) Delete(_ context.Context, _ string) (bool, error) {
+	return false, f.err
+}
+func (f *failingKnowledge) List(_ context.Context) ([]knowledge.Entry, error) {
+	return nil, f.err
+}
+func (f *failingKnowledge) Enabled() bool { return true }
+
+func TestKBReportsStoreErrors(t *testing.T) {
+	cmd := kbCommand(t)
+	boom := errors.New("boom")
+	cases := []struct {
+		name string
+		args []string
+	}{
+		{name: "list", args: []string{"list"}},
+		{name: "set rules be nice", args: []string{"set", "rules", "be", "nice"}},
+		{name: "del rules", args: []string{"del", "rules"}},
+		{name: "lookup", args: []string{"rules"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			failFake := &failingKnowledge{err: boom}
+			pctx := &plugin.Context{Knowledge: failFake}
+			reply, err := cmd.Run(context.Background(), pctx, plugin.Invocation{
+				ActorXUID:       "op",
+				ActorPermission: plugin.PermissionOperator,
+				Args:            tc.args,
+			})
+			if reply != "" {
+				t.Errorf("reply = %q, want empty string", reply)
+			}
+			if !errors.Is(err, boom) {
+				t.Errorf("err = %v, want errors.Is(err, boom) to be true", err)
+			}
+		})
 	}
 }
