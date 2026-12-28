@@ -271,3 +271,34 @@ func TestHoplessRulesOutTheJumpOntoABedAndNotTheStepUp(t *testing.T) {
 		t.Error("no hash for a block of the world behind it")
 	}
 }
+
+// A block beside a composter is a way up to its rim, and a unit that dropped in
+// beside a bed would never jump out. The same goes for a gap that a bed and the
+// blocks beside it shut in.
+func TestFarmStaysOutOfAPitBesideABed(t *testing.T) {
+	for name, layer := range map[string][]string{
+		"a composter": {
+			".........", ".........", "..fffff..", "..fffffos", "..ffwff..", "..fffff..", "..fffff..", ".......c.", ".........",
+		},
+		"a gap between blocks": {
+			".#.....#.", ".........", "..fffff..", ".#fffff..", "..ffwff..", "..fffff..", "..fffff..", "...#.s.c.", "....s....",
+		},
+	} {
+		for _, turned := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, turned %v", name, turned), func(t *testing.T) {
+				f, chest := raisedSim(t, protocol.BlockPos{3, 1, 10}, layer, turned)
+				f.r.give(0, idWheatSeeds, 64)
+				s := NewFarm(f.w, f.r.self, raisedBeds, "")
+				if err := s.Ready(f.r.self()); err != nil {
+					t.Fatal(err)
+				}
+				if st, err := f.r.run(s, 10000); st != Done || err != nil || len(f.r.cleared) != 24 {
+					t.Fatalf("status %v, err %v, cut %d, want all 24", st, err, len(f.r.cleared))
+				}
+				if st, err := f.r.run(NewFarmStore(f.w, f.r.self, chest, s), 1000); st != Done || err != nil {
+					t.Fatalf("storing: status %v, err %v", st, err)
+				}
+			})
+		}
+	}
+}
