@@ -41,6 +41,17 @@ func Standable(b Blocks, feet protocol.BlockPos) bool {
 	return ok
 }
 
+// JumpVeto is a Blocks that rules out some jumps. A plan over one takes no
+// jump, up or over a gap, between cells it refuses.
+type JumpVeto interface {
+	NoJump(from, to protocol.BlockPos) bool
+}
+
+func (v *view) noJump(from, to protocol.BlockPos) bool {
+	j, ok := v.b.(JumpVeto)
+	return ok && j.NoJump(from, to)
+}
+
 type node struct {
 	pos protocol.BlockPos
 	// y is the height of the unit's feet, which a slab or stair leaves
@@ -279,7 +290,13 @@ var dirs = [8][2]int32{{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1
 // the unit can step, or a jump or drop. Each is found by walking the unit's
 // footprint across and noting where it ends.
 func neighbours(v *view, at *node) []move {
-	return append(walks(v, at), leaps(v, at)...)
+	out := walks(v, at)
+	for _, m := range leaps(v, at) {
+		if !v.noJump(at.pos, m.pos) {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 // walks are the moves that keep the unit on its feet or a ladder.
@@ -302,6 +319,9 @@ func walks(v *view, at *node) []move {
 		// A cobweb takes nearly all of a jump. Only the way out of one ever
 		// starts inside it.
 		if jump && v.escaping && v.inside(at.x, at.y, at.z, snares) {
+			ok = false
+		}
+		if jump && v.noJump(at.pos, protocol.BlockPos{tx, floor32(y + slack), tz}) {
 			ok = false
 		}
 		swept[i] = sweep{y, ok}
