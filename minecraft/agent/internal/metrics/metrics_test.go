@@ -9,6 +9,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
 	"github.com/jdwillmsen/gameops/minecraft/agent/internal/metrics/metricstest"
+	"github.com/jdwillmsen/gameops/minecraft/agent/internal/moderation"
 )
 
 // Every name here is a contract with dashboards and alerts built elsewhere
@@ -176,5 +177,70 @@ func TestWikiLookupOutcomesStartAtZero(t *testing.T) {
 	}
 	if d := metricstest.Delta(t, func() { WikiLookup("hit") }, "mc_agent_wiki_requests_total", "outcome", "hit"); d != 1 {
 		t.Errorf("WikiLookup(hit) moved the counter by %v, want 1", d)
+	}
+}
+
+func TestEachCounterMovesItsOwnSeries(t *testing.T) {
+	tests := []struct {
+		name   string
+		labels []string
+		count  func()
+	}{
+		{"mc_agent_commands_total", []string{"command", "help", "outcome", "ok"}, func() { Command("help", "ok") }},
+		{"mc_agent_mentions_total", []string{"outcome", string(MentionAnswered)}, func() { Mention(MentionAnswered) }},
+		{"mc_agent_audit_write_failures_total", nil, AuditWriteFailure},
+		{"mc_agent_auth_rejections_total", nil, AuthRejection},
+		{"mc_agent_auth_sign_in_rejections_total", nil, AuthSignInRejection},
+		{"mc_agent_deaths_total", nil, Death},
+		{"mc_agent_moderation_flags_total", []string{"rule", string(moderation.RuleTerm), "action", string(moderation.ActionLogged)}, func() { ModerationFlag(moderation.RuleTerm, moderation.ActionLogged) }},
+		{"mc_agent_session_recycles_total", nil, SessionRecycled},
+	}
+	for _, row := range tests {
+		if d := metricstest.Delta(t, row.count, row.name, row.labels...); d != 1 {
+			t.Errorf("%s moved by %v, want 1", row.name, d)
+		}
+	}
+}
+
+func TestAuthGaugesFollowTheirState(t *testing.T) {
+	const hold, signIn = "mc_agent_auth_abuse_hold", "mc_agent_auth_sign_in_required"
+	t.Cleanup(func() {
+		AuthAbuseHold(false)
+		AuthSignInRequired(false)
+	})
+	for _, row := range []struct {
+		name, other   string
+		set, setOther func(bool)
+	}{
+		{hold, signIn, AuthAbuseHold, AuthSignInRequired},
+		{signIn, hold, AuthSignInRequired, AuthAbuseHold},
+	} {
+		// Raised, so that a setter that wrongly clears it is caught too.
+		row.setOther(true)
+		for _, state := range []bool{true, false} {
+			row.set(state)
+			if got := metricstest.Value(t, row.name); got != boolValue(state) {
+				t.Errorf("%s = %v after setting it to %v", row.name, got, state)
+			}
+			if got := metricstest.Value(t, row.other); got != 1 {
+				t.Errorf("setting %s to %v changed %s to %v", row.name, state, row.other, got)
+			}
+		}
+	}
+}
+
+func TestSessionEstablishedStampsAndCounts(t *testing.T) {
+	at := time.Date(2026, 9, 10, 8, 0, 0, 0, time.UTC)
+
+	beforeTotal := metricstest.Value(t, "mc_agent_sessions_total")
+
+	SessionEstablished(at)
+
+	if got := metricstest.Value(t, "mc_agent_sessions_total"); got != beforeTotal+1 {
+		t.Errorf("SessionEstablished moved mc_agent_sessions_total from %v to %v, want %v", beforeTotal, got, beforeTotal+1)
+	}
+	wantTimestamp := float64(at.Unix())
+	if got := metricstest.Value(t, "mc_agent_session_established_timestamp_seconds"); got != wantTimestamp {
+		t.Errorf("SessionEstablished set timestamp to %v, want %v", got, wantTimestamp)
 	}
 }
