@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 )
@@ -42,7 +43,8 @@ func Standable(b Blocks, feet protocol.BlockPos) bool {
 }
 
 // JumpVeto is a Blocks that rules out some jumps. A plan over one takes no
-// jump, up or over a gap, between cells it refuses.
+// jump, up or over a gap, between cells it refuses, and no drop into a place that
+// only such a jump leads out of.
 type JumpVeto interface {
 	NoJump(from, to protocol.BlockPos) bool
 }
@@ -50,6 +52,36 @@ type JumpVeto interface {
 func (v *view) noJump(from, to protocol.BlockPos) bool {
 	j, ok := v.b.(JumpVeto)
 	return ok && j.NoJump(from, to)
+}
+
+// pitCells is more cells than a place has that a drop can shut the unit into:
+// the inside of a composter, or a strip between a bed and a fence. It is fewer
+// than the path round a fenced field.
+const pitCells = 16
+
+// strands says a move down to a floor at y in cell to ends where the unit is
+// stuck: the world keeps it from jumping back up, and it can get to only a few
+// cells from there, without the one it came from.
+func (v *view) strands(at *node, to protocol.BlockPos, y float32) bool {
+	if at.y-y <= stepHeight {
+		return false
+	}
+	down := &node{pos: to, y: y, x: centre(to.X()), z: centre(to.Z())}
+	if !v.noJump(to, at.pos) {
+		return false
+	}
+	pit, known := v.pits[to]
+	if !known {
+		cells, far := roam(v, down.x, y, down.z, pitCells, pitCells, stays)
+		if !far {
+			pit = cells
+		}
+		if v.pits == nil {
+			v.pits = map[protocol.BlockPos][]protocol.BlockPos{}
+		}
+		v.pits[to] = pit
+	}
+	return pit != nil && !slices.Contains(pit, at.pos)
 }
 
 type node struct {
@@ -292,8 +324,18 @@ func neighbours(v *view, at *node) []move {
 	return out
 }
 
-// walks are the moves that keep the unit on its feet or a ladder.
+// walks are the moves that keep the unit on its feet or a ladder, and that do
+// not strand it.
 func walks(v *view, at *node) []move {
+	out := stays(v, at)
+	if _, ok := v.b.(JumpVeto); !ok {
+		return out
+	}
+	return slices.DeleteFunc(out, func(m move) bool { return v.strands(at, m.pos, m.y) })
+}
+
+// stays are walks, wherever they lead.
+func stays(v *view, at *node) []move {
 	type sweep struct {
 		y  float32
 		ok bool

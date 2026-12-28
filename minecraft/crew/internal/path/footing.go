@@ -132,6 +132,9 @@ type view struct {
 	// cellsRead what they found.
 	searched  int
 	cellsRead map[protocol.BlockPos]*wayCell
+	// pits remembers all the cells that the unit can get to from the foot of a
+	// drop, or none where they are many.
+	pits map[protocol.BlockPos][]protocol.BlockPos
 }
 
 type recentChunk struct {
