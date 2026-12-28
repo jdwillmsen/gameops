@@ -95,7 +95,6 @@ type Farm struct {
 	stand  protocol.BlockPos
 	shut   map[protocol.BlockPos]bool
 	tried  map[protocol.BlockPos]bool
-	feet   mgl32.Vec3
 	// missed holds why each ripe crop the unit gave up on was left.
 	missed map[protocol.BlockPos]error
 	// sowing is the second pass, over farmland standing empty.
@@ -287,7 +286,6 @@ func (f *Farm) Step(ctx context.Context, a Actuator) (Status, error) {
 	if !f.built {
 		f.built, f.cells = true, f.plotCells()
 	}
-	f.feet = a.Pose().Feet
 	soft := softStep{Actuator: a, world: f.world}
 	for {
 		var o outcome
@@ -466,7 +464,7 @@ func (f *Farm) underField(feet mgl32.Vec3) bool {
 // one without the jumps that it will not make there.
 func (f *Farm) ground() path.Blocks {
 	if f.raised {
-		return hopless{Blocks: f.world, feet: func() mgl32.Vec3 { return f.feet }}
+		return hopless{f.world}
 	}
 	return f.world
 }
@@ -491,7 +489,7 @@ func (f *Farm) standBeside() (protocol.BlockPos, bool) {
 		for dy := int32(-placeSpan); dy <= placeSpan; dy++ {
 			for dz := int32(-placeSpan); dz <= placeSpan; dz++ {
 				c := protocol.BlockPos{f.cell.X() + dx, f.cell.Y() + dy, f.cell.Z() + dz}
-				if f.tried[c] || f.shut[c] || f.inPlot(c) || f.farmland(c) || f.farmland(below(c)) {
+				if f.tried[c] || f.shut[c] || f.farmland(c) || f.farmland(below(c)) {
 					continue
 				}
 				d := centre(f.cell).Sub(standEye(c)).Len()
@@ -503,11 +501,6 @@ func (f *Farm) standBeside() (protocol.BlockPos, bool) {
 		}
 	}
 	return best, found
-}
-
-// inPlot says c is in one of the plot's columns.
-func (f *Farm) inPlot(c protocol.BlockPos) bool {
-	return c.X() >= f.plot.Min.X() && c.X() <= f.plot.Max.X() && c.Z() >= f.plot.Min.Z() && c.Z() <= f.plot.Max.Z()
 }
 
 func (f *Farm) cut(a Actuator) outcome {
@@ -658,7 +651,6 @@ type FarmStore struct {
 	farm  Skill
 	opts  []Option
 
-	feet  mgl32.Vec3
 	steps *Lazy
 }
 
@@ -699,7 +691,7 @@ func (s *FarmStore) surplus(sn belief.Snapshot) []Skill {
 		if n := count(sn, it.name) - it.keep; n > 0 {
 			d := NewDepositChest(s.world, s.self, s.chest, it.name, n, s.opts...).(*Deposit)
 			// The straight way to the chest can lead over a raised bed.
-			d.ground = hopless{Blocks: s.world, feet: func() mgl32.Vec3 { return s.feet }}
+			d.ground = hopless{s.world}
 			out = append(out, d)
 		}
 	}
@@ -714,7 +706,6 @@ func (s *FarmStore) Step(ctx context.Context, a Actuator) (Status, error) {
 		}
 		s.steps = NewLazy("farm_store", s.self, func(belief.Snapshot) ([]Skill, error) { return steps, nil })
 	}
-	s.feet = a.Pose().Feet
 	return s.steps.Step(ctx, softStep{Actuator: a, world: s.world})
 }
 

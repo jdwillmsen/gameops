@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
@@ -221,19 +220,52 @@ func TestFarmStoreLeavesALevelFieldFromAnyBed(t *testing.T) {
 	}
 }
 
-func TestHoplessKeepsAStepUpAsAFloor(t *testing.T) {
-	f, _ := raisedSim(t, protocol.BlockPos{3, 1, 10}, []string{"...", ".f.", ".f."}, false)
-	f.w.put(6, 1, 7, "stone_slab", nil)
-	h := hopless{Blocks: f.w, feet: func() mgl32.Vec3 { return f.r.Pose().Feet }}
-	for c, want := range map[protocol.BlockPos]string{
-		{7, 1, 7}: "water",      // a raised bed
-		{6, 1, 7}: "stone_slab", // low enough to step onto
-		{7, 0, 7}: "dirt",
-		{6, 0, 8}: "dirt",
+// A walk off the field along a causeway: the drops beside it are ones a jump
+// back up from would trample the soil, but the walk itself takes no jump.
+func TestFarmStoreWalksALevelWayPastADrop(t *testing.T) {
+	for name, layer := range map[string][]string{
+		"a walkway along the field": {"fffs", "fffs", "fffs", "fffs", "fffs", "fffc"},
+		"a causeway from the field": {"fff....", "fffsssc", "fff...."},
 	} {
-		if got, _ := h.Block(c); got != want {
-			t.Errorf("%v = %q, want %q", c, got, want)
-		}
+		t.Run(name, func(t *testing.T) {
+			f, chest := raisedSim(t, protocol.BlockPos{7, 2, 7}, layer, false)
+			f.r.give(0, idWheat, 20)
+			st, err := f.r.run(NewFarmStore(f.w, f.r.self, chest, nil), 600)
+			if st != Done || err != nil || f.r.have("wheat") != 0 || f.r.jumps != 0 {
+				t.Fatalf("status %v, err %v, %d wheat carried, %d jumps, want it stored without a jump", st, err, f.r.have("wheat"), f.r.jumps)
+			}
+		})
+	}
+}
+
+// A task area may take in the path round a raised bed, which is still ground
+// to work the bed from.
+func TestFarmHarvestsARaisedFieldFromAPathInsideTheArea(t *testing.T) {
+	f, _ := raisedSim(t, protocol.BlockPos{3, 1, 10}, farmPlotSoil, false)
+	f.r.give(0, idWheatSeeds, 32)
+	s := NewFarm(f.w, f.r.self, Area{Min: protocol.BlockPos{7, 2, 7}, Max: protocol.BlockPos{13, 2, 13}}, "")
+	st, err := f.r.run(s, 10000)
+	if st != Done || err != nil || report(s) != "harvested 24, replanted 24" {
+		t.Fatalf("status %v, err %v, report %q, want all 24 crops harvested and replanted", st, err, report(s))
+	}
+	if f.r.jumps != 0 || f.farmland() != 24 {
+		t.Fatalf("%d jumps, %d beds left, want no jump and every bed whole", f.r.jumps, f.farmland())
+	}
+}
+
+func TestHoplessRulesOutTheJumpOntoABedAndNotTheStepUp(t *testing.T) {
+	f, _ := raisedSim(t, protocol.BlockPos{3, 1, 10}, []string{"...", ".f.", ".f."}, false)
+	h := hopless{f.w}
+	bed, beside := protocol.BlockPos{7, 2, 7}, protocol.BlockPos{8, 1, 7}
+	if _, err := path.Find(f.w, beside, bed, 0); err != nil {
+		t.Fatalf("onto the bed with no veto: %v, want the jump planned", err)
+	}
+	if plan, err := path.Find(h, beside, bed, 0); !errors.Is(err, path.ErrNoPath) {
+		t.Errorf("onto the bed: plan %v, err %v, want no way", plan, err)
+	}
+	f.w.put(6, 1, 7, "stone_slab", nil)
+	if _, err := path.Find(h, beside, bed, 0); err != nil {
+		t.Errorf("onto the bed by way of a slab: %v", err)
 	}
 	if _, known := h.BlockHash(protocol.BlockPos{7, 0, 7}); !known {
 		t.Error("no hash for a block of the world behind it")
