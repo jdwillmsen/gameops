@@ -277,3 +277,84 @@ func TestList_AConfirmationInTheFutureIsNotTrusted(t *testing.T) {
 		t.Errorf("an unchanged set with confirmedAt in the future was not rewritten: confirmedAt %s, now %s", got, c.now().UTC())
 	}
 }
+
+func TestOpen_ADamagedFileIsAnError(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "operators.json")
+	if err := os.WriteFile(path, []byte(`{"xuids":[`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if l, err := Open(path, &fakeBridge{}, time.Now, quiet()); err == nil || l != nil {
+		t.Errorf("Open = %v, %v, want an error and no list", l, err)
+	}
+}
+
+func TestList_AListThatCouldNotBeSavedIsNotTrustedLater(t *testing.T) {
+	c := &clock{t: time.Unix(1_790_000_000, 0)}
+	b := &fakeBridge{perms: map[string]string{steve: "operator"}}
+	dir := filepath.Join(t.TempDir(), "sub")
+	l, err := Open(filepath.Join(dir, "operators.json"), b, c.now, quiet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A file where the folder should be: the list can be read, not saved.
+	if err := os.WriteFile(dir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, src := l.IsOperator(t.Context(), steve); !got || src != Live {
+		t.Errorf("while the bridge answers: admin %v from %s, want true from %s", got, src, Live)
+	}
+	b.set(nil, errors.New("bridge down"))
+	c.add(CacheFor)
+	if got, src := l.IsOperator(t.Context(), steve); got || src != None {
+		t.Errorf("after the bridge went away: admin %v from %s, want nobody", got, src)
+	}
+}
+
+func TestList_SourceFollowsTheLastLookup(t *testing.T) {
+	c := &clock{t: time.Unix(1_790_000_000, 0)}
+	b := &fakeBridge{perms: map[string]string{steve: "operator"}}
+	l, _ := open(t, b, c)
+	if got := l.Source(); got != None {
+		t.Errorf("before any lookup: %s, want %s", got, None)
+	}
+	lookup := func(when string, want Source) {
+		t.Helper()
+		if got := l.Refresh(t.Context()); got != want || l.Source() != want {
+			t.Errorf("%s: Refresh %s, Source %s, want %s", when, got, l.Source(), want)
+		}
+	}
+	lookup("bridge up", Live)
+	b.set(nil, errors.New("bridge down"))
+	lookup("bridge down", LastKnownGood)
+	c.add(Window)
+	lookup("a day later", None)
+}
+
+func TestList_RunLooksUpAtOnceAndStopsWithItsContext(t *testing.T) {
+	b := &fakeBridge{perms: map[string]string{steve: "operator"}}
+	l, _ := open(t, b, &clock{t: time.Unix(1_790_000_000, 0)})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan struct{})
+	go func() {
+		l.Run(ctx)
+		close(done)
+	}()
+	for start := time.Now(); l.Source() != Live; time.Sleep(time.Millisecond) {
+		if time.Since(start) > 2*time.Second {
+			t.Fatal("Run did not look the list up on start")
+		}
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Run outlived its context")
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.asked != 1 {
+		t.Errorf("the bridge was asked %d times, want 1", b.asked)
+	}
+}
