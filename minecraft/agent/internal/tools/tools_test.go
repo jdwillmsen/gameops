@@ -97,6 +97,41 @@ func TestRegistrySkipsMalformedTools(t *testing.T) {
 	}
 }
 
+func TestRegistryHas(t *testing.T) {
+	r := NewRegistry(
+		testTool("players_online", "two players", nil),
+		testTool("", "unnamed", nil),
+		testTool("   ", "blank", nil),
+		Tool{Name: "no_invoke", Schema: json.RawMessage(`{}`)},
+	)
+	cases := []struct {
+		name string
+		want bool
+	}{
+		{"players_online", true},
+		{"  players_online\t\n", true},
+		{"unknown", false},
+		{"", false},
+		{"   ", false},
+		{"no_invoke", false},
+	}
+	for _, tc := range cases {
+		if got := r.Has(tc.name); got != tc.want {
+			t.Errorf("Has(%q) = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestRegistryHasNilReceiver(t *testing.T) {
+	var r *Registry
+	if r.Has("players_online") {
+		t.Error("nil Registry.Has returned true for a tool name")
+	}
+	if r.Has("") {
+		t.Error("nil Registry.Has returned true for an empty name")
+	}
+}
+
 func TestInvokeHonoursAPerToolCap(t *testing.T) {
 	long := strings.Repeat("a", 2000)
 	r := NewRegistry(
