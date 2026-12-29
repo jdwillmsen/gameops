@@ -155,21 +155,38 @@ func (b *Build) leaveStanding() {
 	}
 }
 
-// planPerch chooses the pillar that brings the current cell and the most
-// others within reach, and sets the queue up for it.
+// planPerch starts the search for the pillar that brings the current cell and
+// the most others within reach. It reports false when there is none to try.
 func (b *Build) planPerch(a Actuator, why error) bool {
 	if b.journal == nil {
 		return false
 	}
-	block, ok := b.scaffoldBlock(a)
-	if !ok {
+	if _, ok := b.scaffoldBlock(a); !ok {
 		return false
 	}
 	pending := append(append([]int{b.cur}, b.queue...), b.deferred...)
 	slices.Sort(pending)
-	c, ok := b.choosePillar(a, pending)
-	if !ok {
+	direct, walked := b.pillarChoices(a, pending)
+	if len(direct)+len(walked) == 0 {
 		return false
+	}
+	b.search = newPillarSearch(direct, walked)
+	b.search.why, b.search.pending = why, pending
+	b.nav, b.place, b.stage = nil, nil, bsPillarPlan
+	return true
+}
+
+// searchPillar carries the search on and sets the queue up for what it finds.
+func (b *Build) searchPillar(a Actuator) outcome {
+	s := b.search
+	c, ok, over := s.step(b.world, a.Pose(), &b.dead)
+	if !over {
+		return b.stand(a)
+	}
+	b.search, b.stage = nil, bsPick
+	block, held := b.scaffoldBlock(a)
+	if !ok || !held {
+		return b.abandonCell(s.why)
 	}
 	// Without it a cleanup can only climb with what the unit still carries.
 	if b.survival() {
@@ -177,19 +194,20 @@ func (b *Build) planPerch(a Actuator, why error) bool {
 			b.log.Info("scaffold_supply_unrecorded", map[string]any{"reason": err.Error()})
 		}
 	}
-	p := &perch{base: c.base, height: c.height, stand: c.stand, block: block, cells: c.cells, before: b.Progress(), why: why}
-	for _, i := range pending {
+	p := &perch{base: c.base, height: c.height, stand: c.stand, block: block, cells: c.cells, before: b.Progress(), why: s.why}
+	for _, i := range s.pending {
 		if !slices.Contains(c.cells, i) {
 			p.held = append(p.held, i)
 		}
 	}
 	b.perch, b.queue, b.deferred = p, nil, nil
 	b.nav, b.place, b.fetch = nil, nil, nil
+	b.dead.forget()
 	b.stage = bsScaffoldWalk
 	if b.survival() {
 		b.stage = bsScaffoldSupply
 	}
-	return true
+	return next
 }
 
 type pillarChoice struct {
@@ -200,7 +218,21 @@ type pillarChoice struct {
 	stand  *protocol.BlockPos
 }
 
-func (b *Build) choosePillar(a Actuator, pending []int) (pillarChoice, bool) {
+// comparePillars ranks the pillar that reaches most first, then the shortest,
+// then the nearest.
+func comparePillars(p, q pillarChoice) int {
+	if n := len(q.cells) - len(p.cells); n != 0 {
+		return n
+	}
+	if n := p.height - q.height; n != 0 {
+		return n
+	}
+	return cmp.Compare(p.dist, q.dist)
+}
+
+// pillarChoices are the pillars that would serve the current cell: direct from
+// the top, or walked to from there.
+func (b *Build) pillarChoices(a Actuator, pending []int) (direct, walked []pillarChoice) {
 	lo, hi := b.spec.Cells[0].Pos, b.spec.Cells[0].Pos
 	for _, c := range b.spec.Cells {
 		for i := range 3 {
@@ -223,7 +255,6 @@ func (b *Build) choosePillar(a Actuator, pending []int) (pillarChoice, bool) {
 		}
 		return cells
 	}
-	var direct, walked []pillarChoice
 	span := int32(pillarSpan)
 	for x := lo.X() - span; x <= hi.X()+span; x++ {
 		for z := lo.Z() - span; z <= hi.Z()+span; z++ {
@@ -247,58 +278,7 @@ func (b *Build) choosePillar(a Actuator, pending []int) (pillarChoice, bool) {
 			}
 		}
 	}
-	// Walking about up there is for what no pillar reaches by itself.
-	var out *pillarChoice
-	for _, found := range [][]pillarChoice{direct, walked} {
-		c, ok, caught := b.reachable(pose, found)
-		if ok {
-			return c, true
-		}
-		if out == nil && caught {
-			out = &c
-		}
-	}
-	// Walking to a pillar is what takes a unit out of a hazard with no way to
-	// any.
-	if out != nil {
-		return *out, true
-	}
-	return pillarChoice{}, false
-}
-
-// reachable is the best of the choices whose pillar can be walked to. With
-// none, caught says the choice returned is one that a unit in a hazard gets out
-// by walking towards.
-func (b *Build) reachable(pose act.Pose, found []pillarChoice) (best pillarChoice, ok, caught bool) {
-	slices.SortStableFunc(found, func(p, q pillarChoice) int {
-		if n := len(q.cells) - len(p.cells); n != 0 {
-			return n
-		}
-		if n := p.height - q.height; n != 0 {
-			return n
-		}
-		return cmp.Compare(p.dist, q.dist)
-	})
-	searched := map[protocol.BlockPos]bool{}
-	levels := map[int32]int{}
-	for _, c := range found {
-		if searched[c.base] || levels[c.base.Y()] == levelPaths {
-			continue
-		}
-		if len(searched) == pillarPaths {
-			break
-		}
-		searched[c.base] = true
-		levels[c.base.Y()]++
-		if _, err := path.FindFromPos(b.world, pose.Feet.X(), pose.Feet.Y(), pose.Feet.Z(), c.base, 0); err != nil {
-			if !caught && errors.Is(err, path.ErrOnlyOut) {
-				best, caught = c, true
-			}
-			continue
-		}
-		return c, true, false
-	}
-	return best, false, caught
+	return direct, walked
 }
 
 // ledge is a spot on the structure, walked to on the level from a pillar's
@@ -538,6 +518,7 @@ func (b *Build) takeDown(a Actuator) outcome {
 		b.leaveStanding()
 	}
 	b.teardown = nil
+	b.dead.forget()
 	if p := b.perch; p != nil {
 		if b.Progress() == p.before {
 			return outcome{st: Failed, err: fmt.Errorf("placing a block from scaffolding did not help: %w", p.why)}

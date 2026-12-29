@@ -19,6 +19,8 @@ type approach struct {
 	world  path.Blocks
 	target protocol.BlockPos
 	nav    *navigator
+	// dead is shared by the walks of one caller.
+	dead *deadWalks
 	// reach replaces the slack a walk needs, for a unit that is where it will
 	// place from.
 	reach float32
@@ -42,6 +44,7 @@ func (ap *approach) step(a Actuator) (arrived bool, st Status, err error) {
 			return false, Failed, fmt.Errorf("%w: no standing spot within reach of the target", errReach)
 		}
 		ap.nav = newNavigator(ap.world, stand, arriveSlack)
+		ap.nav.dead = ap.dead
 	}
 	st, err = ap.nav.step(a)
 	switch st {
