@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 )
 
@@ -148,4 +149,146 @@ func TestGoHomeBreaksTheBlockAtItsHead(t *testing.T) {
 	if st != Done || err != nil || w[protocol.BlockPos{4, 2, 4}] != "air" {
 		t.Fatalf("status %v, err %v, head %q", st, err, w[protocol.BlockPos{4, 2, 4}])
 	}
+}
+
+var headChest = protocol.BlockPos{10, 1, 4}
+
+// headWalk is open ground with a chest a few steps off and the unit's head in
+// the named block.
+func headWalk(t *testing.T, name string) (simWorld, *rig) {
+	t.Helper()
+	w := flatWorld(20)
+	w[headChest] = "chest"
+	w[protocol.BlockPos{4, 2, 4}] = name
+	return w, withPickaxe(newRig(t, w, feetAt(4, 1, 4)))
+}
+
+func TestStoppingAWithdrawMidDigEndsTheBreak(t *testing.T) {
+	t.Parallel()
+	w, r := headWalk(t, "stone")
+	s := NewWithdrawChest(w, r.self, headChest, map[string]int{"cobblestone": 1}, WithScaffold(emptyJournal(t)))
+	for i := 0; r.breaking == nil; i++ {
+		if st, err := s.Step(context.Background(), r); st != Running || i > 2000 {
+			t.Fatalf("status %v, err %v, no break started", st, err)
+		}
+	}
+
+	s.(Stopper).Stop(r)
+
+	if r.aborts != 1 {
+		t.Errorf("%d aborts, want 1", r.aborts)
+	}
+}
+
+func TestTrappedWithdrawHoldsOffAndSaysSo(t *testing.T) {
+	t.Parallel()
+	w, r := headWalk(t, "bedrock")
+	traps := NewTrapMemory()
+	task := func() Skill {
+		return NewWithdrawChest(w, r.self, headChest, map[string]int{"cobblestone": 1}, WithScaffold(emptyJournal(t)), WithTrapMemory(traps))
+	}
+	if st, err := r.run(task(), 4000); st != Failed {
+		t.Fatalf("first: status %v, err %v", st, err)
+	}
+	s := task()
+	for i := 0; i < 2000; i++ {
+		if st, err := s.Step(context.Background(), r); st != Running {
+			t.Fatalf("status %v, err %v, want a hold", st, err)
+		}
+	}
+	if why, ok := s.(Waiter).Waiting(); !ok || !strings.Contains(why, "bedrock") {
+		t.Errorf("waiting %q, %v", why, ok)
+	}
+}
+
+type waitingSkill struct{ Skill }
+
+func (waitingSkill) Waiting() (string, bool) { return "held", true }
+
+func TestSkillsPassOnWhatTheirStepWaitsFor(t *testing.T) {
+	t.Parallel()
+	inner := waitingSkill{}
+	lazy := &Lazy{steps: []Skill{inner}}
+	for name, s := range map[string]Skill{
+		"return_inventory": &ReturnInventory{step: inner},
+		"return table":     &ReturnInventory{table: inner},
+		"haul":             &Haul{sub: inner},
+		"herd_store":       &HerdStore{steps: lazy},
+		"farm_store":       &FarmStore{steps: lazy},
+		"sequence":         &sequence{steps: []Skill{inner}},
+		"upkeep chain":     &ToolUpkeep{chain: inner, inner: nil},
+	} {
+		w, ok := s.(Waiter)
+		if !ok {
+			t.Errorf("%s does not say what it waits for", name)
+			continue
+		}
+		if why, ok := w.Waiting(); !ok || why != "held" {
+			t.Errorf("%s: waiting %q, %v", name, why, ok)
+		}
+	}
+}
+
+func TestShaftLeavesABlockAtItsHeadThatWaterOrAnotherBlockNeeds(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string]struct {
+		at protocol.BlockPos
+		to string
+	}{
+		"seagrass beside":  {protocol.BlockPos{21, -1, 20}, "seagrass"},
+		"kelp beside":      {protocol.BlockPos{19, -1, 20}, "kelp"},
+		"bubbles beside":   {protocol.BlockPos{20, -1, 19}, "bubble_column"},
+		"coral beside":     {protocol.BlockPos{20, -1, 21}, "tube_coral_fan"},
+		"a door on top":    {protocol.BlockPos{20, 0, 20}, "wooden_door"},
+		"a torch on top":   {protocol.BlockPos{20, 0, 20}, "torch"},
+		"a carpet on top":  {protocol.BlockPos{20, 0, 20}, "red_carpet"},
+		"a chest on top":   {protocol.BlockPos{20, 0, 20}, "chest"},
+		"planks on top":    {protocol.BlockPos{20, 0, 20}, "oak_planks"},
+		"a sapling on top": {protocol.BlockPos{20, 0, 20}, "oak_sapling"},
+	} {
+		w, r, s := headShaft(t, "stone")
+		w[change.at] = change.to
+
+		st, err := r.run(s, 8000)
+
+		if st != Failed || err == nil {
+			t.Errorf("%s: status %v, err %v", name, st, err)
+		}
+		if r.breaks != 0 {
+			t.Errorf("%s: %d blocks broken", name, r.breaks)
+		}
+	}
+}
+
+// A unit resting on its floor can read a hair under it.
+func TestAChangedHeadBlockEndsTheHoldOfAUnitReadingJustUnderItsFloor(t *testing.T) {
+	t.Parallel()
+	w, r := headWalk(t, "bedrock")
+	traps := NewTrapMemory()
+	under := held{rig: r, at: mgl32.Vec3{4.5, 0.999998, 4.5}}
+	climb := func() *climber {
+		return &climber{world: w, self: r.self, goal: headChest, traps: traps}
+	}
+	c := climb()
+	var err error
+	for i := 0; err == nil && i < 100; i++ {
+		_, err = c.step(under)
+	}
+	if err == nil {
+		t.Fatal("the first climb did not fail")
+	}
+	c = climb()
+	for range 20 {
+		if _, err := c.step(under); err != nil {
+			t.Fatalf("err %v, want a hold", err)
+		}
+	}
+	w[protocol.BlockPos{4, 2, 4}] = "reinforced_deepslate"
+	c = climb()
+	for i := 0; i < 100; i++ {
+		if _, err := c.step(under); err != nil {
+			return
+		}
+	}
+	t.Errorf("still holding with another block at the head: %q", c.waiting)
 }

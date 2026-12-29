@@ -1525,8 +1525,10 @@ behaviours.
 A unit whose head is inside a block cannot jump free, so `mine_shaft`,
 `return_home` and a chest visit break that block before climbing, and one right
 over it if the climb then needs the room. They break only the land itself,
-leaves and the blocks units build with, never beside water, lava or an unloaded
-cell, nor under gravel or sand, and `mine_shaft` does this even outside its
+leaves and the blocks units build with, never beside water, lava, a plant that
+grows in water or an unloaded cell, and only with air or another such block on
+top. A block of those kinds that a player put at a unit's head is broken too,
+and `mine_shaft` does this even outside its
 area. After a climb fails, the next one from the same spot waits 30 s, doubling
 to 5 minutes, with the task shown as waiting and `trap_backoff` logged once. A
 different block at the head, or a way to walk out, ends the wait.

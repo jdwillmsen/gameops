@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
@@ -35,7 +34,7 @@ type pitExit struct {
 // shutIn says whether there is a pit to get the unit out of.
 func (e *pitExit) shutIn(world path.Blocks, p act.Pose) bool {
 	// A unit with its head inside a block is shut in by that alone.
-	at := cellOf(p.Feet.Add(mgl32.Vec3{0, 0.01, 0}))
+	at := cellOf(p.Feet)
 	return e.journal != nil && (inPit(world, p.Feet) || (&climber{world: world}).filled(up(at, 1)))
 }
 

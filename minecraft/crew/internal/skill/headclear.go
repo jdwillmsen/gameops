@@ -3,8 +3,8 @@ package skill
 import (
 	"fmt"
 	"slices"
+	"strings"
 
-	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
@@ -16,8 +16,7 @@ import (
 // is inside, and then, once it has had to dig for its head, one right over it
 // that rules the column out. It errs for a block it may not break.
 func (c *climber) inWay(p act.Pose) (protocol.BlockPos, bool, error) {
-	// A unit resting on a floor can read a hair under it.
-	at := cellOf(p.Feet.Add(mgl32.Vec3{0, 0.01, 0}))
+	at := cellOf(p.Feet)
 	head, over := up(at, 1), up(at, 2)
 	pos := head
 	if !c.filled(head) {
@@ -44,23 +43,43 @@ func (c *climber) filled(pos protocol.BlockPos) bool {
 	return len(boxes) == 1 && boxes[0] == shape.Full()
 }
 
-// mayClear says the block at pos is one a unit may break to get out: the land
-// itself, leaves, or what units build with, and only where nothing would flood
-// or fall into the space. Anything else may be somebody's.
+// mayClear says the block at pos is one a unit may break to get out, and only
+// where nothing would flood or fall into the space, and nothing that may be
+// somebody's stands on the block and would come off with it.
 func mayClear(world path.Blocks, pos protocol.BlockPos) bool {
 	name, known := world.Block(pos)
-	// Ice leaves water behind it.
-	if !known || unbreakableBlocks[name] || liquidKind(name) != "" || name == "ice" || name == "obsidian" ||
-		!(isGround(name) || isLeaves(name) || slices.Contains(bridgeBlocks, name)) {
+	if !known || !clearable(name) {
 		return false
 	}
 	for _, d := range [6][3]int32{{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}} {
 		n, known := world.Block(protocol.BlockPos{pos.X() + d[0], pos.Y() + d[1], pos.Z() + d[2]})
-		if !known || liquidKind(n) != "" || d[1] == 1 && isFalling(n) {
+		if !known || liquidKind(n) != "" || standsInWater(n) {
+			return false
+		}
+		if d[1] == 1 && (isFalling(n) || n != "air" && !clearable(n)) {
 			return false
 		}
 	}
 	return true
+}
+
+// clearable says a block of this kind may be broken: the land itself, leaves,
+// or what units build with. Anything else may be somebody's.
+func clearable(name string) bool {
+	// Ice leaves water behind it.
+	return !unbreakableBlocks[name] && liquidKind(name) == "" && name != "ice" && name != "obsidian" &&
+		(isGround(name) || isLeaves(name) || slices.Contains(bridgeBlocks, name))
+}
+
+// standsInWater names blocks that only exist in water, which therefore comes
+// with them. Water sharing the cell of any other block is not in the world
+// model.
+func standsInWater(name string) bool {
+	switch name {
+	case "seagrass", "kelp", "bubble_column", "sea_pickle", "conduit":
+		return true
+	}
+	return strings.Contains(name, "coral")
 }
 
 func (c *climber) startDig(a Actuator, p act.Pose, pos protocol.BlockPos) {
