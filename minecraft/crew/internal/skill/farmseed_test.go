@@ -267,3 +267,45 @@ func TestFarmResumedOnTheWayToTheChestStillSows(t *testing.T) {
 		t.Errorf("report %q", got)
 	}
 }
+
+// The server has moved the stack before the unit reads its answer.
+func TestFarmResumedAfterTheSeedLeftTheChestTakesNoMore(t *testing.T) {
+	f, s, held := seedRig(t, "wheat", 0)
+	held[0] = slotStack{idWheatSeeds, 64, 500}
+	if err := s.Ready(f.r.self()); err != nil {
+		t.Fatal(err)
+	}
+	f.stepUntil(t, s, func(*Farm) bool { return stocked(held, idWheatSeeds) < 64 })
+	s.(Stopper).Stop(f.r)
+	s.(Resumer).Resume()
+	f.finish(t, s)
+	if got, left := report(s), stocked(held, idWheatSeeds); got != "harvested 24, replanted 24" || left != 40 {
+		t.Errorf("report %q, chest keeps %d seeds, want 40", got, left)
+	}
+}
+
+// There is room for more seed only once some of what is carried is in the
+// ground.
+func TestFarmSowsWhatItCarriesBeforeFetchingMore(t *testing.T) {
+	f := newFarmSim(t)
+	f.noSeeds = true
+	plot := Area{Min: protocol.BlockPos{8, 1, 9}, Max: protocol.BlockPos{20, 1, 13}}
+	for x := plot.Min.X(); x <= plot.Max.X(); x++ {
+		for z := plot.Min.Z(); z <= plot.Max.Z(); z++ {
+			f.w.put(x, 0, z, "farmland", nil)
+		}
+	}
+	chest := protocol.BlockPos{3, 1, 3}
+	f.w.put(3, 1, 3, "chest", nil)
+	held := f.r.chestFor(chest)
+	held[0] = slotStack{idWheatSeeds, 8, 500}
+	f.r.give(0, idWheatSeeds, 64)
+	for slot := 1; slot < inventorySlots; slot++ {
+		f.r.give(slot, idCobblestone, 64)
+	}
+	s := NewFarm(f.w, f.r.self, plot, "wheat", WithSeedChest(f.w, chest))
+	got := runFarm(t, f, s)
+	if got != "harvested 0, replanted 65" || stocked(held, idWheatSeeds) != 7 || f.r.opens != 1 {
+		t.Errorf("report %q, chest keeps %d seeds after %d opens, want all 65 beds sown from one visit", got, stocked(held, idWheatSeeds), f.r.opens)
+	}
+}
