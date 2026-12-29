@@ -78,6 +78,10 @@ type climber struct {
 	// centring counts the ticks spent walking to the middle of the cell.
 	centring int
 	log      Logger
+	// brk is the break under way on a block in the unit's way, and dug says one
+	// has been started, which is what proves the unit was walled in by them.
+	brk cellBreak
+	dug bool
 }
 
 // step does one tick of the climb. done says a walking path now exists.
@@ -85,6 +89,9 @@ func (c *climber) step(a Actuator) (done bool, err error) {
 	p := a.Pose()
 	idle := act.Input{Yaw: p.Yaw, Pitch: 90}
 	if !c.rising {
+		if c.brk.name != "" {
+			return false, c.dig(a, p)
+		}
 		if c.height > 0 {
 			if c.built >= c.height && p.OnGround {
 				return true, nil
@@ -118,6 +125,18 @@ func (c *climber) step(a Actuator) (done bool, err error) {
 		// Every centring nudge leaves momentum to shed, so only an unbroken
 		// wait counts.
 		c.settled = 0
+		// A jump cannot free a unit from a block its head is inside: the model
+		// lets it rise through what it already overlaps and the server does not.
+		if c.height == 0 {
+			pos, in, err := c.inWay(p)
+			if err != nil {
+				return false, err
+			}
+			if in {
+				c.startDig(a, p, pos)
+				return false, c.dig(a, p)
+			}
+		}
 		item, ok := c.block, c.block != ""
 		if !ok {
 			item, ok = bridgeBlock(c.self())
