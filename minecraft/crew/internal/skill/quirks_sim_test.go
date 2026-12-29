@@ -104,6 +104,17 @@ func (q *quirkServer) click(u *protocol.UseItemTransactionData) {
 	if block == "" || block == "wheat" && clicked != "farmland" {
 		return
 	}
+	// Both cells have to be free, or neither half goes in.
+	switch {
+	case (strings.HasSuffix(block, "_door") || block == "sunflower" || block == "tall_grass") && w[above(at)] != "air":
+		return
+	case block == "bed":
+		d, _ := stateInt(props["direction"])
+		head := [4][3]int32{{0, 0, 1}, {-1, 0, 0}, {0, 0, -1}, {1, 0, 0}}[d]
+		if w[protocol.BlockPos{at.X() + head[0], at.Y(), at.Z() + head[2]}] != "air" {
+			return
+		}
+	}
 	w[at], states[at] = block, props
 	second := func(p protocol.BlockPos, key string) {
 		props[key] = false
@@ -231,11 +242,6 @@ func quirkRun(t *testing.T, page quirks.Page, faults ...func(*quirkServer)) (cli
 	return cw, cells, b.Report()
 }
 
-// quirksLeftOut is what a creative build of the quirks set reports as not
-// placed, by block. The beds counted here are the head halves, which stand all
-// the same.
-var quirksLeftOut = map[string]int{"bed": 2}
-
 // Every cell of the quirks set is right, or the build says it left it out.
 func TestBuildStampsTheQuirks(t *testing.T) {
 	t.Parallel()
@@ -274,8 +280,8 @@ func TestBuildStampsTheQuirks(t *testing.T) {
 			t.Errorf("%s: %d cells wrong, %d reported", block, n, reported[block])
 		}
 	}
-	if want := quirksLeftOut; !maps.Equal(reported, want) {
-		t.Errorf("reported %v, want %v", reported, want)
+	if len(reported) > 0 {
+		t.Errorf("a creative unit left out %v", reported)
 	}
 }
 
@@ -294,5 +300,30 @@ func TestBuildRemovesABlockItCannotSet(t *testing.T) {
 		if c.Block == "lever" && sameState(c.States["open_bit"], true) && cw.simWorld[c.Pos] != "air" {
 			t.Errorf("the lever that could not be thrown is %v", cw.states[c.Pos])
 		}
+	}
+}
+
+// What stands where a second half goes is cleared, as a repair would.
+func TestBuildClearsTheSecondHalfsCell(t *testing.T) {
+	t.Parallel()
+	pages, err := quirks.Pages()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var head, upper protocol.BlockPos
+	for _, c := range pages[0].Cells {
+		at := protocol.BlockPos{int32(c.Pos.X), int32(c.Pos.Y), int32(c.Pos.Z)}
+		switch {
+		case c.Block == "bed" && sameState(c.States["head_piece_bit"], true):
+			head = at
+		case c.Block == "iron_door" && sameState(c.States["upper_block_bit"], true):
+			upper = at
+		}
+	}
+	cw, _, rep := quirkRun(t, pages[0], func(q *quirkServer) {
+		q.cw.simWorld[head], q.cw.simWorld[upper] = "stone", "stone"
+	})
+	if cw.simWorld[head] != "bed" || cw.simWorld[upper] != "iron_door" || len(rep.SkippedState) > 0 {
+		t.Errorf("head %s, upper %s, report %+v", cw.simWorld[head], cw.simWorld[upper], rep)
 	}
 }

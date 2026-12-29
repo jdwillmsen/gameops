@@ -237,7 +237,9 @@ type Build struct {
 	// recipes holds the cells placed by a table recipe, by cell index.
 	recipes map[int]place.Recipe
 	follows map[int]follow
-	click   clickState
+	// halves are the cells another cell's placement fills.
+	halves []int
+	click  clickState
 
 	journal *scaffold.Journal
 	// perch is the pillar being used, from choosing it until it is down.
@@ -434,6 +436,7 @@ func (b *Build) planCells(a Actuator) outcome {
 			return outcome{st: Failed, err: err}
 		}
 	}
+	var clear []int
 	for i, c := range b.spec.Cells {
 		b.rep.Total++
 		if name, stuck := b.unbreakable(c); stuck {
@@ -450,6 +453,8 @@ func (b *Build) planCells(a Actuator) outcome {
 			}
 		case len(c.States) > 0 && !canRead:
 			bump(&b.rep.SkippedState, c.Block)
+		case secondHalf(c):
+			b.planHalves(i, c, &clear)
 		case b.planFollow(a, i, c):
 		case blueprint.Unplaceable(c.Block) && !b.pours(c) || items[blueprint.Item(c.Block)] == 0:
 			bump(&b.rep.SkippedItem, c.Block)
@@ -467,7 +472,8 @@ func (b *Build) planCells(a Actuator) outcome {
 			b.queue = append(b.queue, i)
 		}
 	}
-	b.rep.ToPlace = len(b.queue)
+	b.rep.ToPlace = len(b.queue) + len(b.halves)
+	b.queue = append(clear, b.queue...)
 	if b.spec.DryRun {
 		return b.finish()
 	}
@@ -867,6 +873,7 @@ func (b *Build) pick() outcome {
 		if b.returnEmpties(bsPick) {
 			return next
 		}
+		b.judgeHalves()
 		return b.finish()
 	}
 	b.retryUnreached()
@@ -1035,6 +1042,11 @@ func (b *Build) read(a Actuator) outcome {
 			return o
 		}
 	}
+	// A second half is never placed: its cell is only cleared for it.
+	if known && secondHalf(c) && (name == "air" || name == c.Block || isLiquid(name)) {
+		b.stage = bsPick
+		return next
+	}
 	switch {
 	case known && b.matches(c):
 		// A refused cell's block can still turn up, and the unit placed it.
@@ -1054,6 +1066,14 @@ func (b *Build) read(a Actuator) outcome {
 		return b.workSoil(c)
 	case known && (name == "air" || name == "water" || name == "flowing_water"):
 		if b.judgeWater(c) {
+			return next
+		}
+		if at, above, is := b.covered(c); is {
+			if !b.approached {
+				b.stage = bsApproach
+				return next
+			}
+			b.cb, b.stage = cellBreak{pos: at, name: above}, bsBreak
 			return next
 		}
 		if b.survival() && !b.farming(c) && count(b.self(), blueprint.Item(c.Block)) == 0 {
