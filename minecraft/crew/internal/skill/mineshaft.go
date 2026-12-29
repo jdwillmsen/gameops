@@ -245,6 +245,9 @@ type MineShaft struct {
 	// floors are the cells the planned stands rest on; breaking one would
 	// leave a hole in the unit's own stair.
 	floors map[protocol.BlockPos]bool
+	pol    inventory.Policy
+	// full says the bag could take no more of the ore the dive came back short of.
+	full bool
 }
 
 // NewMineShaft refuses a plan that would open a cell outside the area.
@@ -256,7 +259,7 @@ func NewMineShaft(world ChestWorld, self func() belief.Snapshot, spec ShaftSpec,
 	for _, f := range opts {
 		f(&o)
 	}
-	m := &MineShaft{world: world, self: self, spec: spec, log: o.log, journal: o.scaffold, traps: o.traps, at: spec.Entrance, phase: shArm}
+	m := &MineShaft{world: world, self: self, spec: spec, pol: policyOf(opts), log: o.log, journal: o.scaffold, traps: o.traps, at: spec.Entrance, phase: shArm}
 	if len(spec.Ores) > 0 {
 		m.oreBlocks, m.oreSkip, m.floors = map[string]OreKind{}, map[protocol.BlockPos]bool{}, plannedFloors(spec)
 		for _, k := range spec.Ores {
@@ -681,6 +684,7 @@ func (m *MineShaft) nameAt(c protocol.BlockPos) string {
 func (m *MineShaft) startDeposits() {
 	snap := m.self()
 	m.shortfall, m.gained, m.wanted = m.goalShortfall()
+	m.full = m.shortfall != "" && roomFor(snap, m.shortfall) == 0
 	have := map[string]int{}
 	for _, it := range snap.Inventory {
 		have[it.Name] += it.Count
@@ -707,7 +711,11 @@ func (m *MineShaft) deposit(ctx context.Context, a Actuator) outcome {
 				// Everything the dive found is in the chest; the task did
 				// not get what it was for, and a caller walking the ladder
 				// must not take Done for that.
-				return outcome{st: Failed, err: fmt.Errorf("the dive found %d of %d %s", m.gained, m.wanted, m.shortfall)}
+				err := fmt.Errorf("the dive found %d of %d %s", m.gained, m.wanted, m.shortfall)
+				if m.full {
+					err = fmt.Errorf("%w: %w", err, ErrInventoryFull)
+				}
+				return outcome{st: Failed, err: err}
 			}
 			return outcome{st: Done}
 		}
@@ -863,10 +871,15 @@ func bridgeBlock(s belief.Snapshot) (string, bool) {
 // keep is how many of an item stay with the unit when it deposits: what it
 // started with, and for cobblestone at least the bridging reserve.
 func (m *MineShaft) keep(name string) int {
-	if name == "cobblestone" && m.base[name] < bridgeReserve {
-		return bridgeReserve
+	n := m.base[name]
+	// Filler beyond the reserve is what an earlier dive left in the bag.
+	if inventory.IsFiller(name) {
+		n = min(n, m.pol.KeepFiller)
 	}
-	return m.base[name]
+	if name == "cobblestone" {
+		n = max(n, bridgeReserve)
+	}
+	return n
 }
 
 // arm waits for the pickaxe and the entrance's ground, which arrive a little

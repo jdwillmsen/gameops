@@ -13,6 +13,7 @@ import (
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/inventory"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
 )
 
@@ -642,8 +643,19 @@ func (s *HerdStore) Ready(sn belief.Snapshot) error { return overworld(sn) }
 func (s *HerdStore) gained(sn belief.Snapshot) []Skill {
 	var out []Skill
 	for _, name := range livestock[s.tend.herd.Animal].yield {
-		if had, seen := s.tend.start[name]; seen && count(sn, name) > had {
-			out = append(out, NewDepositChest(s.world, s.self, s.chest, name, count(sn, name)-had, s.opts...))
+		had, seen := s.tend.start[name]
+		if !seen {
+			continue
+		}
+		// What an earlier run could not put away is kept only up to the stock
+		// a unit holds of a material. Food is the unit's own, so of that only
+		// what was gained goes.
+		n := count(sn, name) - had
+		if inventory.FoodPoints(name) == 0 {
+			n = max(n, count(sn, name)-policyOf(s.opts).KeepBlocks)
+		}
+		if n > 0 {
+			out = append(out, NewDepositChest(s.world, s.self, s.chest, name, n, s.opts...))
 		}
 	}
 	return out
