@@ -1326,7 +1326,7 @@ Label values are closed sets, never a raw string a unit sent:
 | `missing_item` | ` in inventory`, `left to deposit`, `, need `, `out of blocks`, `nothing to haul` | `no axe in inventory` |
 | `no_pickup` | `no pickup` | |
 | `no_progress` | `no progress after` | |
-| `container` | `chest`, `crafting table` | `the chest's chunk is not loaded`, `chest did not open within 300 ticks` |
+| `container` | `chest`, `crafting table`, `inventory is full` | `the chest's chunk is not loaded`, `chest did not open within 300 ticks` |
 | `server_rejected` | `server rejected`, `server did not`, `did not confirm` | |
 | `timeout` | `took too long`, `timed out`, `ticks` | `visit took too long` |
 | `action_failed` | `did not break`, `did not land`, `never settled`, `drifted`, `did not come down`, `is blocked at its first step` | |

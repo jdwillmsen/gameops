@@ -1329,7 +1329,8 @@ and an area up to 160 blocks on an axis, so a dive can reach diamond depth.
 every item has been gained since the task began, the unit stops digging, climbs
 out and deposits as usual. What the unit came with does not count. The task is
 `done` only if the goal was met: a dive that ends short deposits what it found
-and fails with `the dive found <n> of <m> <item>` (`no_progress`), so a
+and fails with `the dive found <n> of <m> <item>` (`no_progress`; a dive cut
+short by a full pack ends `: inventory is full` and is `inventory_full`), so a
 controller walking the ladder does not resubmit a `done` that gained nothing.
 
 - **Torches.** The skill models block light: torches, lava, lanterns and the

@@ -30,6 +30,8 @@ func TestReasonTable(t *testing.T) {
 		"the chest's chunk is not loaded":                              ReasonContainer,
 		"chest did not open within 300 ticks":                          ReasonContainer,
 		"chest is full":                                                ReasonContainer,
+		"inventory is full":                                            ReasonContainer,
+		"the dive found 0 of 1 coal: inventory is full":                ReasonContainer,
 		"no chest at the target":                                       ReasonContainer,
 		"needs crafting table":                                         ReasonContainer,
 		"no pickup after 3 breaks":                                     ReasonNoPickup,
