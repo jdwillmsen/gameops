@@ -242,6 +242,10 @@ type rig struct {
 	// alsoPlaces are items the rig's server places for one test only: others
 	// rely on it ignoring them.
 	alsoPlaces map[int32]string
+	// moreCreative are creative items of one test only, by item ID.
+	moreCreative map[int32]uint32
+	// onUse answers every click on a block in place of the rig's own server.
+	onUse func(*protocol.UseItemTransactionData)
 	// lags makes the server judge a placement by where the unit was one input
 	// earlier; refused counts the ones into avoid it turned down for that.
 	lags           bool
@@ -702,6 +706,10 @@ func (r *rig) pickUp(item int32) {
 func (r *rig) onClick(p *packet.InventoryTransaction) {
 	u, ok := p.TransactionData.(*protocol.UseItemTransactionData)
 	if !ok {
+		return
+	}
+	if r.onUse != nil {
+		r.onUse(u)
 		return
 	}
 	if r.onBed != nil && strings.HasSuffix(r.world[u.BlockPosition], "bed") {
