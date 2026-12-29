@@ -303,7 +303,12 @@ func (u *ToolUpkeep) Stalled() bool {
 	return ok && s.Stalled()
 }
 
-func (u *ToolUpkeep) Waiting() (string, bool) { return u.waiting, u.waiting != "" }
+func (u *ToolUpkeep) Waiting() (string, bool) {
+	if w, ok := u.inner.(Waiter); ok && u.waiting == "" && u.chain == nil && !u.bringing {
+		return w.Waiting()
+	}
+	return u.waiting, u.waiting != ""
+}
 
 // Seen is what the replacement under way last saw of a chest.
 func (u *ToolUpkeep) Seen() (ChestSeen, bool) {

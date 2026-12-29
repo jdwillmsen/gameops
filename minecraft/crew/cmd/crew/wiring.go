@@ -447,9 +447,9 @@ func squadStatus(s belief.Snapshot) squadmsg.Status {
 // unitSkillOptions gives the options each of a unit's tasks builds its skills
 // with. What must outlast a task is made here, once.
 func unitSkillOptions(cfg config.Config, log skill.Logger, guard skill.Guard, journal *scaffold.Journal) func() []skill.Option {
-	upkeep := skill.NewUpkeepMemory()
+	upkeep, traps := skill.NewUpkeepMemory(), skill.NewTrapMemory()
 	return func() []skill.Option {
-		opts := []skill.Option{skill.WithLogger(log), skill.WithGuard(guard)}
+		opts := []skill.Option{skill.WithLogger(log), skill.WithGuard(guard), skill.WithTrapMemory(traps)}
 		if journal != nil {
 			opts = append(opts, skill.WithScaffold(journal))
 		}

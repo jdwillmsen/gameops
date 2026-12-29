@@ -52,7 +52,7 @@ func NewInspect(world ChestWorld, self func() belief.Snapshot, chest protocol.Bl
 	for _, f := range opts {
 		f(&o)
 	}
-	return &Inspect{world: world, self: self, chest: chest, exit: pitExit{journal: o.scaffold, log: o.log}}
+	return &Inspect{world: world, self: self, chest: chest, exit: pitExit{journal: o.scaffold, log: o.log, traps: o.traps}}
 }
 
 func (i *Inspect) Name() string { return "inspect" }
@@ -70,7 +70,13 @@ func (i *Inspect) Resume() {
 }
 
 // Stop shuts the chest when the skill is abandoned.
-func (i *Inspect) Stop(a Actuator) { i.close(a) }
+func (i *Inspect) Stop(a Actuator) {
+	i.exit.stop(a)
+	i.close(a)
+}
+
+// Waiting says why a climb out is holding off.
+func (i *Inspect) Waiting() (string, bool) { return i.exit.waiting() }
 
 func (i *Inspect) close(a Actuator) {
 	if open, _, _ := a.Container(); open {

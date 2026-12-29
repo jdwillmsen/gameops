@@ -82,10 +82,33 @@ type climber struct {
 	// has been started, which is what proves the unit was walled in by them.
 	brk cellBreak
 	dug bool
+	// traps holds off a climb from where the last ones failed. from is where
+	// this one began, and waiting says why it is holding.
+	traps   *TrapMemory
+	from    protocol.BlockPos
+	begun   bool
+	waiting string
+	looked  int
 }
 
 // step does one tick of the climb. done says a walking path now exists.
 func (c *climber) step(a Actuator) (done bool, err error) {
+	if !c.begun {
+		c.from, c.begun = cellOf(a.Pose().Feet), true
+	}
+	done, err = c.advance(a)
+	// A scaffold pillar is not a way out of anything.
+	switch {
+	case c.height > 0:
+	case err != nil:
+		c.traps.failed(c.self().Dimension, c.from, c.headAt(c.from), err)
+	case done:
+		c.traps.cleared()
+	}
+	return done, err
+}
+
+func (c *climber) advance(a Actuator) (done bool, err error) {
 	p := a.Pose()
 	idle := act.Input{Yaw: p.Yaw, Pitch: 90}
 	if !c.rising {
@@ -96,6 +119,9 @@ func (c *climber) step(a Actuator) (done bool, err error) {
 			if c.built >= c.height && p.OnGround {
 				return true, nil
 			}
+		} else if c.waiting != "" && c.looked < trapLook {
+			// Held below without a search until the next look is due.
+			c.looked++
 		} else if _, e := path.FindFromPos(c.world, p.Feet.X(), p.Feet.Y(), p.Feet.Z(), c.goal, 0); e == nil || errors.Is(e, path.ErrOnlyOut) {
 			// Out of a hazard is a walk too, and the pillar can wait for it.
 			return true, nil
@@ -129,12 +155,15 @@ func (c *climber) step(a Actuator) (done bool, err error) {
 		// lets it rise through what it already overlaps and the server does not.
 		if c.height == 0 {
 			pos, in, err := c.inWay(p)
-			if err != nil {
-				return false, err
-			}
 			if in {
 				c.startDig(a, p, pos)
 				return false, c.dig(a, p)
+			}
+			if c.built == 0 && c.hold(cellOf(p.Feet)) {
+				return false, c.tick(a, idle)
+			}
+			if err != nil {
+				return false, err
 			}
 		}
 		item, ok := c.block, c.block != ""

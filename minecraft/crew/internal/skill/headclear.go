@@ -66,6 +66,7 @@ func mayClear(world path.Blocks, pos protocol.BlockPos) bool {
 func (c *climber) startDig(a Actuator, p act.Pose, pos protocol.BlockPos) {
 	name, _ := c.world.Block(pos)
 	c.brk, c.dug = cellBreak{pos: pos, name: name}, true
+	c.waiting = ""
 	if tool, _, ok := bestPickaxe(c.self(), 0); ok {
 		// Refused, the break is still worth trying by hand.
 		_ = a.SelectHotbar(tool.Slot, tool)
@@ -96,4 +97,27 @@ func (c *climber) stop(a Actuator) {
 		c.brk.open = false
 		_ = abortBreak(a, a.Pose(), c.brk.pos)
 	}
+}
+
+func (c *climber) headAt(at protocol.BlockPos) string {
+	name, _ := c.world.Block(up(at, 1))
+	return name
+}
+
+// hold says the climb is still to wait out the last ones that failed here. The
+// unit stays on its task, looking now and then for a way that has opened.
+func (c *climber) hold(at protocol.BlockPos) bool {
+	left, why := c.traps.held(c.self().Dimension, at, c.headAt(at))
+	if left <= 0 {
+		c.waiting = ""
+		return false
+	}
+	if c.waiting == "" || c.looked >= trapLook {
+		c.looked = 0
+	}
+	c.waiting = "trapped, waiting to try again: " + why
+	if c.traps.say() && c.log != nil {
+		c.log.Info("trap_backoff", map[string]any{"reason": why, "failures": c.traps.fails, "wait_seconds": int(left.Seconds())})
+	}
+	return true
 }

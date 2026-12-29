@@ -113,7 +113,7 @@ func NewDepositChest(world ChestWorld, self func() belief.Snapshot, chest protoc
 	for _, f := range opts {
 		f(&o)
 	}
-	return &Deposit{world: world, ground: world, self: self, chest: chest, item: item, qty: qty, log: o.log, exit: pitExit{journal: o.scaffold, log: o.log}, rejected: map[int]bool{}}
+	return &Deposit{world: world, ground: world, self: self, chest: chest, item: item, qty: qty, log: o.log, exit: pitExit{journal: o.scaffold, log: o.log, traps: o.traps}, rejected: map[int]bool{}}
 }
 
 func (d *Deposit) Name() string { return "deposit_chest" }
@@ -180,7 +180,13 @@ func (d *Deposit) fail(a Actuator, err error) (Status, error) {
 }
 
 // Stop shuts the chest when the skill is abandoned.
-func (d *Deposit) Stop(a Actuator) { _, _ = d.fail(a, nil) }
+func (d *Deposit) Stop(a Actuator) {
+	d.exit.stop(a)
+	_, _ = d.fail(a, nil)
+}
+
+// Waiting says why a climb out is holding off.
+func (d *Deposit) Waiting() (string, bool) { return d.exit.waiting() }
 
 func (d *Deposit) failed(a Actuator, err error) outcome {
 	st, err := d.fail(a, err)

@@ -24,6 +24,7 @@ type pitExit struct {
 	// nothing is ever placed.
 	journal *scaffold.Journal
 	log     Logger
+	traps   *TrapMemory
 	cl      *climber
 	climbs  int
 	// why is the failure the trip ends with if the climb comes to nothing.
@@ -50,7 +51,7 @@ func (e *pitExit) start(world path.Blocks, self func() belief.Snapshot, goal pro
 	e.climbs++
 	e.why = reason
 	dim := self().Dimension
-	e.cl = &climber{world: world, self: self, goal: goal, log: e.log, besideFirst: true,
+	e.cl = &climber{world: world, self: self, goal: goal, log: e.log, traps: e.traps, besideFirst: true,
 		record: func(c protocol.BlockPos, name string) error { return e.journal.AddAway(dim, c, name) }}
 	return nil
 }
@@ -65,6 +66,20 @@ func (e *pitExit) step(a Actuator) (done bool, err error) {
 		e.cl = nil
 	}
 	return done, nil
+}
+
+// waiting says why a climb is holding off.
+func (e *pitExit) waiting() (string, bool) {
+	if e.cl == nil {
+		return "", false
+	}
+	return e.cl.waiting, e.cl.waiting != ""
+}
+
+func (e *pitExit) stop(a Actuator) {
+	if e.cl != nil {
+		e.cl.stop(a)
+	}
 }
 
 // interrupt drops a climb a fight moved the unit off; what it built is

@@ -120,6 +120,9 @@ func WithToolUpkeep() Option { return func(o *options) { o.upkeep = true } }
 // WithUpkeepMemory keeps tool upkeep's backoff across the tasks of one unit.
 func WithUpkeepMemory(m *UpkeepMemory) Option { return func(o *options) { o.memory = m } }
 
+// WithTrapMemory keeps what failed climbs taught across the tasks of one unit.
+func WithTrapMemory(m *TrapMemory) Option { return func(o *options) { o.traps = m } }
+
 // UpkeepMemoryOf is the memory the options carry, or nil.
 func UpkeepMemoryOf(opts ...Option) *UpkeepMemory {
 	var o options
@@ -141,6 +144,7 @@ func UpkeepOf(opts ...Option) bool {
 type options struct {
 	upkeep bool
 	memory *UpkeepMemory
+	traps  *TrapMemory
 	log    Logger
 	drops  DropSource
 	groups []group

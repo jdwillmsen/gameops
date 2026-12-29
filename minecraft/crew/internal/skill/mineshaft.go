@@ -223,6 +223,7 @@ type MineShaft struct {
 	cl        *climber
 	// journal records the climb's blocks, so they are taken down again.
 	journal *scaffold.Journal
+	traps   *TrapMemory
 
 	// torchFrom is the stand the unit just left, the cell a torch goes on.
 	torchFrom protocol.BlockPos
@@ -255,7 +256,7 @@ func NewMineShaft(world ChestWorld, self func() belief.Snapshot, spec ShaftSpec,
 	for _, f := range opts {
 		f(&o)
 	}
-	m := &MineShaft{world: world, self: self, spec: spec, log: o.log, journal: o.scaffold, at: spec.Entrance, phase: shArm}
+	m := &MineShaft{world: world, self: self, spec: spec, log: o.log, journal: o.scaffold, traps: o.traps, at: spec.Entrance, phase: shArm}
 	if len(spec.Ores) > 0 {
 		m.oreBlocks, m.oreSkip, m.floors = map[string]OreKind{}, map[protocol.BlockPos]bool{}, plannedFloors(spec)
 		for _, k := range spec.Ores {
@@ -447,7 +448,7 @@ func (m *MineShaft) walk(a Actuator, to protocol.BlockPos, within float64, then 
 		// No walking path and no stair floor to mend: the unit is cut off from
 		// the stair, as after a knockback into a cave beneath it. Build its way up.
 		m.climbs++
-		m.cl = &climber{world: m.world, self: m.self, goal: to, log: m.log}
+		m.cl = &climber{world: m.world, self: m.self, goal: to, log: m.log, traps: m.traps}
 		if journal := m.journal; journal != nil {
 			dim := m.self().Dimension
 			m.cl.record = func(c protocol.BlockPos, name string) error { return journal.Add(dim, c, name) }
@@ -890,6 +891,14 @@ func (m *MineShaft) arm(a Actuator) outcome {
 		return m.failed(a, err)
 	}
 	return outcome{st: Running}
+}
+
+// Waiting says why a climb is holding off.
+func (m *MineShaft) Waiting() (string, bool) {
+	if m.cl == nil {
+		return "", false
+	}
+	return m.cl.waiting, m.cl.waiting != ""
 }
 
 // climb pillars the unit up until a walking path to its goal exists, then
