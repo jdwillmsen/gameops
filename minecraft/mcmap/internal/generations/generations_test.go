@@ -526,6 +526,56 @@ func TestOpen_RemembersWhichGenerationIsCurrent(t *testing.T) {
 	}
 }
 
+// A copy that cannot be shown to be whole must never be offered as the
+// restore point, and must not take the good one beside it out of reach.
+func TestOpen_ABrokenCurrentCopyIsNotOfferedAndTheOtherIsHeld(t *testing.T) {
+	marker := func(body string) func(string) error {
+		return func(copyDir string) error {
+			return os.WriteFile(filepath.Join(copyDir, markerName), []byte(body), 0o644)
+		}
+	}
+	for name, spoil := range map[string]func(copyDir string) error{
+		"marker cut off":            marker(`{"files":`),
+		"marker describes no files": marker(`{}`),
+		"marker empty":              marker(""),
+		"marker unreadable": func(copyDir string) error {
+			p := filepath.Join(copyDir, markerName)
+			return errors.Join(os.Remove(p), os.Mkdir(p, 0o755))
+		},
+		"copy gone": os.RemoveAll,
+	} {
+		t.Run(name, func(t *testing.T) {
+			src, root := t.TempDir(), filepath.Join(t.TempDir(), "generations")
+			s := open(t, root)
+			for i, mark := range []string{"one", "two"} {
+				mirror(t, src, mark, "000005.ldb")
+				capture(t, s, src, noon.Add(time.Duration(i)*15*time.Minute), Whole)
+			}
+			if err := spoil(s.Look().Current.Path); err != nil {
+				t.Fatal(err)
+			}
+
+			v := open(t, root).Look()
+			if v.Current != nil {
+				t.Errorf("the broken copy is offered: %+v", v.Current)
+			}
+			if v.Previous == nil || contents(t, v.Previous.Path)["FWB/level.dat"] != "level one" {
+				t.Errorf("the good copy is not held: %+v", v.Previous)
+			}
+		})
+	}
+}
+
+func TestOpen_ARootThatCannotBeMadeIsAnError(t *testing.T) {
+	blocker := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocker, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := Open(filepath.Join(blocker, "generations"), quiet()); err == nil || s != nil {
+		t.Errorf("Open = %v, %v, want an error and no store", s, err)
+	}
+}
+
 // The replaced copy is removed after the new generation is installed. If
 // that removal fails the capture has still succeeded, and must go on to
 // become the restore point rather than sit installed and unpromoted.
