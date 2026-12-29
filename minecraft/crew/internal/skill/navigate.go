@@ -104,6 +104,8 @@ type navigator struct {
 	// careful refuses a plan with a leap, or with a drop taller than a jump
 	// takes the unit back up, either of which can leave it stuck.
 	careful bool
+	// dead, when set, answers a first plan already known to find no way.
+	dead *deadWalks
 }
 
 func newNavigator(world path.Blocks, goal protocol.BlockPos, within float64) *navigator {
@@ -378,6 +380,11 @@ func (n *navigator) replan(p act.Pose) (ready bool, err error) {
 		n.restarts++
 	}
 	if n.planner == nil {
+		if !restart && n.planCount == 0 {
+			if err := n.dead.lookup(cellOf(p.Feet), n.goal); err != nil {
+				return false, err
+			}
+		}
 		d := n.distance(p)
 		// A search started again is the same replan, not another one.
 		if !restart && n.planCount > 0 {
@@ -413,10 +420,17 @@ func (n *navigator) replan(p act.Pose) (ready bool, err error) {
 		return false, nil
 	}
 	n.planner, n.restarts, n.walked = nil, 0, 0
+	if n.dead != nil {
+		n.dead.planned = true
+	}
 	// With no way on, the unit still walks out; the next plan, made from safety,
 	// says there is none.
 	if err != nil && !errors.Is(err, path.ErrOnlyOut) {
-		return false, fmt.Errorf("walking to the goal: %w%s", err, n.where(p))
+		err = fmt.Errorf("walking to the goal: %w%s", err, n.where(p))
+		if n.planCount == 1 {
+			n.dead.remember(cellOf(n.planFrom), n.goal, err)
+		}
+		return false, err
 	}
 	if len(plan) == 0 {
 		plan = []protocol.BlockPos{n.goal}

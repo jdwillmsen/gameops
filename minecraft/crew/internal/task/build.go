@@ -113,6 +113,7 @@ func expandBuild(t Template, world skill.ChestWorld, self func() belief.Snapshot
 	}
 	min := protocol.BlockPos{t.At.X, t.At.Y, t.At.Z}
 	spec := skill.BuildSpec{
+		Name:   t.Blueprint,
 		Cells:  skill.BlueprintCells(bp, min, t.Rotation),
 		DryRun: t.DryRun,
 	}

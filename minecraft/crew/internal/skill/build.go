@@ -9,6 +9,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
@@ -53,6 +54,8 @@ type BuildCell struct {
 // BuildSpec is a stamp in the order it must be placed: solid blocks before
 // the ones that attach to them.
 type BuildSpec struct {
+	// Name is the blueprint's, for the log.
+	Name   string
 	Cells  []BuildCell
 	DryRun bool
 	// Materials is the chest a unit outside creative mode fetches the
@@ -124,6 +127,7 @@ const (
 	bsStart
 	bsReturn
 	bsWait
+	bsPillarPlan
 )
 
 // Build stamps a list of blocks into the world. A cell already holding its
@@ -239,6 +243,13 @@ type Build struct {
 	teardown *Teardown
 	// stuck holds earlier scaffolding the stamp is building around.
 	stuck map[scaffold.Block]bool
+	// dead holds the walks known to lead nowhere, search the pillar being
+	// looked for, and gave the cells set aside since the last input.
+	dead     deadWalks
+	search   *pillarSearch
+	gave     int
+	planning planTime
+	now      func() time.Time
 }
 
 // NewBuild stamps spec's cells.
@@ -247,7 +258,7 @@ func NewBuild(world path.Blocks, self func() belief.Snapshot, spec BuildSpec, op
 	for _, f := range opts {
 		f(&o)
 	}
-	return &Build{world: world, self: self, spec: spec, log: o.log, journal: o.scaffold, tried: map[int]bool{}, unreached: map[int]bool{}, retry: map[int]bool{}, rep: BuildReport{DryRun: spec.DryRun}, level: math.MinInt32}
+	return &Build{world: world, self: self, spec: spec, log: o.log, journal: o.scaffold, tried: map[int]bool{}, unreached: map[int]bool{}, retry: map[int]bool{}, now: time.Now, rep: BuildReport{DryRun: spec.DryRun}, level: math.MinInt32}
 }
 
 func (b *Build) Name() string { return "build_blueprint" }
@@ -275,53 +286,71 @@ func (b *Build) Step(ctx context.Context, a Actuator) (Status, error) {
 		return b.fail(a, err)
 	}
 	b.watchPerch(a)
+	began := b.now()
+	b.gave, b.dead.planned = 0, false
 	for {
+		// Checked before every stage: a block placed or broken earlier in this
+		// same step may have opened a way.
+		b.noteBuilt()
 		var o outcome
-		switch b.stage {
-		case bsPlan:
-			o = b.planCells(a)
-		case bsPick:
-			o = b.pick()
-		case bsRead:
-			o = b.read(a)
-		case bsApproach:
-			o = b.approach(a)
-		case bsBreak:
-			o = b.breakCell(a)
-		case bsStepOff:
-			o = b.stepOff(a)
-		case bsPlace:
-			o = b.placeCell(a)
-		case bsSupply:
-			o = b.supply(a)
-		case bsScaffoldSupply:
-			o = b.scaffoldSupply(a)
-		case bsScaffoldWalk:
-			o = b.scaffoldWalk(a)
-		case bsScaffoldClimb:
-			o = b.scaffoldClimb(a)
-		case bsScaffoldLedge:
-			o = b.scaffoldStep(a, *b.perch.stand, pillarArrive, bsPick)
-		case bsScaffoldBack:
-			o = b.scaffoldStep(a, b.perch.top(), topArrive, bsTeardown)
-		case bsTeardown:
-			o = b.takeDown(a)
-		case bsStart:
-			o = b.start()
-		case bsReturn:
-			o = b.giveBack(a)
-		case bsWait:
-			o = b.waitRefused(a)
+		if b.gave >= givesPerTick && b.stage == bsPick {
+			o = b.stand(a)
+		} else {
+			o = b.run(a)
 		}
 		if !o.again {
 			// A death or a lost session drops a build without stopping it.
 			b.noteBuckets()
+			b.timePlanning(began, b.dead.planned || b.stage == bsPillarPlan)
 			if o.st == Failed {
 				b.Stop(a)
 			}
 			return o.st, o.err
 		}
 	}
+}
+
+func (b *Build) run(a Actuator) outcome {
+	var o outcome
+	switch b.stage {
+	case bsPlan:
+		o = b.planCells(a)
+	case bsPick:
+		o = b.pick()
+	case bsRead:
+		o = b.read(a)
+	case bsApproach:
+		o = b.approach(a)
+	case bsBreak:
+		o = b.breakCell(a)
+	case bsStepOff:
+		o = b.stepOff(a)
+	case bsPlace:
+		o = b.placeCell(a)
+	case bsSupply:
+		o = b.supply(a)
+	case bsScaffoldSupply:
+		o = b.scaffoldSupply(a)
+	case bsScaffoldWalk:
+		o = b.scaffoldWalk(a)
+	case bsScaffoldClimb:
+		o = b.scaffoldClimb(a)
+	case bsScaffoldLedge:
+		o = b.scaffoldStep(a, *b.perch.stand, pillarArrive, bsPick)
+	case bsScaffoldBack:
+		o = b.scaffoldStep(a, b.perch.top(), topArrive, bsTeardown)
+	case bsTeardown:
+		o = b.takeDown(a)
+	case bsStart:
+		o = b.start()
+	case bsReturn:
+		o = b.giveBack(a)
+	case bsWait:
+		o = b.waitRefused(a)
+	case bsPillarPlan:
+		o = b.searchPillar(a)
+	}
+	return o
 }
 
 func (b *Build) fail(a Actuator, err error) (Status, error) {
@@ -357,6 +386,9 @@ func (b *Build) Stop(a Actuator) {
 // A pillar the unit may no longer be on is taken down before anything else.
 func (b *Build) Resume() {
 	b.stopped = false
+	// The world may have changed while the unit was away.
+	b.dead.forget()
+	b.search, b.planning.last = nil, time.Time{}
 	// A trip cut short once its hoe had arrived was still made.
 	if b.seekHoe && b.hoesCarried() > b.hoesBefore {
 		b.seekHoe = false
@@ -885,6 +917,7 @@ func (b *Build) cell() BuildCell { return b.spec.Cells[b.cur] }
 // then fails the stamp on its second refusal. A cell the server refuses is
 // given longer.
 func (b *Build) giveUp(a Actuator, err error) outcome {
+	b.gave++
 	if errors.Is(err, errUnconfirmed) || errors.Is(err, errNotPlaced) {
 		return b.refusedCell(a, err)
 	}
@@ -931,17 +964,22 @@ func (b *Build) giveUp(a Actuator, err error) outcome {
 			if b.planPerch(a, err) {
 				return next
 			}
-			if b.outlast() {
-				return next
-			}
 		}
-		return outcome{st: Failed, err: fmt.Errorf("placing %s: %w", b.cell().Block, err)}
+		return b.abandonCell(err)
 	}
 	b.tried[b.cur] = true
 	b.unreached[b.cur] = errors.Is(err, errReach)
 	b.deferred = append(b.deferred, b.cur)
 	b.stage = bsPick
 	return next
+}
+
+// abandonCell is what is left for a cell no walk and no pillar serves.
+func (b *Build) abandonCell(err error) outcome {
+	if errors.Is(err, errReach) && b.outlast() {
+		return next
+	}
+	return outcome{st: Failed, err: fmt.Errorf("placing %s: %w", b.cell().Block, err)}
 }
 
 func (b *Build) read(a Actuator) outcome {
@@ -1034,6 +1072,7 @@ func (b *Build) approach(a Actuator) outcome {
 			return b.giveUp(a, fmt.Errorf("%w: no standing spot within reach", errReach))
 		}
 		b.nav = newNavigator(b.world, stand, arriveSlack)
+		b.nav.dead = &b.dead
 	}
 	st, err := b.nav.step(a)
 	switch st {
@@ -1107,6 +1146,7 @@ func (b *Build) stepOff(a Actuator) outcome {
 			}
 		}
 		b.nav = newNavigator(b.world, stand, arriveSlack)
+		b.nav.dead = &b.dead
 	}
 	st, err := b.nav.step(a)
 	switch st {
@@ -1145,6 +1185,7 @@ func (b *Build) placeCell(a Actuator) outcome {
 		item, block := b.lays(c)
 		b.place = newPlaceAs(b.world, b.self, c.Pos, item, block, WithLogger(b.log))
 		b.place.(*Place).late, b.place.(*Place).grows = b.refused[b.cur] > 0, true
+		b.place.(*Place).ap.dead = &b.dead
 		if b.perched() {
 			b.place.(*Place).ap.reach, b.place.(*Place).ap.stay = placeReach, true
 		}
@@ -1197,6 +1238,7 @@ func (b *Build) verify(c BuildCell) outcome {
 	if b.tills(c) && !b.matches(c) {
 		delete(b.recipes, b.cur)
 		b.approached, b.place = false, nil
+		b.dead.forget()
 		return b.workSoil(c)
 	}
 	b.rep.Placed++
