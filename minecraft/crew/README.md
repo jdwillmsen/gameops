@@ -761,7 +761,16 @@ Off unless `TASKS_TOKEN` is set. Every request needs
 These templates exist; any other template, item or field is a 400. Each field
 is required unless marked optional.
 
-`gather_and_deposit` mines an item and puts it in one chest:
+`gather_and_deposit` mines an item and puts it in one chest. The deposit at
+the end stores `qty`, and with it anything earlier runs left in the pack beyond
+the reserve (`INV_KEEP_FILLER` for cobblestone, `INV_KEEP_BLOCKS` for logs and
+saplings, whether or not `INV_MANAGE` is on). A unit whose pack has no room for
+`qty` stores down to the reserve before it starts. If there is still no room
+the task fails with `inventory is full`, and a chest that takes no more fails
+it with `chest is full`; the work plan then leaves the step alone for 5 minutes.
+Both carry the reason code `other`. A queued `deposit`
+task that names more than the reserve can find it already stored by a gather
+that ran first, and then fails with `have 64 oak_log, need 200`.
 
 ```json
 {"template": "gather_and_deposit", "item": "cobblestone", "qty": 16,
@@ -911,7 +920,8 @@ before every hit. It never hits a young or just-fed animal, one with a name
 tag, a tamed, leashed or saddled one, or one the server has sent no flags for.
 The unit hits with a hotbar sword or axe, else a bare hand from an empty hotbar
 slot, and with a full hotbar whatever is in the first slot. It collects what
-falls, and puts only what the cull gained into `chest` when one is given. An
+falls, and puts what the cull gained into `chest` when one is given, along with
+any of the herd's loot, cooked food excepted, held beyond `INV_KEEP_BLOCKS`. An
 animal counts as culled only when it is seen to die; one that drops out of view
 under the unit's blows is reported as lost sight of, and still counts against
 `cull`.
@@ -1173,7 +1183,12 @@ item has been moved the requested number of times:
 `items` lists 1 to 8 items from the same set, each 1 to 256. `from` lists 1 to
 4 chests. A haul only takes into empty inventory slots or onto stacks of the
 same item, so tools stay put, and it fails after three attempts in a row that
-move nothing. Its `progress` is the total moved and its `qty` the total asked
+move nothing. Cargo held beyond the reserve (`INV_KEEP_FILLER`,
+`INV_KEEP_BLOCKS`, 16 seeds, none of other loot; all of any tool, armour or
+food) is taken as left by an earlier haul: it goes to the destination as well,
+without counting toward what was asked. A haul that moved what was asked
+succeeds even if these do not all fit. A full pack with nothing spare in it
+fails with `inventory is full`. Its `progress` is the total moved and its `qty` the total asked
 for. The destination must not also be a source and a source may be listed once.
 
 `withdraw` moves items out of one chest into the unit's inventory and `deposit`
@@ -1217,7 +1232,8 @@ once a chest has been opened again after the last move and the server's own
 inventory is empty. Running it again takes up where it stopped.
 
 `mine_shaft` digs a staircase down from an entrance, tunnels branches off its
-bottom, climbs out and deposits everything it gained in one chest. It needs a
+bottom, climbs out and deposits everything it gained in one chest, along with
+filler held beyond `INV_KEEP_FILLER`. It needs a
 pickaxe on the hotbar and is lab-only by construction:
 
 ```json
