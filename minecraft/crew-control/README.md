@@ -221,8 +221,9 @@ After a restart each unit resumes from its latest event. Nothing moves until tha
 
 ## Draining a unit
 
-An operator drains a unit from its panel to take it out of service. Nothing it
-carries is dropped or destroyed.
+An operator drains a unit from its panel to take it out of service, and it
+returns what it carries first. The exceptions are a death on the way and a
+crafting grid that could not be checked, both described below.
 
 1. **Draining.** Its queued tasks are cancelled and queued job steps move to
    other units; a step tied to this unit, as in a craft job, waits for it
