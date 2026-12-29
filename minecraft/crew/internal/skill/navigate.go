@@ -415,14 +415,14 @@ func (n *navigator) replan(p act.Pose) (ready bool, err error) {
 		slice = math.MaxInt
 	}
 	n.planTicks++
+	if n.dead != nil {
+		n.dead.planned = true
+	}
 	plan, over, err := n.planner.Step(slice)
 	if !over {
 		return false, nil
 	}
 	n.planner, n.restarts, n.walked = nil, 0, 0
-	if n.dead != nil {
-		n.dead.planned = true
-	}
 	// With no way on, the unit still walks out; the next plan, made from safety,
 	// says there is none.
 	if err != nil && !errors.Is(err, path.ErrOnlyOut) {

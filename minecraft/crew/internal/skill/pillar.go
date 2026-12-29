@@ -186,6 +186,7 @@ func (b *Build) searchPillar(a Actuator) outcome {
 	b.search, b.stage = nil, bsPick
 	block, held := b.scaffoldBlock(a)
 	if !ok || !held {
+		b.gave++
 		return b.abandonCell(s.why)
 	}
 	// Without it a cleanup can only climb with what the unit still carries.

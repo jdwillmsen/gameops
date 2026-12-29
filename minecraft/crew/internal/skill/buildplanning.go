@@ -6,7 +6,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/go-gl/mathgl/mgl32"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
@@ -65,6 +64,14 @@ func (d *deadWalks) remember(from, to protocol.BlockPos, err error) {
 	d.errs[to] = err
 }
 
+// movedTo empties the memory of walks from any other cell: by the time the unit
+// is back, others may have been about. That memory had a say is still so.
+func (d *deadWalks) movedTo(at protocol.BlockPos) {
+	if at != d.from {
+		d.errs = nil
+	}
+}
+
 func (d *deadWalks) forget() {
 	if d != nil {
 		d.errs, d.recalled = nil, false
@@ -80,10 +87,12 @@ type pillarSearch struct {
 	pending []int
 	// groups are the choices, those placed from the pillar's top ahead of
 	// those that need a walk from it.
-	groups  [2][]pillarChoice
-	group   int
-	next    int
-	from    mgl32.Vec3
+	groups [2][]pillarChoice
+	group  int
+	next   int
+	// origin is the cell the candidates are being judged from, once started.
+	origin  protocol.BlockPos
+	started bool
 	planner *path.Planner
 	trying  pillarChoice
 	// restarts is how often the unit has been moved off a search.
@@ -114,8 +123,11 @@ func (s *pillarSearch) clear() {
 // navigator would plan at once: for a unit in a hazard or a cobweb, and for one
 // moved too often for slices ever to add up. over says ok and best are final.
 func (s *pillarSearch) step(world path.Blocks, pose act.Pose, dead *deadWalks) (best pillarChoice, ok, over bool) {
-	if s.planner != nil && cellOf(pose.Feet) != cellOf(s.from) {
-		// Moved off where the search started: what it finds is for elsewhere.
+	if at := cellOf(pose.Feet); !s.started {
+		s.origin, s.started = at, true
+	} else if at != s.origin {
+		// Moved off where the search started: what it found is for elsewhere.
+		s.origin = at
 		s.group, s.planner, s.out = 0, nil, nil
 		s.clear()
 		s.restarts++
@@ -145,7 +157,7 @@ func (s *pillarSearch) step(world path.Blocks, pose act.Pose, dead *deadWalks) (
 			if dead.lookup(cellOf(pose.Feet), c.base) != nil {
 				continue
 			}
-			s.trying, s.from = c, pose.Feet
+			s.trying = c
 			s.planner = path.NewPlanner(world, pose.Feet.X(), pose.Feet.Y(), pose.Feet.Z(), c.base, 0)
 		}
 		_, done, err := s.planner.Step(slice)
@@ -162,7 +174,7 @@ func (s *pillarSearch) step(world path.Blocks, pose act.Pose, dead *deadWalks) (
 				s.caught = &c
 			}
 		default:
-			dead.remember(cellOf(s.from), s.trying.base, err)
+			dead.remember(s.origin, s.trying.base, err)
 		}
 		// One search that fails is a slice's worth and more.
 		if slice == planSlice {
