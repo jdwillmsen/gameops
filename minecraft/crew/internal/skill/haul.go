@@ -39,10 +39,17 @@ type Haul struct {
 	opts    []Option
 
 	started bool
-	// base is what the unit already carried of each item, which is not the
-	// haul's to move.
+	// base is what the unit already carried of each item, none of which counts
+	// toward what was asked.
 	base  map[string]int
 	moved map[string]int
+	// spare is what of base is beyond the reserve, left behind by an earlier
+	// haul: it goes to the destination besides, and is not counted as moved.
+	spare map[string]int
+	// clearing says the bag has to be emptied of spare before anything more
+	// can be taken, and spareErr why some of it would not go.
+	clearing, sparing bool
+	spareErr          error
 
 	phase   haulPhase
 	srcIdx  int
@@ -163,9 +170,12 @@ func (h *Haul) Step(ctx context.Context, a Actuator) (Status, error) {
 		return h.stopFail(a, err)
 	}
 	if !h.started {
-		h.started, h.base = true, map[string]int{}
+		h.started, h.base, h.spare = true, map[string]int{}, map[string]int{}
 		for item := range h.want {
 			h.base[item] = count(h.self(), item)
+			if keep, ok := policyOf(h.opts).Reserve(item); ok {
+				h.spare[item] = max(h.base[item]-keep, 0)
+			}
 		}
 	}
 	for {
@@ -181,6 +191,13 @@ func (h *Haul) Step(ctx context.Context, a Actuator) (Status, error) {
 		}
 		switch h.phase {
 		case hSources:
+			if (h.clearing || h.done()) && h.storeSpare() {
+				continue
+			}
+			if h.clearing {
+				// Room made: back to the first source without a wait.
+				h.clearing, h.srcIdx = false, 0
+			}
 			if h.done() {
 				return Done, nil
 			}
@@ -192,6 +209,10 @@ func (h *Haul) Step(ctx context.Context, a Actuator) (Status, error) {
 				return st, err
 			}
 		case hIdle:
+			// A haul waiting on empty sources may as well put these away.
+			if h.storeSpare() {
+				continue
+			}
 			if h.idle >= haulPollTicks {
 				h.phase, h.idle = hSources, 0
 				h.srcIdx, h.active = 0, false
@@ -217,6 +238,48 @@ func (h *Haul) fault(err error) bool {
 	return false
 }
 
+// storeSpare starts a deposit of what an earlier haul left, if any is still
+// to go.
+func (h *Haul) storeSpare() bool {
+	snap := h.self()
+	for _, item := range h.items() {
+		n := min(h.spare[item], count(snap, item))
+		if n <= 0 {
+			continue
+		}
+		sk := NewDepositChest(h.world, h.self, h.dest, item, n, h.opts...)
+		if err := sk.Ready(snap); err != nil {
+			h.spare[item], h.spareErr = 0, err
+			continue
+		}
+		h.sub, h.subItem, h.subBefore, h.sparing = sk, item, count(snap, item), true
+		return true
+	}
+	return false
+}
+
+// spared books a finished deposit of leftovers. One that fails is not tried
+// again by this haul: the next finds them still carried.
+func (h *Haul) spared(st Status, err error) {
+	h.sparing = false
+	gone := max(h.subBefore-count(h.self(), h.subItem), 0)
+	h.base[h.subItem] -= gone
+	h.spare[h.subItem] -= gone
+	if st == Failed {
+		h.spare[h.subItem], h.spareErr = 0, err
+	}
+}
+
+// blocked says the unit carries nothing of the cargo and can take none.
+func (h *Haul) blocked(s belief.Snapshot) bool {
+	for item := range h.want {
+		if h.carried(s, item) > 0 || roomFor(s, item) > 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // endSub books a finished sub-skill. stop is true when the haul is over, with
 // the status to report.
 func (h *Haul) endSub(st Status, err error) (Status, bool) {
@@ -226,6 +289,10 @@ func (h *Haul) endSub(st Status, err error) (Status, bool) {
 		if v, ok := sr.Seen(); ok {
 			h.seen, h.hasSeen = v, true
 		}
+	}
+	if h.sparing {
+		h.spared(st, err)
+		return Running, false
 	}
 	switch s := sub.(type) {
 	case *Withdraw:
@@ -241,6 +308,21 @@ func (h *Haul) endSub(st Status, err error) (Status, bool) {
 			}
 		} else if s.Full() {
 			h.srcIdx = len(h.sources)
+			// A full bag with none of the cargo in it has nothing to deliver,
+			// and would wait like this for ever.
+			if h.blocked(h.self()) {
+				for _, n := range h.spare {
+					if n > 0 {
+						h.clearing = true
+						return Running, false
+					}
+				}
+				h.lastErr = ErrInventoryFull
+				if h.spareErr != nil {
+					h.lastErr = h.spareErr
+				}
+				return Failed, true
+			}
 		}
 	default:
 		if delta := h.subBefore - h.carried(h.self(), h.subItem); delta > 0 {
@@ -292,7 +374,7 @@ func (h *Haul) nextDeposit() (Status, error) {
 	item := h.queue[0]
 	h.queue = h.queue[1:]
 	snap := h.self()
-	n := h.carried(snap, item)
+	n := min(h.carried(snap, item), h.want[item]-h.moved[item])
 	if n <= 0 {
 		return Running, nil
 	}
