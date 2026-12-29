@@ -245,7 +245,10 @@ type Build struct {
 	stuck map[scaffold.Block]bool
 	// dead holds the walks known to lead nowhere, search the pillar being
 	// looked for, and gave the cells set aside since the last input.
-	dead     deadWalks
+	dead deadWalks
+	// relooked counts the fresh walks each cell has had before failing the
+	// build, for the stamp as it was at that progress.
+	relooked map[[2]int]int
 	search   *pillarSearch
 	gave     int
 	planning planTime
@@ -974,10 +977,36 @@ func (b *Build) giveUp(a Actuator, err error) outcome {
 	return next
 }
 
+// lookAgain puts the current cell back to be tried with every walk searched,
+// when memory had a say in failing the build on it: someone else may have
+// opened a way, which the build cannot see. A way that opens during a search is
+// missed by it, so the cell gets a second fresh try, which makes as many
+// searches as it would have had with nothing remembered.
+func (b *Build) lookAgain() bool {
+	key := [2]int{b.cur, b.built()}
+	n := b.relooked[key]
+	if n == freshLooks || n == 0 && !b.dead.recalled {
+		return false
+	}
+	if b.relooked == nil {
+		b.relooked = map[[2]int]int{}
+	}
+	b.relooked[key] = n + 1
+	b.dead.forget()
+	b.queue = append([]int{b.cur}, b.queue...)
+	b.stage = bsPick
+	return true
+}
+
 // abandonCell is what is left for a cell no walk and no pillar serves.
 func (b *Build) abandonCell(err error) outcome {
-	if errors.Is(err, errReach) && b.outlast() {
-		return next
+	if errors.Is(err, errReach) {
+		if b.outlast() {
+			return next
+		}
+		if b.lookAgain() {
+			return next
+		}
 	}
 	return outcome{st: Failed, err: fmt.Errorf("placing %s: %w", b.cell().Block, err)}
 }
