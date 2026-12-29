@@ -70,11 +70,20 @@ func bestPickaxe(s belief.Snapshot) (belief.Item, int, bool) {
 			continue
 		}
 		tier, _ := pickaxeTier(it.Name)
-		if tier > bestTier {
+		// Among equals the most worn is used up first, so that worn ones do not
+		// collect on the hotbar.
+		if tier > bestTier || tier == bestTier && wearLeft(it) < wearLeft(best) {
 			best, bestTier, found = it, tier, true
 		}
 	}
 	return best, bestTier, found
+}
+
+func wearLeft(it belief.Item) int {
+	if it.DurabilityPct == nil {
+		return 100
+	}
+	return *it.DurabilityPct
 }
 
 // pickaxeOfTier names the weakest pickaxe of a tier.

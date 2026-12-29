@@ -234,11 +234,24 @@ func (m *Mine) Cut() []protocol.BlockPos { return append([]protocol.BlockPos(nil
 // lets the unit select from.
 func (m *Mine) toolStack(s belief.Snapshot) (belief.Item, bool) {
 	if m.tool != "pickaxe" {
-		return hotbarTool(s, m.tool)
+		return toolToUseUp(s, m.tool)
 	}
 	// Any pickaxe digs, and the best one digs fastest and harvests the most.
 	it, tier, ok := bestPickaxe(s)
 	return it, ok && tier >= m.minTier
+}
+
+// toolToUseUp is the hotbar stack to dig with: the best one, but of several of
+// that item the most worn. Left beside a newer one a worn tool would never
+// break, and worn ones would fill the hotbar.
+func toolToUseUp(s belief.Snapshot, kind string) (belief.Item, bool) {
+	best, ok := hotbarTool(s, kind)
+	for _, it := range s.Inventory {
+		if ok && it.Slot < hotbarSlots && it.Count > 0 && it.Name == best.Name && wearLeft(it) < wearLeft(best) {
+			best = it
+		}
+	}
+	return best, ok
 }
 
 // Resume goes back to finding a block. Where the unit stands and what it holds
