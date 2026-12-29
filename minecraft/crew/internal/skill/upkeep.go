@@ -304,7 +304,10 @@ func (u *ToolUpkeep) Stalled() bool {
 }
 
 func (u *ToolUpkeep) Waiting() (string, bool) {
-	if w, ok := u.inner.(Waiter); ok && u.waiting == "" && u.chain == nil && !u.bringing {
+	if u.waiting == "" && u.chain != nil {
+		return waitingOf(u.chain)
+	}
+	if w, ok := u.inner.(Waiter); ok && u.waiting == "" && !u.bringing {
 		return w.Waiting()
 	}
 	return u.waiting, u.waiting != ""
