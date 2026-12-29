@@ -29,8 +29,6 @@ var quirkFaces = []string{"bottom", "top", "north", "south", "west", "east"}
 
 var countState = map[string]string{"candle": "candles", "sea_pickle": "cluster_count", "snow_layer": "height", "turtle_egg": "turtle_egg_count"}
 
-var eggCounts = []string{"one_egg", "two_egg", "three_egg", "four_egg"}
-
 func (q *quirkServer) click(u *protocol.UseItemTransactionData) {
 	w, states := q.cw.simWorld, q.cw.states
 	held := &q.r.inv[u.HotBarSlot]
@@ -87,7 +85,8 @@ func (q *quirkServer) click(u *protocol.UseItemTransactionData) {
 		set(key, int32(n+1))
 		q.spend(u, held)
 		return
-	case clicked == item && strings.HasSuffix(item, "_slab") && u.BlockFace == 1 && states[on]["minecraft:vertical_half"] == "bottom":
+	case clicked == item && strings.HasSuffix(item, "_slab") && (u.BlockFace == 1 && states[on]["minecraft:vertical_half"] == "bottom" ||
+		u.BlockFace == 0 && states[on]["minecraft:vertical_half"] == "top"):
 		w[on] = strings.TrimSuffix(item, "_slab") + "_double_slab"
 		q.spend(u, held)
 		return
@@ -235,10 +234,7 @@ func quirkRun(t *testing.T, page quirks.Page, faults ...func(*quirkServer)) (cli
 // quirksLeftOut is what a creative build of the quirks set reports as not
 // placed, by block. The beds counted here are the head halves, which stand all
 // the same.
-var quirksLeftOut = map[string]int{
-	"bed": 2, "candle": 1, "oak_double_slab": 1, "sea_pickle": 1,
-	"smooth_stone_double_slab": 1, "snow_layer": 1, "turtle_egg": 1,
-}
+var quirksLeftOut = map[string]int{"bed": 2}
 
 // Every cell of the quirks set is right, or the build says it left it out.
 func TestBuildStampsTheQuirks(t *testing.T) {

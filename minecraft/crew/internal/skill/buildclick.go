@@ -298,7 +298,7 @@ func (b *Build) clickCell(a Actuator, c BuildCell, r place.Recipe) outcome {
 				b.stage = bsPick
 				return next
 			}
-			bump(&b.rep.SkippedState, c.Block)
+			bump(&b.rep.SkippedState, b.cell().Block)
 			b.stage = bsPick
 			return next
 		}
@@ -339,7 +339,7 @@ func (b *Build) clickCell(a Actuator, c BuildCell, r place.Recipe) outcome {
 	if ck.waited++; ck.waited > answerTicks {
 		// A seed refused because its soil went for good leaves only its cell.
 		if blueprint.Crop(c.Block) && b.unsoiled(c) {
-			bump(&b.rep.SkippedState, c.Block)
+			bump(&b.rep.SkippedState, b.cell().Block)
 			b.stage = bsPick
 			return next
 		}

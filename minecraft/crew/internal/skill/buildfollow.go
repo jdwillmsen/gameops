@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 
 	"github.com/go-gl/mathgl/mgl32"
@@ -16,15 +17,32 @@ import (
 // until it shows what the plan asks for.
 type follow struct {
 	base BuildCell
-	// key is the state the further clicks change, which left counts from.
+	// key is the state the further clicks change, or empty for a double slab,
+	// which a second slab on the first one makes.
 	key string
+	// face is the side of the standing block the further clicks are made on.
+	face string
 }
 
-// maxFollows bounds the further clicks on one cell, above the most any needs.
+// maxFollows bounds the further clicks on one cell, above the seven that a
+// full stack of snow takes.
 const maxFollows = 10
 
 // followUp is how a cell is made by clicking what stands in it.
 func followUp(c BuildCell) (follow, bool) {
+	if f, ok := doubled(c); ok {
+		return f, true
+	}
+	for key, first := range counts(c.Block) {
+		want, has := c.States[key]
+		if !has || sameState(want, first) {
+			continue
+		}
+		base := c
+		base.States = maps.Clone(c.States)
+		base.States[key] = first
+		return follow{base: base, key: key, face: "top"}, true
+	}
 	for key, first := range settings {
 		want, has := c.States[key]
 		if !has || !settable(c.Block, key) || sameState(want, first) {
@@ -33,9 +51,53 @@ func followUp(c BuildCell) (follow, bool) {
 		base := c
 		base.States = maps.Clone(c.States)
 		base.States[key] = first
-		return follow{base: base, key: key}, true
+		return follow{base: base, key: key, face: "top"}, true
 	}
 	return follow{}, false
+}
+
+// counts is each state of the block that goes up by one for every further item
+// put into its cell, with the value the first one gives.
+func counts(block string) map[string]any {
+	switch {
+	case block == "candle" || strings.HasSuffix(block, "_candle"):
+		return map[string]any{"candles": int32(0)}
+	case block == "sea_pickle":
+		return map[string]any{"cluster_count": int32(0)}
+	case block == "snow_layer":
+		return map[string]any{"height": int32(0)}
+	case block == "turtle_egg":
+		return map[string]any{"turtle_egg_count": eggCounts[0]}
+	}
+	return nil
+}
+
+// eggCounts spells the turtle egg's count, which is a word and not a number.
+var eggCounts = []string{"one_egg", "two_egg", "three_egg", "four_egg"}
+
+// countOf reads a state that counts up as a number.
+func countOf(v any) (int64, bool) {
+	if s, ok := v.(string); ok {
+		i := slices.Index(eggCounts, s)
+		return int64(i), i >= 0
+	}
+	return stateInt(v)
+}
+
+// doubled is a double slab, made from the single one whose open side the second
+// goes on.
+func doubled(c BuildCell) (follow, bool) {
+	if !strings.HasSuffix(c.Block, "_slab") || !strings.Contains(c.Block, "double_") {
+		return follow{}, false
+	}
+	half, face := "bottom", "top"
+	if c.States["minecraft:vertical_half"] == "top" {
+		half, face = "top", "bottom"
+	}
+	base := c
+	base.Block = strings.Replace(c.Block, "double_", "", 1)
+	base.States = map[string]any{"minecraft:vertical_half": half}
+	return follow{base: base, face: face}, true
 }
 
 // settings is each state a click on the placed block turns, with the value it
@@ -62,6 +124,10 @@ func settable(block, key string) bool {
 // stands there is not on the way to what is planned.
 func (f follow) left(world StateWorld, want BuildCell) (int, bool) {
 	name, props, known := world.State(want.Pos)
+	if f.key == "" {
+		single := known && name == f.base.Block && props != nil && sameState(props["minecraft:vertical_half"], f.base.States["minecraft:vertical_half"])
+		return 1, single
+	}
 	if !known || name != f.base.Block || props == nil {
 		return 0, false
 	}
@@ -70,13 +136,16 @@ func (f follow) left(world StateWorld, want BuildCell) (int, bool) {
 			return 0, false
 		}
 	}
-	have, ok := stateInt(props[f.key])
-	aim, okAim := stateInt(want.States[f.key])
+	have, ok := countOf(props[f.key])
+	aim, okAim := countOf(want.States[f.key])
 	if !ok || !okAim {
 		return 0, false
 	}
 	if f.key == "repeater_delay" {
 		return int((aim - have + 4) % 4), true
+	}
+	if _, counted := counts(want.Block)[f.key]; counted {
+		return int(aim - have), have <= aim
 	}
 	if have == aim {
 		return 0, true
@@ -129,8 +198,11 @@ func (b *Build) followCell(a Actuator) outcome {
 	}
 	if !ck.clicked {
 		if ck.looked >= lookTicks {
-			face := "top"
-			switch err := a.(blockClicker).ClickBlock(c.Pos, faces[face].face, mgl32.Vec3{0.5, 1, 0.5}, blueprint.Item(f.base.Block)); {
+			hit := mgl32.Vec3{0.5, 1, 0.5}
+			if f.face == "bottom" {
+				hit[1] = 0
+			}
+			switch err := a.(blockClicker).ClickBlock(c.Pos, faces[f.face].face, hit, blueprint.Item(f.base.Block)); {
 			case errors.Is(err, act.ErrItemMoving):
 			case err != nil:
 				return outcome{st: Failed, err: fmt.Errorf("setting %s: %w", c.Block, err)}
