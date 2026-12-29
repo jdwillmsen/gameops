@@ -24,6 +24,8 @@ type follow struct {
 	face string
 }
 
+var cardinalYaw = map[string]float32{"south": 0, "west": 90, "north": 180, "east": 270}
+
 // maxFollows bounds the further clicks on one cell, above the seven that a
 // full stack of snow takes.
 const maxFollows = 10
@@ -199,7 +201,11 @@ func (b *Build) followCell(a Actuator) outcome {
 	if !ck.clicked {
 		if ck.looked >= lookTicks {
 			hit := mgl32.Vec3{0.5, 1, 0.5}
-			if f.face == "bottom" {
+			switch {
+			// A slab fills half its cell, so both its open sides are midway up.
+			case f.key == "":
+				hit[1] = 0.5
+			case f.face == "bottom":
 				hit[1] = 0
 			}
 			switch err := a.(blockClicker).ClickBlock(c.Pos, faces[f.face].face, hit, blueprint.Item(f.base.Block)); {
@@ -215,7 +221,13 @@ func (b *Build) followCell(a Actuator) outcome {
 	}
 	ck.waited++
 	// Sneaking, the click would place the held block instead of using this one.
-	if err := a.Tick(act.Input{Yaw: pose.Yaw, Pitch: pose.Pitch}); err != nil {
+	look := act.Input{Yaw: pose.Yaw, Pitch: pose.Pitch}
+	// A gate swings away from whoever opens it, taking their facing if it has
+	// to turn, so it is opened looking the way it is to face.
+	if way, ok := c.States["minecraft:cardinal_direction"].(string); ok && strings.HasSuffix(c.Block, "fence_gate") {
+		look.Yaw = cardinalYaw[way]
+	}
+	if err := a.Tick(look); err != nil {
 		return outcome{st: Failed, err: err}
 	}
 	return outcome{st: Running}
