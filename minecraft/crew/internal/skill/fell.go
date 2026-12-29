@@ -363,7 +363,10 @@ func (f *Fell) finish(a Actuator, err error) outcome {
 	var ns noSourceError
 	if errors.As(err, &ns) {
 		left := f.leftBehind()
-		if left > 0 {
+		switch {
+		case left > 0 && roomFor(f.self(), f.mine.item) == 0:
+			err = ErrInventoryFull
+		case left > 0:
 			err = fmt.Errorf("no pickup for %d cut %s, left behind", left, f.mine.item)
 		}
 		f.mine.logNoSource(left)

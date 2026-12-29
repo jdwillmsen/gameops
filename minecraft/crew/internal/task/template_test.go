@@ -793,7 +793,8 @@ func TestGatherKeepsItsToolOnlyWhereAsked(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, got := skills[0].(*skill.ToolUpkeep); got != c.want {
+		first := skills[0].(interface{ Unwrap() skill.Skill }).Unwrap()
+		if _, got := first.(*skill.ToolUpkeep); got != c.want {
 			t.Errorf("%s: wrapped %v, want %v", name, got, c.want)
 		}
 	}

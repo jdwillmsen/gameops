@@ -145,6 +145,9 @@ func FoodPoints(name string) int { return foods[name] }
 // Foods lists the food names for tests.
 func Foods() map[string]int { return foods }
 
+// IsFiller says an item is the rubble digging leaves.
+func IsFiller(name string) bool { return fillerNames[name] }
+
 // IsJunk says an item is dropped whatever the unit is doing.
 func IsJunk(name string) bool { return junkNames[name] }
 
@@ -448,4 +451,30 @@ func Stacks(inv []belief.Item, m Move) []Take {
 		left -= n
 	}
 	return out
+}
+
+// SeedReserve is how many sowing seeds stay with a unit, so a farm can replant.
+const SeedReserve = 16
+
+// Reserve is how many of a material a unit holds on to when a task puts away
+// what it carries of it. ok is false for gear, food and junk, of which a task
+// gives up only what it was asked to move.
+func (pol Policy) Reserve(name string) (int, bool) {
+	// Saplings are never stored by the inventory rules, but a task that gathers
+	// them stores them, so it keeps a stock as it does of a building block.
+	if strings.HasSuffix(name, "_sapling") {
+		return pol.KeepBlocks, true
+	}
+	switch classify(name) {
+	case filler:
+		return pol.KeepFiller, true
+	case build:
+		return pol.KeepBlocks, true
+	case other:
+		if strings.HasSuffix(name, "_seeds") {
+			return SeedReserve, true
+		}
+		return 0, true
+	}
+	return 0, false
 }

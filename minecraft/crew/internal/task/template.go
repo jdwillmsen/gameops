@@ -1064,10 +1064,13 @@ func Expand(t Template, world skill.ChestWorld, self func() belief.Snapshot, opt
 			out = append(out, skill.NewReplant(world, self, cutter, sapling, opts...))
 		}
 	}
-	out = append(out, skill.NewDepositChest(world, self, chest, t.Item, t.Qty, opts...))
+	out = append(out, skill.NewStore(world, self, chest, t.Item, t.Qty, opts...))
 	if box != nil {
 		out = append([]skill.Skill{skill.NewExplore(world, self, src.Block, *box, accept)}, out...)
 	}
+	// First of all, so a full unit neither walks off nor makes a tool before
+	// it has room.
+	out[0] = skill.NewUnload(world, self, chest, t.Item, t.Qty, out[0], opts...)
 	return out, nil
 }
 

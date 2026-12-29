@@ -558,6 +558,16 @@ func (r *Runner) work(ctx context.Context) (skill.Actuator, uint64) {
 		return a, before
 	}
 	e.ready, e.resume = true, false
+	renamed := false
+	if u, ok := sk.(interface{ Unloaded() (int, bool) }); ok {
+		if left, done := u.Unloaded(); done {
+			e.base = left
+		}
+		// Making room and the work after it are one step with two names.
+		if name := sk.Name(); name != e.Skill {
+			e.Skill, renamed = name, true
+		}
+	}
 	progress := max(have(r.self(), e.item)-e.base, 0)
 	if p, ok := sk.(skill.Progresser); ok {
 		progress = p.Progress()
@@ -568,7 +578,7 @@ func (r *Runner) work(ctx context.Context) (skill.Actuator, uint64) {
 		progress = min(progress, e.Qty)
 	}
 	progress = max(progress, e.Progress)
-	changed := progress != e.Progress
+	changed := progress != e.Progress || renamed
 	e.Progress = progress
 	waiting := ""
 	if w, ok := sk.(skill.Waiter); ok && st == skill.Running {
@@ -607,6 +617,11 @@ func (r *Runner) work(ctx context.Context) (skill.Actuator, uint64) {
 	if sp, ok := sk.(skill.Spender); ok && st != skill.Running {
 		e.Spent = e.Spent || sp.Spent()
 		e.Stalled = e.Stalled || sp.Stalled()
+	}
+	// Only somebody emptying a bag or a chest changes this, so it is not tried
+	// again at once.
+	if errors.Is(err, skill.ErrInventoryFull) || errors.Is(err, skill.ErrChestFull) {
+		e.Stalled = true
 	}
 	switch st {
 	case skill.Failed:
