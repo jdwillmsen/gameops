@@ -13,6 +13,7 @@ import (
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/inventory"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
 )
 
@@ -34,7 +35,7 @@ const (
 	farmApart = 1.5
 	// farmSeedReserve of each seed stays with the unit: a harvest of wheat or
 	// beetroot can give none back.
-	farmSeedReserve = 16
+	farmSeedReserve = inventory.SeedReserve
 	// farmStands bounds how many spots beside a raised field one crop is tried
 	// from, not counting those there is no way to.
 	farmStands = 6

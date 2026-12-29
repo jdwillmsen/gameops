@@ -32,7 +32,8 @@ const (
 )
 
 var (
-	errChestFull   = errors.New("chest is full")
+	// ErrChestFull says no slot of the chest takes more of the item.
+	ErrChestFull   = errors.New("chest is full")
 	errUnknownItem = errors.New("not in the server's item table")
 )
 
@@ -96,6 +97,9 @@ type Deposit struct {
 	reqCount int
 	before   int
 	settling bool
+	// enough, when set, is how many make a deposit that fills the chest a
+	// success: what was asked is in, and the rest was extra.
+	enough int
 	// moved counts what the server has agreed to take. It bounds the deposit
 	// when the inventory is filled again as fast as it empties.
 	moved int
@@ -444,7 +448,10 @@ func (d *Deposit) move(a Actuator, snap belief.Snapshot, have int) outcome {
 	content := a.ContainerContent()
 	slot, room, ok := d.slotFor(content)
 	if !ok {
-		return d.failed(a, errChestFull)
+		if d.enough > 0 && d.moved >= d.enough {
+			return d.finish(a)
+		}
+		return d.failed(a, ErrChestFull)
 	}
 	n := min(remaining, from.Count, room)
 	id, err := a.Deposit(from, n, byte(slot))

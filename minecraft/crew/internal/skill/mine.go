@@ -416,6 +416,10 @@ func (m *Mine) candidates(p act.Pose, withSkipped bool) []protocol.BlockPos {
 // find picks the nearest block that can be broken from somewhere standable,
 // and sets up the walk there if the unit is not already in reach.
 func (m *Mine) find(a Actuator, p act.Pose) outcome {
+	// Breaking for a drop that cannot be carried only litters the ground.
+	if !m.hold && roomFor(m.self(), m.item) == 0 {
+		return m.failed(a, ErrInventoryFull)
+	}
 	feet := cellOf(p.Feet)
 	cands := m.candidates(p, m.hold)
 
@@ -652,6 +656,14 @@ func (m *Mine) pickupStep(a Actuator, have int, p act.Pose) outcome {
 		return next
 	}
 	if m.waited >= m.pickupWait+m.lastBreak {
+		now := m.self()
+		if count(now, m.item) > have {
+			// The drop arrived since this step looked.
+			return next
+		}
+		if roomFor(now, m.item) == 0 {
+			return m.failed(a, ErrInventoryFull)
+		}
 		m.misses++
 		m.logMiss(p)
 		if m.misses >= m.missLimit {

@@ -449,7 +449,8 @@ func squadStatus(s belief.Snapshot) squadmsg.Status {
 func unitSkillOptions(cfg config.Config, log skill.Logger, guard skill.Guard, journal *scaffold.Journal) func() []skill.Option {
 	upkeep, traps := skill.NewUpkeepMemory(), skill.NewTrapMemory()
 	return func() []skill.Option {
-		opts := []skill.Option{skill.WithLogger(log), skill.WithGuard(guard), skill.WithTrapMemory(traps)}
+		opts := []skill.Option{skill.WithLogger(log), skill.WithGuard(guard), skill.WithTrapMemory(traps),
+			skill.WithPolicy(inventory.Policy{KeepBlocks: cfg.InvKeepBlocks, KeepFiller: cfg.InvKeepFiller})}
 		if journal != nil {
 			opts = append(opts, skill.WithScaffold(journal))
 		}

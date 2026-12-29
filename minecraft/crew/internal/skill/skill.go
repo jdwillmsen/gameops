@@ -16,6 +16,7 @@ import (
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/inventory"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/scaffold"
 )
 
@@ -155,6 +156,8 @@ type options struct {
 	// because a unit does not need to hold them to use them.
 	anywhere map[string]bool
 	wear     bool
+	// policy is what of a material a task leaves with the unit.
+	policy   *inventory.Policy
 	scaffold *scaffold.Journal
 	// keep names items, and how many of each, that a skill must not spend.
 	keep map[string]int
