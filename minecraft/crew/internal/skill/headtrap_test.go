@@ -292,3 +292,61 @@ func TestAChangedHeadBlockEndsTheHoldOfAUnitReadingJustUnderItsFloor(t *testing.
 	}
 	t.Errorf("still holding with another block at the head: %q", c.waiting)
 }
+
+// The server may refuse the break itself, which the next task must not repeat
+// at once.
+func TestTrappedUnitHoldsOffAfterABreakTheServerRefuses(t *testing.T) {
+	t.Parallel()
+	now := time.Unix(0, 0)
+	traps := NewTrapMemory()
+	traps.now = func() time.Time { return now }
+	w, r := headWalk(t, "stone")
+	r.stallBreaks = true
+	task := func() Skill {
+		return NewGoHome(w, r.self, pitHome, 2, WithScaffold(emptyJournal(t)), WithTrapMemory(traps))
+	}
+	if st, err := r.run(task(), 4000); st != Failed {
+		t.Fatalf("first: status %v, err %v", st, err)
+	}
+	s := task()
+	for i := 0; i < 2000; i++ {
+		if st, err := s.Step(context.Background(), r); st != Running {
+			t.Fatalf("status %v after %d ticks, err %v, want a hold", st, i, err)
+		}
+	}
+	now = now.Add(trapWait)
+	if st, err := r.run(s, 4000); st != Failed {
+		t.Errorf("after the wait: status %v, err %v", st, err)
+	}
+}
+
+func TestABreakIsAbortedWhenItMayNoLongerBeMade(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string]struct {
+		at protocol.BlockPos
+		to string
+	}{
+		"water beside":   {protocol.BlockPos{5, 2, 4}, "water"},
+		"gravel above":   {protocol.BlockPos{4, 3, 4}, "gravel"},
+		"unknown beside": {protocol.BlockPos{3, 2, 4}, ""},
+	} {
+		w, r := headWalk(t, "stone")
+		s := NewGoHome(w, r.self, pitHome, 2, WithScaffold(emptyJournal(t)))
+		for i := 0; r.breaking == nil; i++ {
+			if st, err := s.Step(context.Background(), r); st != Running || i > 2000 {
+				t.Fatalf("%s: status %v, err %v, no break started", name, st, err)
+			}
+		}
+		if change.to == "" {
+			delete(w, change.at)
+		} else {
+			w[change.at] = change.to
+		}
+
+		st, err := r.run(s, 4000)
+
+		if st != Failed || r.aborts != 1 || r.breaks != 0 {
+			t.Errorf("%s: status %v, err %v, %d aborts, %d broken", name, st, err, r.aborts, r.breaks)
+		}
+	}
+}
