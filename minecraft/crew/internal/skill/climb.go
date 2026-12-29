@@ -155,12 +155,14 @@ func (c *climber) advance(a Actuator) (done bool, err error) {
 		// lets it rise through what it already overlaps and the server does not.
 		if c.height == 0 {
 			pos, in, err := c.inWay(p)
+			// The hold comes first, as a break the server refused is a failure
+			// like any other.
+			if c.built == 0 && c.hold(cellOf(p.Feet)) {
+				return false, c.tick(a, idle)
+			}
 			if in {
 				c.startDig(a, p, pos)
 				return false, c.dig(a, p)
-			}
-			if c.built == 0 && c.hold(cellOf(p.Feet)) {
-				return false, c.tick(a, idle)
 			}
 			if err != nil {
 				return false, err
