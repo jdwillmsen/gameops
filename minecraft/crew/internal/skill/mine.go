@@ -12,6 +12,7 @@ import (
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/inventory"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
 )
 
@@ -236,17 +237,28 @@ func (m *Mine) toolStack(s belief.Snapshot) (belief.Item, bool) {
 	if m.tool != "pickaxe" {
 		return toolToUseUp(s, m.tool)
 	}
-	// Any pickaxe digs, and the best one digs fastest and harvests the most.
-	it, tier, ok := bestPickaxe(s)
+	it, tier, ok := bestPickaxe(s, m.minTier)
 	return it, ok && tier >= m.minTier
 }
 
-// toolToUseUp is the hotbar stack to dig with: the best one, but of several of
-// that item the most worn. Left beside a newer one a worn tool would never
-// break, and worn ones would fill the hotbar.
+// toolToUseUp is the hotbar stack to dig with: a plain one before a named or
+// enchanted one, then the best, but of several of that item the most worn. Left
+// beside a newer one a worn tool would never break, and worn ones would fill
+// the hotbar.
 func toolToUseUp(s belief.Snapshot, kind string) (belief.Item, bool) {
-	best, ok := hotbarTool(s, kind)
+	var plain []belief.Item
 	for _, it := range s.Inventory {
+		if !inventory.Special(it.Wire) {
+			plain = append(plain, it)
+		}
+	}
+	from := plain
+	best, ok := inventory.BestTool(from, kind, true)
+	if !ok {
+		from = s.Inventory
+		best, ok = inventory.BestTool(from, kind, true)
+	}
+	for _, it := range from {
 		if ok && it.Slot < hotbarSlots && it.Count > 0 && it.Name == best.Name && wearLeft(it) < wearLeft(best) {
 			best = it
 		}
@@ -570,8 +582,12 @@ func (m *Mine) breakStep(a Actuator, snap belief.Snapshot, p act.Pose) outcome {
 	if !m.breakStarted {
 		// A tool that wore out leaves its slot empty, and another one held
 		// elsewhere has to be picked up in its place.
-		if m.upkept && m.selected && !stillHeld(snap, m.held) {
-			m.selected = false
+		if m.selected && !stillHeld(snap, m.held) {
+			// Without upkeep an axe or shovel with no successor leaves the unit
+			// working on by hand, which a pickaxe's blocks do not allow.
+			if _, ok := m.toolStack(snap); ok || m.upkept || m.tool == "pickaxe" {
+				m.selected = false
+			}
 		}
 		if m.tool != "" && !m.selected {
 			tool, ok := m.toolStack(snap)

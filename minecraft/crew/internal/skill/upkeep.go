@@ -138,7 +138,7 @@ func (m *MineShaft) atRest() bool {
 	case shSeg:
 		return m.si < len(m.steps) && !m.goalsMet()
 	case shDig:
-		_, _, armed := bestPickaxe(m.self())
+		_, _, armed := bestPickaxe(m.self(), 0)
 		return !armed
 	}
 	return false
@@ -357,10 +357,10 @@ func (u *ToolUpkeep) state(s belief.Snapshot) toolState {
 // to have it.
 //
 // A worn tool is never brought up for its tier: the first rule would at once
-// put a sound one back in its place, and the two would be swapped for ever. For
-// the same reason an item whose worn copy the actuator would move first is not
-// brought up for its tier. A replacement is owed either way, so there that only
-// settles between two of the same tier.
+// put a sound one back in its place, and the two would be swapped for ever. So
+// an item counts for its tier only when the copy the actuator would move is a
+// sound one. A replacement is owed either way, so there that only settles
+// between two of the same tier.
 func (u *ToolUpkeep) stowed(s belief.Snapshot) (name string, n int, ok bool) {
 	need := u.inner.needTier()
 	worn := ""
@@ -420,16 +420,22 @@ func hasSpareWear(it belief.Item) bool {
 	return it.DurabilityPct == nil || *it.DurabilityPct > wornPct
 }
 
-// movesSound says the stack of an item the actuator would move, the first in
-// the main inventory, has wear to spare. It is asked by name, not by slot.
+// movesSound says the stack of an item the actuator would move from the main
+// inventory, a plain one before a named or enchanted one and then the least
+// damaged, has wear to spare. It is asked by name, not by slot.
 func movesSound(s belief.Snapshot, item string) bool {
-	first, sound := inventorySlots, false
+	var moved belief.Item
+	found, special := false, false
 	for _, it := range s.Inventory {
-		if it.Name == item && it.Count > 0 && it.Slot >= hotbarSlots && it.Slot < first {
-			first, sound = it.Slot, hasSpareWear(it)
+		if it.Name != item || it.Count < 1 || it.Slot < hotbarSlots {
+			continue
+		}
+		kept := inventory.Special(it.Wire)
+		if !found || special && !kept || special == kept && wearLeft(it) > wearLeft(moved) {
+			moved, found, special = it, true, kept
 		}
 	}
-	return sound
+	return found && hasSpareWear(moved)
 }
 
 // makesWay reports what the actuator would put away to bring a tool up, and

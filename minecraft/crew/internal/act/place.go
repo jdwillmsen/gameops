@@ -416,18 +416,25 @@ func (a *Actuator) holdItem(item string) (slot int, held protocol.ItemInstance, 
 }
 
 // stored finds the stack of the item behind the hotbar that a move would bring
-// up: the first one, except that of several tools it is the least damaged.
+// up: the first one, except that of several tools it is a plain one before a
+// named or enchanted one, and then the least damaged.
 func (a *Actuator) stored(id int32) (from int, ok bool) {
-	tool, least := a.toolLocked(id), 0
+	tool, best := a.toolLocked(id), 0
 	for s := hotbarSlots; s < inventorySlots; s++ {
-		if t := a.inv[s]; t.Stack.NetworkID != id || t.Stack.Count == 0 {
+		t := a.inv[s]
+		if t.Stack.NetworkID != id || t.Stack.Count == 0 {
 			continue
 		}
 		if !tool {
 			return s, true
 		}
-		if d := a.damageLocked(s); !ok || d < least {
-			from, least, ok = s, d, true
+		cost := a.damageLocked(s)
+		if inventory.Special(&t.Stack) {
+			// Past any damage a tool can take.
+			cost += 1 << 20
+		}
+		if !ok || cost < best {
+			from, best, ok = s, cost, true
 		}
 	}
 	return from, ok
@@ -548,7 +555,7 @@ func (a *Actuator) planMove(from int) (hotbarMove, bool) {
 				return hotbarMove{from: victim, to: empty}, true
 			}
 		}
-		return hotbarMove{from: from, to: victim, swap: true}, true
+		return hotbarMove{from: from, to: a.swapVictim(s.Stack.NetworkID), swap: true}, true
 	}
 	// The hotbar holds nothing but the item. Only a tool gains by trading
 	// places with another of itself, and only for one less damaged.
@@ -582,6 +589,40 @@ func (a *Actuator) stowVictim(keep int32) (victim int, ok bool) {
 		}
 	}
 	return victim, victim >= 0
+}
+
+// swapVictim picks the hotbar stack that trades places with one in the main
+// inventory, where it cannot be used: not the weapon, the food or another tool
+// while something else is there. The hotbar must hold something other than keep.
+func (a *Actuator) swapVictim(keep int32) int {
+	names := make(map[int32]string, len(a.itemIDs))
+	for name, id := range a.itemIDs {
+		names[id] = name
+	}
+	victim, least := -1, 0
+	for s := hotbarSlots - 1; s >= 0; s-- {
+		stack := a.inv[s].Stack
+		if stack.NetworkID == keep {
+			continue
+		}
+		cost := 0
+		switch name := names[stack.NetworkID]; {
+		case inventory.ToolKind(name) == "sword":
+			cost = 6
+		case inventory.FoodPoints(name) > 0:
+			cost = 4
+		case inventory.ToolKind(name) != "":
+			cost = 2
+		}
+		// Among equals a single item is likely in use.
+		if stack.Count == 1 {
+			cost++
+		}
+		if victim < 0 || cost < least {
+			victim, least = s, cost
+		}
+	}
+	return victim
 }
 
 // toolLocked says the item is a tool, which is a stack of one and never takes

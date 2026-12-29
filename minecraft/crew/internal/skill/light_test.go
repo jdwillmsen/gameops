@@ -92,11 +92,11 @@ func TestBestPickaxeTakesTheHighestTierOnTheHotbar(t *testing.T) {
 		{Name: "iron_pickaxe", Slot: 20, Count: 1}, // not on the hotbar: cannot be selected
 		{Name: "stone_pickaxe", Slot: 3, Count: 1},
 	}}
-	it, tier, ok := bestPickaxe(snap)
+	it, tier, ok := bestPickaxe(snap, 0)
 	if !ok || it.Name != "stone_pickaxe" || tier != 1 {
 		t.Errorf("best = %q tier %d ok=%v, want the stone pickaxe", it.Name, tier, ok)
 	}
-	if _, _, ok := bestPickaxe(belief.Snapshot{}); ok {
+	if _, _, ok := bestPickaxe(belief.Snapshot{}, 0); ok {
 		t.Error("a pickaxe was found in an empty inventory")
 	}
 }

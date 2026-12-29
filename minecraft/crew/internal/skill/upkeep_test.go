@@ -1085,9 +1085,9 @@ func TestUpkeepReplacesASpentToolWhateverMakesWay(t *testing.T) {
 	}
 }
 
-// The actuator moves the first stored stack of an item, so a spent one stored
-// ahead of a sound one is what would come up.
-func TestUpkeepDoesNotBringUpASpentCopyForItsTier(t *testing.T) {
+// The actuator moves the least damaged stored copy, so a spent one stored ahead
+// of a sound one does not hold that one back.
+func TestUpkeepBringsUpTheSoundCopyForItsTier(t *testing.T) {
 	last := hotbarSlots - 1
 	spent := stowed{slot: 9, item: idStonePick, damage: nearlySpent}
 	sound := stowed{slot: 20, item: idStonePick}
@@ -1100,12 +1100,12 @@ func TestUpkeepDoesNotBringUpASpentCopyForItsTier(t *testing.T) {
 		bar   string
 		food  bool
 	}{
-		{name: "full hotbar", held: append(slices.Clone(full), spent, sound), bar: "wooden_pickaxe", food: true},
-		{name: "free hotbar slot", held: []stowed{{slot: 0, item: idWoodenPick}, spent, sound}, bar: "wooden_pickaxe"},
+		{name: "full hotbar", held: append(slices.Clone(full), spent, sound), moves: 2, bar: "stone_pickaxe", food: true},
+		{name: "free hotbar slot", held: []stowed{{slot: 0, item: idWoodenPick}, spent, sound}, moves: 1, bar: "stone_pickaxe"},
 		{name: "the sound one is ahead", held: append(slices.Clone(full), stowed{slot: 9, item: idStonePick},
 			stowed{slot: 20, item: idStonePick, damage: nearlySpent}), moves: 2, bar: "stone_pickaxe", food: true},
 		{name: "another item does the same work", held: append(slices.Clone(full), stowed{slot: 9, item: idStonePick, damage: nearlySpent},
-			stowed{slot: 10, item: idIronPick}, sound), moves: 2, bar: "iron_pickaxe", food: true},
+			stowed{slot: 10, item: idIronPick}, stowed{slot: 20, item: idStonePick, damage: nearlySpent}), moves: 2, bar: "iron_pickaxe", food: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			d := newDive(t, "iron_ore", []OreKind{OreIron}, c.held)
@@ -1135,7 +1135,7 @@ func TestUpkeepChoosesAmongStoredTools(t *testing.T) {
 			{Slot: 11, Name: "wooden_pickaxe", Count: 1}, {Slot: 20, Name: "stone_pickaxe", Count: 1}}, "stone_pickaxe"},
 		{"of two that do the same, the one that moves sound", []belief.Item{
 			{Slot: 10, Name: "iron_pickaxe", Count: 1, DurabilityPct: &spent},
-			{Slot: 11, Name: "stone_pickaxe", Count: 1}, {Slot: 20, Name: "iron_pickaxe", Count: 1}}, "stone_pickaxe"},
+			{Slot: 11, Name: "stone_pickaxe", Count: 1}, {Slot: 20, Name: "iron_pickaxe", Count: 1, DurabilityPct: &spent}}, "stone_pickaxe"},
 		{"a spent copy in hand is not the one that would move", []belief.Item{
 			{Slot: 0, Name: "iron_pickaxe", Count: 1, DurabilityPct: &spent},
 			{Slot: 10, Name: "stone_pickaxe", Count: 1}, {Slot: 20, Name: "iron_pickaxe", Count: 1}}, "iron_pickaxe"},
@@ -1149,7 +1149,7 @@ func TestUpkeepChoosesAmongStoredTools(t *testing.T) {
 		{"the better to upgrade, not the last stored", []belief.Item{{Slot: 0, Name: "wooden_pickaxe", Count: 1},
 			{Slot: 10, Name: "stone_pickaxe", Count: 1}, {Slot: 20, Name: "wooden_pickaxe", Count: 1}}, "stone_pickaxe"},
 		{"listed out of slot order", []belief.Item{
-			{Slot: 11, Name: "stone_pickaxe", Count: 1}, {Slot: 20, Name: "iron_pickaxe", Count: 1},
+			{Slot: 11, Name: "stone_pickaxe", Count: 1}, {Slot: 20, Name: "iron_pickaxe", Count: 1, DurabilityPct: &spent},
 			{Slot: 10, Name: "iron_pickaxe", Count: 1, DurabilityPct: &spent}}, "stone_pickaxe"},
 	} {
 		inner := NewMineBlockWith(simWorld{}, nil, "iron_ore", "raw_iron", "pickaxe", 1, 0, NeedTier(1))
@@ -1207,7 +1207,8 @@ func TestUpkeepReplacesAsBeforeUnlessAnotherIsBetter(t *testing.T) {
 					} else {
 						last = it.name
 					}
-					if _, seen := first[it.name]; !seen {
+					// The copy that would move is a sound one where there is one.
+					if f, seen := first[it.name]; !seen || f.spent && !it.spent {
 						first[it.name] = it
 					}
 					inv = append(inv, item)
@@ -1243,7 +1244,7 @@ func TestUpkeepUpgradesWithALesserOneThatMovesSound(t *testing.T) {
 		{Slot: 0, Name: "wooden_pickaxe", Count: 1},
 		{Slot: 10, Name: "iron_pickaxe", Count: 1, DurabilityPct: &spent},
 		{Slot: 11, Name: "stone_pickaxe", Count: 1},
-		{Slot: 20, Name: "iron_pickaxe", Count: 1},
+		{Slot: 20, Name: "iron_pickaxe", Count: 1, DurabilityPct: &spent},
 	}})
 	if name != "stone_pickaxe" {
 		t.Errorf("stowed = %q, want the stone one", name)

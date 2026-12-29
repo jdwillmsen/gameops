@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/inventory"
 )
 
 // OreKind is an ore the miner knows how to take: the blocks that hold it, the
@@ -58,21 +59,29 @@ func pickaxeTier(name string) (int, bool) {
 	return 0, false
 }
 
-// bestPickaxe finds the highest-tier pickaxe on the hotbar, the only place the
-// server lets the unit select from. A pickaxe of a material it does not know
-// ranks with the wooden one rather than being left out, so a modded tool still
-// digs stone.
-func bestPickaxe(s belief.Snapshot) (belief.Item, int, bool) {
+// bestPickaxe is the hotbar pickaxe to dig with where the work takes tier
+// need: one that reaches it before one that does not, then a plain one before a
+// named or enchanted one, then the highest tier. Among equals the most worn is
+// used up first, so that worn ones do not collect on the hotbar.
+func bestPickaxe(s belief.Snapshot, need int) (belief.Item, int, bool) {
 	var best belief.Item
 	bestTier, found := -1, false
+	rank := func(it belief.Item, tier int) int {
+		r := tier
+		if !inventory.Special(it.Wire) {
+			r += 100
+		}
+		if tier >= need {
+			r += 1000
+		}
+		return r
+	}
 	for _, it := range s.Inventory {
 		if it.Slot >= hotbarSlots || !hasSuffix(it.Name, "pickaxe") {
 			continue
 		}
 		tier, _ := pickaxeTier(it.Name)
-		// Among equals the most worn is used up first, so that worn ones do not
-		// collect on the hotbar.
-		if tier > bestTier || tier == bestTier && wearLeft(it) < wearLeft(best) {
+		if !found || rank(it, tier) > rank(best, bestTier) || rank(it, tier) == rank(best, bestTier) && wearLeft(it) < wearLeft(best) {
 			best, bestTier, found = it, tier, true
 		}
 	}

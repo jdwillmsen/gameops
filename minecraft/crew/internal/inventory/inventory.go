@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sandertv/gophertunnel/minecraft/protocol"
+
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 )
 
@@ -174,6 +176,17 @@ func ToolKind(name string) string {
 		}
 	}
 	return ""
+}
+
+// Special reports a named or enchanted stack, which is somebody's to keep: a
+// plain one is used up first.
+func Special(wire *protocol.ItemStack) bool {
+	if wire == nil {
+		return false
+	}
+	_, enchanted := wire.NBTData["ench"]
+	display, _ := wire.NBTData["display"].(map[string]any)
+	return enchanted || display["Name"] != nil
 }
 
 // ArmourPiece names the worn slot an item fits, empty for anything else.

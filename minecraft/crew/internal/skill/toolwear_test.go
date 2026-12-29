@@ -3,6 +3,8 @@ package skill
 import (
 	"testing"
 
+	"github.com/sandertv/gophertunnel/minecraft/protocol"
+
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 )
 
@@ -22,7 +24,83 @@ func TestDiggingUsesTheMostWornCopyOfTheBestTool(t *testing.T) {
 	if got, ok := toolToUseUp(s, "axe"); !ok || got.Slot != 2 {
 		t.Errorf("axe slot = %d, %v; want 2", got.Slot, ok)
 	}
-	if got, _, ok := bestPickaxe(s); !ok || got.Slot != 4 {
+	if got, _, ok := bestPickaxe(s, 0); !ok || got.Slot != 4 {
 		t.Errorf("pickaxe slot = %d, %v; want 4", got.Slot, ok)
+	}
+}
+
+// Without upkeep nothing replaces a tool, so the next one held elsewhere has to
+// be picked up once the worn one breaks: stone dug by hand drops nothing.
+func TestMineTakesUpTheNextPickaxeWhenTheWornOneBreaks(t *testing.T) {
+	t.Parallel()
+	s := newShop(newRig(t, toolWorld(), feetAt(2, 1, 2)))
+	s.tool(0, idWoodenPick, woodenUses)
+	s.tool(1, idWoodenPick, 1)
+	st, err := s.run(t, NewMineBlock(s.world, s.self, "stone", "cobblestone", "pickaxe", 8, 0), 8000, nil)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v: %d cobblestone", st, err, s.have("cobblestone"))
+	}
+}
+
+func TestShaftTakesUpTheNextPickaxeWhenTheWornOneBreaks(t *testing.T) {
+	t.Parallel()
+	w := mineWorld()
+	s := newShop(newRig(t, w, feetAt(3, 1, 3)))
+	s.tool(0, idWoodenPick, woodenUses)
+	s.tool(1, idWoodenPick, 1)
+	st, err := s.run(t, newShaft(t, w, s.rig, oreSpec(4), nil), 8000, nil)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	if d := s.damage; s.inv[1].item == idWoodenPick || d[s.inv[0].id] == 0 {
+		t.Errorf("slot 1 = %+v, slot 0 worn by %d", s.inv[1], d[s.inv[0].id])
+	}
+}
+
+// Named and enchanted tools are somebody's: a plain one that can do the job is
+// used up first, however worn the special one is.
+func TestDiggingUsesPlainToolsBeforeNamedOrEnchantedOnes(t *testing.T) {
+	t.Parallel()
+	pct := func(n int) *int { return &n }
+	named := &protocol.ItemStack{NBTData: map[string]any{"display": map[string]any{"Name": "Keeper"}}}
+	ench := &protocol.ItemStack{NBTData: map[string]any{"ench": []any{map[string]any{"id": int16(15), "lvl": int16(3)}}}}
+	item := func(slot int, name string, left int, wire *protocol.ItemStack) belief.Item {
+		return belief.Item{Slot: slot, Name: name, Count: 1, DurabilityPct: pct(left), Wire: wire}
+	}
+	for _, c := range []struct {
+		name string
+		kind string
+		need int
+		inv  []belief.Item
+		want int
+	}{
+		{"named is spared", "pickaxe", 0, []belief.Item{item(0, "stone_pickaxe", 5, named), item(1, "stone_pickaxe", 90, nil)}, 1},
+		{"enchanted is spared", "pickaxe", 0, []belief.Item{item(0, "stone_pickaxe", 5, ench), item(1, "stone_pickaxe", 90, nil)}, 1},
+		{"a lesser plain one that does the job", "pickaxe", 0, []belief.Item{item(0, "diamond_pickaxe", 5, ench), item(1, "wooden_pickaxe", 90, nil)}, 1},
+		{"only a named one reaches the tier", "pickaxe", 2, []belief.Item{item(0, "wooden_pickaxe", 90, nil), item(1, "iron_pickaxe", 50, named)}, 1},
+		{"nothing plain", "pickaxe", 0, []belief.Item{item(0, "stone_pickaxe", 50, named), item(1, "stone_pickaxe", 5, ench)}, 1},
+		{"a named axe is spared", "axe", 0, []belief.Item{item(0, "stone_axe", 5, named), item(1, "stone_axe", 90, nil)}, 1},
+		{"a lesser plain axe", "axe", 0, []belief.Item{item(0, "diamond_axe", 5, ench), item(1, "wooden_axe", 90, nil)}, 1},
+	} {
+		m := &Mine{tool: c.kind, minTier: c.need}
+		if got, ok := m.toolStack(belief.Snapshot{Inventory: c.inv}); !ok || got.Slot != c.want {
+			t.Errorf("%s: slot %d, %v; want %d", c.name, got.Slot, ok, c.want)
+		}
+	}
+}
+
+// The actuator brings up the least damaged stored copy, so a worn one stored
+// ahead of a sound one no longer holds an upgrade back.
+func TestUpkeepUpgradesPastAWornCopyStoredAhead(t *testing.T) {
+	spent := 5
+	inner := NewMineBlockWith(simWorld{}, nil, "iron_ore", "raw_iron", "pickaxe", 1, 0, NeedTier(1))
+	up := NewToolUpkeep(simWorld{}, nil, chestPos, "pickaxe", inner).(*ToolUpkeep)
+	name, _, _ := up.stowed(belief.Snapshot{Inventory: []belief.Item{
+		{Slot: 0, Name: "wooden_pickaxe", Count: 1},
+		{Slot: 10, Name: "stone_pickaxe", Count: 1, DurabilityPct: &spent},
+		{Slot: 20, Name: "stone_pickaxe", Count: 1},
+	}})
+	if name != "stone_pickaxe" {
+		t.Errorf("stowed = %q, want stone_pickaxe", name)
 	}
 }
