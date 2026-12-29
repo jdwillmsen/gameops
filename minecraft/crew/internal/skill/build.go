@@ -20,6 +20,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/inventory"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/place"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/repair"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/scaffold"
 )
 
@@ -237,9 +238,11 @@ type Build struct {
 	// recipes holds the cells placed by a table recipe, by cell index.
 	recipes map[int]place.Recipe
 	follows map[int]follow
-	// halves are the cells another cell's placement fills.
-	halves []int
-	click  clickState
+	// halves are the cells another cell's placement fills, and leftOut those
+	// reported as not placed.
+	halves  []int
+	leftOut []protocol.BlockPos
+	click   clickState
 
 	journal *scaffold.Journal
 	// perch is the pillar being used, from choosing it until it is down.
@@ -284,6 +287,16 @@ func (b *Build) Ready(s belief.Snapshot) error {
 func (b *Build) Progress() int { return b.rep.Placed + b.rep.AlreadyCorrect }
 
 func (b *Build) Report() BuildReport { return b.rep }
+
+// LeftOut is the cells the report counts under skipped_state and skipped_item.
+// The report names no position, so that it can be logged.
+func (b *Build) LeftOut() []protocol.BlockPos { return slices.Clone(b.leftOut) }
+
+// skip reports a cell as not placed.
+func (b *Build) skip(c BuildCell, under *map[string]int) {
+	bump(under, c.Block)
+	b.leftOut = append(b.leftOut, c.Pos)
+}
 
 func (b *Build) Step(ctx context.Context, a Actuator) (Status, error) {
 	if err := ctx.Err(); err != nil {
@@ -436,7 +449,6 @@ func (b *Build) planCells(a Actuator) outcome {
 			return outcome{st: Failed, err: err}
 		}
 	}
-	var clear []int
 	for i, c := range b.spec.Cells {
 		b.rep.Total++
 		if name, stuck := b.unbreakable(c); stuck {
@@ -452,18 +464,18 @@ func (b *Build) planCells(a Actuator) outcome {
 				b.clickWith(i, r)
 			}
 		case len(c.States) > 0 && !canRead:
-			bump(&b.rep.SkippedState, c.Block)
+			b.skip(c, &b.rep.SkippedState)
 		case secondHalf(c):
-			b.planHalves(i, c, &clear)
+			b.halves = append(b.halves, i)
 		case b.planFollow(a, i, c):
 		case blueprint.Unplaceable(c.Block) && !b.pours(c) || items[blueprint.Item(c.Block)] == 0:
-			bump(&b.rep.SkippedItem, c.Block)
+			b.skip(c, &b.rep.SkippedItem)
 		case b.creativeOnly(c.Block):
-			bump(&b.rep.SkippedState, c.Block)
+			b.skip(c, &b.rep.SkippedState)
 		case blueprint.Crop(c.Block) || !blueprint.ClickDerivable(c.States):
 			r, ok := clickRecipe(c)
 			if _, can := a.(blockClicker); !ok || !can {
-				bump(&b.rep.SkippedState, c.Block)
+				b.skip(c, &b.rep.SkippedState)
 				continue
 			}
 			b.clickWith(i, r)
@@ -473,7 +485,6 @@ func (b *Build) planCells(a Actuator) outcome {
 		}
 	}
 	b.rep.ToPlace = len(b.queue) + len(b.halves)
-	b.queue = append(clear, b.queue...)
 	if b.spec.DryRun {
 		return b.finish()
 	}
@@ -1042,11 +1053,6 @@ func (b *Build) read(a Actuator) outcome {
 			return o
 		}
 	}
-	// A second half is never placed: its cell is only cleared for it.
-	if known && secondHalf(c) && (name == "air" || name == c.Block || isLiquid(name)) {
-		b.stage = bsPick
-		return next
-	}
 	switch {
 	case known && b.matches(c):
 		// A refused cell's block can still turn up, and the unit placed it.
@@ -1150,7 +1156,7 @@ func (b *Build) breakCell(a Actuator) outcome {
 	}
 	b.rep.Cleared++
 	if b.skipAfter {
-		bump(&b.rep.SkippedState, b.cell().Block)
+		b.skip(b.cell(), &b.rep.SkippedState)
 		b.stage = bsPick
 		return next
 	}
@@ -1315,6 +1321,12 @@ func (b *Build) discard(c BuildCell) outcome {
 	name, known := b.world.Block(c.Pos)
 	if !known {
 		name = c.Block
+	}
+	// With nothing there to break, the cell is only reported.
+	if repair.IsAir(name) {
+		b.skip(c, &b.rep.SkippedState)
+		b.stage = bsPick
+		return next
 	}
 	b.skipAfter, b.approached = true, true
 	b.cb = cellBreak{pos: c.Pos, name: name}

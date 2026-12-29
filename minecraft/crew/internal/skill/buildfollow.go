@@ -205,8 +205,6 @@ func (b *Build) followCell(a Actuator) outcome {
 			// A slab fills half its cell, so both its open sides are midway up.
 			case f.key == "":
 				hit[1] = 0.5
-			case f.face == "bottom":
-				hit[1] = 0
 			}
 			switch err := a.(blockClicker).ClickBlock(c.Pos, faces[f.face].face, hit, blueprint.Item(f.base.Block)); {
 			case errors.Is(err, act.ErrItemMoving):

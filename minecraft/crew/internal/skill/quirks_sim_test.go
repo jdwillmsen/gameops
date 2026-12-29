@@ -21,8 +21,9 @@ type quirkServer struct {
 	r     *rig
 	cw    clickWorld
 	items map[int32]string
-	// deaf ignores the clicks that would set a lever or a repeater.
-	deaf bool
+	// deaf ignores the clicks that would set a lever or a repeater, and
+	// vanish takes the block away instead.
+	deaf, vanish bool
 }
 
 var quirkFaces = []string{"bottom", "top", "north", "south", "west", "east"}
@@ -48,6 +49,9 @@ func (q *quirkServer) click(u *protocol.UseItemTransactionData) {
 	if !q.r.sneaking {
 		switch {
 		case q.deaf && (clicked == "lever" || clicked == "unpowered_repeater"):
+			return
+		case q.vanish && clicked == "lever":
+			w[on] = "air"
 			return
 		case clicked == "unpowered_repeater":
 			d, _ := stateInt(states[on]["repeater_delay"])
@@ -275,8 +279,7 @@ func TestBuildStampsTheQuirks(t *testing.T) {
 			for k, want := range c.States {
 				ok = ok && sameState(props[k], want)
 			}
-			// One placement makes both halves of a door, and is reported once.
-			if up, _ := stateInt(c.States["upper_block_bit"]); !ok && up == 0 {
+			if !ok {
 				wrong[c.Block]++
 				t.Logf("%s: %s is %s", c.Kind, quirks.Spell(c.Block, c.States), quirks.Spell(name, props))
 			}
@@ -300,12 +303,13 @@ func TestBuildRemovesABlockItCannotSet(t *testing.T) {
 		t.Fatal(err)
 	}
 	cw, cells, rep := quirkRun(t, pages[0], func(q *quirkServer) { q.deaf = true })
-	if rep.SkippedState["lever"] != 1 {
+	if rep.SkippedState["lever"] != 1 || rep.SkippedState["unpowered_repeater"] != 3 {
 		t.Errorf("report %+v", rep)
 	}
 	for _, c := range cells {
-		if c.Block == "lever" && sameState(c.States["open_bit"], true) && cw.simWorld[c.Pos] != "air" {
-			t.Errorf("the lever that could not be thrown is %v", cw.states[c.Pos])
+		delay, _ := stateInt(c.States["repeater_delay"])
+		if (c.Block == "lever" && sameState(c.States["open_bit"], true) || delay > 0) && cw.simWorld[c.Pos] != "air" {
+			t.Errorf("%s that could not be set is %v", c.Block, cw.states[c.Pos])
 		}
 	}
 }
@@ -327,10 +331,96 @@ func TestBuildClearsTheSecondHalfsCell(t *testing.T) {
 			upper = at
 		}
 	}
-	cw, _, rep := quirkRun(t, pages[0], func(q *quirkServer) {
-		q.cw.simWorld[head], q.cw.simWorld[upper] = "stone", "stone"
-	})
-	if cw.simWorld[head] != "bed" || cw.simWorld[upper] != "iron_door" || len(rep.SkippedState) > 0 {
-		t.Errorf("head %s, upper %s, report %+v", cw.simWorld[head], cw.simWorld[upper], rep)
+	for _, standing := range []string{"stone", "bed"} {
+		cw, _, rep := quirkRun(t, pages[0], func(q *quirkServer) {
+			q.cw.simWorld[head], q.cw.simWorld[upper] = standing, "stone"
+		})
+		if cw.simWorld[head] != "bed" || cw.simWorld[upper] != "iron_door" || len(rep.SkippedState) > 0 {
+			t.Errorf("%s in the head's cell: head %s, upper %s, report %+v", standing, cw.simWorld[head], cw.simWorld[upper], rep)
+		}
+	}
+}
+
+// A head's cell is cleared to make room for the foot, so with no foot to place
+// nothing is broken.
+func TestBuildLeavesTheHeadsCellOfABedItCannotPlace(t *testing.T) {
+	t.Parallel()
+	for name, without := range map[string]string{"no bed item": "minecraft:bed", "nothing under the foot": ""} {
+		t.Run(name, func(t *testing.T) {
+			w := flatWorld(14)
+			cw := clickWorld{w, map[protocol.BlockPos]map[string]any{}}
+			r := creativeRig(t, w, 1, 1, 1)
+			r.goCreative()
+			items := slices.DeleteFunc(slices.Clone(itemTable), func(e protocol.ItemEntry) bool { return e.Name == without })
+			r.tracker.ItemNames(items)
+			r.Actuator.ItemNames(items)
+			foot, head := protocol.BlockPos{6, 1, 6}, protocol.BlockPos{6, 1, 7}
+			w[head] = "chest"
+			if without == "" {
+				w[below(foot)] = "air"
+			}
+			b := NewBuild(cw, r.self, BuildSpec{Cells: []BuildCell{
+				{Pos: foot, Block: "bed", States: map[string]any{"direction": 0, "head_piece_bit": false}},
+				{Pos: head, Block: "bed", States: map[string]any{"direction": 0, "head_piece_bit": true}},
+			}})
+			if st, err := r.run(b, 4000); st != Done || err != nil {
+				t.Fatalf("%v, %v, %+v", st, err, b.Report())
+			}
+			if left := b.LeftOut(); !slices.Equal(left, []protocol.BlockPos{foot, head}) {
+				t.Errorf("left out %v", left)
+			}
+			if w[head] != "chest" || b.Report().Cleared != 0 {
+				t.Errorf("the head's cell holds %s, report %+v", w[head], b.Report())
+			}
+		})
+	}
+}
+
+// A block that goes while it is being set is reported, not broken again.
+func TestBuildReportsABlockThatVanishesWhileBeingSet(t *testing.T) {
+	t.Parallel()
+	pages, err := quirks.Pages()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, rep := quirkRun(t, pages[0], func(q *quirkServer) { q.vanish = true })
+	if rep.SkippedState["lever"] != 1 {
+		t.Errorf("report %+v", rep)
+	}
+}
+
+// A build stopped between two further clicks still ends with the block right,
+// and the waiting for them is not counted as planning.
+func TestBuildResumesBetweenFurtherClicks(t *testing.T) {
+	t.Parallel()
+	w := flatWorld(14)
+	cw := clickWorld{w, map[protocol.BlockPos]map[string]any{}}
+	r := creativeRig(t, w, 1, 1, 1)
+	items := append(slices.Clone(itemTable), protocol.ItemEntry{Name: "minecraft:repeater", RuntimeID: 1500})
+	q := &quirkServer{r: r, cw: cw, items: map[int32]string{1500: "repeater"}}
+	r.moreCreative = map[int32]uint32{1500: 3500}
+	r.tracker.ItemNames(items)
+	r.Actuator.ItemNames(items)
+	r.goCreative()
+	r.onUse = q.click
+	at := protocol.BlockPos{6, 1, 6}
+	b := NewBuild(cw, r.self, BuildSpec{Cells: []BuildCell{{Pos: at, Block: "unpowered_repeater",
+		States: map[string]any{"minecraft:cardinal_direction": "south", "repeater_delay": 3}}}})
+	delay := func() int64 { n, _ := stateInt(cw.states[at]["repeater_delay"]); return n }
+	for i := 0; delay() != 1; i++ {
+		if st, err := b.Step(t.Context(), r); st != Running || err != nil || i > 4000 {
+			t.Fatalf("%v, %v before the first further click", st, err)
+		}
+		if b.stage == bsFollow && !b.planning.last.IsZero() {
+			t.Fatal("waiting on a click counted as planning")
+		}
+	}
+	b.Stop(r)
+	b.Resume()
+	if st, err := r.run(b, 4000); st != Done || err != nil {
+		t.Fatalf("%v, %v", st, err)
+	}
+	if rep := b.Report(); delay() != 3 || rep.Placed != 1 || len(rep.SkippedState) > 0 {
+		t.Errorf("delay %d, report %+v", delay(), b.Report())
 	}
 }

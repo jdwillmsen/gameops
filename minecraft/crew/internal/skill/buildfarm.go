@@ -212,9 +212,9 @@ func (b *Build) equip(c BuildCell) (o outcome, done bool) {
 func (b *Build) leaveOut(c BuildCell, item string) outcome {
 	bump(&b.rep.Lacking, item)
 	if c.Block == "water" {
-		bump(&b.rep.SkippedItem, c.Block)
+		b.skip(c, &b.rep.SkippedItem)
 	} else {
-		bump(&b.rep.SkippedState, c.Block)
+		b.skip(c, &b.rep.SkippedState)
 	}
 	if c.Block == "farmland" {
 		if b.noBed == nil {
@@ -348,7 +348,7 @@ func (b *Build) tillBed(a Actuator, c BuildCell) outcome {
 		if b.log != nil {
 			b.log.Info("build_till_refused", nil)
 		}
-		bump(&b.rep.SkippedState, c.Block)
+		b.skip(c, &b.rep.SkippedState)
 		b.stage = bsPick
 		return next
 	}
@@ -427,7 +427,7 @@ func (b *Build) lost() []int {
 		*b.tended[i]--
 		delete(b.tended, i)
 		if b.creativeOnly(c.Block) || b.relaid[i] >= maxClears {
-			bump(&b.rep.SkippedState, c.Block)
+			b.skip(c, &b.rep.SkippedState)
 			continue
 		}
 		if b.relaid == nil {
