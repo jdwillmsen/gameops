@@ -75,8 +75,13 @@ func TestAUnitInADuelIsNotDrained(t *testing.T) {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	(&API{Tracker: r.c.Tracker, Fighting: func(string) bool { return true },
-		Chests: func(context.Context, string) ([]Chest, error) { return []Chest{{1, 2, 3}}, nil },
+	// The duel starts while the request reads the chests.
+	fighting := false
+	(&API{Tracker: r.c.Tracker, Fighting: func(string) bool { return fighting },
+		Chests: func(context.Context, string) ([]Chest, error) {
+			fighting = true
+			return []Chest{{1, 2, 3}}, nil
+		},
 	}).MountOperator(mux, gate{true})
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/units/u1/drain", nil))

@@ -150,15 +150,17 @@ func (a *API) drain(r *http.Request, u lifecycle.Record, op string) error {
 	if !u.Capable(lifecycle.CapabilityDrain) {
 		return errCannotDrain
 	}
-	if a.Fighting != nil && a.Fighting(u.ID) {
-		return errInDuel
-	}
 	chests, err := a.Chests(r.Context(), u.World)
 	if err != nil {
 		return err
 	}
 	if len(chests) == 0 {
 		return errNoChest
+	}
+	// Last, since a duel can start while the chests are read, and its set-up
+	// clears what its fighters hold.
+	if a.Fighting != nil && a.Fighting(u.ID) {
+		return errInDuel
 	}
 	return a.Tracker.Drain(u.ID, op, time.Now())
 }
