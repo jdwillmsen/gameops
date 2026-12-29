@@ -100,7 +100,7 @@ func NewGoHome(world path.Blocks, self func() belief.Snapshot, home protocol.Blo
 	for _, f := range opts {
 		f(&o)
 	}
-	return &GoHome{world: world, self: self, home: home, within: within, exit: pitExit{journal: o.scaffold, log: o.log}}
+	return &GoHome{world: world, self: self, home: home, within: within, exit: pitExit{journal: o.scaffold, log: o.log, traps: o.traps}}
 }
 
 func (g *GoHome) Name() string { return "go_home" }
@@ -412,3 +412,9 @@ func groundNear(world path.Blocks, x, z, y0 int32) (protocol.BlockPos, bool) {
 	}
 	return protocol.BlockPos{}, false
 }
+
+// Waiting says why a climb out is holding off.
+func (g *GoHome) Waiting() (string, bool) { return g.exit.waiting() }
+
+// Stop releases the server's break session when the skill is abandoned.
+func (g *GoHome) Stop(a Actuator) { g.exit.stop(a) }

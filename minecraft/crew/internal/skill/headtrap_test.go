@@ -1,7 +1,10 @@
 package skill
 
 import (
+	"context"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 )
@@ -68,5 +71,67 @@ func TestShaftLeavesABlockAtItsHeadThatItMayNotBreak(t *testing.T) {
 		if r.breaks != 0 || w[protocol.BlockPos{20, -1, 20}] != before {
 			t.Errorf("%s: %d blocks broken", name, r.breaks)
 		}
+	}
+}
+
+// Each task is a new skill; only the memory lasts.
+func TestTrappedUnitHoldsOffBetweenFailedClimbs(t *testing.T) {
+	t.Parallel()
+	now := time.Unix(0, 0)
+	traps := NewTrapMemory()
+	traps.now = func() time.Time { return now }
+	log := &capture{}
+	w, r, _ := headShaft(t, "bedrock")
+	task := func() Skill {
+		s, err := NewMineShaft(w, r.self, shaftSpec(2, 0, 0), WithScaffold(emptyJournal(t)), WithTrapMemory(traps), WithLogger(log))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	steps := func(s Skill, n int) Status {
+		st := Running
+		for i := 0; i < n && st == Running; i++ {
+			st, _ = s.Step(context.Background(), r)
+		}
+		return st
+	}
+
+	if st := steps(task(), 8000); st != Failed {
+		t.Fatalf("first task: status %v", st)
+	}
+	wait := trapWait
+	for range 6 {
+		s := task()
+		if st := steps(s, 500); st != Running {
+			t.Fatalf("status %v before %v was up", st, wait)
+		}
+		if why, ok := s.(*MineShaft).Waiting(); !ok || !strings.Contains(why, "bedrock") {
+			t.Fatalf("waiting %q, %v", why, ok)
+		}
+		now = now.Add(wait)
+		if st := steps(s, 500); st != Failed {
+			t.Fatalf("status %v once %v was up", st, wait)
+		}
+		wait = min(2*wait, trapWaitMax)
+	}
+	said := 0
+	for _, l := range log.lines {
+		if l.event == "trap_backoff" {
+			said++
+		}
+	}
+	if said != 1 {
+		t.Errorf("said why %d times, want once", said)
+	}
+
+	// A different block at the head is tried at once.
+	s := task()
+	if st := steps(s, 100); st != Running {
+		t.Fatalf("status %v, want a hold", st)
+	}
+	w[protocol.BlockPos{20, -1, 20}] = "cobblestone"
+	if st := steps(s, 8000); st != Done {
+		t.Errorf("status %v with a breakable block at the head and the wait not up", st)
 	}
 }
