@@ -20,6 +20,9 @@ const (
 	// slowPlanning is how much planning without a block placed or broken is
 	// worth a line in the log.
 	slowPlanning = 5 * time.Second
+	// freshLooks is how often a cell is tried with every walk searched before
+	// it fails a build that memory had a say in.
+	freshLooks = 2
 )
 
 // deadWalks remembers the walks from one cell that found no way, so that the
@@ -31,6 +34,9 @@ type deadWalks struct {
 	errs map[protocol.BlockPos]error
 	// planned is set whenever a walk was planned or answered from memory.
 	planned bool
+	// recalled is set once a walk has been answered from memory since the last
+	// time it was emptied.
+	recalled bool
 }
 
 func (d *deadWalks) lookup(from, to protocol.BlockPos) error {
@@ -41,7 +47,11 @@ func (d *deadWalks) lookup(from, to protocol.BlockPos) error {
 	if from != d.from {
 		return nil
 	}
-	return d.errs[to]
+	err := d.errs[to]
+	if err != nil {
+		d.recalled = true
+	}
+	return err
 }
 
 func (d *deadWalks) remember(from, to protocol.BlockPos, err error) {
@@ -56,7 +66,7 @@ func (d *deadWalks) remember(from, to protocol.BlockPos, err error) {
 
 func (d *deadWalks) forget() {
 	if d != nil {
-		d.errs = nil
+		d.errs, d.recalled = nil, false
 	}
 }
 
