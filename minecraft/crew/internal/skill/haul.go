@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
@@ -66,7 +67,24 @@ func NewHaul(world ChestWorld, self func() belief.Snapshot, sources []protocol.B
 	for k, v := range want {
 		h.want[k] = v
 	}
+	var o options
+	for _, f := range opts {
+		f(&o)
+	}
+	if o.log != nil {
+		h.opts = append(slices.Clip(opts), WithLogger(haulLog{o.log}))
+	}
 	return h
+}
+
+// haulLog drops the chest listing each visit writes: a haul makes one or more
+// visits every few seconds, and the runner's finish line carries the last one.
+type haulLog struct{ Logger }
+
+func (l haulLog) Info(event string, f map[string]any) {
+	if event != "chest_contents" {
+		l.Logger.Info(event, f)
+	}
 }
 
 func (h *Haul) Name() string { return "haul" }

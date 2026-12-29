@@ -31,6 +31,9 @@ const (
 	MaxFinished = 50
 
 	tickEvery = 50 * time.Millisecond
+	// longHaul is how long a haul runs before its start is logged. A shorter
+	// one is told by its finish line alone.
+	longHaul = 10 * time.Second
 )
 
 var (
@@ -124,6 +127,8 @@ type entry struct {
 	// resume is set when the reflex interrupted the skill, so it picks up
 	// where it left off instead of starting over.
 	resume bool
+	// startLogged says a long haul's start is already in the log.
+	startLogged bool
 }
 
 type Runner struct {
@@ -314,7 +319,11 @@ func (r *Runner) submit(id string, t Template) (Task, error) {
 	now := r.now()
 	e := &entry{Task: Task{ID: id, Template: t.Template, State: Queued, Item: t.Item, Qty: t.Qty, Created: now, Updated: now}, item: t.Item, skills: skills}
 	r.entries = append(r.entries, e)
-	r.logEvent("task_submitted", e)
+	// A standing plan hauls every couple of seconds, so five lines a haul push
+	// everything else out of the log within hours.
+	if e.Template != haulTemplate {
+		r.logEvent("task_submitted", e)
+	}
 	r.notify(e)
 	return e.Task, nil
 }
@@ -503,7 +512,9 @@ func (r *Runner) work(ctx context.Context) (skill.Actuator, uint64) {
 		r.cur.base = have(r.self(), r.cur.item)
 		r.cur.Updated = r.cur.started
 		r.cur.Skill = r.cur.skills[0].Name()
-		r.logEvent("task_started", r.cur)
+		if r.cur.Template != haulTemplate {
+			r.logEvent("task_started", r.cur)
+		}
 		r.notify(r.cur)
 	}
 	e := r.cur
@@ -585,6 +596,10 @@ func (r *Runner) work(ctx context.Context) (skill.Actuator, uint64) {
 		changed = true
 	}
 	e.Updated = r.now()
+	if st == skill.Running && e.Template == haulTemplate && !e.startLogged && e.Updated.Sub(e.started) >= longHaul {
+		e.startLogged = true
+		r.logEvent("task_started", e)
+	}
 	if changed {
 		r.notify(e)
 	}
@@ -751,6 +766,14 @@ func (r *Runner) logEvent(event string, e *entry) {
 	}
 	if e.Stalled {
 		f["stalled"] = true
+	}
+	// The finish line is all a routine haul leaves, so it says what moved and
+	// what the last chest closed held.
+	if event == "task_finished" && e.Template == haulTemplate {
+		f["moved"] = e.Progress
+		if e.Seen != nil {
+			f["last_chest"] = e.Seen.Items
+		}
 	}
 	if id := sessionid.Current(); id != "" {
 		f["session_id"] = id

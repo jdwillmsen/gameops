@@ -610,3 +610,20 @@ func TestWithdrawWearsAPieceAnEarlierRejectedVisitLeftCarried(t *testing.T) {
 		t.Errorf("worn = %v, want the helmet and the boots", got)
 	}
 }
+
+func TestAHaulDoesNotListTheChestsItVisits(t *testing.T) {
+	w := haulWorld()
+	r := haulRig(t, w)
+	r.chestFor(srcA)[0] = slotStack{idCobblestone, 16, 700}
+	log := &capture{}
+	h := NewHaul(w, r.self, []protocol.BlockPos{srcA}, storage, map[string]int{"cobblestone": 16}, WithLogger(log))
+	st, err := r.run(h, 4000)
+	if st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	for _, l := range log.lines {
+		if l.event == "chest_contents" {
+			t.Errorf("logged %v", l.fields)
+		}
+	}
+}
