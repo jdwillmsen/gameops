@@ -289,6 +289,7 @@ func (b *Build) Step(ctx context.Context, a Actuator) (Status, error) {
 		return b.fail(a, err)
 	}
 	b.watchPerch(a)
+	b.dead.movedTo(cellOf(a.Pose().Feet))
 	began := b.now()
 	b.gave, b.dead.planned = 0, false
 	for {

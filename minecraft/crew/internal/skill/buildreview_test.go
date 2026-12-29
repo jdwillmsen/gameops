@@ -2,6 +2,7 @@ package skill
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/go-gl/mathgl/mgl32"
@@ -9,6 +10,7 @@ import (
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
 )
 
 // openedAt takes a column out of a wall on the given tick, as another unit or
@@ -110,9 +112,9 @@ func TestBuildSetsAsideFewCellsATick(t *testing.T) {
 	b := NewBuild(w, r.self, BuildSpec{Cells: cells})
 	most := 0
 	for range 4000 {
-		before := len(b.deferred)
+		before := slices.Clone(b.deferred)
 		st, _ := b.Step(context.Background(), r)
-		most = max(most, len(b.deferred)-before)
+		most = max(most, appended(before, b.deferred))
 		if st != Running {
 			break
 		}
@@ -160,4 +162,112 @@ func TestBuildResumesAfterBeingStoppedWhileLookingForAPillar(t *testing.T) {
 		}
 	}
 	t.Fatalf("still running at stage %d", b.stage)
+}
+
+// appended is how many cells a step set aside. The deferred cells are kept
+// until the queue takes them all, so a list that no longer starts as it did
+// holds only new ones.
+func appended(before, after []int) int {
+	if len(after) >= len(before) && slices.Equal(after[:len(before)], before) {
+		return len(after) - len(before)
+	}
+	return len(after)
+}
+
+// The cell a pillar search gives up on counts against its tick like any other,
+// though the search ends ticks after the cell was picked.
+func TestBuildCountsTheCellAPillarSearchSetsAside(t *testing.T) {
+	w := flatWorld(60)
+	w.fill("air", 0, 7, 0, 59, 16, 59)
+	w.fill("stone", 13, 1, 13, 27, 3, 27)
+	w.fill("air", 14, 1, 14, 26, 3, 26)
+	w[chestPos] = "chest"
+	r := newRig(t, w, feetAt(2, 1, 20))
+	r.chest[0] = slotStack{idOakPlanks, 25, 501}
+	r.chest[1] = slotStack{idNetherrack, 64, 502}
+	cells := []BuildCell{{Pos: protocol.BlockPos{20, 1, 20}, Block: "stone"}}
+	w[cells[0].Pos] = "stone"
+	for x := int32(18); x < 23; x++ {
+		for z := int32(18); z < 23; z++ {
+			cells = append(cells, BuildCell{Pos: protocol.BlockPos{x, 6, z}, Block: "oak_planks"})
+		}
+	}
+	chest := chestPos
+	b := NewBuild(w, r.self, BuildSpec{Cells: cells, Materials: &chest}, WithScaffold(record(t)))
+	most, searched := 0, false
+	for range 20000 {
+		before := slices.Clone(b.deferred)
+		st, _ := b.Step(context.Background(), r)
+		searched = searched || b.stage == bsPillarPlan
+		most = max(most, appended(before, b.deferred))
+		if st != Running {
+			break
+		}
+	}
+	if !searched || most != 4 {
+		t.Errorf("searched %v; set aside %d cells in one tick, want 4", searched, most)
+	}
+}
+
+// A candidate rejected from one cell is tried again from another, whether or
+// not a search of it was under way when the unit moved.
+func TestAPillarSearchStartsAgainWhenTheUnitMovesBetweenCandidates(t *testing.T) {
+	w, found := outOfWalking()
+	// The first base can be walked to from outside the box, and not from in it.
+	found = found[:2]
+	found[0] = pillarChoice{base: protocol.BlockPos{5, 1, 1}, height: 2, cells: []int{0, 1}}
+	w.fill("stone", 0, 1, 0, 3, 3, 3)
+	w.fill("air", 1, 1, 1, 2, 3, 2)
+	s := newPillarSearch(found, nil)
+	at, moved := feetAt(1, 1, 1), false
+	for range 2000 {
+		best, ok, over := s.step(w, act.Pose{Feet: at, OnGround: true}, nil)
+		if over {
+			if !ok || best.base != found[0].base {
+				t.Fatalf("moved %v: ok %v, base %v", moved, ok, best.base)
+			}
+			return
+		}
+		// Between two searches: the first has failed, the next not begun.
+		if !moved && s.planner == nil {
+			at, moved = feetAt(1, 1, 5), true
+		}
+	}
+	t.Fatal("never over")
+}
+
+// Back where a walk failed, it is searched again: the unit has been elsewhere
+// since, and others may have been about.
+func TestBuildForgetsDeadWalksWhenTheUnitIsElsewhere(t *testing.T) {
+	w := flatWorld(14)
+	r := creativeRig(t, w, 1, 1, 1)
+	r.goCreative()
+	b := NewBuild(w, r.self, BuildSpec{Cells: []BuildCell{{Pos: protocol.BlockPos{11, 1, 11}, Block: "oak_planks"}}})
+	from, to := protocol.BlockPos{8, 1, 8}, protocol.BlockPos{5, 6, 5}
+	b.dead.remember(from, to, path.ErrNoPath)
+	if _, err := b.Step(context.Background(), r); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.dead.lookup(from, to); err != nil {
+		t.Errorf("still remembered: %v", err)
+	}
+}
+
+// A search sliced over many ticks is planning on each of them, or the slow log
+// would start its clock over at every one.
+func TestEverySliceOfAWalkCountsAsPlanning(t *testing.T) {
+	w, found := outOfWalking()
+	r := creativeRig(t, w, 1, 1, 1)
+	var d deadWalks
+	n := newNavigator(w, found[0].base, arriveSlack)
+	n.dead = &d
+	for i := range 4 {
+		d.planned = false
+		if st, err := n.step(r); st != Running {
+			t.Fatalf("slice %d: %v, %v", i, st, err)
+		}
+		if !d.planned {
+			t.Errorf("slice %d was not counted", i)
+		}
+	}
 }
