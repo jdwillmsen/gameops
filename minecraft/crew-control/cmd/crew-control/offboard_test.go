@@ -77,7 +77,10 @@ func TestTheDrainRouteRefusesAUnitInADuel(t *testing.T) {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	c := &offboard.Controller{Tracker: life, Fighting: func(string) bool { return true }}
+	c := &offboard.Controller{Tracker: life, Fighting: func(string) bool { return true },
+		Chests: func(context.Context, string) ([]offboard.Chest, error) {
+			return []offboard.Chest{{X: 1, Y: 2, Z: 3}}, nil
+		}}
 	mountDrain(mux, &work.API{}, c, signedIn{}, func(string) {}, logging.New("error"))
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/units/crew-01/drain", nil))
