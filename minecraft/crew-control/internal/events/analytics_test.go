@@ -224,3 +224,11 @@ func TestEnrichStoresAnUnknownReasonCodeAsOther(t *testing.T) {
 		t.Fatalf("no code became %q", e.ReasonCode)
 	}
 }
+
+func TestAFullBagAndAFullChestAreKnownReasons(t *testing.T) {
+	for _, code := range []string{"inventory_full", "chest_full"} {
+		if !KnownReasonCode(code) {
+			t.Errorf("%s would be stored as other", code)
+		}
+	}
+}
