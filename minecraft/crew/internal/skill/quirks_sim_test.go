@@ -21,6 +21,8 @@ type quirkServer struct {
 	r     *rig
 	cw    clickWorld
 	items map[int32]string
+	// deaf ignores the clicks that would set a lever or a repeater.
+	deaf bool
 }
 
 var quirkFaces = []string{"bottom", "top", "north", "south", "west", "east"}
@@ -45,6 +47,8 @@ func (q *quirkServer) click(u *protocol.UseItemTransactionData) {
 	}
 	if !q.r.sneaking {
 		switch {
+		case q.deaf && (clicked == "lever" || clicked == "unpowered_repeater"):
+			return
 		case clicked == "unpowered_repeater":
 			d, _ := stateInt(states[on]["repeater_delay"])
 			set("repeater_delay", int32((d+1)%4))
@@ -178,7 +182,7 @@ func (q *quirkServer) landed(item, face string, hit float32, yaw int) (string, m
 }
 
 // quirkRun stamps one page on a stone floor and returns the world it made.
-func quirkRun(t *testing.T, page quirks.Page) (clickWorld, []BuildCell, BuildReport) {
+func quirkRun(t *testing.T, page quirks.Page, faults ...func(*quirkServer)) (clickWorld, []BuildCell, BuildReport) {
 	t.Helper()
 	size := page.Blueprint.Size
 	w := flatWorld(int32(max(size.X, size.Z) + 2))
@@ -216,6 +220,9 @@ func quirkRun(t *testing.T, page quirks.Page) (clickWorld, []BuildCell, BuildRep
 	r.tracker.ItemNames(items)
 	r.Actuator.ItemNames(items)
 	r.goCreative()
+	for _, f := range faults {
+		f(q)
+	}
 	r.onUse = q.click
 	cells := BlueprintCells(page.Blueprint, protocol.BlockPos{0, 0, 0}, 0)
 	b := NewBuild(cw, r.self, BuildSpec{Cells: cells}, WithScaffold(record(t)))
@@ -229,9 +236,8 @@ func quirkRun(t *testing.T, page quirks.Page) (clickWorld, []BuildCell, BuildRep
 // placed, by block. The beds counted here are the head halves, which stand all
 // the same.
 var quirksLeftOut = map[string]int{
-	"bed": 2, "candle": 1, "fence_gate": 1, "lever": 1, "oak_double_slab": 1, "sea_pickle": 1,
-	"smooth_stone_double_slab": 1, "snow_layer": 1, "trapdoor": 1, "turtle_egg": 1,
-	"unpowered_comparator": 1, "unpowered_repeater": 3, "wooden_door": 1,
+	"bed": 2, "candle": 1, "oak_double_slab": 1, "sea_pickle": 1,
+	"smooth_stone_double_slab": 1, "snow_layer": 1, "turtle_egg": 1,
 }
 
 // Every cell of the quirks set is right, or the build says it left it out.
@@ -274,5 +280,23 @@ func TestBuildStampsTheQuirks(t *testing.T) {
 	}
 	if want := quirksLeftOut; !maps.Equal(reported, want) {
 		t.Errorf("reported %v, want %v", reported, want)
+	}
+}
+
+// A click the server does not take leaves no block in the wrong state.
+func TestBuildRemovesABlockItCannotSet(t *testing.T) {
+	t.Parallel()
+	pages, err := quirks.Pages()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cw, cells, rep := quirkRun(t, pages[0], func(q *quirkServer) { q.deaf = true })
+	if rep.SkippedState["lever"] != 1 {
+		t.Errorf("report %+v", rep)
+	}
+	for _, c := range cells {
+		if c.Block == "lever" && sameState(c.States["open_bit"], true) && cw.simWorld[c.Pos] != "air" {
+			t.Errorf("the lever that could not be thrown is %v", cw.states[c.Pos])
+		}
 	}
 }
