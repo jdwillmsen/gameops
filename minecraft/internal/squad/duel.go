@@ -183,8 +183,8 @@ func (st *Store) LabCrew() []string {
 	return out
 }
 
-// Fighting reports a unit named by a duel still in force, between its rounds
-// included.
+// Fighting reports a unit named by a duel still in force. A signal without
+// names, as the arena sends between rounds, names nobody.
 func (st *Store) Fighting(unit string) bool {
 	st.mu.Lock()
 	defer st.mu.Unlock()
