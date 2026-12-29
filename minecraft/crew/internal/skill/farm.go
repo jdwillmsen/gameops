@@ -300,9 +300,7 @@ func (f *Farm) Resume() {
 	switch f.phase {
 	case fmNext:
 	case fmFetch:
-		if r, ok := f.seeds.visit.(Resumer); ok {
-			r.Resume()
-		}
+		f.restartFetch()
 	default:
 		f.phase = fmWalk
 	}
@@ -372,16 +370,19 @@ func (f *Farm) pick() outcome {
 			}
 		}
 		if f.sowing {
-			if !f.shortNowCarried() {
-				break
+			if f.shortNowCarried() {
+				f.idx = 0
+				continue
 			}
-			f.idx = 0
-			continue
+			// Asked once the carried seed is in the ground, which may be what
+			// makes room for more.
+			if f.startFetch() {
+				f.idx = 0
+				return next
+			}
+			break
 		}
 		f.sowing, f.idx = true, 0
-		if f.startFetch() {
-			return next
-		}
 	}
 	for _, c := range f.cells {
 		if f.unsown[c] || f.bare(c) || f.turned(c) {

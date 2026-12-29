@@ -111,12 +111,26 @@ func (f *Farm) startFetch() bool {
 		return false
 	}
 	s.want = want
+	clear(f.short)
 	s.visit = f.newVisit()
 	f.phase = fmFetch
 	if f.log != nil {
 		f.log.Info("farm_fetch_seeds", map[string]any{"want": want})
 	}
 	return true
+}
+
+// restartFetch begins an interrupted visit again from what the bag holds now. A
+// transfer the server made but the visit never read the answer to is in the
+// bag, and the old visit would take it a second time.
+func (f *Farm) restartFetch() {
+	s := f.seeds
+	if s.want = f.shortfall(); len(s.want) == 0 {
+		s.made, s.visit, f.phase = true, nil, fmNext
+		return
+	}
+	s.tries--
+	s.visit = f.newVisit()
 }
 
 func (f *Farm) newVisit() Skill {
