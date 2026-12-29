@@ -1113,9 +1113,10 @@ Each cell is sown again from what the unit carries, seed it has just cut
 included. If that leaves cells empty, the unit goes to the task's `chest` once,
 takes only the seed still missing and sows them. A bed that has turned back to
 dirt is hoed first when the unit carries a hoe; none is taken from the chest.
-Cells stay bare only when the seed cannot be had: the result then says whether
-the inventory and chest have none, the chest could not be used, or the
-inventory has no room, and how many beds are dirt with no hoe to till them. A
+The result says why cells stay bare: the inventory and chest have no more seed,
+the chest could not be used, the inventory has no room, a bed is dirt and there
+is no hoe or the hoe did not till it, or the unit could not reach it. A cell
+whose seed the server refused is counted with no reason. A
 cell of unknown crop is left alone unless the task names `crop`.
 
 A farm task with `"till": true` makes a new field instead of harvesting: the

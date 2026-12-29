@@ -1,6 +1,8 @@
 package skill
 
 import (
+	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -8,6 +10,9 @@ import (
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
 )
 
 const (
@@ -190,8 +195,62 @@ func TestFarmGivesUpABedTheHoeDoesNotTill(t *testing.T) {
 			turned = true
 		}
 	}
-	if got := runFarm(t, f, s); got != "harvested 24, replanted 23, left 1 bare" {
+	if got := runFarm(t, f, s); got != "harvested 24, replanted 23, left 1 bare (1 where the soil could not be tilled)" {
 		t.Errorf("report %q", got)
+	}
+}
+
+// The unit starts up on the field, cuts all of it and goes down for seed, and
+// without a jump cannot get back to the middle.
+func TestFarmSaysWhichBedsItCouldNotGetBackTo(t *testing.T) {
+	f, _ := raisedSim(t, protocol.BlockPos{3, 1, 10}, []string{
+		"fffffffffff", "fffffffffff", "fffffffffff", "fffffffffff", "fffffffffff", "fffffffffff",
+		"fffffffffff", "fffffffffff", "fffffffffff", "fffffffffff", "fffffffffff",
+	}, false)
+	f.noSeeds = true
+	f.r.Actuator = act.New(f.r, 1, act.Pose{Feet: feetAt(11, 2, 11), OnGround: true}, path.NewSolid(f.w))
+	f.r.Actuator.ItemNames(itemTable)
+	chest := protocol.BlockPos{3, 1, 3}
+	f.w.put(3, 1, 3, "chest", nil)
+	held := f.r.chestFor(chest)
+	held[0], held[1] = slotStack{idWheatSeeds, 64, 500}, slotStack{idWheatSeeds, 64, 501}
+	s := NewFarm(f.w, f.r.self, Area{Min: protocol.BlockPos{6, 2, 6}, Max: protocol.BlockPos{16, 2, 16}}, "", WithSeedChest(f.w, chest))
+	if err := s.Ready(f.r.self()); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := f.r.run(s, 60000); st != Done || err != nil {
+		t.Fatalf("status %v, err %v, report %q", st, err, report(s))
+	}
+	left := 121 - len(f.sown)
+	want := fmt.Sprintf("harvested 121, replanted %d, left %d bare (could not reach %d)", len(f.sown), left, left)
+	if got := report(s); left == 0 || !strings.HasPrefix(got, want) {
+		t.Errorf("report %q, want %q", got, want)
+	}
+}
+
+func TestFarmNamesWhyEachSeedIsShort(t *testing.T) {
+	f := newFarmSim(t)
+	items := append(slices.Clone(itemTable), farmItems...)
+	f.r.tracker.ItemNames(items)
+	wheat, carrot := protocol.BlockPos{9, 1, 10}, protocol.BlockPos{10, 1, 10}
+	for name, c := range map[string]struct {
+		seeds seedFetch
+		want  string
+	}{
+		"one never came": {seedFetch{want: map[string]int{"carrot": 1}},
+			"no carrot in the inventory or the chest; ran out of wheat_seeds"},
+		"no room for one": {seedFetch{want: map[string]int{"carrot": 1, "wheat_seeds": 1}, full: true, held: map[string]int{"carrot": 9}},
+			"no room in the inventory for carrot; no wheat_seeds in the inventory or the chest"},
+		"chest unusable": {seedFetch{want: map[string]int{"carrot": 1}, err: errors.New("no path")},
+			"no carrot, and the chest could not be used: no path; ran out of wheat_seeds"},
+	} {
+		farm := NewFarm(f.w, f.r.self, farmPlot, "").(*Farm)
+		c.seeds.made = true
+		farm.seeds, farm.cells = &c.seeds, []protocol.BlockPos{wheat, carrot}
+		farm.was[wheat], farm.was[carrot] = "wheat", "carrots"
+		if got := farm.bareWhy(); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
 	}
 }
 
