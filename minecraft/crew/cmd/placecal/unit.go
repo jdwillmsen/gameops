@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-gl/mathgl/mgl32"
@@ -56,6 +57,8 @@ type unit struct {
 	// tap, when set, sees every packet the read loop gets; probes use it to
 	// catch item drops and similar events that are not blocks.
 	tap func(packet.Packet)
+	// driven says a skill is sending the unit's inputs, so the tick loop must not.
+	driven atomic.Bool
 }
 
 type lookIntent struct {
@@ -198,7 +201,7 @@ func (u *unit) tickLoop() {
 		case <-t.C:
 		}
 		a := u.actuator()
-		if a == nil {
+		if a == nil || u.driven.Load() {
 			continue
 		}
 		u.mu.Lock()
