@@ -139,6 +139,10 @@ func (c *Controller) Signal(unit string) string {
 // recheck sends a unit that reports items again back to return them.
 func (c *Controller) recheck(unit string, now time.Time) {
 	if h, ok := c.Holding(unit); ok && h.Known && !h.Empty {
+		// Being back with items, it needs a fresh report again to leave.
+		c.mu.Lock()
+		delete(c.left, unit)
+		c.mu.Unlock()
 		// An unknown unit has nothing to take back.
 		_ = c.Tracker.Unreturned(unit, "the unit reported items again", now)
 	}

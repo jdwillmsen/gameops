@@ -249,6 +249,29 @@ func TestAUnitLeavesOnlyOnAFreshEmptyReport(t *testing.T) {
 	}
 }
 
+func TestAUnitSentBackNeedsAFreshReportToLeaveAgain(t *testing.T) {
+	r := newRig(t)
+	r.drain()
+	r.step()
+	r.returnRun(work.Done, true)
+	r.want(lifecycle.Offboarding, lifecycle.SignalLeave)
+	if got := r.c.Signal("u1"); got != lifecycle.SignalLeave {
+		t.Fatalf("signal %s, want leave", got)
+	}
+	r.holding = Holding{At: r.now.Add(2 * time.Second), Known: true}
+	r.c.Signal("u1")
+	r.returnRun(work.Done, true)
+	for name, h := range map[string]Holding{
+		"unknown": {At: time.Now()},
+		"stale":   {At: time.Now().Add(-2 * reportFresh), Known: true, Empty: true},
+	} {
+		r.holding = h
+		if got := r.c.Signal("u1"); got != lifecycle.SignalDrain {
+			t.Errorf("signal %s on an %s report, want drain", got, name)
+		}
+	}
+}
+
 func TestAnAbandonedReturnLetsTheUnitLeaveWithItsItems(t *testing.T) {
 	r := newRig(t)
 	r.drain()
