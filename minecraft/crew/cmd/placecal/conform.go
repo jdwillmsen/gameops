@@ -6,9 +6,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -38,36 +38,33 @@ const (
 
 type finding struct {
 	cell    quirks.Cell
+	at      protocol.BlockPos
 	right   bool
 	got     string
 	verdict string
 }
 
-// judge marks each wrong cell as reported when the build left out as many of
-// its block, and as wrong otherwise. A door's upper half is made by the same
-// placement as its lower one, so it goes with it. It returns what the build
-// said it left out and yet stands.
-func judge(found []finding, leftOut map[string]int) map[string]int {
-	left := maps.Clone(leftOut)
-	reported := map[string]bool{}
+// judge marks each wrong cell as reported when the build named its position as
+// left out, and as wrong otherwise. A door's upper half is made by the same
+// placement as its lower one, so it goes with it. It returns how many cells the
+// build said it left out and yet stand right.
+func judge(found []finding, leftOut map[protocol.BlockPos]bool) (stands int) {
 	for i := range found {
 		f := &found[i]
-		upper := f.cell.States["upper_block_bit"] == true
+		below := protocol.BlockPos{f.at.X(), f.at.Y() - 1, f.at.Z()}
 		switch {
 		case f.right:
 			f.verdict = verdictExact
-		case upper && reported[f.cell.Block]:
-			f.verdict = verdictReported
-		case !upper && left[f.cell.Block] > 0:
-			left[f.cell.Block]--
-			reported[f.cell.Block] = true
+			if leftOut[f.at] {
+				stands++
+			}
+		case leftOut[f.at] || f.cell.States["upper_block_bit"] == true && leftOut[below]:
 			f.verdict = verdictReported
 		default:
 			f.verdict = verdictWrong
 		}
 	}
-	maps.DeleteFunc(left, func(_ string, n int) bool { return n == 0 })
-	return left
+	return stands
 }
 
 // summary is the table of results by kind of quirk, and then each cell that
@@ -108,6 +105,9 @@ func executeConform(ctx context.Context, c config, name string, con *safeConsole
 	if err != nil {
 		return 0, err
 	}
+	if err := checkPages(c, pages); err != nil {
+		return 0, err
+	}
 	runCtx, cancel := context.WithTimeout(ctx, c.maxDuration)
 	defer cancel()
 	var u *unit
@@ -131,29 +131,30 @@ func executeConform(ctx context.Context, c config, name string, con *safeConsole
 	if err != nil {
 		return 0, err
 	}
-	if err := freezeGamerules(con); err != nil {
-		return 0, err
-	}
 	defer func() {
 		if err := restoreGamerules(con, saved); err != nil {
 			say("cleanup: gamerules: %v", err)
 		}
 	}()
+	if err := freezeGamerules(con); err != nil {
+		return 0, err
+	}
 
 	var all []finding
+	var failed error
 	var notes strings.Builder
 	for i, page := range pages {
-		origin := protocol.BlockPos{int32(c.originX + pageSpacing*i), int32(c.floorY), int32(c.originZ)}
-		size := page.Blueprint.Size
-		x0, x1 := origin.X()-4, origin.X()+int32(size.X)+4
-		z0, z1 := origin.Z()-4, origin.Z()+int32(size.Z)+4
+		origin, x0, x1, z0, z1 := pageBounds(c, i, page)
 		f := origin.Y()
 		area := areaName(i)
 		_, _ = con.Exec("tickingarea remove " + area)
+		defer func() { _, _ = con.Exec("tickingarea remove " + area) }()
 		if _, err := con.Exec(fmt.Sprintf("tickingarea add %d %d %d %d %d %d %s", x0, f, z0, x1, f, z1, area)); err != nil {
 			return 0, err
 		}
-		defer func() { _, _ = con.Exec("tickingarea remove " + area) }()
+		defer func() {
+			_, _ = con.Exec(fmt.Sprintf("fill %d %d %d %d %d %d air", x0, f-1, z0, x1, f+6, z1))
+		}()
 		// Two layers of floor, so that water poured into it stays.
 		if err := con.retry(runCtx, fmt.Sprintf("fill %d %d %d %d %d %d stone", x0, f-1, z0, x1, f, z1), "blocks filled"); err != nil {
 			return 0, err
@@ -161,9 +162,6 @@ func executeConform(ctx context.Context, c config, name string, con *safeConsole
 		if _, err := con.Exec(fmt.Sprintf("fill %d %d %d %d %d %d air", x0, f+1, z0, x1, f+6, z1)); err != nil {
 			return 0, err
 		}
-		defer func() {
-			_, _ = con.Exec(fmt.Sprintf("fill %d %d %d %d %d %d air", x0, f-1, z0, x1, f+6, z1))
-		}()
 		if _, err := con.Exec(fmt.Sprintf("gamemode creative %q", u.name)); err != nil {
 			return 0, err
 		}
@@ -179,11 +177,12 @@ func executeConform(ctx context.Context, c config, name string, con *safeConsole
 		}
 		time.Sleep(time.Second)
 
-		rep, err := stamp(runCtx, u, skill.BuildSpec{Cells: skill.BlueprintCells(page.Blueprint, origin, 0)})
+		rep, skipped, err := stamp(runCtx, u, skill.BuildSpec{Cells: skill.BlueprintCells(page.Blueprint, origin, 0)})
 		say("page %d: %+v", i+1, rep)
 		fmt.Fprintf(&notes, "- page %d: placed %d of %d, left out for state %v, for item %v, uncontained %d", i+1, rep.Placed, rep.Total, rep.SkippedState, rep.SkippedItem, rep.Uncontained)
 		if err != nil {
 			fmt.Fprintf(&notes, ", failed: %v", err)
+			failed = errors.Join(failed, fmt.Errorf("page %d: %w", i+1, err))
 		}
 		notes.WriteString("\n")
 		time.Sleep(settleWait)
@@ -211,17 +210,14 @@ func executeConform(ctx context.Context, c config, name string, con *safeConsole
 			if n, props, known := u.store.State(p); known {
 				got = quirks.Spell(n, props)
 			}
-			cells = append(cells, finding{cell: cell, right: strings.Contains(reply, found), got: got})
+			cells = append(cells, finding{cell: cell, at: p, right: strings.Contains(reply, found), got: got})
 		}
-		leftOut := map[string]int{}
-		for block, n := range rep.SkippedState {
-			leftOut[block] += n
+		leftOut := map[protocol.BlockPos]bool{}
+		for _, p := range skipped {
+			leftOut[p] = true
 		}
-		for block, n := range rep.SkippedItem {
-			leftOut[block] += n
-		}
-		if stands := judge(cells, leftOut); len(stands) > 0 {
-			fmt.Fprintf(&notes, "- page %d: reported as left out, yet standing right: %v\n", i+1, stands)
+		if stands := judge(cells, leftOut); stands > 0 {
+			fmt.Fprintf(&notes, "- page %d: %d cell(s) reported as left out, yet standing right\n", i+1, stands)
 		}
 		all = append(all, cells...)
 	}
@@ -230,7 +226,7 @@ func executeConform(ctx context.Context, c config, name string, con *safeConsole
 	if err := os.WriteFile(c.conform, []byte(text), 0o644); err != nil {
 		return 0, err
 	}
-	return len(slices.DeleteFunc(all, func(f finding) bool { return f.verdict != verdictWrong })), nil
+	return len(slices.DeleteFunc(all, func(f finding) bool { return f.verdict != verdictWrong })), failed
 }
 
 const found = "Successfully found the block"
@@ -262,14 +258,14 @@ func control(con *safeConsole, origin protocol.BlockPos, page quirks.Page) error
 }
 
 // stamp runs the builder skill on the unit until it ends.
-func stamp(ctx context.Context, u *unit, spec skill.BuildSpec) (skill.BuildReport, error) {
+func stamp(ctx context.Context, u *unit, spec skill.BuildSpec) (rep skill.BuildReport, leftOut []protocol.BlockPos, err error) {
 	ctx, cancel := context.WithTimeout(ctx, pageLimit)
 	defer cancel()
 	u.driven.Store(true)
 	defer u.driven.Store(false)
 	b := skill.NewBuild(u.store, func() belief.Snapshot { return u.tracker.Snapshot() }, spec)
 	if err := b.Ready(u.tracker.Snapshot()); err != nil {
-		return b.Report(), err
+		return b.Report(), nil, err
 	}
 	ticker := time.NewTicker(tickEvery)
 	defer ticker.Stop()
@@ -277,13 +273,32 @@ func stamp(ctx context.Context, u *unit, spec skill.BuildSpec) (skill.BuildRepor
 		select {
 		case <-ctx.Done():
 			b.Stop(u.actuator())
-			return b.Report(), ctx.Err()
+			return b.Report(), b.LeftOut(), ctx.Err()
 		case <-u.ended:
-			return b.Report(), u.failure()
+			return b.Report(), b.LeftOut(), u.failure()
 		case <-ticker.C:
 		}
 		if st, err := b.Step(ctx, u.actuator()); st != skill.Running {
-			return b.Report(), err
+			return b.Report(), b.LeftOut(), err
 		}
 	}
+}
+
+// pageBounds is where a page is stamped and the ground it writes around it.
+func pageBounds(c config, i int, page quirks.Page) (origin protocol.BlockPos, x0, x1, z0, z1 int32) {
+	origin = protocol.BlockPos{int32(c.originX + pageSpacing*i), int32(c.floorY), int32(c.originZ)}
+	size := page.Blueprint.Size
+	return origin, origin.X() - 4, origin.X() + int32(size.X) + 4, origin.Z() - 4, origin.Z() + int32(size.Z) + 4
+}
+
+// checkPages refuses, before anything is written, an origin from which a page
+// would reach the Colosseum.
+func checkPages(c config, pages []quirks.Page) error {
+	for i, page := range pages {
+		_, x0, x1, z0, z1 := pageBounds(c, i, page)
+		if x1 >= colosseumX1 && x0 <= colosseumX2 && z1 >= colosseumZ1 && z0 <= colosseumZ2 {
+			return fmt.Errorf("page %d (x %d..%d, z %d..%d) intersects the Colosseum; pick another origin", i+1, x0, x1, z0, z1)
+		}
+	}
+	return nil
 }
