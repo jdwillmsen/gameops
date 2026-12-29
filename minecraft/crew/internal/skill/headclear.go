@@ -97,6 +97,11 @@ func (c *climber) startDig(a Actuator, p act.Pose, pos protocol.BlockPos) {
 
 // dig does one tick of the break under way.
 func (c *climber) dig(a Actuator, p act.Pose) error {
+	// What is round the block can change while it is being broken.
+	if name, _ := c.world.Block(c.brk.pos); name == c.brk.name && !mayClear(c.world, c.brk.pos) {
+		c.stop(a)
+		return fmt.Errorf("%s in the way of a jump may no longer be broken", name)
+	}
 	done, err := driveBreak(c.world, &c.brk, a, p)
 	if err != nil {
 		// Not every caller stops a skill that failed by itself.
