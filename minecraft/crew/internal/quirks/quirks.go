@@ -73,8 +73,9 @@ func cases() []quirk {
 		add(one("log", "oak_log", m{"pillar_axis": axis}))
 	}
 	door := func(block, facing string, open bool) quirk {
+		// The game keeps the open state on the lower half only.
 		s := func(upper bool) m {
-			return m{"minecraft:cardinal_direction": facing, "open_bit": open, "upper_block_bit": upper}
+			return m{"minecraft:cardinal_direction": facing, "open_bit": open && !upper, "upper_block_bit": upper}
 		}
 		return quirk{"door", []part{
 			{blueprint.Position{Y: 1}, block, s(false)},

@@ -27,6 +27,8 @@ type quirkServer struct {
 
 var quirkFaces = []string{"bottom", "top", "north", "south", "west", "east"}
 
+var cardinals = []string{"south", "west", "north", "east"}
+
 var countState = map[string]string{"candle": "candles", "sea_pickle": "cluster_count", "snow_layer": "height", "turtle_egg": "turtle_egg_count"}
 
 func (q *quirkServer) click(u *protocol.UseItemTransactionData) {
@@ -57,6 +59,11 @@ func (q *quirkServer) click(u *protocol.UseItemTransactionData) {
 			return
 		case clicked == "lever" || clicked == "trapdoor" || clicked == "fence_gate" || clicked == "wooden_door":
 			d, _ := stateInt(states[on]["open_bit"])
+			// A gate swings away from whoever opens it, turning to face their way.
+			if way := cardinals[(int(q.r.Actuator.Pose().Yaw+360+45)/90)%4]; clicked == "fence_gate" && d == 0 &&
+				way == cardinals[(slices.Index(cardinals, states[on]["minecraft:cardinal_direction"].(string))+2)%4] {
+				set("minecraft:cardinal_direction", way)
+			}
 			set("open_bit", d == 0)
 			return
 		case clicked == "chest" || clicked == "furnace":
@@ -86,7 +93,7 @@ func (q *quirkServer) click(u *protocol.UseItemTransactionData) {
 		q.spend(u, held)
 		return
 	case clicked == item && strings.HasSuffix(item, "_slab") && (u.BlockFace == 1 && states[on]["minecraft:vertical_half"] == "bottom" ||
-		u.BlockFace == 0 && states[on]["minecraft:vertical_half"] == "top"):
+		u.BlockFace == 0 && states[on]["minecraft:vertical_half"] == "top") && u.ClickedPosition[1] == 0.5:
 		w[on] = strings.TrimSuffix(item, "_slab") + "_double_slab"
 		q.spend(u, held)
 		return
