@@ -732,3 +732,84 @@ func TestAWaitTimesOutOnceWorkIsQueuedBehindIt(t *testing.T) {
 		t.Errorf("the next task = %+v", got)
 	}
 }
+
+func haulHarness(steps int, st skill.Status, err error) *harness {
+	h := &harness{log: &captureLog{}, clock: time.Unix(1000, 0), snap: belief.Snapshot{Spawned: true}}
+	newSkills := func(Template) ([]skill.Skill, error) {
+		return []skill.Skill{&hauled{moving: moving{fakeSkill: fakeSkill{name: haulTemplate, steps: steps, order: &h.order}, n: 64}, end: st, err: err}}, nil
+	}
+	h.act = &fakeAct{}
+	h.r = NewRunner(newSkills, h.act, func() belief.Snapshot { return h.snap }, time.Minute, h.log)
+	h.r.now = func() time.Time { return h.clock }
+	return h
+}
+
+type hauled struct {
+	moving
+	end skill.Status
+	err error
+}
+
+func (s *hauled) Step(ctx context.Context, a skill.Actuator) (skill.Status, error) {
+	st, _ := s.moving.Step(ctx, a)
+	if st == skill.Done {
+		return s.end, s.err
+	}
+	return st, nil
+}
+
+func (s *hauled) Seen() (skill.ChestSeen, bool) {
+	return skill.ChestSeen{Items: map[string]int{"cobblestone": 128}}, true
+}
+
+func events(log *captureLog) []string {
+	var out []string
+	for _, l := range log.lines {
+		out = append(out, l["event"].(string))
+	}
+	return out
+}
+
+func TestARoutineHaulLogsOneLine(t *testing.T) {
+	h := haulHarness(3, skill.Done, nil)
+	if _, err := h.r.Submit(Template{Template: haulTemplate, Qty: 64}); err != nil {
+		t.Fatal(err)
+	}
+	h.tick(10)
+	if got := events(h.log); !slices.Equal(got, []string{"task_finished"}) {
+		t.Fatalf("events = %v", got)
+	}
+	l := h.log.lines[0]
+	if l["state"] != Done || l["moved"] != 64 || l["last_chest"].(map[string]int)["cobblestone"] != 128 {
+		t.Errorf("line = %v", l)
+	}
+}
+
+func TestAFailedHaulIsStillLogged(t *testing.T) {
+	h := haulHarness(1, skill.Failed, errors.New("no path to the chest"))
+	if _, err := h.r.Submit(Template{Template: haulTemplate, Qty: 64}); err != nil {
+		t.Fatal(err)
+	}
+	h.tick(5)
+	if got := events(h.log); !slices.Equal(got, []string{"task_finished"}) {
+		t.Fatalf("events = %v", got)
+	}
+	if l := h.log.lines[0]; l["state"] != Failed || l["reason"] != "no path to the chest" {
+		t.Errorf("line = %v", l)
+	}
+}
+
+func TestALongHaulLogsItsStartOnce(t *testing.T) {
+	h := haulHarness(1000, skill.Done, nil)
+	if _, err := h.r.Submit(Template{Template: haulTemplate, Qty: 64}); err != nil {
+		t.Fatal(err)
+	}
+	h.tick(int(longHaul/tickEvery) - 1)
+	if got := events(h.log); len(got) != 0 {
+		t.Fatalf("events = %v", got)
+	}
+	h.tick(100)
+	if got := events(h.log); !slices.Equal(got, []string{"task_started"}) {
+		t.Fatalf("events = %v", got)
+	}
+}

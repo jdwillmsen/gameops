@@ -1707,6 +1707,12 @@ field. `session_id` (random per connection) is on `task_finished`,
 controller without the route is not retried), so the history can link a later
 failed task to them. `/v1/state` carries `session_id` for the same reason.
 
+**A haul's log lines.** A standing plan can haul every couple of seconds, so a
+haul logs no `task_submitted`, `task_started` or `chest_contents`. Its one
+`task_finished` line, written however it ended, adds `moved` (items put into the
+destination) and `last_chest` (what the last chest it closed held). A haul still
+running after 10 seconds logs `task_started` then, once.
+
 **A missed drop.** When a broken block brings nothing, the unit writes
 `pickup_missed`: `block`, `target` (the block broken), `started` (false when the
 block went before the unit began on it), `feet`, `rest` (the cell the drop was
