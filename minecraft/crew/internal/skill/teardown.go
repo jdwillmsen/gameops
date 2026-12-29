@@ -332,7 +332,7 @@ func (t *Teardown) holdPickaxe(a Actuator, name string) {
 	if name == "dirt" || slices.Contains(scaffoldBlocks, name) {
 		return
 	}
-	if tool, _, ok := bestPickaxe(t.self()); ok {
+	if tool, _, ok := bestPickaxe(t.self(), 0); ok {
 		// Refused, the break is still worth trying by hand.
 		_ = a.SelectHotbar(tool.Slot, tool)
 	}

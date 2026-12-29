@@ -598,11 +598,14 @@ crafting table within 6 blocks of the chest, and places one beside it if none st
 - A tool that lands outside the hotbar, the only place it can be used from, is moved onto it when
   the hotbar has none with wear to spare. A sound pickaxe of a tier the ores need is also moved up
   past a lesser one, but only into an empty hotbar slot or in place of a pickaxe. When anything
-  else would have to make way, it stays where it is until the lesser one is worn. It also stays
-  while a worn one of the same item is stored ahead of it, as that one would move instead.
+  else would have to make way, it stays where it is until the lesser one is worn. Of several stored
+  copies of a tool a plain one moves before a named or enchanted one, then the least damaged, and
+  the upgrade waits while that copy is worn.
 - A unit digs with the most worn copy of the tool it holds, so worn ones are used up instead of
-  collecting on the hotbar. When the hotbar is full and nothing can be put away, the new tool
-  changes places with a worn copy of itself, or with another stack. Nothing is dropped.
+  collecting on the hotbar. A named or enchanted tool is dug with only when no plain one on the
+  hotbar can do the job. When one breaks the next on the hotbar is taken up, upkeep or not. When the hotbar is full and nothing can be put away, the new tool
+  changes places with a worn copy of itself, or with another stack (a sword, food or another tool
+  only if there is nothing else). Nothing is dropped.
 - With no pickaxe and no way to make or fetch one, the task stays running and reports
   `needs a tool` (`waiting` in the unit's state). That time does not count toward the task timeout,
   crew-control reads the unit as `stuck`, and the chest is looked in again once a minute. Once

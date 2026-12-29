@@ -573,7 +573,7 @@ func (m *MineShaft) dig(a Actuator, snap belief.Snapshot) outcome {
 			m.phase = shReach
 			return next
 		}
-		if _, _, armed := bestPickaxe(snap); !armed && m.upkept {
+		if _, _, armed := bestPickaxe(snap, 0); !armed && m.upkept {
 			return m.idle(a)
 		}
 		if _, err := m.selectPickaxe(a, snap); err != nil {
@@ -599,11 +599,11 @@ func (m *MineShaft) dig(a Actuator, snap belief.Snapshot) outcome {
 // tier. The best one: a stone pickaxe takes iron where a wooden one drops
 // nothing.
 func (m *MineShaft) selectPickaxe(a Actuator, snap belief.Snapshot) (int, error) {
-	tool, tier, ok := bestPickaxe(snap)
+	tool, tier, ok := bestPickaxe(snap, m.needTier())
 	if !ok {
 		return 0, errors.New("no pickaxe in inventory")
 	}
-	if m.upkept && m.selected && !stillHeld(snap, m.held) {
+	if m.selected && !stillHeld(snap, m.held) {
 		m.selected = false
 	}
 	if !m.selected {
@@ -864,7 +864,7 @@ func (m *MineShaft) keep(name string) int {
 // arm waits for the pickaxe and the entrance's ground, which arrive a little
 // after a unit joins or respawns, instead of failing the task for it.
 func (m *MineShaft) arm(a Actuator) outcome {
-	_, _, armed := bestPickaxe(m.self())
+	_, _, armed := bestPickaxe(m.self(), 0)
 	_, here := m.world.Block(m.spec.Entrance)
 	_, below := m.world.Block(up(m.spec.Entrance, -1))
 	if armed && here && below {

@@ -130,3 +130,48 @@ func TestHoldSwapsWithAnotherStackInAFullInventory(t *testing.T) {
 		t.Errorf("slot 8 = %+v, slot 20 = %+v", a.inv[8], a.inv[20])
 	}
 }
+
+// A full inventory has to give a hotbar slot away: not the weapon's, the food's
+// or another tool's while something else is there.
+func TestHoldSparesWeaponAndFoodInAFullInventory(t *testing.T) {
+	a, s := wornAxeBar()
+	const sword, bread, pick = axeID + 1, axeID + 2, axeID + 3
+	a.itemIDs["iron_sword"], a.itemIDs["bread"], a.itemIDs["stone_pickaxe"] = sword, bread, pick
+	one := func(id, stackID int32, n uint16) protocol.ItemInstance {
+		return protocol.ItemInstance{StackNetworkID: stackID, Stack: protocol.ItemStack{ItemType: protocol.ItemType{NetworkID: id}, Count: n}}
+	}
+	for slot := 0; slot < inventorySlots; slot++ {
+		if slot != 20 {
+			put(a, slot, cobbleInstance(5, int32(200+slot)))
+		}
+	}
+	put(a, 3, cobbleInstance(1, 203))
+	for slot := 0; slot < hotbarSlots; slot++ {
+		if slot != 3 {
+			put(a, slot, one(pick, int32(300+slot), 1))
+		}
+	}
+	put(a, 7, one(bread, 307, 16))
+	put(a, 8, one(sword, 308, 1))
+	if err := a.Hold("stone_axe", 1); !errors.Is(err, ErrItemMoving) {
+		t.Fatalf("err = %v", err)
+	}
+	if _, swap := lastSwap(t, s); swap.Destination.Slot != 3 {
+		t.Errorf("gave up slot %d, want 3", swap.Destination.Slot)
+	}
+}
+
+// Of stored copies the plain one comes up, though a named one is newer.
+func TestHoldBringsUpAPlainToolBeforeANamedOne(t *testing.T) {
+	a, s := wornAxeBar()
+	named := axe(9, 0)
+	named.Stack.NBTData = map[string]any{"display": map[string]any{"Name": "Keeper"}}
+	put(a, 20, named)
+	put(a, 22, axe(60, 50))
+	if err := a.Hold("stone_axe", 10); !errors.Is(err, ErrItemMoving) {
+		t.Fatalf("err = %v", err)
+	}
+	if _, swap := lastSwap(t, s); swap.Source.Slot != 22 {
+		t.Errorf("source = %d, want the plain axe in 22", swap.Source.Slot)
+	}
+}
