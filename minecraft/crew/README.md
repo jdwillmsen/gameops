@@ -1611,8 +1611,14 @@ that face of that neighbour, and reads the state back, breaking the block again
 if it came out otherwise. It is left out and counted under `skipped_state` in the
 task record's `build`, by block name, when the table has no click for the state,
 the click needs the unit above or below the cell, the neighbour to click is
-never there, the block is the second half of a two-part one, or the world cannot
-read states back.
+never there, or the world cannot read states back.
+
+A creative unit also makes what no single click lays: it places the block and
+clicks it until it matches (repeater delay, comparator subtract, an open door,
+trapdoor, gate or lever, more snow layers, candles, sea pickles and turtle eggs,
+a double slab), and removes and reports it if the server will not. A bed's head
+is judged once its foot is in, and whatever stands where a second half goes is
+cleared. See [Placement conformance](#placement-conformance).
 A block with no item of its own name is counted under `skipped_item`, as is
 `reeds`. `water` is poured from a bucket after all the other blocks but the
 crops, doors first. A unit in survival fetches one `water_bucket` a cell from
@@ -2391,6 +2397,31 @@ and exits non-zero, so build again before checking, as after any change to the
 gallery. Run it against a freshly built gallery: a check leaves
 items in the chests. `stock` in a blueprint is what a circuit holds from the
 start, and `items` in a check is what the check feeds it.
+
+### Placement conformance
+
+`internal/quirks` holds one cell or pair for each kind of block with a state or
+a placement rule. It is test support, not a library blueprint. The builder
+stamps it against a simulated server in CI:
+
+```sh
+go test ./minecraft/crew/internal/skill -run 'Quirks|CannotSet|SecondHalf'
+```
+
+The simulator is a model; only a real server settles what a click does. To check
+one, run from the repository root against a private lab (a compose service named
+`lab` with `ONLINE_MODE: "false"`, `ALLOW_CHEATS` on, on a loopback port):
+
+```sh
+minecraft/crew/raknet/go.sh run ./minecraft/crew/cmd/placecal --lab lab \
+  --compose <compose.yaml> --addr 127.0.0.1:<port> --units Quirk \
+  --conform conformance.md
+```
+
+A builder stamps the set, the server is asked about every cell with its states,
+and the file holds a table by kind. The command fails if a cell is wrong and the
+build did not report it. It writes blocks and ticking areas, so point it at
+nothing anyone plays on.
 
 ### Operator overlay
 
