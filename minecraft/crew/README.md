@@ -1522,6 +1522,15 @@ built from can come up short by what went into it. Mining and felling walks do
 not climb, nor do the chest visits of `mine_shaft`, a build or the background
 behaviours.
 
+A unit whose head is inside a block cannot jump free, so `mine_shaft`,
+`return_home` and a chest visit break that block before climbing, and one right
+over it if the climb then needs the room. They break only the land itself,
+leaves and the blocks units build with, never beside water, lava or an unloaded
+cell, nor under gravel or sand, and `mine_shaft` does this even outside its
+area. After a climb fails, the next one from the same spot waits 30 s, doubling
+to 5 minutes, with the task shown as waiting and `trap_backoff` logged once. A
+different block at the head, or a way to walk out, ends the wait.
+
 `build_blueprint` stamps an embedded blueprint (see Crew blueprints) the way a
 builder would: it walks within reach of each cell in build order, breaks a wrong
 block, and places the right one from the creative inventory. Only a unit whose
