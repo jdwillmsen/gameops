@@ -143,6 +143,7 @@ func UpkeepOf(opts ...Option) bool {
 }
 
 type options struct {
+	seeds  *seedFetch
 	upkeep bool
 	memory *UpkeepMemory
 	traps  *TrapMemory

@@ -53,6 +53,8 @@ const (
 	fmBreak
 	fmPickup
 	fmPlant
+	fmFetch
+	fmTill
 )
 
 // Farm harvests the fully grown crops inside a plot and sows each cell again
@@ -68,14 +70,16 @@ type Farm struct {
 	log   Logger
 	opts  []Option
 
-	cells   []protocol.BlockPos
-	built   bool
-	idx     int
-	phase   farmPhase
-	nav     *navigator
-	cell    protocol.BlockPos
-	crop    string
-	waited  int
+	cells  []protocol.BlockPos
+	built  bool
+	idx    int
+	phase  farmPhase
+	nav    *navigator
+	cell   protocol.BlockPos
+	crop   string
+	waited int
+	// clicks counts the hoe clicks on the bed in hand.
+	clicks  int
 	sow     Skill
 	harvest int
 	planted int
@@ -107,7 +111,15 @@ type Farm struct {
 	was   map[protocol.BlockPos]string
 	// unsown holds every cell harvested and not confirmed as sown again. The
 	// world cannot say this later: its soil may be dirt by then, or unread.
-	unsown  map[protocol.BlockPos]bool
+	unsown map[protocol.BlockPos]bool
+	// beds holds the cells seen over farmland, which may be dirt by the time
+	// they are sown.
+	beds map[protocol.BlockPos]bool
+	// short holds the beds the sowing pass passed over for want of seed.
+	short map[protocol.BlockPos]bool
+	seeds *seedFetch
+	// why is what the report says of the bare cells.
+	why     string
 	lastErr error
 }
 
@@ -125,6 +137,7 @@ func NewFarm(world path.Blocks, self func() belief.Snapshot, plot Area, sowAs st
 		f(&o)
 	}
 	return &Farm{world: world, self: self, plot: plot, sowAs: sowAs, was: map[protocol.BlockPos]string{}, unsown: map[protocol.BlockPos]bool{},
+		beds: map[protocol.BlockPos]bool{}, short: map[protocol.BlockPos]bool{}, seeds: o.seeds,
 		shut: map[protocol.BlockPos]bool{}, tried: map[protocol.BlockPos]bool{}, missed: map[protocol.BlockPos]error{}, log: o.log, opts: opts}
 }
 
@@ -141,6 +154,9 @@ func (f *Farm) Report() (string, bool) {
 	msg := fmt.Sprintf("harvested %d, replanted %d", f.harvest, f.planted)
 	if f.left > 0 {
 		msg += fmt.Sprintf(", left %d bare", f.left)
+		if f.why != "" {
+			msg += " (" + f.why + ")"
+		}
 	}
 	if len(f.missed) > 0 {
 		msg += "; " + f.missedCells()
@@ -257,6 +273,11 @@ func (f *Farm) Stop(a Actuator) {
 	if f.open {
 		_ = f.abort(a)
 	}
+	if f.seeds != nil {
+		if s, ok := f.seeds.visit.(Stopper); ok {
+			s.Stop(a)
+		}
+	}
 }
 
 func (f *Farm) abort(a Actuator) error {
@@ -271,7 +292,13 @@ func (f *Farm) Resume() {
 	f.nav, f.sow, f.waited, f.aside = nil, nil, 0, false
 	clear(f.shut)
 	clear(f.tried)
-	if f.phase != fmNext {
+	switch f.phase {
+	case fmNext:
+	case fmFetch:
+		if r, ok := f.seeds.visit.(Resumer); ok {
+			r.Resume()
+		}
+	default:
 		f.phase = fmWalk
 	}
 }
@@ -286,6 +313,11 @@ func (f *Farm) Step(ctx context.Context, a Actuator) (Status, error) {
 	}
 	if !f.built {
 		f.built, f.cells = true, f.plotCells()
+		for _, c := range f.cells {
+			if f.farmland(below(c)) {
+				f.beds[c] = true
+			}
+		}
 	}
 	soft := softStep{Actuator: a, world: f.world}
 	for {
@@ -301,6 +333,11 @@ func (f *Farm) Step(ctx context.Context, a Actuator) (Status, error) {
 			o = f.pickup(soft)
 		case fmPlant:
 			o = f.plant(ctx, soft, snap)
+		case fmFetch:
+			o = f.fetch(ctx, soft)
+		case fmTill:
+			// The soft step hides the clicking of a chosen face.
+			o = f.till(a)
 		}
 		if !o.again {
 			return o.st, o.err
@@ -330,18 +367,26 @@ func (f *Farm) pick() outcome {
 			}
 		}
 		if f.sowing {
-			break
+			if !f.shortNowCarried() {
+				break
+			}
+			f.idx = 0
+			continue
 		}
 		f.sowing, f.idx = true, 0
+		if f.startFetch() {
+			return next
+		}
 	}
 	for _, c := range f.cells {
-		if f.unsown[c] || f.bare(c) {
+		if f.unsown[c] || f.bare(c) || f.turned(c) {
 			f.left++
 		}
 		if _, ripe := f.ripe(c); !ripe {
 			delete(f.missed, c)
 		}
 	}
+	f.why = f.bareWhy()
 	// A run that cut something is done, and names what it left: failing would
 	// keep the harvest out of the chest.
 	if f.harvest == 0 && f.planted == 0 && f.lastErr != nil {
@@ -358,23 +403,37 @@ func (f *Farm) bare(c protocol.BlockPos) bool {
 	return known && name == "air" && f.farmland(below(c))
 }
 
+// shortNowCarried says a bed passed over for want of seed can be sown after
+// all, with what was picked up on the way round the others.
+func (f *Farm) shortNowCarried() bool {
+	again := false
+	for c := range f.short {
+		if count(f.self(), cropSeeds[f.cropAt(c)]) > 0 {
+			delete(f.short, c)
+			again = true
+		}
+	}
+	return again
+}
+
 // sowable is the crop to sow in an empty cell, if it is known and the unit
 // carries its seed. What the cell grew is known when this run cut it, or else
 // when the task named it. It is never read from the neighbours, which in a
 // field of several crops may be another strip.
 func (f *Farm) sowable(c protocol.BlockPos) (string, bool) {
-	if !f.bare(c) {
+	turned := f.turned(c)
+	if !f.bare(c) && !turned {
 		return "", false
 	}
-	crop := f.was[c]
-	if crop == "" {
-		crop = f.sowAs
-	}
+	crop := f.cropAt(c)
 	why := ""
-	if snap := f.self(); crop == "" {
+	switch snap := f.self(); {
+	case crop == "":
 		why = "its crop is unknown; name one in the task"
-	} else if !snap.Creative && count(snap, cropSeeds[crop]) < 1 {
-		why = "no seed for it"
+	case !snap.Creative && count(snap, cropSeeds[crop]) < 1:
+		why, f.short[c] = "no seed for it", true
+	case turned && !f.canTill():
+		why = "turned to dirt and no hoe"
 	}
 	if why != "" {
 		f.crop = crop
@@ -389,6 +448,10 @@ func (f *Farm) walk(a Actuator) outcome {
 		// Farmland stops short of a full block, so feet on it are in its own
 		// cell, not the crop's.
 		f.stand, f.edge = below(f.cell), false
+		// Dirt is a full block, so feet on it are in the crop's cell.
+		if f.turned(f.cell) {
+			f.stand = f.cell
+		}
 		if f.raised {
 			if c, ok := f.standBeside(); ok {
 				f.stand, f.edge = c, true
@@ -522,7 +585,7 @@ func (f *Farm) cut(a Actuator) outcome {
 	if f.waited == 0 {
 		in.Break = &act.BreakAction{Pos: f.cell, Face: faceToward(f.cell, eyeOf(p.Feet)), Phase: act.BreakStart}
 		f.cutting, f.open = true, true
-		f.was[f.cell] = f.crop
+		f.was[f.cell], f.beds[f.cell] = f.crop, true
 	} else if f.waited > breakTicks {
 		f.lastErr, f.phase, f.cutting = errors.New("a crop did not break"), fmNext, false
 		f.missed[f.cell] = f.lastErr
@@ -562,6 +625,15 @@ func (f *Farm) plant(ctx context.Context, a Actuator, snap belief.Snapshot) outc
 		if !snap.Creative && count(snap, seed) < 1 {
 			f.leftBare("no seed")
 			f.phase, f.owed = fmNext, false
+			return next
+		}
+		if f.turned(f.cell) {
+			if !f.canTill() {
+				f.leftBare("turned to dirt and no hoe")
+				f.phase, f.owed = fmNext, false
+				return next
+			}
+			f.phase, f.waited, f.clicks = fmTill, 0, 0
 			return next
 		}
 		f.sow = newPlaceAs(f.world, f.self, f.cell, seed, f.crop, f.opts...)
