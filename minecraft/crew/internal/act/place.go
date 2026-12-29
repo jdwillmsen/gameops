@@ -209,7 +209,7 @@ func (a *Actuator) Hold(item string, n int) error {
 		return err
 	}
 	if from, short := a.shortOnHotbar(a.itemIDs[item], n); short {
-		return a.moveToHotbar(from, a.inv[from])
+		return a.moveToHotbar(from)
 	}
 	return nil
 }
@@ -226,12 +226,7 @@ func (a *Actuator) shortOnHotbar(id int32, n int) (from int, short bool) {
 	if have >= n {
 		return 0, false
 	}
-	for from := hotbarSlots; from < inventorySlots; from++ {
-		if s := a.inv[from]; s.Stack.NetworkID == id && s.Stack.Count > 0 {
-			return from, true
-		}
-	}
-	return 0, false
+	return a.stored(id)
 }
 
 // screenForMove opens the inventory screen when holding item means moving a
@@ -267,16 +262,12 @@ func (a *Actuator) moveNeededLocked(item string, n int) bool {
 			return false
 		}
 	}
-	for _, s := range a.inv[hotbarSlots:inventorySlots] {
-		if s.Stack.NetworkID == id && s.Stack.Count > 0 {
-			if _, _, room := a.hotbarDest(id, int(s.Stack.Count)); room {
-				return true
-			}
-			_, _, room := a.stowDest(id)
-			return room
-		}
+	from, ok := a.stored(id)
+	if !ok {
+		return false
 	}
-	return false
+	_, ok = a.planMove(from)
+	return ok
 }
 
 // useOnBlock sends the click on a block face that places the held stack.
@@ -418,12 +409,40 @@ func (a *Actuator) holdItem(item string) (slot int, held protocol.ItemInstance, 
 			return 0, held, ErrItemMoving
 		}
 	}
-	for from := hotbarSlots; from < inventorySlots; from++ {
-		if s := a.inv[from]; s.Stack.NetworkID == id && s.Stack.Count > 0 {
-			return 0, held, a.moveToHotbar(from, s)
-		}
+	if from, ok := a.stored(id); ok {
+		return 0, held, a.moveToHotbar(from)
 	}
 	return 0, held, ErrNoItem
+}
+
+// stored finds the stack of the item behind the hotbar that a move would bring
+// up: the first one, except that of several tools it is the least damaged.
+func (a *Actuator) stored(id int32) (from int, ok bool) {
+	tool, least := a.toolLocked(id), 0
+	for s := hotbarSlots; s < inventorySlots; s++ {
+		if t := a.inv[s]; t.Stack.NetworkID != id || t.Stack.Count == 0 {
+			continue
+		}
+		if !tool {
+			return s, true
+		}
+		if d := a.damageLocked(s); !ok || d < least {
+			from, least, ok = s, d, true
+		}
+	}
+	return from, ok
+}
+
+// damageLocked is the wear the stack in a slot has taken.
+func (a *Actuator) damageLocked(slot int) int {
+	stack := a.inv[slot].Stack
+	for name, id := range a.itemIDs {
+		if id == stack.NetworkID {
+			taken, _, _ := belief.Damage(belief.Item{Name: name, Wire: &stack})
+			return taken
+		}
+	}
+	return 0
 }
 
 // refusedLocked answers a refused move. The first is asked again on a later
@@ -456,54 +475,98 @@ func (a *Actuator) hotbarHolding(id int32) (slot int, held protocol.ItemInstance
 	return 0, protocol.ItemInstance{}, false
 }
 
-// moveToHotbar asks the server to move a whole stack into a hotbar slot so a
-// later attempt can hold it, and reports ErrItemMoving for this one.
-func (a *Actuator) moveToHotbar(from int, s protocol.ItemInstance) error {
-	to, dst, ok := a.hotbarDest(s.Stack.NetworkID, int(s.Stack.Count))
+// moveToHotbar asks the server to get the stack in slot from onto the hotbar
+// so a later attempt can hold it, and reports ErrItemMoving for this one.
+func (a *Actuator) moveToHotbar(from int) error {
+	p, ok := a.planMove(from)
 	if !ok {
-		// A full hotbar is emptied by one stack first; the next attempt then
-		// finds the slot free.
-		victim, empty, room := a.stowDest(s.Stack.NetworkID)
-		if !room {
-			return errors.New("no hotbar slot free for the item")
-		}
-		from, s, to, dst = victim, a.inv[victim], empty, 0
+		return errors.New("no hotbar slot free for the item")
 	}
-	move := &protocol.PlaceStackRequestAction{}
-	move.Count = byte(s.Stack.Count)
-	move.Source = protocol.StackRequestSlotInfo{
+	src, dst := a.inv[p.from], a.inv[p.to]
+	source := protocol.StackRequestSlotInfo{
 		Container:      protocol.FullContainerName{ContainerID: protocol.ContainerCombinedHotBarAndInventory},
-		Slot:           byte(from),
-		StackNetworkID: s.StackNetworkID,
+		Slot:           byte(p.from),
+		StackNetworkID: src.StackNetworkID,
 	}
-	move.Destination = protocol.StackRequestSlotInfo{
+	destination := protocol.StackRequestSlotInfo{
 		Container:      protocol.FullContainerName{ContainerID: protocol.ContainerCombinedHotBarAndInventory},
-		Slot:           byte(to),
-		StackNetworkID: dst,
+		Slot:           byte(p.to),
+		StackNetworkID: dst.StackNetworkID,
+	}
+	var action protocol.StackRequestAction
+	if p.swap {
+		swap := &protocol.SwapStackRequestAction{}
+		swap.Source, swap.Destination = source, destination
+		action = swap
+	} else {
+		place := &protocol.PlaceStackRequestAction{}
+		place.Count = byte(src.Stack.Count)
+		place.Source, place.Destination = source, destination
+		action = place
 	}
 	req := a.nextRequest
 	if err := a.w.WritePacket(&packet.ItemStackRequest{Requests: []protocol.ItemStackRequest{{
 		RequestID: req,
-		Actions:   []protocol.StackRequestAction{move},
+		Actions:   []protocol.StackRequestAction{action},
 	}}}); err != nil {
 		return err
 	}
 	if a.correctionLogger != nil {
 		// Slots only: enough to tell a stow from a stack brought up.
-		a.correctionLogger.Info("hotbar_move", map[string]any{"from": from, "to": to})
+		f := map[string]any{"from": p.from, "to": p.to}
+		if p.swap {
+			f["swap"] = true
+		}
+		a.correctionLogger.Info("hotbar_move", f)
 	}
 	// The server accepts the negative odd IDs a client counts down through.
 	a.nextRequest -= 2
-	a.reqItem[req] = s.Stack.NetworkID
+	a.reqItem[req] = src.Stack.NetworkID
 	a.move = req
 	a.moveTick = a.tick
 	return ErrItemMoving
 }
 
-// stowDest picks the hotbar stack to put away and the empty slot behind the
-// hotbar it goes to. A single item is likely a tool in use, so a stack of
-// several is preferred.
-func (a *Actuator) stowDest(keep int32) (victim, empty int, ok bool) {
+// hotbarMove is one step towards having a stored stack on the hotbar. A swap
+// exchanges the two slots' stacks, so nothing has to be empty.
+type hotbarMove struct {
+	from, to int
+	swap     bool
+}
+
+// planMove picks the step for the stack in slot from: onto a slot that takes
+// it, else another stack put away first, else the two exchanged.
+func (a *Actuator) planMove(from int) (hotbarMove, bool) {
+	s := a.inv[from]
+	if to, _, ok := a.hotbarDest(s.Stack.NetworkID, int(s.Stack.Count)); ok {
+		return hotbarMove{from: from, to: to}, true
+	}
+	victim, ok := a.stowVictim(s.Stack.NetworkID)
+	if ok {
+		for empty := hotbarSlots; empty < inventorySlots; empty++ {
+			if a.inv[empty].Stack.Count == 0 {
+				return hotbarMove{from: victim, to: empty}, true
+			}
+		}
+		return hotbarMove{from: from, to: victim, swap: true}, true
+	}
+	// The hotbar holds nothing but the item. Only a tool gains by trading
+	// places with another of itself, and only for one less damaged.
+	if !a.toolLocked(s.Stack.NetworkID) {
+		return hotbarMove{}, false
+	}
+	worst, most := 0, a.damageLocked(from)
+	for slot := 0; slot < hotbarSlots; slot++ {
+		if d := a.damageLocked(slot); d > most {
+			worst, most, ok = slot, d, true
+		}
+	}
+	return hotbarMove{from: from, to: worst, swap: true}, ok
+}
+
+// stowVictim picks the hotbar stack to put away. A single item is likely a
+// tool in use, so a stack of several is preferred.
+func (a *Actuator) stowVictim(keep int32) (victim int, ok bool) {
 	// Stowing a stack of the item being brought up would undo the move.
 	victim = -1
 	for s := hotbarSlots - 1; s >= 0; s-- {
@@ -518,15 +581,7 @@ func (a *Actuator) stowDest(keep int32) (victim, empty int, ok bool) {
 			break
 		}
 	}
-	if victim < 0 {
-		return 0, 0, false
-	}
-	for s := hotbarSlots; s < inventorySlots; s++ {
-		if a.inv[s].Stack.Count == 0 {
-			return victim, s, true
-		}
-	}
-	return 0, 0, false
+	return victim, victim >= 0
 }
 
 // toolLocked says the item is a tool, which is a stack of one and never takes
@@ -564,6 +619,7 @@ func (a *Actuator) hotbarDest(id int32, n int) (slot int, dst int32, ok bool) {
 // slot that held a stack keeps its item, an emptied one is cleared, and one
 // a take filled gets the item the request carried.
 func (a *Actuator) applyWindow0Locked(r protocol.ItemStackResponse, takenIn int32) {
+	before := a.inv
 	for _, c := range r.ContainerInfo {
 		if c.Container.ContainerID != protocol.ContainerCombinedHotBarAndInventory {
 			continue
@@ -573,20 +629,31 @@ func (a *Actuator) applyWindow0Locked(r protocol.ItemStackResponse, takenIn int3
 				continue
 			}
 			cur := a.inv[s.Slot]
+			// A stack that came from another slot keeps its ID, and brings its
+			// item and wear with it: a swap leaves neither slot empty.
+			moved := -1
+			for _, o := range c.SlotInfo {
+				if o.Slot != s.Slot && int(o.Slot) < inventorySlots && s.StackNetworkID != 0 &&
+					before[o.Slot].Stack.Count > 0 && before[o.Slot].StackNetworkID == s.StackNetworkID {
+					moved = int(o.Slot)
+				}
+			}
+			var stack protocol.ItemStack
 			switch {
 			case s.Count == 0:
 				a.inv[s.Slot] = protocol.ItemInstance{}
+				continue
+			case moved >= 0:
+				stack = before[moved].Stack
 			case cur.Stack.NetworkID != 0 && cur.Stack.Count > 0:
-				a.inv[s.Slot] = protocol.ItemInstance{
-					StackNetworkID: s.StackNetworkID,
-					Stack:          protocol.ItemStack{ItemType: cur.Stack.ItemType, Count: uint16(s.Count)},
-				}
+				stack = cur.Stack
 			case takenIn != 0:
-				a.inv[s.Slot] = protocol.ItemInstance{
-					StackNetworkID: s.StackNetworkID,
-					Stack:          protocol.ItemStack{ItemType: protocol.ItemType{NetworkID: takenIn}, Count: uint16(s.Count)},
-				}
+				stack = protocol.ItemStack{ItemType: protocol.ItemType{NetworkID: takenIn}}
+			default:
+				continue
 			}
+			stack.Count = uint16(s.Count)
+			a.inv[s.Slot] = protocol.ItemInstance{StackNetworkID: s.StackNetworkID, Stack: stack}
 		}
 	}
 }

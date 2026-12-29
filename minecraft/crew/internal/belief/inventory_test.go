@@ -407,3 +407,29 @@ func TestAStackMovedIntoAnEmptySlotIsStillKnown(t *testing.T) {
 		})
 	}
 }
+
+// A swap leaves neither slot empty; each stack keeps its ID and takes its item
+// and wear along.
+func TestItemStackResponseExchangesSwappedStacks(t *testing.T) {
+	tr := withItems(t)
+	worn := stack(woodenPick, 1, 7)
+	worn.Stack.NBTData = map[string]any{"Damage": int32(50)}
+	tr.Apply(slotPacket(0, 0, worn))
+	tr.Apply(slotPacket(0, 12, stack(cobblestone, 9, 8)))
+	tr.Apply(&packet.ItemStackResponse{Responses: []protocol.ItemStackResponse{{
+		ContainerInfo: []protocol.StackResponseContainerInfo{{
+			Container: protocol.FullContainerName{ContainerID: protocol.ContainerCombinedHotBarAndInventory},
+			SlotInfo: []protocol.StackResponseSlotInfo{
+				{Slot: 12, Count: 1, StackNetworkID: 7},
+				{Slot: 0, Count: 9, StackNetworkID: 8},
+			},
+		}},
+	}}})
+	got := tr.Snapshot().Inventory
+	if len(got) != 2 || got[0].Name != "cobblestone" || got[0].Count != 9 || got[1].Name != "wooden_pickaxe" || got[1].Slot != 12 {
+		t.Fatalf("inventory = %+v", got)
+	}
+	if taken, _, ok := Damage(got[1]); !ok || taken != 50 {
+		t.Errorf("damage = %d, %v", taken, ok)
+	}
+}

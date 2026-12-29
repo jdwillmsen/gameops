@@ -178,6 +178,11 @@ func (t *Tracker) applyInventoryLocked(pk packet.Packet) bool {
 					case s.Count == 0:
 						*cur = stackRef{}
 					case !cur.empty():
+						if other, swapped := swappedFrom(before, c.SlotInfo, s); swapped {
+							other.count, other.stackID = int(s.Count), s.StackNetworkID
+							*cur = other
+							continue
+						}
 						// The response does not name the item, so a slot
 						// belief has lost cannot be rebuilt from it.
 						cur.count, cur.stackID = int(s.Count), s.StackNetworkID
@@ -322,6 +327,20 @@ func movedFrom(inv [inventorySize]stackRef, r protocol.ItemStackResponse, id int
 			if s.Count == 0 && int(s.Slot) < inventorySize && !inv[s.Slot].empty() {
 				return inv[s.Slot], true
 			}
+		}
+	}
+	return stackRef{}, false
+}
+
+// swappedFrom finds the stack that changed places into a slot: it keeps its ID,
+// and the answer lists the slot it left as well.
+func swappedFrom(inv [inventorySize]stackRef, slots []protocol.StackResponseSlotInfo, s protocol.StackResponseSlotInfo) (stackRef, bool) {
+	for _, o := range slots {
+		if o.Slot == s.Slot || int(o.Slot) >= inventorySize || s.StackNetworkID == 0 {
+			continue
+		}
+		if from := inv[o.Slot]; !from.empty() && from.stackID == s.StackNetworkID {
+			return from, true
 		}
 	}
 	return stackRef{}, false
