@@ -16,40 +16,46 @@ func secondHalf(c BuildCell) bool {
 	return twoBlocks(c.Block) && (upper || head)
 }
 
-// planHalves keeps the second halves to be judged once the rest stands. One
-// with another block in its cell goes to the front, so that it is cleared
-// before the placement that needs the room.
-func (b *Build) planHalves(i int, c BuildCell, clear *[]int) {
-	b.halves = append(b.halves, i)
-	if name, known := b.world.Block(c.Pos); known && name != c.Block && !repair.IsAir(name) && !isLiquid(name) {
-		*clear = append(*clear, i)
-	}
-}
-
 // judgeHalves counts what the other halves' placements left behind.
 func (b *Build) judgeHalves() {
 	for _, i := range b.halves {
 		if b.matches(b.spec.Cells[i]) {
 			b.rep.Placed++
 		} else {
-			bump(&b.rep.SkippedState, b.spec.Cells[i].Block)
+			b.skip(b.spec.Cells[i], &b.rep.SkippedState)
 		}
 	}
 	b.halves = nil
 }
 
-// covered is the cell over a door or a tall plant, when something stands where
-// its upper half goes. A blueprint's cells leave that half out, so nothing else
-// would clear it.
-func (b *Build) covered(c BuildCell) (protocol.BlockPos, string, bool) {
-	if !b.self().Creative || !twoBlocks(c.Block) || secondHalf(c) || isRepairBed(c.Block) {
-		return protocol.BlockPos{}, "", false
+// otherHalf is where the second half of a two-part block goes.
+func otherHalf(c BuildCell) protocol.BlockPos {
+	if !isRepairBed(c.Block) {
+		return protocol.BlockPos{c.Pos.X(), c.Pos.Y() + 1, c.Pos.Z()}
 	}
-	at := protocol.BlockPos{c.Pos.X(), c.Pos.Y() + 1, c.Pos.Z()}
+	direction, _ := stateInt(c.States["direction"])
+	off := [4][3]int32{{0, 0, 1}, {-1, 0, 0}, {0, 0, -1}, {1, 0, 0}}[(direction%4+4)%4]
+	return protocol.BlockPos{c.Pos.X() + off[0], c.Pos.Y(), c.Pos.Z() + off[2]}
+}
+
+// covered is the cell the second half of the current cell goes in, when
+// something stands there. It is asked only as the first half is about to be
+// placed, so that nothing is broken for a block that never goes in.
+func (b *Build) covered(c BuildCell) (protocol.BlockPos, string, bool) {
+	var none protocol.BlockPos
+	if !b.self().Creative || !twoBlocks(c.Block) || secondHalf(c) {
+		return none, "", false
+	}
+	if r, ok := b.recipes[b.cur]; ok {
+		if _, can := clickFor(b.world, c.Block, c.States, r, c.Pos); !can {
+			return none, "", false
+		}
+	}
+	at := otherHalf(c)
 	name, known := b.world.Block(at)
-	if !known || name == c.Block || repair.IsAir(name) || isLiquid(name) ||
-		slices.ContainsFunc(b.spec.Cells, func(o BuildCell) bool { return o.Pos == at }) {
-		return protocol.BlockPos{}, "", false
+	if !known || repair.IsAir(name) || isLiquid(name) ||
+		slices.ContainsFunc(b.spec.Cells, func(o BuildCell) bool { return o.Pos == at && !(o.Block == c.Block && secondHalf(o)) }) {
+		return none, "", false
 	}
 	return at, name, true
 }
