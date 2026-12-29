@@ -600,6 +600,9 @@ crafting table within 6 blocks of the chest, and places one beside it if none st
   past a lesser one, but only into an empty hotbar slot or in place of a pickaxe. When anything
   else would have to make way, it stays where it is until the lesser one is worn. It also stays
   while a worn one of the same item is stored ahead of it, as that one would move instead.
+- A unit digs with the most worn copy of the tool it holds, so worn ones are used up instead of
+  collecting on the hotbar. When the hotbar is full and nothing can be put away, the new tool
+  changes places with a worn copy of itself, or with another stack. Nothing is dropped.
 - With no pickaxe and no way to make or fetch one, the task stays running and reports
   `needs a tool` (`waiting` in the unit's state). That time does not count toward the task timeout,
   crew-control reads the unit as `stuck`, and the chest is looked in again once a minute. Once
