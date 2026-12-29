@@ -65,6 +65,10 @@ func TestReasonCode(t *testing.T) {
 		{"a hostile mob is nearby", ReasonUnsafeNearby},
 		{"a player who is not crew is nearby", ReasonUnsafeNearby},
 		{"something nobody wrote a rule for", ReasonOther},
+		{"inventory is full", "inventory_full"},
+		{"the dive found 0 of 1 coal: inventory is full", "inventory_full"},
+		{"chest is full", "chest_full"},
+		{"haul gave up after repeated failures: chest is full", "chest_full"},
 		{"", ""},
 	}
 	for _, c := range cases {

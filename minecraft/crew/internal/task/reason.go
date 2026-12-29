@@ -22,6 +22,8 @@ const (
 	ReasonSessionLost       = "session_lost"
 	ReasonDepositRejected   = "deposit_rejected"
 	ReasonNoPickup          = "no_pickup"
+	ReasonInventoryFull     = "inventory_full"
+	ReasonChestFull         = "chest_full"
 	ReasonNoReachableTarget = "no_reachable_target"
 	ReasonTrapClimbFailed   = "trap_climb_failed"
 	ReasonInventoryDesync   = "inventory_desync"
@@ -71,6 +73,7 @@ var ReasonCodes = []string{
 	ReasonNoReachableTarget, ReasonTrapClimbFailed, ReasonInventoryDesync,
 	ReasonChunkNotLoaded, ReasonNoPath, ReasonPlacementFailed, ReasonNoProgress,
 	ReasonUnitDied, ReasonUnsafeNearby, ReasonDimensionChanged, ReasonMovementCorrected, ReasonOther,
+	ReasonInventoryFull, ReasonChestFull,
 	ReasonDeclared, ReasonPodUnreachable, ReasonTokenRejected, ReasonWorldMismatch,
 	ReasonDeclarationMismatch, ReasonAuthFailed, ReasonProtocolMismatch, ReasonSpawnTimeout,
 	ReasonJoinFailed, ReasonNameCollision, ReasonHeartbeatLost, ReasonOperatorDrain,
@@ -90,6 +93,9 @@ type reasonRule struct {
 var reasonRules = []reasonRule{
 	// First: what kept the items goes on to say why.
 	{regexp.MustCompile(`^return incomplete`), ReasonReturnIncomplete},
+	// These end whatever else the message says, which is what caused it.
+	{regexp.MustCompile(`inventory is full$`), ReasonInventoryFull},
+	{regexp.MustCompile(`chest is full$`), ReasonChestFull},
 	{regexp.MustCompile(`^no [a-z_ ]+ in inventory$|^not enough blocks to shelter`), ReasonMissingTool},
 	{regexp.MustCompile(`^the shelter was breached$`), ReasonUnsafeNearby},
 	{regexp.MustCompile(`trapped with no walking path|climbing out of a trap|still no path after climbing|no way down from the pillar`), ReasonTrapClimbFailed},

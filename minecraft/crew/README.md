@@ -768,7 +768,7 @@ saplings, whether or not `INV_MANAGE` is on). A unit whose pack has no room for
 `qty` stores down to the reserve before it starts. If there is still no room
 the task fails with `inventory is full`, and a chest that takes no more fails
 it with `chest is full`; the work plan then leaves the step alone for 5 minutes.
-Both carry the reason code `other`. A queued `deposit`
+Their reason codes are `inventory_full` and `chest_full`. A queued `deposit`
 task that names more than the reserve can find it already stored by a gather
 that ran first, and then fails with `have 64 oak_log, need 200`.
 
@@ -1797,6 +1797,8 @@ resets neither the count nor the wait, however long it took to fail.
 | `kit_visit_timeout` | the whole visit overran | `visit took too long` | kit visit |
 | `session_lost` | connection ended mid-task | `session ended`, `wire down` | runner |
 | `deposit_rejected` | server refused a chest transfer | `server rejected the deposit with status 6` | deposit, withdraw |
+| `inventory_full` | no slot or part-filled stack for what the unit is after | `inventory is full` | mining skills, haul, gather |
+| `chest_full` | no slot of the chest takes the item | `chest is full` | chest skills |
 | `no_pickup` | breaks yielded no item | `no pickup after 3 breaks`, `no pickup for 1 cut oak_log, left behind` | mining skills |
 | `no_reachable_target` | nowhere to stand within reach, or nothing of the kind to reach | `no standing spot within reach of the chest`, `no reachable stone in the area`, `no oak_log found in search area` | chest, place, observe, explore |
 | `trap_climb_failed` | could not climb out of a trap | `climbing out of a trap: ...` | climb |
