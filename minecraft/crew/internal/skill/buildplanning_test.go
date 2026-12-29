@@ -30,11 +30,10 @@ func (s *stillest) Step(ctx context.Context, a Actuator) (Status, error) {
 	return st, err
 }
 
-// A lighthouse started again part way up has a gallery's worth of cells out of
-// reach, all served from the same few spots that cannot be walked to. On open
-// ground each such walk searches as far as it may before it fails.
-func TestBuildDoesNotStandSearchingForTheSameDeadWalks(t *testing.T) {
-	t.Parallel()
+// halfBuiltLighthouse is a lighthouse stamp with its first 163 blocks already
+// up, on open ground, which a survival unit is asked to finish.
+func halfBuiltLighthouse(t *testing.T) (*rig, simWorld, *Build) {
+	t.Helper()
 	bp, err := blueprint.LoadFS(blueprints.Files, "lighthouse.json")
 	if err != nil {
 		t.Fatal(err)
@@ -54,8 +53,17 @@ func TestBuildDoesNotStandSearchingForTheSameDeadWalks(t *testing.T) {
 		w[c.Pos], cw.states[c.Pos] = c.Block, c.States
 	}
 	chest := chestPos
+	return r, w, NewBuild(cw, r.self, BuildSpec{Name: "lighthouse", Cells: cells, Materials: &chest}, WithScaffold(record(t)))
+}
+
+// A lighthouse started again part way up has a gallery's worth of cells out of
+// reach, all served from the same few spots that cannot be walked to. On open
+// ground each such walk searches as far as it may before it fails.
+func TestBuildDoesNotStandSearchingForTheSameDeadWalks(t *testing.T) {
+	t.Parallel()
+	r, w, b := halfBuiltLighthouse(t)
 	log := &capture{}
-	b := NewBuild(cw, r.self, BuildSpec{Name: "lighthouse", Cells: cells, Materials: &chest}, WithScaffold(record(t)), WithLogger(log))
+	b.log = log
 	// A clock on which each look at it is a second of work.
 	var clock time.Time
 	b.now = func() time.Time { clock = clock.Add(time.Second); return clock }
@@ -85,7 +93,7 @@ func TestBuildDoesNotStandSearchingForTheSameDeadWalks(t *testing.T) {
 	}
 }
 
-func TestADeadWalkIsForgottenWhenTheUnitMovesOrBuilds(t *testing.T) {
+func TestADeadWalkIsForgottenWhenTheUnitMoves(t *testing.T) {
 	from, to := protocol.BlockPos{1, 1, 1}, protocol.BlockPos{5, 6, 5}
 	var d deadWalks
 	d.remember(from, to, path.ErrNoPath)
@@ -95,8 +103,40 @@ func TestADeadWalkIsForgottenWhenTheUnitMovesOrBuilds(t *testing.T) {
 	if err := d.lookup(protocol.BlockPos{2, 1, 1}, to); err != nil {
 		t.Errorf("from another cell: %v", err)
 	}
-	d.forget()
-	if err := d.lookup(from, to); err != nil {
-		t.Errorf("after forgetting: %v", err)
+}
+
+// Everything that changes what can be walked on empties the memory: a block
+// counted, soil laid for a bed, a pillar chosen or taken down, and whatever
+// happened while the unit was away.
+func TestADeadWalkIsForgottenWhenTheWorldChanges(t *testing.T) {
+	at := protocol.BlockPos{5, 1, 5}
+	for name, change := range map[string]func(*rig, *Build){
+		"a block placed":  func(_ *rig, b *Build) { b.rep.Placed++; b.noteBuilt() },
+		"a block cleared": func(_ *rig, b *Build) { b.rep.Cleared++; b.noteBuilt() },
+		"a resume":        func(_ *rig, b *Build) { b.Resume() },
+		"soil laid": func(_ *rig, b *Build) {
+			chest := chestPos
+			b.spec = BuildSpec{Cells: []BuildCell{{Pos: at, Block: "farmland"}}, Materials: &chest}
+			b.verify(b.spec.Cells[0])
+		},
+		"a pillar chosen": func(r *rig, b *Build) {
+			b.search = newPillarSearch([]pillarChoice{{base: protocol.BlockPos{3, 1, 1}, height: 1, cells: []int{0}}}, nil)
+			b.search.pending = []int{0}
+			for b.search != nil {
+				b.searchPillar(r)
+			}
+		},
+		"a pillar taken down": func(r *rig, b *Build) { b.takeDown(r) },
+	} {
+		w := flatWorld(14)
+		w[at] = "dirt"
+		r := creativeRig(t, w, 1, 1, 1)
+		b := NewBuild(w, r.self, BuildSpec{Cells: []BuildCell{{Pos: protocol.BlockPos{5, 3, 5}, Block: "oak_planks"}}}, WithScaffold(record(t)))
+		from, to := protocol.BlockPos{1, 1, 1}, protocol.BlockPos{5, 6, 5}
+		b.dead.remember(from, to, path.ErrNoPath)
+		change(r, b)
+		if err := b.dead.lookup(from, to); err != nil {
+			t.Errorf("%s: still remembered", name)
+		}
 	}
 }

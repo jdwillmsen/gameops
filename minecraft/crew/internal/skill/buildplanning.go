@@ -2,6 +2,7 @@ package skill
 
 import (
 	"errors"
+	"math"
 	"slices"
 	"time"
 
@@ -85,6 +86,8 @@ type pillarSearch struct {
 	from    mgl32.Vec3
 	planner *path.Planner
 	trying  pillarChoice
+	// restarts is how often the unit has been moved off a search.
+	restarts int
 	// searched and levels hold one group's spending of pillarPaths and
 	// levelPaths, and caught its choice to get out of a hazard by.
 	searched map[protocol.BlockPos]bool
@@ -107,12 +110,19 @@ func (s *pillarSearch) clear() {
 	s.next, s.searched, s.levels, s.caught = 0, map[protocol.BlockPos]bool{}, map[int32]int{}, nil
 }
 
-// step spends up to one planSlice. over says ok and best are final.
+// step spends up to one planSlice, or finishes the search at once where the
+// navigator would plan at once: for a unit in a hazard or a cobweb, and for one
+// moved too often for slices ever to add up. over says ok and best are final.
 func (s *pillarSearch) step(world path.Blocks, pose act.Pose, dead *deadWalks) (best pillarChoice, ok, over bool) {
 	if s.planner != nil && cellOf(pose.Feet) != cellOf(s.from) {
 		// Moved off where the search started: what it finds is for elsewhere.
 		s.group, s.planner, s.out = 0, nil, nil
 		s.clear()
+		s.restarts++
+	}
+	slice := planSlice
+	if s.restarts > maxPlanRestarts || path.Caught(world, pose.Feet.X(), pose.Feet.Y(), pose.Feet.Z()) {
+		slice = math.MaxInt
 	}
 	for s.group < len(s.groups) {
 		found := s.groups[s.group]
@@ -138,7 +148,7 @@ func (s *pillarSearch) step(world path.Blocks, pose act.Pose, dead *deadWalks) (
 			s.trying, s.from = c, pose.Feet
 			s.planner = path.NewPlanner(world, pose.Feet.X(), pose.Feet.Y(), pose.Feet.Z(), c.base, 0)
 		}
-		_, done, err := s.planner.Step(planSlice)
+		_, done, err := s.planner.Step(slice)
 		if !done {
 			return pillarChoice{}, false, false
 		}
@@ -155,7 +165,9 @@ func (s *pillarSearch) step(world path.Blocks, pose act.Pose, dead *deadWalks) (
 			dead.remember(cellOf(s.from), s.trying.base, err)
 		}
 		// One search that fails is a slice's worth and more.
-		return pillarChoice{}, false, false
+		if slice == planSlice {
+			return pillarChoice{}, false, false
+		}
 	}
 	// Walking to a pillar is what takes a unit out of a hazard with no way to
 	// any.
