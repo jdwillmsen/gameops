@@ -40,7 +40,7 @@ var reasonRules = []struct {
 	{ReasonMissingItem, []string{" in inventory", "left to deposit", ", need ", "out of blocks", "nothing to haul"}},
 	{ReasonNoPickup, []string{"no pickup"}},
 	{ReasonNoProgress, []string{"no progress after"}},
-	{ReasonContainer, []string{"chest", "crafting table"}},
+	{ReasonContainer, []string{"chest", "crafting table", "inventory is full"}},
 	{ReasonServerRejected, []string{"server rejected", "server did not", "did not confirm"}},
 	{ReasonTimeout, []string{"took too long", "timed out", " ticks"}},
 	{ReasonActionFailed, []string{"did not break", "did not land", "never settled", "drifted", "did not come down", "is blocked at its first step", "no solid neighbour", "not air or replaceable", "out of reach"}},
