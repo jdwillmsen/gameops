@@ -1109,6 +1109,15 @@ it left, why, and where the first six are. A harvest that reached nothing fails.
 What drops on the beds further in is out of the unit's reach and is not picked
 up.
 
+Each cell is sown again from what the unit carries, seed it has just cut
+included. If that leaves cells empty, the unit goes to the task's `chest` once,
+takes only the seed still missing and sows them. A bed that has turned back to
+dirt is hoed first when the unit carries a hoe; none is taken from the chest.
+Cells stay bare only when the seed cannot be had: the result then says whether
+the inventory and chest have none, the chest could not be used, or the
+inventory has no room, and how many beds are dirt with no hoe to till them. A
+cell of unknown crop is left alone unless the task names `crop`.
+
 A farm task with `"till": true` makes a new field instead of harvesting: the
 unit hoes the grass or dirt under the area (a built `farm_plot`, or flat
 ground) and plants `crop`, which it then has to name, with a hoe and seed from

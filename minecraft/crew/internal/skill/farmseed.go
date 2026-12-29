@@ -1,0 +1,240 @@
+package skill
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/go-gl/mathgl/mgl32"
+	"github.com/sandertv/gophertunnel/minecraft/protocol"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/inventory"
+)
+
+// farmFetchTries bounds the chest visits of one run: the second is for a stack
+// another unit took first.
+const farmFetchTries = 2
+
+// seedFetch is the one visit a farm makes for the seed its harvest came up
+// short of.
+type seedFetch struct {
+	world ChestWorld
+	chest protocol.BlockPos
+
+	visit Skill
+	want  map[string]int
+	tries int
+	// made says a visit was wanted and is over, and err and full why it may
+	// have brought back too little.
+	made bool
+	full bool
+	err  error
+}
+
+// WithSeedChest has a farm take from the chest the seed it is short of.
+func WithSeedChest(world ChestWorld, chest protocol.BlockPos) Option {
+	return func(o *options) { o.seeds = &seedFetch{world: world, chest: chest} }
+}
+
+// turned says a bed of this run's plot has gone back to soil that a hoe tills.
+func (f *Farm) turned(c protocol.BlockPos) bool {
+	if !f.beds[c] {
+		return false
+	}
+	over, known := f.world.Block(c)
+	soil, soilKnown := f.world.Block(below(c))
+	return known && soilKnown && over == "air" && (soil == "dirt" || soil == "grass_block")
+}
+
+func (f *Farm) canTill() bool {
+	s := f.self()
+	if s.Creative {
+		return true
+	}
+	_, ok := inventory.BestTool(s.Inventory, "hoe", false)
+	return ok
+}
+
+func (f *Farm) cropAt(c protocol.BlockPos) string {
+	if crop := f.was[c]; crop != "" {
+		return crop
+	}
+	return f.sowAs
+}
+
+// shortfall is how much of each seed the empty beds take beyond what is carried.
+func (f *Farm) shortfall() map[string]int {
+	snap := f.self()
+	need := map[string]int{}
+	if snap.Creative {
+		return need
+	}
+	for _, c := range f.cells {
+		crop := f.cropAt(c)
+		if crop == "" || !f.bare(c) && !(f.turned(c) && f.canTill()) {
+			continue
+		}
+		need[cropSeeds[crop]]++
+	}
+	for seed, n := range need {
+		if have := count(snap, seed); have < n {
+			need[seed] = n - have
+		} else {
+			delete(need, seed)
+		}
+	}
+	return need
+}
+
+// startFetch sets off for the chest when the beds take more than is carried.
+func (f *Farm) startFetch() bool {
+	s := f.seeds
+	if s == nil || s.made {
+		return false
+	}
+	want := f.shortfall()
+	if len(want) == 0 {
+		return false
+	}
+	s.want = want
+	s.visit = f.newVisit()
+	f.phase = fmFetch
+	if f.log != nil {
+		f.log.Info("farm_fetch_seeds", map[string]any{"want": want})
+	}
+	return true
+}
+
+func (f *Farm) newVisit() Skill {
+	s := f.seeds
+	s.tries++
+	w := NewWithdrawChest(s.world, f.self, s.chest, s.want, f.opts...).(*Withdraw)
+	// The straight way to the chest can lead over a raised bed.
+	w.ground = hopless{s.world}
+	return w
+}
+
+// fetch works the chest visit. A chest that cannot be used costs the sowing,
+// never the harvest, so it does not fail the farm.
+func (f *Farm) fetch(ctx context.Context, a Actuator) outcome {
+	s := f.seeds
+	st, err := s.visit.Step(ctx, a)
+	switch {
+	case st == Running:
+		return outcome{st: Running}
+	case ctx.Err() != nil:
+		return outcome{st: Failed, err: ctx.Err()}
+	}
+	w := s.visit.(*Withdraw)
+	for seed, n := range w.Taken() {
+		if s.want[seed] -= n; s.want[seed] <= 0 {
+			delete(s.want, seed)
+		}
+	}
+	if errors.Is(err, ErrSourceRejected) && s.tries < farmFetchTries {
+		s.visit = f.newVisit()
+		return next
+	}
+	s.made, s.full, s.err, s.visit = true, w.Full(), err, nil
+	if err != nil && f.log != nil {
+		f.log.Info("farm_fetch_failed", map[string]any{"error": err.Error()})
+	}
+	f.phase = fmNext
+	return next
+}
+
+// till hoes a bed that turned back to dirt, from beside it.
+func (f *Farm) till(a Actuator) outcome {
+	soil := below(f.cell)
+	if name, _ := f.world.Block(soil); name == "farmland" {
+		f.phase = fmPlant
+		return next
+	}
+	give := func(why string) outcome {
+		f.leftBare(why)
+		f.phase, f.owed = fmNext, false
+		return next
+	}
+	clicker, ok := a.(blockClicker)
+	if !ok {
+		return give("the unit cannot click a chosen face")
+	}
+	eye := eyeOf(a.Pose().Feet)
+	if f.waited == 0 && centre(soil).Sub(eye).Len() > placeReach {
+		return give("out of reach of the hoe")
+	}
+	// Looking first, then one click, and a second in case the first was lost.
+	if f.clicks == 0 && f.waited >= lookTicks || f.clicks == 1 && f.waited >= lookTicks+confirmTicks {
+		hoe, ok := inventory.BestTool(f.self().Inventory, "hoe", false)
+		switch {
+		case !ok && f.self().Creative:
+			hoe.Name = hoes[len(hoes)-1]
+		case !ok:
+			return give("no hoe")
+		}
+		switch err := clicker.ClickBlock(soil, faces["top"].face, mgl32.Vec3{0.5, 1, 0.5}, hoe.Name); {
+		case errors.Is(err, act.ErrItemMoving):
+		case err != nil:
+			return outcome{st: Failed, err: fmt.Errorf("tilling: %w", err)}
+		default:
+			f.clicks++
+		}
+	}
+	if f.waited++; f.waited > answerTicks {
+		return give("the hoe did not till it")
+	}
+	yaw, pitch := lookAt(eye, centre(soil))
+	if err := a.Tick(act.Input{Yaw: yaw, Pitch: pitch}); err != nil {
+		return outcome{st: Failed, err: err}
+	}
+	return outcome{st: Running}
+}
+
+// bareWhy says in words why beds were left empty, where the cause is one the
+// owner of the farm can do something about.
+func (f *Farm) bareWhy() string {
+	snap := f.self()
+	short, dirt := map[string]bool{}, 0
+	for _, c := range f.cells {
+		crop := f.cropAt(c)
+		switch {
+		case f.turned(c) && !f.canTill():
+			dirt++
+		case crop == "" || snap.Creative || !f.bare(c) && !f.turned(c):
+		case count(snap, cropSeeds[crop]) < 1:
+			short[cropSeeds[crop]] = true
+		}
+	}
+	var why []string
+	if s := f.seeds; s != nil && s.made && len(short) > 0 {
+		names := strings.Join(slices.Sorted(maps.Keys(short)), ", ")
+		switch {
+		case s.err != nil:
+			why = append(why, fmt.Sprintf("no %s, and the chest could not be used: %v", names, s.err))
+		case s.full:
+			why = append(why, fmt.Sprintf("no room in the inventory for %s", names))
+		// Everything asked for came, so the chest may well hold more.
+		case len(s.want) == 0:
+			why = append(why, fmt.Sprintf("ran out of %s", names))
+		default:
+			why = append(why, fmt.Sprintf("no %s in the inventory or the chest", names))
+		}
+	}
+	if dirt > 0 {
+		why = append(why, fmt.Sprintf("%d turned to dirt and the unit has no hoe", dirt))
+	}
+	return strings.Join(why, "; ")
+}
+
+func (f *Farm) Waiting() (string, bool) {
+	if f.seeds != nil {
+		if w, ok := f.seeds.visit.(Waiter); ok {
+			return w.Waiting()
+		}
+	}
+	return "", false
+}

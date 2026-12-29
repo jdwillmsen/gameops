@@ -46,10 +46,12 @@ const (
 // Withdraw moves wanted items from a chest into the inventory.
 type Withdraw struct {
 	world ChestWorld
-	self  func() belief.Snapshot
-	chest protocol.BlockPos
-	want  map[string]int
-	log   Logger
+	// ground is the world the walk is planned in.
+	ground ChestWorld
+	self   func() belief.Snapshot
+	chest  protocol.BlockPos
+	want   map[string]int
+	log    Logger
 	// groups ask for items by ranking rather than by name.
 	groups []group
 	// slots bounds the inventory slots withdrawn items may land in, except
@@ -108,7 +110,7 @@ func NewWithdrawChest(world ChestWorld, self func() belief.Snapshot, chest proto
 	for _, f := range opts {
 		f(&o)
 	}
-	w := &Withdraw{world: world, self: self, chest: chest, want: map[string]int{}, log: o.log, groups: o.groups, slots: inventorySlots, anywhere: o.anywhere, wear: o.wear, hurried: o.hurried}
+	w := &Withdraw{world: world, ground: world, self: self, chest: chest, want: map[string]int{}, log: o.log, groups: o.groups, slots: inventorySlots, anywhere: o.anywhere, wear: o.wear, hurried: o.hurried}
 	w.reach.hurried = o.hurried
 	w.exit = pitExit{journal: o.scaffold, log: o.log, traps: o.traps}
 	if o.hotbar {
@@ -238,7 +240,7 @@ func (w *Withdraw) start(a Actuator) outcome {
 		w.phase.p = wOpen
 		return next
 	}
-	nav, res := w.reach.pick(w.world, w.chest, p)
+	nav, res := w.reach.pick(w.ground, w.chest, p)
 	switch res {
 	case approachNone:
 		return w.failed(a, errors.New("no standing spot within reach of the chest"))

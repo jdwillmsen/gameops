@@ -42,6 +42,11 @@ type farmSim struct {
 	// seedless is a cell whose crop drops no seed, and whose neighbour may
 	// drop the seed for both.
 	seedless *protocol.BlockPos
+	// noSeeds has no crop drop anything that sows it.
+	noSeeds bool
+	// grows and seed are the crop the server grows and what it takes.
+	grows string
+	seed  int32
 	// refuse makes the server ignore every seed, after running it on the cell.
 	refuse func(at protocol.BlockPos)
 }
@@ -66,7 +71,7 @@ func newFarmSim(t *testing.T) *farmSim {
 	}
 	r := rigOn(t, w, feetAt(3, 1, 10))
 	r.Actuator.ItemNames(itemTable)
-	f := &farmSim{r: r, w: w}
+	f := &farmSim{r: r, w: w, grows: "wheat", seed: idWheatSeeds}
 	r.onWrite = func(pk packet.Packet) bool {
 		if in, ok := pk.(*packet.PlayerAuthInput); ok {
 			acts, _ := in.BlockActions.Value()
@@ -116,7 +121,7 @@ func (f *farmSim) tick() {
 		at := centre(c)
 		at[1] = float32(c.Y())
 		f.r.drops = append(f.r.drops, drop{at: at, item: idWheat})
-		if f.seedless != nil && *f.seedless == c {
+		if f.noSeeds || f.seedless != nil && *f.seedless == c {
 			continue
 		}
 		f.r.drops = append(f.r.drops, drop{at: at, item: idWheatSeeds})
@@ -134,10 +139,10 @@ func (f *farmSim) tick() {
 			continue
 		}
 		own := math.Abs(float64(feet.X()-float32(at.X())-0.5)) < 0.8 && math.Abs(float64(feet.Z()-float32(at.Z())-0.5)) < 0.8
-		if own || stack.item != idWheatSeeds || stack.count == 0 || f.w.simWorld[at] != "air" {
+		if own || stack.item != f.seed || stack.count == 0 || f.w.simWorld[at] != "air" {
 			continue
 		}
-		f.w.put(at.X(), at.Y(), at.Z(), "wheat", map[string]any{"growth": int32(0)})
+		f.w.put(at.X(), at.Y(), at.Z(), f.grows, map[string]any{"growth": int32(0)})
 		f.sown = append(f.sown, at)
 		if f.breaking != nil && *f.breaking == at {
 			f.w.put(at.X(), at.Y(), at.Z(), "air", nil)
@@ -561,7 +566,11 @@ func TestFarmCountsEveryCutCellItDidNotReplant(t *testing.T) {
 			}
 			s := f.skill()
 			f.finish(t, s)
-			if got := report(s); got != "harvested 2, replanted 1, left 1 bare" {
+			want := "harvested 2, replanted 1, left 1 bare"
+			if name == "soil turned to dirt" {
+				want += " (1 turned to dirt and the unit has no hoe)"
+			}
+			if got := report(s); got != want {
 				t.Errorf("report = %q", got)
 			}
 		})
