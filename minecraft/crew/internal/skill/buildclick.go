@@ -49,6 +49,9 @@ type clickState struct {
 	waited  int
 	// silent counts the ticks since the click with nothing shown.
 	silent int
+	// left is the further clicks that were wanting when the last one was sent,
+	// and clicks counts those sent.
+	left, clicks int
 }
 
 var errNotPlaced = errors.New("the server did not place the block")

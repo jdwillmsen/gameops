@@ -128,6 +128,7 @@ const (
 	bsReturn
 	bsWait
 	bsPillarPlan
+	bsFollow
 )
 
 // Build stamps a list of blocks into the world. A cell already holding its
@@ -235,6 +236,7 @@ type Build struct {
 	fetch       Skill
 	// recipes holds the cells placed by a table recipe, by cell index.
 	recipes map[int]place.Recipe
+	follows map[int]follow
 	click   clickState
 
 	journal *scaffold.Journal
@@ -353,6 +355,8 @@ func (b *Build) run(a Actuator) outcome {
 		o = b.waitRefused(a)
 	case bsPillarPlan:
 		o = b.searchPillar(a)
+	case bsFollow:
+		o = b.followCell(a)
 	}
 	return o
 }
@@ -446,6 +450,7 @@ func (b *Build) planCells(a Actuator) outcome {
 			}
 		case len(c.States) > 0 && !canRead:
 			bump(&b.rep.SkippedState, c.Block)
+		case b.planFollow(a, i, c):
 		case blueprint.Unplaceable(c.Block) && !b.pours(c) || items[blueprint.Item(c.Block)] == 0:
 			bump(&b.rep.SkippedItem, c.Block)
 		case b.creativeOnly(c.Block):
@@ -1204,6 +1209,9 @@ func bodyIn(feet mgl32.Vec3, at protocol.BlockPos) bool {
 
 func (b *Build) placeCell(a Actuator) outcome {
 	c := b.cell()
+	if f, ok := b.follows[b.cur]; ok {
+		c = f.base
+	}
 	if r, ok := b.recipes[b.cur]; ok {
 		return b.clickCell(a, c, r)
 	}
@@ -1257,11 +1265,16 @@ func (b *Build) placeCell(a Actuator) outcome {
 // the click was meant to give are read back too, and a block that came out
 // otherwise is taken away again rather than left standing wrong.
 func (b *Build) verify(c BuildCell) outcome {
+	if f, ok := b.follows[b.cur]; ok {
+		c = b.cell()
+		// What was just laid is the cell's first form: the rest is clicked on.
+		if _, on := f.left(b.world.(StateWorld), c); on && !b.matches(c) && b.stage == bsPlace {
+			b.click, b.stage = clickState{}, bsFollow
+			return next
+		}
+	}
 	if len(c.States) > 0 && !b.matches(c) {
-		b.skipAfter, b.approached = true, true
-		b.cb = cellBreak{pos: c.Pos, name: c.Block}
-		b.stage = bsBreak
-		return next
+		return b.discard(c)
 	}
 	// Only the soil is in: the bed is counted once it is tilled, with a hoe,
 	// whatever click laid the soil.
@@ -1274,6 +1287,18 @@ func (b *Build) verify(c BuildCell) outcome {
 	b.rep.Placed++
 	b.tend(b.cur, &b.rep.Placed)
 	b.stage = bsPick
+	return next
+}
+
+// discard breaks a block that did not come out as planned and reports it.
+func (b *Build) discard(c BuildCell) outcome {
+	name, known := b.world.Block(c.Pos)
+	if !known {
+		name = c.Block
+	}
+	b.skipAfter, b.approached = true, true
+	b.cb = cellBreak{pos: c.Pos, name: name}
+	b.stage = bsBreak
 	return next
 }
 
