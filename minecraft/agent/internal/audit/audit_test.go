@@ -41,3 +41,42 @@ func TestOutcomesMatchTheSchemaCheckConstraint(t *testing.T) {
 		t.Errorf("schema allows outcomes with no constant: %v", want)
 	}
 }
+
+func TestOutcomesReturnsExactlyTheSixConstants(t *testing.T) {
+	got := Outcomes()
+	want := []Outcome{
+		OutcomeOK, OutcomeDenied, OutcomeUnknown,
+		OutcomeError, OutcomeRateLimited, OutcomeTimeout,
+	}
+	if len(got) != len(want) {
+		t.Fatalf("Outcomes() returned %d values, want %d: %v", len(got), len(want), got)
+	}
+	seen := make(map[Outcome]bool, len(got))
+	for _, o := range got {
+		if seen[o] {
+			t.Errorf("Outcomes() contains duplicate %q", o)
+		}
+		seen[o] = true
+	}
+	for _, o := range want {
+		if !seen[o] {
+			t.Errorf("Outcomes() is missing %q", o)
+		}
+	}
+}
+
+func TestPostgresEnabledIsFalseForNilReceiverAndNilPool(t *testing.T) {
+	var nilPostgres *Postgres
+	if nilPostgres.Enabled() {
+		t.Error("Enabled() on nil *Postgres must be false")
+	}
+	if NewPostgres(nil).Enabled() {
+		t.Error("Enabled() on Postgres with nil pool must be false")
+	}
+}
+
+func TestNopWriteAcceptsZeroValueRecord(t *testing.T) {
+	if err := (Nop{}).Write(context.Background(), Record{}); err != nil {
+		t.Fatalf("Write on Nop with zero-value record must not error: %v", err)
+	}
+}
