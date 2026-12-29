@@ -135,3 +135,17 @@ func TestTrappedUnitHoldsOffBetweenFailedClimbs(t *testing.T) {
 		t.Errorf("status %v with a breakable block at the head and the wait not up", st)
 	}
 }
+
+// Open ground with a block at the head is no pit, yet no walk leaves it.
+func TestGoHomeBreaksTheBlockAtItsHead(t *testing.T) {
+	t.Parallel()
+	w := flatWorld(40)
+	w[protocol.BlockPos{4, 2, 4}] = "cobblestone"
+	r := withPickaxe(newRig(t, w, feetAt(4, 1, 4)))
+
+	st, err := goHomeFrom(w, r, emptyJournal(t))
+
+	if st != Done || err != nil || w[protocol.BlockPos{4, 2, 4}] != "air" {
+		t.Fatalf("status %v, err %v, head %q", st, err, w[protocol.BlockPos{4, 2, 4}])
+	}
+}
