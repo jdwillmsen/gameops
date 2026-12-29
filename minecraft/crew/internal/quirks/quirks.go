@@ -68,7 +68,7 @@ func cases() []quirk {
 		add(one("slab", "oak_slab", m{"minecraft:vertical_half": half}))
 	}
 	add(one("double slab", "oak_double_slab", m{"minecraft:vertical_half": "bottom"}),
-		one("double slab", "smooth_stone_double_slab", m{"minecraft:vertical_half": "bottom"}))
+		one("double slab", "smooth_stone_double_slab", m{"minecraft:vertical_half": "top"}))
 	for _, axis := range []string{"x", "y", "z"} {
 		add(one("log", "oak_log", m{"pillar_axis": axis}))
 	}
@@ -179,7 +179,9 @@ func supports(q quirk) []blueprint.Position {
 		}
 	}
 	for _, p := range q.parts {
-		r, ok := place.Lookup(p.block, blueprint.Chosen(p.block, choose(p.states)))
+		// A double slab is made from a single one, which is what gets clicked in.
+		block := strings.Replace(p.block, "double_", "", 1)
+		r, ok := place.Lookup(block, blueprint.Chosen(block, choose(p.states)))
 		d, side := sides[r.Support]
 		if !ok || !side || taken[p.d] && r.Support == "bottom" {
 			continue
