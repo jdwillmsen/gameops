@@ -33,11 +33,21 @@ type seedFetch struct {
 	made bool
 	full bool
 	err  error
+	// held is what the chest still had when the visit ended.
+	held map[string]int
 }
 
 // WithSeedChest has a farm take from the chest the seed it is short of.
 func WithSeedChest(world ChestWorld, chest protocol.BlockPos) Option {
 	return func(o *options) { o.seeds = &seedFetch{world: world, chest: chest} }
+}
+
+// SeedChest is the chest the farm fetches short seed from, if it has one.
+func (f *Farm) SeedChest() (protocol.BlockPos, bool) {
+	if f.seeds == nil {
+		return protocol.BlockPos{}, false
+	}
+	return f.seeds.chest, true
 }
 
 // turned says a bed of this run's plot has gone back to soil that a hoe tills.
@@ -139,7 +149,8 @@ func (f *Farm) fetch(ctx context.Context, a Actuator) outcome {
 		s.visit = f.newVisit()
 		return next
 	}
-	s.made, s.full, s.err, s.visit = true, w.Full(), err, nil
+	seen, _ := w.Seen()
+	s.made, s.full, s.held, s.err, s.visit = true, w.Full(), seen.Items, err, nil
 	if err != nil && f.log != nil {
 		f.log.Info("farm_fetch_failed", map[string]any{"error": err.Error()})
 	}
@@ -155,6 +166,7 @@ func (f *Farm) till(a Actuator) outcome {
 		return next
 	}
 	give := func(why string) outcome {
+		f.untilled[f.cell] = true
 		f.leftBare(why)
 		f.phase, f.owed = fmNext, false
 		return next
@@ -165,6 +177,7 @@ func (f *Farm) till(a Actuator) outcome {
 	}
 	eye := eyeOf(a.Pose().Feet)
 	if f.waited == 0 && centre(soil).Sub(eye).Len() > placeReach {
+		f.unreached[f.cell] = true
 		return give("out of reach of the hoe")
 	}
 	// Looking first, then one click, and a second in case the first was lost.
@@ -194,40 +207,69 @@ func (f *Farm) till(a Actuator) outcome {
 	return outcome{st: Running}
 }
 
-// bareWhy says in words why beds were left empty, where the cause is one the
-// owner of the farm can do something about.
+// bareWhy says in words why beds were left empty.
 func (f *Farm) bareWhy() string {
 	snap := f.self()
-	short, dirt := map[string]bool{}, 0
+	short := map[string]bool{}
+	dirt, unreached, untilled := 0, 0, 0
 	for _, c := range f.cells {
-		crop := f.cropAt(c)
+		crop, turned := f.cropAt(c), f.turned(c)
 		switch {
-		case f.turned(c) && !f.canTill():
+		case !turned && !f.bare(c):
+		case turned && !f.canTill():
 			dirt++
-		case crop == "" || snap.Creative || !f.bare(c) && !f.turned(c):
-		case count(snap, cropSeeds[crop]) < 1:
+		case f.unreached[c]:
+			unreached++
+		case turned && f.untilled[c]:
+			untilled++
+		case crop != "" && !snap.Creative && count(snap, cropSeeds[crop]) < 1:
 			short[cropSeeds[crop]] = true
 		}
 	}
-	var why []string
-	if s := f.seeds; s != nil && s.made && len(short) > 0 {
-		names := strings.Join(slices.Sorted(maps.Keys(short)), ", ")
-		switch {
-		case s.err != nil:
-			why = append(why, fmt.Sprintf("no %s, and the chest could not be used: %v", names, s.err))
-		case s.full:
-			why = append(why, fmt.Sprintf("no room in the inventory for %s", names))
-		// Everything asked for came, so the chest may well hold more.
-		case len(s.want) == 0:
-			why = append(why, fmt.Sprintf("ran out of %s", names))
-		default:
-			why = append(why, fmt.Sprintf("no %s in the inventory or the chest", names))
-		}
-	}
+	why := f.shortWhy(slices.Sorted(maps.Keys(short)))
 	if dirt > 0 {
 		why = append(why, fmt.Sprintf("%d turned to dirt and the unit has no hoe", dirt))
 	}
+	if unreached > 0 {
+		why = append(why, fmt.Sprintf("could not reach %d", unreached))
+	}
+	if untilled > 0 {
+		why = append(why, fmt.Sprintf("%d where the soil could not be tilled", untilled))
+	}
 	return strings.Join(why, "; ")
+}
+
+// shortWhy says for each seed run out of why the chest visit did not cover it.
+func (f *Farm) shortWhy(seeds []string) []string {
+	s := f.seeds
+	if s == nil || !s.made {
+		return nil
+	}
+	var failed, full, none, out []string
+	for _, seed := range seeds {
+		switch {
+		// All that was asked for came, so the chest may well hold more.
+		case s.want[seed] == 0:
+			out = append(out, seed)
+		case s.err != nil:
+			failed = append(failed, seed)
+		case s.full && s.held[seed] > 0:
+			full = append(full, seed)
+		default:
+			none = append(none, seed)
+		}
+	}
+	var why []string
+	say := func(names []string, format string, more ...any) {
+		if len(names) > 0 {
+			why = append(why, fmt.Sprintf(format, append([]any{strings.Join(names, ", ")}, more...)...))
+		}
+	}
+	say(failed, "no %s, and the chest could not be used: %v", s.err)
+	say(full, "no room in the inventory for %s")
+	say(none, "no %s in the inventory or the chest")
+	say(out, "ran out of %s")
+	return why
 }
 
 func (f *Farm) Waiting() (string, bool) {

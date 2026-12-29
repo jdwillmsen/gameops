@@ -117,7 +117,11 @@ type Farm struct {
 	beds map[protocol.BlockPos]bool
 	// short holds the beds the sowing pass passed over for want of seed.
 	short map[protocol.BlockPos]bool
-	seeds *seedFetch
+	// unreached and untilled hold the beds the unit could not get to, or could
+	// not make farmland again.
+	unreached map[protocol.BlockPos]bool
+	untilled  map[protocol.BlockPos]bool
+	seeds     *seedFetch
 	// why is what the report says of the bare cells.
 	why     string
 	lastErr error
@@ -138,6 +142,7 @@ func NewFarm(world path.Blocks, self func() belief.Snapshot, plot Area, sowAs st
 	}
 	return &Farm{world: world, self: self, plot: plot, sowAs: sowAs, was: map[protocol.BlockPos]string{}, unsown: map[protocol.BlockPos]bool{},
 		beds: map[protocol.BlockPos]bool{}, short: map[protocol.BlockPos]bool{}, seeds: o.seeds,
+		unreached: map[protocol.BlockPos]bool{}, untilled: map[protocol.BlockPos]bool{},
 		shut: map[protocol.BlockPos]bool{}, tried: map[protocol.BlockPos]bool{}, missed: map[protocol.BlockPos]error{}, log: o.log, opts: opts}
 }
 
@@ -505,6 +510,8 @@ func (f *Farm) walkFailed(a Actuator, err error) outcome {
 	}
 	if _, ripe := f.ripe(f.cell); ripe {
 		f.missed[f.cell] = err
+	} else if f.owed {
+		f.unreached[f.cell] = true
 	}
 	f.lastErr, f.phase, f.owed, f.cutting = err, fmNext, false, false
 	return next
@@ -651,6 +658,9 @@ func (f *Farm) plant(ctx context.Context, a Actuator, snap belief.Snapshot) outc
 			return outcome{st: Failed, err: err}
 		}
 		f.lastErr = err
+		if errors.Is(err, errReach) {
+			f.unreached[f.cell] = true
+		}
 		f.leftBare(err.Error())
 	}
 	f.sow, f.phase, f.owed = nil, fmNext, false
@@ -667,6 +677,7 @@ func (f *Farm) stepAside(a Actuator) outcome {
 	if f.nav == nil {
 		to, ok := standNear(f.ground(), f.cell, a.Pose(), farmApart)
 		if !ok {
+			f.unreached[f.cell] = true
 			f.leftBare("no room to stand beside it")
 			f.phase, f.owed = fmNext, false
 			return next
@@ -683,6 +694,7 @@ func (f *Farm) stepAside(a Actuator) outcome {
 	}
 	f.nav, f.aside = nil, true
 	if st == Failed {
+		f.unreached[f.cell] = true
 		f.leftBare(err.Error())
 		f.lastErr, f.phase, f.owed = err, fmNext, false
 	}
