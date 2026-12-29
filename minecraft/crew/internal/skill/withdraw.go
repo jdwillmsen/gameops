@@ -110,7 +110,7 @@ func NewWithdrawChest(world ChestWorld, self func() belief.Snapshot, chest proto
 	}
 	w := &Withdraw{world: world, self: self, chest: chest, want: map[string]int{}, log: o.log, groups: o.groups, slots: inventorySlots, anywhere: o.anywhere, wear: o.wear, hurried: o.hurried}
 	w.reach.hurried = o.hurried
-	w.exit = pitExit{journal: o.scaffold, log: o.log}
+	w.exit = pitExit{journal: o.scaffold, log: o.log, traps: o.traps}
 	if o.hotbar {
 		w.slots = hotbarSlots
 	}
@@ -192,7 +192,13 @@ func (w *Withdraw) fail(a Actuator, err error) (Status, error) {
 }
 
 // Stop shuts the chest when the skill is abandoned.
-func (w *Withdraw) Stop(a Actuator) { _, _ = w.fail(a, nil) }
+func (w *Withdraw) Stop(a Actuator) {
+	w.exit.stop(a)
+	_, _ = w.fail(a, nil)
+}
+
+// Waiting says why a climb out is holding off.
+func (w *Withdraw) Waiting() (string, bool) { return w.exit.waiting() }
 
 func (w *Withdraw) failed(a Actuator, err error) outcome {
 	st, err := w.fail(a, err)
