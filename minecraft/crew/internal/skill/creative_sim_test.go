@@ -1,6 +1,8 @@
 package skill
 
 import (
+	"maps"
+
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 
@@ -49,7 +51,9 @@ func (r *rig) goCreative() {
 	r.tracker.Apply(&packet.UpdatePlayerGameType{GameType: 1, PlayerUniqueID: unitID})
 	r.Actuator.SetCreative(r.tracker.Creative)
 	var items []protocol.CreativeItem
-	for item, cid := range creativeIDs {
+	ids := maps.Clone(creativeIDs)
+	maps.Copy(ids, r.moreCreative)
+	for item, cid := range ids {
 		items = append(items, protocol.CreativeItem{CreativeItemNetworkID: cid, Item: protocol.ItemStack{ItemType: protocol.ItemType{NetworkID: item}, Count: 1}})
 	}
 	r.Actuator.Apply(&packet.CreativeContent{Items: items})
@@ -106,7 +110,7 @@ func (r *rig) goCreative() {
 					continue
 				}
 				r.inv[take.Destination.Slot] = slotStack{}
-				for item, cid := range creativeIDs {
+				for item, cid := range ids {
 					if cid == craft.CreativeItemNetworkID {
 						stackID++
 						r.inv[take.Destination.Slot] = slotStack{item, int(take.Count), stackID}
