@@ -63,6 +63,7 @@ type config struct {
 	floorY, originX, originZ                                                            int
 	probe, probeOut                                                                     string
 	force                                                                               bool
+	conform                                                                             string
 	skipDerived, verify, noInfer                                                        bool
 	placeWait                                                                           time.Duration
 	missRetries                                                                         int
@@ -101,6 +102,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs.BoolVar(&c.noInfer, "no-infer", false, "run every item's sweep in full instead of inferring from a sibling")
 	fs.DurationVar(&c.placeWait, "place-wait", placeWait, "how long a click may take to show a block before it counts as a no-op")
 	fs.IntVar(&c.missRetries, "miss-retries", missRetries, "how many more times a click that placed nothing is sent")
+	fs.StringVar(&c.conform, "conform", "", "instead of a calibration, have the builder stamp the quirks set and write what the server holds in each cell to this file")
 	fs.StringVar(&c.probe, "probe", "", "run kept experiments instead of a calibration: a comma list of "+probeUsage()+", or all")
 	fs.StringVar(&c.probeOut, "probe-out", "", "file the probe report (markdown) is also written to")
 	if err := fs.Parse(args); err != nil {
@@ -125,6 +127,18 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		fmt.Fprintln(stderr, "placecal: "+err.Error())
 		return 2
+	}
+	if c.conform != "" {
+		wrong, err := executeConform(ctx, c, names[0], &safeConsole{c: console}, stdout)
+		switch {
+		case err != nil:
+			fmt.Fprintln(stderr, "placecal: "+err.Error())
+			return 1
+		case wrong > 0:
+			fmt.Fprintf(stderr, "placecal: %d cell(s) wrong and not reported\n", wrong)
+			return 1
+		}
+		return 0
 	}
 	if c.probe != "" {
 		if _, err := probeNames(c.probe); err != nil {
