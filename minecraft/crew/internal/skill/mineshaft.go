@@ -300,6 +300,9 @@ func (m *MineShaft) Stop(a Actuator) {
 		_ = a.Tick(act.Input{Yaw: p.Yaw, Pitch: p.Pitch, Break: &act.BreakAction{Pos: m.brk.pos, Phase: act.BreakAbort}})
 		return
 	}
+	if m.cl != nil {
+		m.cl.stop(a)
+	}
 	if st, ok := m.sub.(Stopper); ok {
 		st.Stop(a)
 	}
@@ -326,6 +329,10 @@ func (m *MineShaft) Resume() {
 	case shOreBreak, shOrePick:
 		m.pickInit, m.phase = false, shOre
 	case shClimb:
+		// A climb broken off before its first block is not one spent.
+		if m.cl != nil && m.cl.built == 0 && !m.cl.placed {
+			m.climbs--
+		}
 		m.cl, m.phase = nil, m.climbThen
 	case shStock:
 		if r, ok := m.sub.(Resumer); ok {

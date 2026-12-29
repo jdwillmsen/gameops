@@ -796,6 +796,13 @@ func (r *rig) onPlace(u *protocol.UseItemTransactionData) {
 	if overlapX && overlapZ && pose.Feet.Y() < float32(at.Y())+1 && pose.Feet.Y()+1.8 > float32(at.Y()) {
 		return
 	}
+	// A unit jumping in its own column never got up if a block stands where its
+	// body would pass, whatever it predicted for itself.
+	if own := cellOf(pose.Feet); !pose.OnGround && own.X() == at.X() && own.Z() == at.Z() && pose.Feet.Y() >= float32(at.Y())+1 {
+		if in := r.world[up(at, 1)]; in != "" && !path.Passable(in) {
+			return
+		}
+	}
 	r.world[at] = name
 	r.placed++
 	if r.onPlaced != nil {
