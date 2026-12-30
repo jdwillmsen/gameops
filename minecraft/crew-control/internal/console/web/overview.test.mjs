@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  stateOf, taskKind, duration, sinceLabel, sortRows, filterRows, emptyFilter, isFiltered, summarize,
-  parseParams, formatParams, moveFocus, nextAttention, createBoard, trailLabels, WINDOW, SAMPLE_MS, STALE_MS, GAP_MS, STUCK_HOLD_MS,
+  stateOf, taskKind, duration, sinceLabel, sortRows, filterRows, emptyFilter, isFiltered, summarize, parseParams, formatParams, groupRows,
+  moveFocus, nextAttention, createBoard, trailLabels, WINDOW, SAMPLE_MS, STALE_MS, GAP_MS, STUCK_HOLD_MS,
 } from './overview.js';
 
 const u = (id, extra = {}) => ({ id, name: id, online: true, dead: false, health: 20, hunger: 20, task: null, ...extra });
@@ -90,7 +90,7 @@ test('summarize counts states and the feed window', () => {
 
 test('params round-trip and drop anything unknown', () => {
   const p = parseParams('?view=fleet&sort=health&dir=desc&q=oak&st=stuck,dead,bogus,stuck&task=haul&hp=6&food=15');
-  assert.deepEqual(p, { sort: 'health', dir: 'desc', filter: { q: 'oak', states: ['stuck', 'dead'], kind: 'haul', hp: 6, food: 15 } });
+  assert.deepEqual(p, { sort: 'health', dir: 'desc', filter: { q: 'oak', states: ['stuck', 'dead'], kind: 'haul', hp: 6, food: 15, life: '' } });
   assert.deepEqual(parseParams(`?${formatParams(p)}`), p);
   const junk = parseParams('?sort=drop&dir=up&hp=7&food=x&st=x');
   assert.deepEqual(junk, { sort: 'unit', dir: 'asc', filter: emptyFilter() });
@@ -389,4 +389,21 @@ test('a stopped unit is its own state: not online, offline or in need of attenti
   const sum = summarize([row('c1', { state: 'stopped' })]);
   assert.deepEqual([sum.stopped, sum.online, sum.offline, sum.attention], [1, 0, 0, 0]);
   assert.equal(nextAttention([row('c1', { state: 'stopped' })], ''), '');
+});
+
+test('life= filters by a closed list of lifecycle states', () => {
+  const rows = [row('c1', { life: 'ready' }), row('c2', { life: 'failed' })];
+  const p = parseParams('life=failed');
+  assert.deepEqual(filterRows(rows, p.filter).map(r => r.id), ['c2']);
+  assert.equal(isFiltered(p.filter), true);
+  assert.equal(formatParams(p), 'life=failed');
+  assert.equal(parseParams('life=nonsense').filter.life, '');
+});
+
+test('groupRows puts each world under its own header, keeping the row order', () => {
+  const rows = [row('c1', { world: 'beta' }), row('c2', { world: 'alpha' }), row('c3', { world: 'beta' })];
+  const worlds = [{ id: 'alpha', name: 'Alpha' }, { id: 'beta', name: 'Beta' }];
+  assert.deepEqual(groupRows(rows, worlds).map(g => [g.id, g.name, g.rows.map(r => r.id)]), [['alpha', 'Alpha', ['c2']], ['beta', 'Beta', ['c1', 'c3']]]);
+  // One world needs no header.
+  assert.equal(groupRows(rows, worlds.slice(0, 1)), null);
 });

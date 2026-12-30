@@ -1,4 +1,5 @@
 import { DEFAULT_QUALITY, qualityOf } from './quality.js';
+import { validWorld } from './world.js';
 
 export const MODES = ['first', 'third', 'orbit', 'top'];
 export const VIEWS = ['focus', 'wall', 'fleet', 'detail', 'jobs', 'events', 'ledger', 'timeline', 'dash', 'heat', 'replay'];
@@ -14,11 +15,15 @@ export function parse(search, units) {
   const unit = ids.includes(q.get('unit')) ? q.get('unit') : (ids[0] ?? '');
   const mode = MODES.includes(q.get('mode')) ? q.get('mode') : MODES[0];
   const view = VIEWS.includes(q.get('view')) ? q.get('view') : VIEWS[0];
-  return { unit, mode, view, job: jobParam(q.get('job') || '') };
+  const out = { unit, mode, view, job: jobParam(q.get('job') || '') };
+  // Absent means every world.
+  if (validWorld(q.get('world'))) out.world = q.get('world');
+  return out;
 }
 
-export function format({ unit, mode, view, job }) {
+export function format({ unit, mode, view, job, world }) {
   const q = new URLSearchParams({ unit, mode, view });
+  if (world) q.set('world', world);
   // The job belongs to the jobs and timeline views; the address must not keep
   // naming it once the operator has left.
   if (job && (view === 'jobs' || view === 'timeline')) q.set('job', job);

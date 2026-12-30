@@ -94,6 +94,22 @@ export function buildLane(events, { from, to }) {
   return { bars, marks, spans };
 }
 
+// The unit's lifecycle over the window, from its changes in it. With none, the
+// current state holds for as far back as it says, and no further is claimed.
+export function lifeBand(events, { from, to }, current) {
+  const changes = events.filter(e => e.kind === 'lifecycle' && e.payload && e.payload.to)
+    .map(e => ({ t: when(e), id: e.id || 0, was: e.payload.from, state: e.payload.to }))
+    .sort((a, b) => a.t - b.t || a.id - b.id);
+  if (!changes.length) {
+    const since = current && Date.parse(current.since);
+    return current && current.state && since < to ? [{ state: current.state, start: Math.max(from, since), end: to }] : [];
+  }
+  const out = [];
+  if (changes[0].was && changes[0].t > from) out.push({ state: changes[0].was, start: from, end: changes[0].t });
+  changes.forEach((c, i) => out.push({ state: c.state, start: c.t, end: changes[i + 1] ? changes[i + 1].t : to }));
+  return out;
+}
+
 export function buildLanes(events, units, range) {
   const by = new Map(units.map(u => [u, []]));
   for (const e of events) if (by.has(e.unit)) by.get(e.unit).push(e);

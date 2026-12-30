@@ -1,3 +1,4 @@
+import { lifeBand } from './timeline.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildLane, buildLanes, colorFor, clampRange, zoomRange, panRange, ticks, cullBars, fetchUnit, fetchWindow, jobRows, duration } from './timeline.js';
@@ -170,4 +171,21 @@ test('jobRows orders steps by when they ran and carries duration and outcome', (
 
 test('duration reads in the largest sensible unit', () => {
   assert.deepEqual([duration(4000), duration(125000), duration(3720000), duration(null)], ['4s', '2m 5s', '1h 2m', '']);
+});
+
+test('the lifecycle band runs from each change to the next', () => {
+  const ev = (at, from, to) => ({ kind: 'lifecycle', at, payload: { from, to } });
+  assert.deepEqual(lifeBand([ev(30, 'joining', 'ready'), ev(10, 'ready', 'joining')], { from: 0, to: 50 }), [
+    { state: 'ready', start: 0, end: 10 },
+    { state: 'joining', start: 10, end: 30 },
+    { state: 'ready', start: 30, end: 50 },
+  ]);
+});
+
+test('with no change in the window the band is the current state for as long as it has held', () => {
+  const current = { state: 'failed', since: new Date(20).toISOString() };
+  assert.deepEqual(lifeBand([], { from: 0, to: 50 }, current), [{ state: 'failed', start: 20, end: 50 }]);
+  assert.deepEqual(lifeBand([], { from: 30, to: 50 }, current), [{ state: 'failed', start: 30, end: 50 }]);
+  assert.deepEqual(lifeBand([], { from: 0, to: 10 }, current), []);
+  assert.deepEqual(lifeBand([], { from: 0, to: 10 }), []);
 });

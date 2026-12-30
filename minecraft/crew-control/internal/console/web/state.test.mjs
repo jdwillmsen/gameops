@@ -257,3 +257,11 @@ test('a bad build is refused', () => {
   assert.match(taskBody({ ...form, at: p(500, 64, 0) }).error, /-500 to 499/);
   assert.match(taskBody({ ...form, chest: p(1, '', 0) }).error, /whole numbers/);
 });
+
+test('the world is kept in the address only when one is picked', () => {
+  const s = parse('unit=crew-02&view=fleet&world=beta', units);
+  assert.equal(s.world, 'beta');
+  assert.match(format(s), /world=beta/);
+  assert.equal(parse('world=..', units).world, undefined);
+  assert.doesNotMatch(format(parse('', units)), /world/);
+});
