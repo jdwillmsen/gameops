@@ -21,6 +21,9 @@ const (
 	watchTable = "minecraft.crew_claim_watch"
 
 	undefinedTable = "42P01"
+	deadlocked     = "40P01"
+	// Tries of a transaction the database picked to break a deadlock.
+	deadlockTries = 3
 )
 
 // PostgresClaims keeps protected stock in the shared database. The migration
@@ -39,30 +42,38 @@ func NewPostgresClaims(pool *pgxpool.Pool) *PostgresClaims {
 	return &PostgresClaims{db: NewPostgres(pool)}
 }
 
-// inTx runs fn once the tables are known to exist and the time nobody was
-// watching the world has been forgiven. Only the catalog saying so makes the
-// tables absent: a failure to ask is an error like any other, since claims that
-// cannot be read may still exist.
-func (p *PostgresClaims) inTx(ctx context.Context, world string, now time.Time, lock bool, fn func(context.Context, pgx.Tx) error) error {
+// inTx runs fn once the tables are known to exist, holding the world's watch
+// row, with the time nobody was watching forgiven. Only the catalog saying so
+// makes the tables absent: a failure to ask is an error like any other, since
+// claims that cannot be read may still exist.
+func (p *PostgresClaims) inTx(ctx context.Context, world string, now time.Time, fn func(context.Context, pgx.Tx) error) error {
+	var (
+		err error
+		pg  *pgconn.PgError
+	)
 	_, started := p.started.Load(world)
-	err := p.db.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
-		if !p.present.Load() {
-			var there bool
-			if err := tx.QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL AND to_regclass($2) IS NOT NULL
-				AND to_regclass($3) IS NOT NULL`, claimTable, leaseTable, watchTable).Scan(&there); err != nil {
+	for range deadlockTries {
+		err = p.db.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
+			if !p.present.Load() {
+				var there bool
+				if err := tx.QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL AND to_regclass($2) IS NOT NULL
+					AND to_regclass($3) IS NOT NULL`, claimTable, leaseTable, watchTable).Scan(&there); err != nil {
+					return err
+				}
+				if !there {
+					return chestclaim.ErrOff
+				}
+				p.present.Store(true)
+			}
+			if err := resume(ctx, tx, world, now, !started); err != nil {
 				return err
 			}
-			if !there {
-				return chestclaim.ErrOff
-			}
-			p.present.Store(true)
+			return fn(ctx, tx)
+		})
+		if !errors.As(err, &pg) || pg.Code != deadlocked {
+			break
 		}
-		if err := resume(ctx, tx, world, now, !started, lock); err != nil {
-			return err
-		}
-		return fn(ctx, tx)
-	})
-	var pg *pgconn.PgError
+	}
 	if errors.As(err, &pg) && pg.Code == undefinedTable {
 		// Asked again next time, when the catalog decides.
 		p.present.Store(false)
@@ -73,31 +84,26 @@ func (p *PostgresClaims) inTx(ctx context.Context, world string, now time.Time, 
 	return err
 }
 
-// resume moves claims on by the time nobody was watching. The first call of a
-// process counts as such a time however short, so that units are given a while
-// to be seen. lock holds the watch row for the transaction; it is taken before
-// any other row, which keeps two transactions from waiting on each other.
-func resume(ctx context.Context, tx pgx.Tx, world string, now time.Time, first, lock bool) error {
-	query := `SELECT ticked_at FROM ` + watchTable + ` WHERE world = $1`
-	if lock {
-		query += ` FOR UPDATE`
-	}
-	var watched time.Time
-	err := tx.QueryRow(ctx, query, world).Scan(&watched)
-	if errors.Is(err, pgx.ErrNoRows) {
-		_, err = tx.Exec(ctx, `INSERT INTO `+watchTable+` (world, ticked_at) VALUES ($1, $2)
-			ON CONFLICT (world) DO NOTHING`, world, now)
+// resume locks the world's watch row and moves claims on by the time nobody was
+// watching. The first call of a process counts as such a time however short, so
+// that units are given a while to be seen.
+//
+// Every claim transaction takes this row before any other and keeps it, so the
+// claim and lease rows of a world are only ever held by one of them: they can
+// be updated in any order without two transactions waiting on each other.
+func resume(ctx context.Context, tx pgx.Tx, world string, now time.Time, first bool) error {
+	if _, err := tx.Exec(ctx, `INSERT INTO `+watchTable+` (world, ticked_at) VALUES ($1, $2)
+		ON CONFLICT (world) DO NOTHING`, world, now); err != nil {
 		return err
 	}
-	if err != nil {
+	var watched time.Time
+	if err := tx.QueryRow(ctx, `SELECT ticked_at FROM `+watchTable+` WHERE world = $1 FOR UPDATE`,
+		world).Scan(&watched); err != nil {
 		return err
 	}
 	gap := now.Sub(watched)
 	if gap <= 0 || !first && gap <= chestclaim.MaxGap {
 		return nil
-	}
-	if !lock {
-		return resume(ctx, tx, world, now, first, true)
 	}
 	// The same sum as chestclaim.Resumed, over every claim live at watched.
 	if _, err := tx.Exec(ctx, `UPDATE `+claimTable+`
@@ -106,7 +112,7 @@ func resume(ctx context.Context, tx pgx.Tx, world string, now time.Time, first, 
 		world, now, gap.Microseconds(), live(now).Add(chestclaim.Grace), live(watched)); err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `UPDATE `+watchTable+` SET ticked_at = $2 WHERE world = $1`, world, now)
+	_, err := tx.Exec(ctx, `UPDATE `+watchTable+` SET ticked_at = $2 WHERE world = $1`, world, now)
 	return err
 }
 
@@ -115,7 +121,7 @@ func live(now time.Time) time.Time { return now.Add(-chestclaim.MaxUnseen - ches
 
 func holdings(ctx context.Context, tx pgx.Tx, v chestclaim.Visit, now time.Time) (chestclaim.Holdings, error) {
 	rows, err := tx.Query(ctx, `SELECT unit_id, item, amount FROM `+claimTable+`
-		WHERE world = $1 AND chest_id = $2 AND renewed_at > $3 FOR UPDATE`, v.World, v.Chest.ID(), live(now))
+		WHERE world = $1 AND chest_id = $2 AND renewed_at > $3`, v.World, v.Chest.ID(), live(now))
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +142,7 @@ func holdings(ctx context.Context, tx pgx.Tx, v chestclaim.Visit, now time.Time)
 
 func (p *PostgresClaims) Begin(ctx context.Context, v chestclaim.Visit, now time.Time, gone []string) (chestclaim.Grant, error) {
 	var g chestclaim.Grant
-	err := p.inTx(ctx, v.World, now, false, func(ctx context.Context, tx pgx.Tx) error {
+	err := p.inTx(ctx, v.World, now, func(ctx context.Context, tx pgx.Tx) error {
 		// The conflicting row is what serialises two units: the second waits
 		// for the first to commit and then finds the chest leased.
 		id := chestclaim.NewVisitID()
@@ -177,7 +183,7 @@ func (p *PostgresClaims) Begin(ctx context.Context, v chestclaim.Visit, now time
 
 func (p *PostgresClaims) End(ctx context.Context, v chestclaim.Visit, now time.Time, gone []string, r chestclaim.Report) error {
 	chest := v.Chest.ID()
-	return p.inTx(ctx, v.World, now, false, func(ctx context.Context, tx pgx.Tx) error {
+	return p.inTx(ctx, v.World, now, func(ctx context.Context, tx pgx.Tx) error {
 		// Giving the lease up is what makes a report count once, and it
 		// commits or not together with what the report changes.
 		tag, err := tx.Exec(ctx, `DELETE FROM `+leaseTable+`
@@ -236,7 +242,7 @@ func (p *PostgresClaims) Declare(ctx context.Context, world, unit string, now ti
 		items = append(items, item)
 		counts = append(counts, int32(n))
 	}
-	return p.inTx(ctx, world, now, false, func(ctx context.Context, tx pgx.Tx) error {
+	return p.inTx(ctx, world, now, func(ctx context.Context, tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `DELETE FROM `+claimTable+`
 			WHERE world = $1 AND unit_id = $2 AND NOT (item = ANY($3))`, world, unit, items); err != nil {
 			return err
@@ -256,7 +262,7 @@ func (p *PostgresClaims) Tend(ctx context.Context, world string, now time.Time, 
 	if released == nil {
 		released = []string{}
 	}
-	return p.inTx(ctx, world, now, true, func(ctx context.Context, tx pgx.Tx) error {
+	return p.inTx(ctx, world, now, func(ctx context.Context, tx pgx.Tx) error {
 		for _, q := range []struct {
 			sql  string
 			args []any
