@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -79,17 +80,42 @@ func showLab(t *testing.T) *arena.FakeConsole {
 	console := fakeLab(t, "")
 	showSleep = func(time.Duration) {}
 	t.Cleanup(func() { showSleep = nil })
+	scores, locked := map[string]string{}, false
 	console.Respond = func(cmd string) (string, error) {
 		var out []string
 		for _, line := range strings.Split(cmd, "\n") {
+			// Every condition is taken as met: ownership is the arena package's.
+			chain := strings.HasSuffix(line, " run scoreboard players add show_ok gameops_show 1")
+			if strings.HasPrefix(line, "execute ") {
+				_, line, _ = strings.Cut(line, " run ")
+			}
 			f := strings.Fields(line)
 			switch {
+			case chain:
+				n, _ := strconv.Atoi(scores["show_ok"])
+				scores["show_ok"] = strconv.Itoa(n + 1)
 			case strings.HasPrefix(line, "scoreboard objectives add"):
-				out = append(out, "Added new objective 'gameops_show' successfully")
+				locked = true
 			case strings.HasPrefix(line, "scoreboard objectives remove"):
+				locked, scores = false, map[string]string{}
 				out = append(out, "Removed objective 'gameops_show' successfully")
+			case strings.HasPrefix(line, "scoreboard players set"):
+				scores[f[3]] = f[5]
+			case strings.HasPrefix(line, "scoreboard players test show_"):
+				switch v, ok := scores[f[3]]; {
+				case !locked:
+					out = append(out, "No objective was found by the name 'gameops_show'")
+				case ok:
+					out = append(out, "Score "+v+" is in range")
+				default:
+					out = append(out, "Player "+f[3]+" has no scores recorded")
+				}
 			case strings.HasPrefix(line, "time query"):
 				out = append(out, "Gametime is 100")
+			case line == "save query":
+				out = append(out, "Data saved. Files are now ready to be copied.")
+			case line == "save resume":
+				out = append(out, "Changes to the world are resumed.")
 			case strings.HasPrefix(line, "structure save"):
 				out = append(out, "Saved a structure with name "+f[2])
 			case strings.HasPrefix(line, "structure delete"):
@@ -103,4 +129,35 @@ func showLab(t *testing.T) *arena.FakeConsole {
 		return strings.Join(out, "\n"), nil
 	}
 	return console
+}
+
+func TestShowRefusesAnotherKubeContext(t *testing.T) {
+	console := showLab(t)
+	prev := kubeContext
+	kubeContext = func() (string, error) { return "somewhere-else\n", nil }
+	t.Cleanup(func() { kubeContext = prev })
+	lab := "k8s:jdwillmsen-prd/jdwillmsen-proving-grounds-prd-minecraft-bedrock-0"
+	if code := runCommand(t, func() { show([]string{"--lab", lab, "--layout", layoutFile}) }); code != 1 {
+		t.Fatalf("exit %d", code)
+	}
+	if len(console.Cmds) != 0 {
+		t.Fatalf("sent %v", console.Cmds)
+	}
+}
+
+// The proving grounds takes a show to watch, never a fight.
+func TestFightsRefuseTheProvingGrounds(t *testing.T) {
+	console := fakeLab(t, "There are 0/10 players online:")
+	lab := "k8s:jdwillmsen-prd/jdwillmsen-proving-grounds-prd-minecraft-bedrock-0"
+	for name, fight := range map[string]func(){
+		"boss": func() { boss([]string{"--lab", lab, "--layout", layoutFile, "--mob", "ravager", "--lift"}) },
+		"run":  func() { run([]string{"--lab", lab, "--layout", layoutFile, "--show"}) },
+	} {
+		if code := runCommand(t, fight); code != 1 {
+			t.Errorf("%s: exit %d", name, code)
+		}
+	}
+	if len(console.Cmds) != 0 {
+		t.Fatalf("sent %v", console.Cmds)
+	}
 }

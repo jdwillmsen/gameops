@@ -34,6 +34,28 @@ type world struct {
 	// linger is how many more checks still see a player who was moved off.
 	linger int
 	clock  time.Time
+	// drop, when set, loses the reply to a command the server still runs.
+	drop func(cmd string) bool
+	// queued answers a load as the server does for unloaded chunks.
+	queued bool
+	// disk is what a crash would leave: the world at the last finished save.
+	disk *world
+}
+
+// save keeps what a server that crashes now would come back with.
+func (w *world) save() {
+	d := &world{blocks: maps.Clone(w.blocks), structures: maps.Clone(w.structures),
+		objectives: map[string]map[string]int{}, areas: maps.Clone(w.areas), gametime: w.gametime}
+	for name, scores := range w.objectives {
+		d.objectives[name] = maps.Clone(scores)
+	}
+	w.disk = d
+}
+
+// crash loses everything the last save does not hold.
+func (w *world) crash() {
+	d := w.disk
+	w.blocks, w.structures, w.objectives, w.areas, w.gametime = d.blocks, d.structures, d.objectives, d.areas, d.gametime
 }
 
 func newWorld() *world {
@@ -90,7 +112,7 @@ func (w *world) Exec(batch string) (string, error) {
 		}
 		w.sent = append(w.sent, cmd)
 		w.gametime++
-		if r := w.run(strings.Fields(cmd)); r != "" {
+		if r := w.run(strings.Fields(cmd)); r != "" && (w.drop == nil || !w.drop(cmd)) {
 			out = append(out, r)
 		}
 	}
@@ -123,6 +145,17 @@ func (w *world) run(f []string) string {
 		return "Syntax error: Unexpected selector"
 	}
 	switch f[0] {
+	case "execute":
+		return w.execute(f)
+	case "save":
+		switch f[1] {
+		case "hold":
+			return "Saving..."
+		case "query":
+			w.save()
+			return "Data saved. Files are now ready to be copied."
+		}
+		return "Changes to the world are resumed."
 	case "fill":
 		w.box(ints(f[1:7]), func(p cellKey) { w.blocks[p] = f[7] })
 		return "filled"
@@ -145,6 +178,9 @@ func (w *world) run(f []string) string {
 			s, ok := w.structures[name]
 			if !ok {
 				return "The structure " + name + " can't be found. Make sure the name was spelled correctly and try again."
+			}
+			if w.queued {
+				return "A placement request has been queued and it will be executed when the specified area is fully loaded."
 			}
 			c := ints(f[3:6])
 			for p, b := range s {
@@ -181,6 +217,10 @@ func (w *world) run(f []string) string {
 		}
 		v, has := scores[who]
 		switch f[2] {
+		case "add":
+			n, _ := strconv.Atoi(f[5])
+			scores[who] = v + n
+			return fmt.Sprintf("Added %d to [%s] for %s (now %d)", n, obj, who, v+n)
 		case "set":
 			scores[who], _ = strconv.Atoi(f[5])
 			return "Set"
@@ -219,6 +259,48 @@ func (w *world) run(f []string) string {
 		return "No targets matched selector"
 	}
 	return ""
+}
+
+// execute runs the chain of "if" and "unless" conditions the server was seen
+// to accept.
+func (w *world) execute(f []string) string {
+	if f[1] != "if" && f[1] != "unless" {
+		return ""
+	}
+	i := 1
+	for f[i] != "run" {
+		var met bool
+		kind, n := f[i+1], 6
+		switch kind {
+		case "score":
+			v, has := w.objectives[f[i+3]][f[i+2]]
+			lo, hi, ranged := strings.Cut(f[i+5], "..")
+			if !ranged {
+				hi = lo
+			}
+			a, _ := strconv.Atoi(lo)
+			b, _ := strconv.Atoi(hi)
+			met = has && v >= a && v <= b
+		case "block":
+			c := ints(f[i+2 : i+5])
+			met = w.get(cellKey{X: c[0], Y: c[1], Z: c[2]}) == f[i+5]
+		}
+		if met != (f[i] == "if") {
+			return "Execute subcommand " + f[i] + " " + kind + " test failed."
+		}
+		i += n
+	}
+	return w.run(f[i+1:])
+}
+
+// unguarded is a command without the ownership condition in front of it.
+func unguarded(cmd string) string {
+	if strings.HasPrefix(cmd, "execute if score ") {
+		if _, run, ok := strings.Cut(cmd, " run "); ok {
+			return run
+		}
+	}
+	return cmd
 }
 
 func (w *world) entrance() *Entrance {
@@ -260,7 +342,7 @@ func merged(a, b map[cellKey]string) map[cellKey]string {
 }
 
 func (w *world) sentIndex(prefix string) int {
-	return slices.IndexFunc(w.sent, func(c string) bool { return strings.HasPrefix(c, prefix) })
+	return slices.IndexFunc(w.sent, func(c string) bool { return strings.HasPrefix(unguarded(c), prefix) })
 }
 
 func TestEntrancePutsEveryBlockBack(t *testing.T) {
@@ -305,6 +387,7 @@ func TestEntranceChangesNothingBeforeItIsSaved(t *testing.T) {
 	}
 	lastSave, firstChange := -1, -1
 	for i, c := range w.sent {
+		c = unguarded(c)
 		if strings.HasPrefix(c, "structure save") {
 			lastSave = i
 		}
@@ -433,7 +516,7 @@ func TestEntranceRidesOutAServerRestart(t *testing.T) {
 	before := w.snapshot()
 	down, seen := 0, false
 	w.fail = func(cmd string) error {
-		if !seen && strings.HasPrefix(cmd, "setblock") {
+		if !seen && strings.HasPrefix(unguarded(cmd), "setblock") {
 			seen, down = true, 6
 		}
 		if down > 0 {
@@ -457,7 +540,7 @@ func TestSecondEntranceDoesNothing(t *testing.T) {
 	secondCalls := 0
 	ran := false
 	w.fail = func(cmd string) error {
-		if !ran && strings.HasPrefix(cmd, "setblock") {
+		if !ran && strings.HasPrefix(unguarded(cmd), "setblock") {
 			ran = true
 			mid := w.snapshot()
 			n := len(w.sent)
@@ -479,6 +562,7 @@ func TestSecondEntranceDoesNothing(t *testing.T) {
 		t.Fatal("a refused entrance must still let the boss appear on the floor")
 	}
 	for _, c := range secondSent {
+		c = unguarded(c)
 		for _, p := range []string{"fill", "setblock", "structure", "scoreboard players set", "effect", "tp", "tickingarea remove"} {
 			if strings.HasPrefix(c, p) {
 				t.Errorf("second start sent %q", c)
@@ -486,6 +570,13 @@ func TestSecondEntranceDoesNothing(t *testing.T) {
 		}
 	}
 	w.assertPutBack(t, before)
+}
+
+// forced restores as an operator who knows the director is gone.
+func forced(w *world) *Entrance {
+	e := w.entrance()
+	e.Force = true
+	return e
 }
 
 // abandoned leaves the world as a director killed during the show would.
@@ -496,7 +587,7 @@ func abandoned(t *testing.T) (*world, map[cellKey]string) {
 	dead := false
 	sets := 0
 	w.fail = func(cmd string) error {
-		if strings.HasPrefix(cmd, "setblock") {
+		if strings.HasPrefix(unguarded(cmd), "setblock") {
 			sets++
 		}
 		if sets > 10 {
@@ -517,7 +608,7 @@ func abandoned(t *testing.T) (*world, map[cellKey]string) {
 
 func TestRestoreAfterADeadDirector(t *testing.T) {
 	w, before := abandoned(t)
-	if err := w.entrance().Restore(); err != nil {
+	if err := forced(w).Restore(); err != nil {
 		t.Fatal(err)
 	}
 	w.assertPutBack(t, before)
@@ -526,7 +617,7 @@ func TestRestoreAfterADeadDirector(t *testing.T) {
 func TestRestoreRefusesAnotherOrigin(t *testing.T) {
 	w, _ := abandoned(t)
 	half := w.snapshot()
-	e := w.entrance()
+	e := forced(w)
 	e.Origin.X += 100
 	if err := e.Restore(); err == nil || !strings.Contains(err.Error(), "origin") {
 		t.Fatalf("err = %v", err)
@@ -539,12 +630,12 @@ func TestRestoreRefusesAnotherOrigin(t *testing.T) {
 func TestRestoreKeepsTheLockWhenABlockCannotGoBack(t *testing.T) {
 	w, _ := abandoned(t)
 	w.fail = func(cmd string) error {
-		if strings.HasPrefix(cmd, "structure load") {
+		if strings.HasPrefix(unguarded(cmd), "structure load") {
 			return errors.New("down for good")
 		}
 		return nil
 	}
-	if err := w.entrance().Restore(); err == nil {
+	if err := forced(w).Restore(); err == nil {
 		t.Fatal("want an error")
 	}
 	if len(w.objectives) != 1 || len(w.structures) == 0 {
@@ -579,9 +670,21 @@ func TestStaleShowIsRestoredByTheNextStart(t *testing.T) {
 func TestShowTakesTenToFifteenSeconds(t *testing.T) {
 	w := newWorld()
 	e := w.entrance()
+	var dark time.Time
+	w.fail = func(cmd string) error {
+		if dark.IsZero() && strings.Contains(cmd, "darkness 16") {
+			dark = w.clock
+		}
+		return nil
+	}
 	start := e.Now()
 	var took time.Duration
-	if err := e.Play(func(*Point) { took = e.Now().Sub(start) }); err != nil {
+	if err := e.Play(func(*Point) {
+		took = e.Now().Sub(dark)
+		if before := dark.Sub(start); before > 8*time.Second {
+			t.Errorf("%v of preparing before the show", before)
+		}
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if took < 10*time.Second || took > 17*time.Second {
@@ -613,8 +716,10 @@ func TestShowTargets(t *testing.T) {
 		"k8s:jdwillmsen-prd/jdwillmsen-fwb-seed-prd-minecraft-bedrock-0":        false,
 		"k8s:jdwillmsen-prd/fwb-proving-grounds-0":                              false,
 		"k8s:jdwillmsen-prd/jdwillmsen-other-prd-minecraft-bedrock-0":           false,
-		"fwb": false,
-		"":    false,
+		"k8s:jdwillmsen-prd/-proving-grounds-0":                                 false,
+		"k8s:-prd/jdwillmsen-proving-grounds-0":                                 false,
+		"fwb":                                                                   false,
+		"":                                                                      false,
 	} {
 		err := ValidateShowTarget(lab, "minecraft/crew/lab/compose.yaml")
 		if (err == nil) != ok {

@@ -5,8 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
+	"math/rand/v2"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,12 +20,29 @@ import (
 // and every block is first saved into the world with `structure save`, so what
 // goes back is what was there, not what the generator planned.
 //
-// The lock is a scoreboard objective because the server refuses a second one
-// and keeps it across a restart, along with the saves.
+// The lock is a scoreboard objective, which the server keeps across a restart
+// along with the saves. It names its owner, and every command that changes or
+// deletes anything runs only while that is still the sender: the server checks
+// it in the same line, so a show that was taken over changes nothing more.
 const (
 	showObjective = "gameops_show"
 	showArea      = ShowArea
 	showPrefix    = "gameops:show_"
+
+	// Scores of the lock. A gamertag cannot hold an underscore, so none of
+	// these can be a player.
+	scoreOwner = "show_owner"
+	scoreStart = "show_start"
+	scoreX     = "show_ox"
+	scoreY     = "show_oy"
+	scoreZ     = "show_oz"
+	scoreParts = "show_parts"
+	scoreOK    = "show_ok"
+
+	partLights = 1
+	partLift   = 2
+
+	anyScore = "-2147483648..2147483647"
 
 	lightCount  = 24
 	lightRadius = 52
@@ -30,6 +50,9 @@ const (
 
 	// liftReach is how far the lift's cage stands from the centre cell.
 	liftReach = 2
+	// cageRoof is how far above the floor the cage is closed, clear of the
+	// tallest mob the lift carries.
+	cageRoof = 4
 
 	// The server runs one console line a tick, so every line of a step costs
 	// 50 ms: the counts above are what fits a show of this length.
@@ -40,6 +63,7 @@ const (
 	staleTicks = 2400
 
 	loadTries   = 40
+	arenaTries  = 10
 	clearTries  = 4
 	restoreWait = 5 * time.Second
 )
@@ -49,17 +73,32 @@ const ShowArea = "gameops_show"
 
 // ShowHeld reports whether an entrance holds the arena, running or cut short.
 func ShowHeld(c Console) (bool, error) {
-	out, err := c.Exec("scoreboard players test #ox " + showObjective + " -2147483648 2147483647")
+	out, err := c.Exec(testScore(scoreOwner))
 	if err != nil {
 		return false, err
 	}
-	// Only a reply that shows the objective exists counts: a lock is taken a
-	// moment before its origin is written.
-	return scorePattern.MatchString(out) || strings.Contains(out, "has no scores recorded"), nil
+	switch {
+	case scorePattern.MatchString(out), strings.Contains(out, "has no scores recorded"):
+		return true, nil
+	case strings.Contains(out, "No objective was found"), strings.Contains(out, "no tracked player"):
+		return false, nil
+	}
+	return false, fmt.Errorf("arena: could not tell whether a show holds the arena: %q", strings.TrimSpace(out))
+}
+
+func testScore(who string) string {
+	return fmt.Sprintf("scoreboard players test %s %s -2147483648 2147483647", who, showObjective)
 }
 
 // ErrShowRunning means another entrance holds the arena.
-var ErrShowRunning = errors.New("arena: a show is already running, or one was interrupted: put the blocks back with `arenadirector show --restore`")
+var ErrShowRunning = errors.New("arena: a show is already running: wait for it to finish. If its director is gone, `arenadirector show --restore` puts the blocks back once the lock is two minutes of game time old (--force sooner)")
+
+var (
+	errShowYoung   = errors.New("arena: the lock is under two minutes old, so its show may still be running: wait and run --restore again, or add --force if no director is running")
+	errTakenOver   = errors.New("arena: another run took this show's lock; its blocks are that run's to put back")
+	errNoLock      = errors.New("arena: there is no show lock")
+	errOtherOrigin = errors.New("arena: the interrupted show is at another origin")
+)
 
 // liftCarries are the bosses that stand in a 3 x 3 shaft and do not wreck it.
 // A warden has its own way out of the ground, a wither's arrival explodes, and
@@ -83,6 +122,8 @@ type Entrance struct {
 	Origin Point
 	Lights bool
 	Lift   bool
+	// Force lets Restore take over a lock that may still be a running show's.
+	Force bool
 	// Mob is the boss that will appear; the lift stays shut for one that does
 	// not fit it. Empty runs the lift with nothing on it.
 	Mob string
@@ -91,6 +132,25 @@ type Entrance struct {
 	Now     func() time.Time
 	Sleep   func(time.Duration)
 	Context context.Context
+
+	// token is this run's mark in the lock.
+	token int
+	// parts is what this run has saved and recorded, and so may have changed.
+	parts int
+	// back says every block is restored and on disk; releasing, that the
+	// lock's removal has been sent.
+	back, releasing bool
+}
+
+// fresh forgets an earlier run and takes a new mark.
+func (e *Entrance) fresh() {
+	e.token = rand.IntN(1<<30) + 1
+	e.parts, e.back, e.releasing = 0, false, false
+}
+
+// guard makes cmd run only while this run owns the lock.
+func (e *Entrance) guard(cmd string) string {
+	return fmt.Sprintf("execute if score %s %s matches %d run %s", scoreOwner, showObjective, e.token, cmd)
 }
 
 func (e *Entrance) logf(format string, args ...any) {
@@ -181,8 +241,8 @@ func (e *Entrance) shaft(sel string) string {
 // liftVolume selects everything on, in or over the lift and its cage.
 func (e *Entrance) liftVolume(sel string) string {
 	o := e.Origin
-	return fmt.Sprintf("@%sx=%d,y=%d,z=%d,dx=%d,dy=4,dz=%d]",
-		sel, o.X-liftReach, o.Y-2, o.Z-liftReach, 2*liftReach, 2*liftReach)
+	return fmt.Sprintf("@%sx=%d,y=%d,z=%d,dx=%d,dy=%d,dz=%d]",
+		sel, o.X-liftReach, o.Y-2, o.Z-liftReach, 2*liftReach, cageRoof+2, 2*liftReach)
 }
 
 // LightCells are the floor blocks of the show's ring, in the order they light.
@@ -204,8 +264,7 @@ type saved struct {
 	from, to Point
 }
 
-// saves lists every box a show can have changed, whether or not this one will:
-// a restore must cover what an earlier, differently configured run left.
+// saves lists the boxes of the lights, the lift or both.
 func (e *Entrance) saves(lights, lift bool) []saved {
 	var all []saved
 	// The lift goes first so that its cage comes down as soon as it can.
@@ -214,7 +273,7 @@ func (e *Entrance) saves(lights, lift bool) []saved {
 		all = append(all, saved{
 			name: showPrefix + "lift",
 			from: Point{X: o.X - liftReach, Y: o.Y - 2, Z: o.Z - liftReach},
-			to:   Point{X: o.X + liftReach, Y: o.Y + 2, Z: o.Z + liftReach},
+			to:   Point{X: o.X + liftReach, Y: o.Y + cageRoof, Z: o.Z + liftReach},
 		})
 	}
 	if lights {
@@ -264,6 +323,7 @@ func (e *Entrance) Play(summon func(at *Point)) (err error) {
 	if !e.Lights && !e.Lift {
 		return nil
 	}
+	e.fresh()
 	if err := e.lock(); err != nil {
 		return err
 	}
@@ -300,35 +360,60 @@ func (e *Entrance) Play(summon func(at *Point)) (err error) {
 
 func (e *Entrance) lock() error {
 	for try := 0; ; try++ {
-		out, err := e.send("scoreboard objectives add " + showObjective + " dummy")
-		if err != nil {
+		// The reply is not relied on: who holds the lock is read back.
+		if _, err := e.send("scoreboard objectives add " + showObjective + " dummy"); err != nil {
 			return err
 		}
-		if strings.Contains(out, "Added new objective") {
-			break
+		mine, err := e.claim(0, false)
+		if errors.Is(err, errNoLock) {
+			return fmt.Errorf("arena: could not take the show lock")
 		}
-		if !strings.Contains(out, "already exists") {
-			return fmt.Errorf("arena: could not take the show lock: %q", strings.TrimSpace(out))
+		if err != nil || mine {
+			return err
 		}
 		if try > 0 || !e.stale() {
 			return ErrShowRunning
 		}
 		e.logf("arena: putting back what an interrupted show left")
-		if err := e.Restore(); err != nil {
+		old := *e
+		if err := old.Restore(); err != nil {
 			return err
 		}
 	}
+}
+
+// claim makes this run the owner, provided the lock still has the owner it was
+// last seen with, or none. The server decides it line by line, so of two
+// claimants one wins.
+func (e *Entrance) claim(old int, owned bool) (bool, error) {
 	now, err := e.gametime()
 	if err != nil {
-		_, _ = e.send("scoreboard objectives remove " + showObjective)
-		return err
+		return false, err
 	}
-	_, err = e.send(
-		fmt.Sprintf("scoreboard players set #ox %s %d", showObjective, e.Origin.X),
-		fmt.Sprintf("scoreboard players set #oy %s %d", showObjective, e.Origin.Y),
-		fmt.Sprintf("scoreboard players set #oz %s %d", showObjective, e.Origin.Z),
-		fmt.Sprintf("scoreboard players set #start %s %d", showObjective, now))
-	return err
+	when := fmt.Sprintf("unless score %s %s matches %s", scoreOwner, showObjective, anyScore)
+	if owned {
+		when = fmt.Sprintf("if score %s %s matches %d", scoreOwner, showObjective, old)
+	}
+	set := func(who string, v int) string {
+		return fmt.Sprintf("execute %s run scoreboard players set %s %s %d", when, who, showObjective, v)
+	}
+	if _, err := e.send(set(scoreStart, now), set(scoreOwner, e.token)); err != nil {
+		return false, err
+	}
+	got, ok, err := e.score(scoreOwner)
+	return ok && got == e.token, err
+}
+
+// owned is nil while the lock is this run's.
+func (e *Entrance) owned() error {
+	got, ok, err := e.score(scoreOwner)
+	switch {
+	case err != nil:
+		return err
+	case !ok || got != e.token:
+		return errTakenOver
+	}
+	return nil
 }
 
 var gametimePattern = regexp.MustCompile(`Gametime is (\d+)`)
@@ -347,22 +432,29 @@ func (e *Entrance) gametime() (int, error) {
 
 var scorePattern = regexp.MustCompile(`Score (-?\d+) is`)
 
+// score reads one of the lock's scores. Only the server saying so counts as
+// there being none: a lost reply is an error.
 func (e *Entrance) score(who string) (int, bool, error) {
-	out, err := e.send(fmt.Sprintf("scoreboard players test %s %s -2147483648 2147483647", who, showObjective))
+	out, err := e.send(testScore(who))
 	if err != nil {
 		return 0, false, err
 	}
-	m := scorePattern.FindStringSubmatch(out)
-	if m == nil {
-		return 0, false, nil
+	if m := scorePattern.FindStringSubmatch(out); m != nil {
+		v, err := strconv.Atoi(m[1])
+		return v, err == nil, err
 	}
-	v, err := strconv.Atoi(m[1])
-	return v, err == nil, err
+	switch {
+	case strings.Contains(out, "has no scores recorded"), strings.Contains(out, "no tracked player"):
+		return 0, false, nil
+	case strings.Contains(out, "No objective was found"):
+		return 0, false, errNoLock
+	}
+	return 0, false, fmt.Errorf("arena: no answer about %s: %q", who, strings.TrimSpace(out))
 }
 
 // stale reads a lock with no start time as live: it may be one being taken.
 func (e *Entrance) stale() bool {
-	start, ok, err := e.score("#start")
+	start, ok, err := e.score(scoreStart)
 	if err != nil || !ok {
 		return false
 	}
@@ -378,19 +470,27 @@ func (e *Entrance) loadArea() string {
 	return fmt.Sprintf("tickingarea add %d 0 %d %d 0 %d %s", o.X-reach, o.Z-reach, o.X+reach, o.Z+reach, showArea)
 }
 
-// prepare loads the chunks and saves every block about to change. Nothing may
-// be changed unless all of it is saved.
+// prepare loads the chunks, checks the arena is there, saves every block about
+// to change and writes all of that to disk. Nothing may be changed before it
+// returns.
 func (e *Entrance) prepare(lift bool) error {
 	if _, err := e.send(e.loadArea()); err != nil {
+		return err
+	}
+	if err := e.checkArena(e.Lights, lift); err != nil {
 		return err
 	}
 	saves := e.saves(e.Lights, lift)
 	var cmds []string
 	for _, s := range saves {
-		cmds = append(cmds, s.save())
+		cmds = append(cmds, e.guard(s.save()))
 	}
 	var out string
-	for range loadTries {
+	missing := len(saves)
+	for try := 0; missing > 0 && try < loadTries; try++ {
+		if try > 0 {
+			e.sleep(time.Second)
+		}
 		if err := e.stopped(); err != nil {
 			return err
 		}
@@ -398,18 +498,125 @@ func (e *Entrance) prepare(lift bool) error {
 		if out, err = e.send(cmds...); err != nil {
 			return err
 		}
-		missing := 0
+		missing = 0
 		for _, s := range saves {
 			if !replyFor(out, "Saved a structure with name ", s.name) {
 				missing++
 			}
 		}
-		if missing == 0 {
+	}
+	if missing > 0 {
+		return fmt.Errorf("arena: could not save the blocks first, so nothing was changed: %q", lastLine(out))
+	}
+	parts := 0
+	if e.Lights {
+		parts |= partLights
+	}
+	if lift {
+		parts |= partLift
+	}
+	if err := e.record(map[string]int{scoreX: e.Origin.X, scoreY: e.Origin.Y, scoreZ: e.Origin.Z, scoreParts: parts}); err != nil {
+		return err
+	}
+	e.parts = parts
+	// A crash mid-show must find the saves and the lock.
+	return e.saveWorld()
+}
+
+// record writes scores into the lock and reads each back.
+func (e *Entrance) record(scores map[string]int) error {
+	names := slices.Sorted(maps.Keys(scores))
+	var cmds []string
+	for _, who := range names {
+		cmds = append(cmds, e.guard(fmt.Sprintf("scoreboard players set %s %s %d", who, showObjective, scores[who])))
+	}
+	if _, err := e.send(cmds...); err != nil {
+		return err
+	}
+	for _, who := range names {
+		got, ok, err := e.score(who)
+		if err != nil {
+			return err
+		}
+		if !ok || got != scores[who] {
+			return fmt.Errorf("arena: the show lock did not take %s", who)
+		}
+	}
+	return nil
+}
+
+// checkArena refuses to change anything where the arena is not: the lift and
+// the lights need solid floor with open air over it, as the generator demands.
+// The conditions go to the server in a few long lines, which it answers far
+// faster than a line a block.
+func (e *Entrance) checkArena(lights, lift bool) error {
+	var lines []string
+	add := func(word string, cells []Point) {
+		var b strings.Builder
+		b.WriteString("execute")
+		for _, c := range cells {
+			fmt.Fprintf(&b, " %s block %d %d %d air", word, c.X, c.Y, c.Z)
+		}
+		fmt.Fprintf(&b, " run scoreboard players add %s %s 1", scoreOK, showObjective)
+		lines = append(lines, b.String())
+	}
+	if lift {
+		var floor, open []Point
+		o := e.Origin
+		for x := o.X - liftReach; x <= o.X+liftReach; x++ {
+			for z := o.Z - liftReach; z <= o.Z+liftReach; z++ {
+				for y := o.Y - 3; y <= o.Y+cageRoof; y++ {
+					if c := (Point{X: x, Y: y, Z: z}); y <= o.Y {
+						floor = append(floor, c)
+					} else {
+						open = append(open, c)
+					}
+				}
+			}
+		}
+		add("unless", floor)
+		add("if", open)
+	}
+	if lights {
+		floor := LightCells(e.Origin)
+		open := slices.Clone(floor)
+		for i := range open {
+			open[i].Y++
+		}
+		add("unless", floor)
+		add("if", open)
+	}
+	cmds := append([]string{e.guard(fmt.Sprintf("scoreboard players set %s %s 0", scoreOK, showObjective))}, lines...)
+	// The chunks may still be loading, so a short count is asked again.
+	for try := range arenaTries {
+		if try > 0 {
+			e.sleep(time.Second)
+		}
+		if err := e.stopped(); err != nil {
+			return err
+		}
+		if _, err := e.send(cmds...); err != nil {
+			return err
+		}
+		met, ok, err := e.score(scoreOK)
+		if err != nil {
+			return err
+		}
+		if ok && met == len(lines) {
 			return nil
 		}
-		e.sleep(time.Second)
 	}
-	return fmt.Errorf("arena: could not save the blocks first, so nothing was changed: %q", lastLine(out))
+	return fmt.Errorf("arena: there is no arena to change at %d %d %d: the floor under the lift and lights must be solid with open air above, so nothing was changed",
+		e.Origin.X, e.Origin.Y, e.Origin.Z)
+}
+
+// saveWorld gets the world as it stands onto disk.
+func (e *Entrance) saveWorld() error {
+	d := &Director{Console: e.Console, Sleep: e.sleep, Out: e.Out}
+	if !d.saveWorld() {
+		return fmt.Errorf("arena: the world could not be written to disk")
+	}
+	return nil
 }
 
 func lastLine(out string) string {
@@ -431,7 +638,7 @@ func (e *Entrance) lightShow() error {
 	light := func(from, to int) []string {
 		var cmds []string
 		for _, c := range cells[from:to] {
-			cmds = append(cmds, fmt.Sprintf("setblock %d %d %d sea_lantern", c.X, c.Y, c.Z))
+			cmds = append(cmds, e.guard(fmt.Sprintf("setblock %d %d %d sea_lantern", c.X, c.Y, c.Z)))
 		}
 		return cmds
 	}
@@ -445,7 +652,7 @@ func (e *Entrance) lightShow() error {
 	}
 	var dark []string
 	for _, s := range e.saves(true, false) {
-		dark = append(dark, s.load())
+		dark = append(dark, e.guard(s.load()))
 	}
 	// The ring goes out and comes back, each running round it by itself.
 	if err := e.step(2*time.Second, dark...); err != nil {
@@ -470,16 +677,26 @@ func (e *Entrance) rise(appear func(at *Point)) error {
 	if err := e.clearLift(outside); err != nil {
 		return err
 	}
-	const r = liftReach
+	const r, top = liftReach, cageRoof
+	fill := func(x0, y0, z0, x1, y1, z1 int, block string) string {
+		return e.guard(fmt.Sprintf("fill %s %s %s", e.at(x0, y0, z0), e.at(x1, y1, z1), block))
+	}
+	// Players are moved in the same write as the cage goes up round the lift.
 	err := e.step(showStep,
-		fmt.Sprintf("fill %s %s iron_bars", e.at(-r, 1, -r), e.at(r, 2, -r)),
-		fmt.Sprintf("fill %s %s iron_bars", e.at(-r, 1, r), e.at(r, 2, r)),
-		fmt.Sprintf("fill %s %s iron_bars", e.at(-r, 1, 1-r), e.at(-r, 2, r-1)),
-		fmt.Sprintf("fill %s %s iron_bars", e.at(r, 1, 1-r), e.at(r, 2, r-1)),
-		fmt.Sprintf("fill %s %s air", e.at(-1, -2, -1), e.at(1, 0, 1)),
+		"tp "+e.liftVolume("a[")+" "+outside,
+		fill(-r, 1, -r, r, top-1, -r, "iron_bars"),
+		fill(-r, 1, r, r, top-1, r, "iron_bars"),
+		fill(-r, 1, 1-r, -r, top-1, r-1, "iron_bars"),
+		fill(r, 1, 1-r, r, top-1, r-1, "iron_bars"),
+		fill(-r, top, -r, r, top, r, "iron_bars"),
+		fill(-1, -2, -1, 1, 0, 1, "air"),
 		"playsound tile.piston.in "+e.effectsAt()+" "+e.at(0, 1, 0)+" 4 0.6",
 	)
 	if err != nil {
+		return err
+	}
+	// A boss summoned into a shaft another run has shut would be buried.
+	if err := e.owned(); err != nil {
 		return err
 	}
 	foot := Point{X: e.Origin.X, Y: e.Origin.Y - 2, Z: e.Origin.Z}
@@ -494,7 +711,7 @@ func (e *Entrance) rise(appear func(at *Point)) error {
 		// layer appears under it.
 		err := e.step(showStep,
 			"tp "+e.shaft("a[")+" "+outside,
-			fmt.Sprintf("fill %s %s %s", e.at(-1, dy, -1), e.at(1, dy, 1), block),
+			fill(-1, dy, -1, 1, dy, 1, block),
 			fmt.Sprintf("tp @e[type=!player,type=!item,x=%d,y=%d,z=%d,dx=2,dy=%d,dz=2] %s",
 				e.Origin.X-1, e.Origin.Y-2, e.Origin.Z-1, dy+2, e.onPlatform(dy+1)),
 			"playsound tile.piston.out "+e.effectsAt()+" "+e.at(0, 1, 0)+" 4 0.6",
@@ -537,87 +754,116 @@ func (e *Entrance) onPlatform(dy int) string {
 }
 
 // Restore puts back what an interrupted entrance left, and releases the lock.
-// It does nothing when no lock is held.
+// It does nothing when no lock is held, and leaves one that may be a running
+// show's alone unless forced.
 func (e *Entrance) Restore() error {
-	out, err := e.send("scoreboard players test #ox " + showObjective + " -2147483648 2147483647")
+	r := *e
+	r.fresh()
+	old, owned, err := r.score(scoreOwner)
+	if errors.Is(err, errNoLock) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	if strings.Contains(out, "No objective was found") {
-		return nil
+	if owned && !r.Force && !r.stale() {
+		return errShowYoung
 	}
-	// The chunks must be loaded for a block to go back.
-	if _, err := e.send(e.loadArea()); err != nil {
+	if err := r.sameOrigin(); err != nil {
 		return err
 	}
-	return e.restore()
+	// The chunks must be loaded for a block to go back.
+	if _, err := r.send(r.loadArea()); err != nil {
+		return err
+	}
+	mine, err := r.claim(old, owned)
+	if err != nil {
+		return err
+	}
+	if !mine {
+		return ErrShowRunning
+	}
+	// Read once nobody else can write it. No record means nothing was changed.
+	if r.parts, _, err = r.score(scoreParts); err != nil {
+		return err
+	}
+	if err := r.sameOrigin(); err != nil {
+		return err
+	}
+	return r.restore()
+}
+
+// sameOrigin refuses to load saves anywhere but where they were taken.
+func (e *Entrance) sameOrigin() error {
+	parts, _, err := e.score(scoreParts)
+	if err != nil || parts == 0 {
+		return err
+	}
+	for _, c := range []struct {
+		who  string
+		want int
+	}{{scoreX, e.Origin.X}, {scoreY, e.Origin.Y}, {scoreZ, e.Origin.Z}} {
+		got, ok, err := e.score(c.who)
+		if err != nil {
+			return err
+		}
+		if !ok || got != c.want {
+			return fmt.Errorf("%w: %s is %d, not %d", errOtherOrigin, c.who, got, c.want)
+		}
+	}
+	return nil
 }
 
 // restore runs even after a stop request, and waits out a server restart: the
-// lock and the saves are only dropped once every block is back.
+// lock and the saves are only dropped once every block is back and on disk.
 func (e *Entrance) restore() error {
 	quiet := *e
 	quiet.Context = nil
 	var err error
 	for range loadTries {
-		if err = quiet.putBack(); err == nil || errors.Is(err, errOtherOrigin) {
+		err = quiet.putBack()
+		if err == nil || errors.Is(err, errTakenOver) {
 			return err
 		}
 		quiet.sleep(restoreWait)
 	}
-	return fmt.Errorf("arena: blocks may still be changed; run `arenadirector show --restore` at the same origin: %w", err)
+	return fmt.Errorf("arena: blocks may still be changed; run `arenadirector show --restore` at the same origin. If a save is gone for good, rebuild those blocks, then `scoreboard objectives remove %s`: %w", showObjective, err)
 }
 
-var errOtherOrigin = errors.New("arena: the interrupted show is at another origin")
-
 func (e *Entrance) putBack() error {
-	for _, c := range []struct {
-		who  string
-		want int
-	}{{"#ox", e.Origin.X}, {"#oy", e.Origin.Y}, {"#oz", e.Origin.Z}} {
-		got, ok, err := e.score(c.who)
-		if err != nil {
+	if err := e.owned(); err != nil {
+		if errors.Is(err, errNoLock) {
+			// Gone because this run removed it and the reply was lost.
+			if e.releasing {
+				return nil
+			}
+			return errTakenOver
+		}
+		return err
+	}
+	if !e.back {
+		if err := e.loadSaves(); err != nil {
 			return err
 		}
-		// A lock with no origin was taken and nothing more: no block changed.
-		if ok && got != c.want {
-			return fmt.Errorf("%w: %s is %d, not %d", errOtherOrigin, c.who, got, c.want)
-		}
+		e.back = true
 	}
-	if _, err := e.send(
-		"tp "+e.shaft("a[")+" "+e.at(0, 1, -liftReach-3),
-		"tp "+e.shaft("e[type=!player,")+" "+e.onPlatform(1),
-		"effect "+e.effectsAt()+" darkness 0",
-	); err != nil {
-		return err
-	}
-	saves := e.saves(true, true)
-	var loads, deletes []string
-	for _, s := range saves {
-		loads = append(loads, s.load())
-		deletes = append(deletes, "structure delete "+s.name)
-	}
-	out, err := e.send(loads...)
-	if err != nil {
-		return err
-	}
-	// "Queued" means the chunks are not loaded yet, so the block is not back.
-	for _, s := range saves {
-		if !replyFor(out, "Loaded a structure of name ", s.name) && !replyFor(out, "The structure ", s.name) {
-			return fmt.Errorf("arena: %s is not back yet: %q", s.name, lastLine(out))
-		}
+	all := e.saves(true, true)
+	var deletes []string
+	for _, s := range all {
+		deletes = append(deletes, e.guard("structure delete "+s.name))
 	}
 	// A save left behind would be loaded by a later restore.
-	out, err = e.send(deletes...)
+	out, err := e.send(deletes...)
 	if err != nil {
 		return err
 	}
-	for _, s := range saves {
+	for _, s := range all {
 		if !replyFor(out, "Structure ", s.name) && !replyFor(out, "The structure ", s.name) {
 			return fmt.Errorf("arena: %s is still saved: %q", s.name, lastLine(out))
 		}
 	}
-	out, err = e.send("tickingarea remove "+showArea, "scoreboard objectives remove "+showObjective)
+	e.releasing = true
+	out, err = e.send(e.guard("tickingarea remove "+showArea), e.guard("scoreboard objectives remove "+showObjective))
 	if err != nil {
 		return err
 	}
@@ -625,6 +871,36 @@ func (e *Entrance) putBack() error {
 		return fmt.Errorf("arena: the show lock is still held: %q", lastLine(out))
 	}
 	return nil
+}
+
+// loadSaves puts back what was recorded as saved, and writes the world to disk
+// while the saves still exist: a crash would otherwise bring back the changed
+// blocks with nothing left to undo them.
+func (e *Entrance) loadSaves() error {
+	if e.parts == 0 {
+		return nil
+	}
+	saves := e.saves(e.parts&partLights != 0, e.parts&partLift != 0)
+	cmds := []string{
+		"tp " + e.shaft("a[") + " " + e.at(0, 1, -liftReach-3),
+		"tp " + e.shaft("e[type=!player,") + " " + e.onPlatform(1),
+		"effect " + e.effectsAt() + " darkness 0",
+	}
+	for _, s := range saves {
+		cmds = append(cmds, e.guard(s.load()))
+	}
+	out, err := e.send(cmds...)
+	if err != nil {
+		return err
+	}
+	// Anything but "Loaded" means the block is not back: not found, or queued
+	// until the chunks load.
+	for _, s := range saves {
+		if !replyFor(out, "Loaded a structure of name ", s.name) {
+			return fmt.Errorf("arena: %s is not back: %q", s.name, lastLine(out))
+		}
+	}
+	return e.saveWorld()
 }
 
 func (d *Director) spawnAny(s spawn) error {

@@ -894,7 +894,7 @@ func ResumeConfirmed(out string) bool {
 // saveWorld writes the loaded chunks to disk before their areas are released:
 // the closing fills have been seen lost without it, probably because the chunks
 // unloaded unsaved. Best-effort, like the rest of cleanup.
-func (d *Director) saveWorld() {
+func (d *Director) saveWorld() bool {
 	out, err := d.exec("save hold")
 	// A hold that errored may still have reached the server, so only a refusal
 	// leaves nothing to resume: that pause is another job's, and resuming it
@@ -902,11 +902,11 @@ func (d *Director) saveWorld() {
 	for asked := 0; err == nil; asked++ {
 		if SaveRefused(out) {
 			d.logf("arena: the arena was not saved: another job has paused saving")
-			return
+			return false
 		}
 		if strings.Contains(strings.ToLower(out), "ready to be copied") {
 			d.resumeSaving()
-			return
+			return true
 		}
 		if asked == saveTries {
 			err = errors.New("the server never reported it ready")
@@ -919,6 +919,7 @@ func (d *Director) saveWorld() {
 	}
 	d.logf("arena: the arena was not saved: %v", err)
 	d.resumeSaving()
+	return false
 }
 
 // RetryResume calls attempt, which sends one `save resume`, until it says

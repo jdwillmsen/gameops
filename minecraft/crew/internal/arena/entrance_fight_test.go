@@ -55,7 +55,7 @@ func TestDirectorBossComesUpTheLift(t *testing.T) {
 
 func TestDirectorBossStillAppearsWhileAShowIsRunning(t *testing.T) {
 	w := newWorld()
-	w.objectives[showObjective] = map[string]int{}
+	w.objectives[showObjective] = map[string]int{scoreOwner: 1, scoreStart: w.gametime}
 	d := entranceDirector(w, true, true)
 	if err := d.spawnBoss(spawn{Type: "ravager", Tier: 5, Boss: true, Point: d.Layout.Boss}); err != nil {
 		t.Fatal(err)
@@ -98,8 +98,11 @@ func TestOnlyTheDaisBossGetsAnEntrance(t *testing.T) {
 // boss sim.
 func bossArena(w *world, s *bossSim) *FakeConsole {
 	return &FakeConsole{Respond: func(cmd string) (string, error) {
-		for _, p := range []string{"structure ", "scoreboard objectives add gameops", "scoreboard objectives remove gameops",
-			"scoreboard players set #", "scoreboard players test #", "time ", "tickingarea add 3", "tickingarea remove gameops",
+		if strings.Contains(cmd, "structure ") || strings.Contains(cmd, "show_") {
+			return w.Exec(cmd)
+		}
+		for _, p := range []string{"execute if score show_owner", "execute unless ", "execute if block", "save ", "structure ", "scoreboard objectives add gameops", "scoreboard objectives remove gameops",
+			"scoreboard players test show_", "time ", "tickingarea add 3", "tickingarea remove gameops",
 			"fill ", "setblock ", "effect @a"} {
 			if strings.HasPrefix(cmd, p) {
 				return w.Exec(cmd)
