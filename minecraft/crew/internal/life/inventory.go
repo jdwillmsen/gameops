@@ -363,7 +363,9 @@ func (l *Life) newDeposit(m inventory.Move) skill.Skill {
 	if l.makeDeposit != nil {
 		return l.makeDeposit(m)
 	}
-	var opts []skill.Option
+	// The unit does not eat while it stores, so it must not wait out a turn at
+	// a shared chest.
+	opts := []skill.Option{skill.Hurried()}
 	if l.log != nil {
 		opts = append(opts, skill.WithLogger(l.log))
 	}

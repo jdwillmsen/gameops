@@ -303,6 +303,18 @@ transaction that gives the chest up. A repeat, from a lost reply or after a
 restart, is answered the same and changes nothing; a report with no live lease
 creates no claim.
 
+A unit keeps sending a report until the lease ends, beside its other work, so
+that it outlasts crew-control being replaced during a rollout; it stops on a
+refusal or when the unit shuts down. It does not ask for the same chest again
+until then. A food, kit or inventory visit waits only 5 seconds for a turn and
+is tried again later, since the unit does not eat while at one.
+
+One case remains. A unit that takes stock and never gets its report in (it
+crashes or is shut down mid-visit, or crew-control stays away past the lease)
+leaves its claim as it was. The next visit shrinks every claim on that chest in
+proportion to what is left, so some of another unit's stock can then be taken.
+A report of a deposit lost the same way leaves that stock unclaimed.
+
 ### How claims change
 
 - A unit's own withdrawal comes out of unclaimed stock first, and out of its

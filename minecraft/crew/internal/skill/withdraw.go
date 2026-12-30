@@ -311,11 +311,14 @@ func (w *Withdraw) open(a Actuator, snap belief.Snapshot) outcome {
 		// in it was counted while no other unit could take from it.
 		if g := gateOf(a); g != nil {
 			if w.turn.visit == nil {
-				w.turn.visit = g.Visit(chestAt(w.chest))
+				w.turn.visit, w.turn.waited = g.Visit(chestAt(w.chest)), 0
 				return w.idle(a)
 			}
 			switch state, _, err := w.turn.visit.Poll(); state {
 			case chestgate.Pending:
+				if w.turn.waited++; w.hurried && w.turn.waited >= waitTicks {
+					return w.failed(a, errNoTurn)
+				}
 				return w.idle(a)
 			case chestgate.Unknown:
 				return w.failed(a, err)

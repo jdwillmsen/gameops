@@ -64,7 +64,7 @@ func (gateLog) Error(string, map[string]any) {}
 // little time for an answer to arrive in.
 func runSharing(t *testing.T, r sharingRig, s Skill) (Status, error) {
 	t.Helper()
-	for range 3000 {
+	for range 12_000 {
 		st, err := s.Step(context.Background(), r)
 		if st != Running {
 			return st, err

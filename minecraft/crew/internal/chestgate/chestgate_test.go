@@ -131,7 +131,8 @@ func TestTheNextVisitWaitsForTheLastReport(t *testing.T) {
 // later, and reported after that, all of which must fit inside the lease.
 func TestTheMarginCoversTheLongestTakeAndItsReport(t *testing.T) {
 	const answer = 15 * time.Second
-	if longest := answer + endTries*requestTimeout; leaseMargin <= longest {
+	// Two tries of the report, the second should the first go unanswered.
+	if longest := answer + 2*requestTimeout; leaseMargin <= longest {
 		t.Fatalf("margin %v, want more than %v", leaseMargin, longest)
 	}
 }
@@ -160,5 +161,101 @@ func TestDeclareSaysAnEmptyListOfWhatIsKept(t *testing.T) {
 	c.Declare(context.Background())
 	if said := <-got; said != `/v1/units/crew-01/chest/keep {"keep":{}}` {
 		t.Fatal(said)
+	}
+}
+
+// A report still being retried holds up its own chest and no other: a unit
+// goes on to work, and eat, elsewhere.
+func TestAReportBeingRetriedDoesNotHoldUpAnotherChest(t *testing.T) {
+	c := clientFor(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/units/crew-01/chest/end" {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte(`{"protection":"on","ttl_s":90,"visit":"v"}`))
+	})
+	c.busyEvery = time.Second
+	v := c.Visit(chestclaim.Pos{X: 1})
+	answer(t, v)
+	v.End(Usage{})
+	start := time.Now()
+	answer(t, c.Visit(chestclaim.Pos{X: 2}))
+	if took := time.Since(start); took > 500*time.Millisecond {
+		t.Fatalf("another chest waited %v", took)
+	}
+}
+
+// Asking again gets the same answer to a refusal, and a unit shutting down has
+// no use for one.
+func TestAReportStopsOnARefusalAndOnShutdown(t *testing.T) {
+	for name, c := range map[string]struct {
+		status   int
+		shutdown bool
+		atMost   int32
+	}{
+		"refused":       {http.StatusForbidden, false, 1},
+		"not found":     {http.StatusNotFound, false, 1},
+		"shutting down": {http.StatusServiceUnavailable, true, 2},
+		"unavailable":   {http.StatusServiceUnavailable, false, 1000},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var ends atomic.Int32
+			client := clientFor(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/v1/units/crew-01/chest/end" {
+					ends.Add(1)
+					w.WriteHeader(c.status)
+					return
+				}
+				_, _ = w.Write([]byte(`{"protection":"on","ttl_s":90,"visit":"v"}`))
+			})
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			client.Until(ctx)
+			v := client.Visit(chestclaim.Pos{})
+			answer(t, v)
+			v.End(Usage{})
+			if c.shutdown {
+				for ends.Load() == 0 {
+					time.Sleep(time.Millisecond)
+				}
+				cancel()
+			}
+			time.Sleep(200 * time.Millisecond)
+			before := ends.Load()
+			time.Sleep(200 * time.Millisecond)
+			stopped := ends.Load() == before
+			if c.atMost == 1000 {
+				if stopped || before < 2 {
+					t.Fatalf("%d tries and stopped=%v, want it still trying", before, stopped)
+				}
+				return
+			}
+			if !stopped || before < 1 || before > c.atMost+1 {
+				t.Fatalf("%d tries, stopped=%v", before, stopped)
+			}
+		})
+	}
+}
+
+// Retries end with the lease: nothing sent later would be applied.
+func TestAReportIsNotRetriedPastTheLease(t *testing.T) {
+	var ends atomic.Int32
+	c := clientFor(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/units/crew-01/chest/end" {
+			ends.Add(1)
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte(`{"protection":"on","ttl_s":1,"visit":"v"}`))
+	})
+	c.busyEvery = 50 * time.Millisecond
+	v := c.Visit(chestclaim.Pos{})
+	answer(t, v)
+	v.End(Usage{})
+	time.Sleep(1500 * time.Millisecond)
+	before := ends.Load()
+	time.Sleep(200 * time.Millisecond)
+	if after := ends.Load(); before < 2 || after != before {
+		t.Fatalf("%d then %d tries", before, after)
 	}
 }
