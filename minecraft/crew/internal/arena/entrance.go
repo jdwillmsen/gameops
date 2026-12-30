@@ -325,6 +325,14 @@ func (e *Entrance) Play(summon func(at *Point)) (err error) {
 	}
 	e.fresh()
 	if err := e.lock(); err != nil {
+		// The claim may have landed before the failure. Nothing has changed
+		// yet, so this only drops a lock that would block for two minutes,
+		// and does nothing if the lock is somebody else's.
+		if !errors.Is(err, ErrShowRunning) {
+			if held := e.owned(); held == nil {
+				err = errors.Join(err, e.restore())
+			}
+		}
 		return err
 	}
 	// Runs before the fallback summon above, so the lift is shut again before
