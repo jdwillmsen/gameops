@@ -98,7 +98,7 @@ func (m *MineShaft) torchCell() (protocol.BlockPos, bool) {
 	if c == m.at || centre(c).Sub(centre(m.at)).Len() > torchNear {
 		return protocol.BlockPos{}, false
 	}
-	if !m.passableAt(c) || m.floor(c) != "" {
+	if !m.openAt(c) || m.floor(c) != "" {
 		return protocol.BlockPos{}, false
 	}
 	return c, true

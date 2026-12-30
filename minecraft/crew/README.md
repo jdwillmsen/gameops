@@ -1566,6 +1566,8 @@ different block at the head, or a way to walk out, ends the wait.
 Flowers and saplings are walked through, but no block can be placed into their
 cell. A unit that has to climb while standing in one walks to a clear cell and
 pillars from there, leaving the plant as it is, and fails if it can reach none.
+Felling starts no pillar in such a cell, and planting, shaft torches and stair
+supports are not put into one.
 
 `build_blueprint` stamps an embedded blueprint (see Crew blueprints) the way a
 builder would: it walks within reach of each cell in build order, breaks a wrong

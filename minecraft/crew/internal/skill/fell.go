@@ -14,6 +14,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/world/shape"
 )
 
 const (
@@ -477,7 +478,8 @@ func (f *Fell) clearColumn(g protocol.BlockPos, h int) (leaves []protocol.BlockP
 				return nil, false
 			}
 			leaves = append(leaves, c)
-		case !path.Passable(name):
+		// The server puts no pillar block into a plant.
+		case !path.Passable(name), k < h && shape.Plant(name):
 			return nil, false
 		}
 	}
