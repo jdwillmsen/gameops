@@ -29,7 +29,7 @@ func TestApplyRefusesWhileAShowHoldsTheArena(t *testing.T) {
 				return "There are 0/10 players online:", nil
 			case strings.HasPrefix(cmd, "testfor "):
 				return "No targets matched selector", nil
-			case strings.HasPrefix(cmd, "scoreboard players test #"):
+			case strings.HasPrefix(cmd, "scoreboard players test show_"):
 				return reply, nil
 			}
 			return "", nil

@@ -11,7 +11,7 @@
 //	arenadirector boss --summary [--log <path>]
 //	arenadirector dragon --lab <lab> [options]
 //	arenadirector duel --lab <lab> --layout <file> --red A,B --blue C,D [options]
-//	arenadirector show --lab <lab> (--layout <file> | --origin x,y,z) [--lift] [--restore]
+//	arenadirector show --lab <lab> (--layout <file> | --origin x,y,z) [--lift] [--restore [--force]]
 //
 // show runs the light show that goes before a boss, without a fight, and alone
 // of these commands also takes the proving grounds. run and boss take --show
@@ -119,7 +119,7 @@ func usage() {
 		"       arenadirector status --lab <lab> [--warriors names]\n"+
 		"       arenadirector boss --lab <lab> --layout <file> --mob <id> [--name W] [--effects \"cmd1,cmd2\"] [--runs N] [--timeout 5m] [--warriors names] [--log <path>] [--trace <path>] [--summary] [--scorecards <path> [--profile name] [--run-id id] [--side s] [--seed n] [--status-url url]]\n"+
 		"       arenadirector dragon --lab <lab> [--runs N] [--timeout 5m] [--warriors names] [--tasks-url name=url,...] [--summon-fallback] [--state <path>] [--log <path>] [--status-url url] [--scorecards <path> ...]\n"+
-		"       arenadirector show --lab <lab> (--layout <file> | --origin x,y,z) [--lift] [--restore]\n"+
+		"       arenadirector show --lab <lab> (--layout <file> | --origin x,y,z) [--lift] [--restore [--force]]\n"+
 		"       arenadirector duel --lab <lab> --layout <file> --red A,B --blue C,D [--kits vanguard/t5,ranger/t5] [--rounds N] [--timeout 2m] [--max-wall 30m] [--red-profile P] [--blue-profile P] [--crew-names names] [--duelists-allow names] [--duelists-roster <file>] [--scores <path>] [--stop-file <path>]")
 	os.Exit(2)
 }

@@ -69,12 +69,10 @@ func ValidateLabConsole(lab, compose string) error {
 	return ValidateComposeFile(compose)
 }
 
-var showPod = regexp.MustCompile(`^k8s:[a-z0-9-]+/[a-z0-9-]*proving-grounds[a-z0-9-]*$`)
-
 // ValidateShowTarget is ValidateLabConsole plus the proving grounds, where the
 // arena also stands. Anything naming FWB stays refused.
 func ValidateShowTarget(lab, compose string) error {
-	if showPod.MatchString(lab) && !strings.Contains(strings.ToLower(lab), "fwb") {
+	if m := k8sLab.FindStringSubmatch(lab); m != nil && strings.Contains(m[2], "proving-grounds") && !strings.Contains(lab, "fwb") {
 		return nil
 	}
 	return ValidateLabConsole(lab, compose)

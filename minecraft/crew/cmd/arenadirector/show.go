@@ -19,6 +19,12 @@ import (
 // real and ends early on a stop request.
 var showSleep func(time.Duration)
 
+// kubeContext is replaceable so tests need no kubectl.
+var kubeContext = func() (string, error) {
+	out, err := exec.Command("kubectl", "config", "current-context").Output()
+	return string(out), err
+}
+
 // show runs the entrance with no fight, or puts back one that was cut short.
 // Unlike the fights it also takes the proving grounds, and does not ask to be
 // alone: it is there to be watched.
@@ -29,6 +35,7 @@ func show(args []string) {
 	originFlag := fs.String("origin", "", "x,y,z of the floor block in the arena's centre, where it stands elsewhere than the layout says")
 	lift := fs.Bool("lift", false, "also run the lift, empty")
 	restore := fs.Bool("restore", false, "put back the blocks of an interrupted show and release its lock")
+	force := fs.Bool("force", false, "with --restore: take over a lock that looks young; only with no director running")
 	if err := fs.Parse(args); err != nil {
 		os.Exit(2)
 	}
@@ -37,11 +44,11 @@ func show(args []string) {
 		return
 	}
 	if strings.HasPrefix(*t.lab, "k8s:") {
-		out, err := exec.Command("kubectl", "config", "current-context").Output()
+		current, err := kubeContext()
 		if err != nil {
 			fail("arenadirector: read the kube context: " + err.Error())
 		}
-		if err := arena.ValidateLabContext(*t.lab, string(out)); err != nil {
+		if err := arena.ValidateLabContext(*t.lab, current); err != nil {
 			fail("arenadirector: " + err.Error())
 		}
 	}
@@ -56,7 +63,7 @@ func show(args []string) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	context.AfterFunc(ctx, stop)
-	e := &arena.Entrance{Console: console, Origin: origin, Lights: true, Lift: *lift, Out: os.Stderr, Context: ctx, Sleep: showSleep}
+	e := &arena.Entrance{Console: console, Origin: origin, Lights: true, Lift: *lift, Out: os.Stderr, Context: ctx, Sleep: showSleep, Force: *force}
 	if *restore {
 		if err := e.Restore(); err != nil {
 			fail("arenadirector: " + err.Error())
