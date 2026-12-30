@@ -16,7 +16,7 @@ import (
 //go:embed web/history.js web/history-ui.js
 //go:embed web/signin-messages.js
 //go:embed web/director.js web/panels.js web/frame-ring.js web/director-ui.js web/director.css web/bulk.js web/bulk-ui.js web/bulk.css web/offboard.js web/offboard-ui.js
-//go:embed web/unit-names.js
+//go:embed web/unit-names.js web/world.js web/world-ui.js web/service-ui.js
 var assets embed.FS
 
 const csp = "default-src 'self'; frame-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'"
