@@ -1,6 +1,7 @@
 package arena
 
 import (
+	"errors"
 	"maps"
 	"strconv"
 	"strings"
@@ -270,5 +271,23 @@ func TestTheCageHasARoof(t *testing.T) {
 				t.Fatalf("no wall below the roof at %d,%d", dx, dz)
 			}
 		}
+	}
+}
+
+func TestAFailedReadWhileTakingTheLockReleasesIt(t *testing.T) {
+	w := newWorld()
+	failed := false
+	w.fail = func(cmd string) error {
+		if !failed && strings.HasPrefix(cmd, "scoreboard players test "+scoreOwner) {
+			failed = true
+			return errors.New("read server log: interrupted")
+		}
+		return nil
+	}
+	if err := w.entrance().Play(nil); err == nil {
+		t.Fatal("want the read error")
+	}
+	if len(w.objectives) != 0 {
+		t.Fatalf("the lock was left behind: %v", w.objectives)
 	}
 }
