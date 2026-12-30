@@ -135,7 +135,9 @@ func (a *API) lifecycle(w http.ResponseWriter, r *http.Request) {
 		Next        string           `json:"next,omitempty"`
 	}{Transitions: []transitionView{}}
 	for _, e := range page.Events {
-		if c, ok := changeOf(e); ok {
+		// A unit that moved world keeps its history, and the old world may be
+		// one this request cannot see.
+		if c, ok := changeOf(e); ok && (c.World == "" || c.World == rec.World || a.Visible(r, c.World)) {
 			v := transitionView{At: c.At, From: c.From, To: c.To, ReasonCode: c.Reason, SessionID: c.SessionID}
 			if c.Facts != nil {
 				f := *c.Facts

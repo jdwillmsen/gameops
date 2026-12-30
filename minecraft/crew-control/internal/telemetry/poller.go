@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/scope"
 	"io"
 	"net/http"
 	"slices"
@@ -211,6 +212,9 @@ type stateResponse struct {
 }
 
 type Poller struct {
+	// Scope narrows what a stream carries; set before serving.
+	Scope scope.Func
+
 	roster roster.View
 	// units and every per-unit slice beside it are replaced together, under
 	// mu and only by the poll loop.

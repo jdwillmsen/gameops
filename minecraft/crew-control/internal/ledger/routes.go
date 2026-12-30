@@ -100,7 +100,18 @@ func (a *API) list(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	ps, err := l.Places(r.Context())
+	var ps []Place
+	var err error
+	if r.URL.Query().Has("world") {
+		scoped, ok := l.(worldPlaces)
+		if !ok {
+			writeError(w, http.StatusBadRequest, "no world filter")
+			return
+		}
+		ps, err = scoped.PlacesIn(r.Context(), r.URL.Query().Get("world"))
+	} else {
+		ps, err = l.Places(r.Context())
+	}
 	if err != nil {
 		fail(w, r, err)
 		return

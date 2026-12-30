@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/scope"
 	"math"
 	"net/http"
 	"net/url"
@@ -38,6 +39,8 @@ const (
 type API struct {
 	// Units answers unit-names, which is 503 while this is unset.
 	Units Units
+	// Scope narrows rows to the worlds in view.
+	Scope scope.Func
 
 	src   Source
 	views ViewStore
@@ -91,6 +94,7 @@ type view struct {
 	At       time.Time       `json:"at"`
 	Kind     string          `json:"kind"`
 	Severity string          `json:"severity"`
+	World    string          `json:"world,omitempty"`
 	Task     string          `json:"task,omitempty"`
 	Job      string          `json:"job,omitempty"`
 	Pos      *events.Pos     `json:"pos,omitempty"`
@@ -152,7 +156,7 @@ func (a *API) query(w http.ResponseWriter, r *http.Request) {
 		storeFail(w, r, err)
 		return
 	}
-	res, err := Run(loaded.Events, p.Filter, p.Sort, p.Cursor, p.Limit, now)
+	res, err := Run(a.narrow(r, loaded.Events, p.Filter), p.Filter, p.Sort, p.Cursor, p.Limit, now)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
@@ -163,7 +167,7 @@ func (a *API) query(w http.ResponseWriter, r *http.Request) {
 		Next      string `json:"next,omitempty"`
 		Head      *int64 `json:"head,omitempty"`
 		Truncated bool   `json:"truncated,omitempty"`
-	}{views(res.Events), res.Total, res.Next, head, loaded.Truncated}
+	}{a.rows(r, res.Events), res.Total, res.Next, head, loaded.Truncated}
 	reply(w, http.StatusOK, out)
 }
 
@@ -313,7 +317,7 @@ func (a *API) tail(w http.ResponseWriter, r *http.Request) {
 				Head   int64  `json:"head"`
 				// Older rows than these were skipped.
 				Gap bool `json:"gap,omitempty"`
-			}{views(batch), next.ID, gap})
+			}{a.rows(r, a.narrow(r, batch, p.Filter)), next.ID, gap})
 			if !send(append(append([]byte("event: events\ndata: "), b...), '\n', '\n')) {
 				return
 			}

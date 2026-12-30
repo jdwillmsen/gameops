@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/scope"
 	"math"
 	"net/http"
 	"strconv"
@@ -23,7 +24,11 @@ type Gate interface {
 	Operator(r *http.Request) (auth.Operator, bool)
 }
 
-type API struct{ store Store }
+type API struct {
+	// Scope requires one world once there are several; set before serving.
+	Scope scope.Func
+	store Store
+}
 
 func NewAPI(s Store) *API { return &API{store: s} }
 
@@ -71,6 +76,13 @@ func (a *API) MountOperator(mux *http.ServeMux, g Gate, knownUnit func(string) b
 		q, status, err := parse(r, knownUnit)
 		if err != nil {
 			reply(w, status, map[string]string{"error": err.Error()})
+			return
+		}
+		if s := a.Scope.Of(r); s.Mixed() {
+			reply(w, http.StatusBadRequest, map[string]string{"error": "Pick a world to see positions."})
+			return
+		} else if q.World != "" && !s.World(q.World) {
+			reply(w, http.StatusOK, map[string]any{"samples": []wireSample{}})
 			return
 		}
 		page, err := a.store.Query(r.Context(), q)

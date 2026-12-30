@@ -44,7 +44,16 @@ func (s *Store) MountOperator(mux *http.ServeMux, g Gate, knownUnit func(string)
 			reply(w, http.StatusNotFound, map[string]string{"error": "unknown unit"})
 			return
 		}
-		reply(w, http.StatusOK, s.Query(unit, layer, window, time.Now()))
+		view := s.Scope.Of(r)
+		if view.Mixed() {
+			reply(w, http.StatusBadRequest, map[string]string{"error": "Pick a world to see positions."})
+			return
+		}
+		var keep func(string) bool
+		if !view.All() {
+			keep = view.Unit
+		}
+		reply(w, http.StatusOK, s.query(unit, keep, layer, window, time.Now()))
 	})
 }
 

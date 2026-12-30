@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/scope"
 	"net/http"
 	"time"
 )
@@ -90,15 +91,18 @@ func (p *Poller) stream(w http.ResponseWriter, r *http.Request, authed func(*htt
 
 	rc := http.NewResponseController(w)
 	var lastPos []byte
-	if !writeUnits(w, rc, p.Snapshot()) {
+	// Read for every answer: a registry reload or a lapsed session changes it
+	// while the stream stays open.
+	view := func() scope.Scope { return p.Scope.Of(r) }
+	if !writeUnits(w, rc, scopeUnits(p.Snapshot(), view())) {
 		return
 	}
 	// The backlog goes out after the subscription starts, so an event in
 	// between arrives twice at worst; the console drops repeats by seq.
-	if data, err := json.Marshal(p.Events()); err != nil || !writeEvent(w, rc, "events", data) {
+	if data, err := json.Marshal(scopeFeed(p.Events(), view())); err != nil || !writeEvent(w, rc, "events", data) {
 		return
 	}
-	if signedIn && !p.writePositions(w, rc, &lastPos) {
+	if signedIn && !p.writePositions(w, rc, &lastPos, view()) {
 		return
 	}
 	if signedIn {
@@ -108,7 +112,7 @@ func (p *Poller) stream(w http.ResponseWriter, r *http.Request, authed func(*htt
 			if !stillSignedIn() {
 				break
 			}
-			if !p.writeWork(w, rc, r, id) {
+			if view().Unit(id) && !p.writeWork(w, rc, r, id) {
 				return
 			}
 		}
@@ -131,10 +135,13 @@ func (p *Poller) stream(w http.ResponseWriter, r *http.Request, authed func(*htt
 		case <-r.Context().Done():
 			return
 		case snap := <-updates:
-			if !writeUnits(w, rc, snap) {
+			if !writeUnits(w, rc, scopeUnits(snap, view())) {
 				return
 			}
 		case e := <-feedCh:
+			if !view().Row(e.Unit, e.World) {
+				continue
+			}
 			data, err := json.Marshal(e)
 			if err != nil || !writeEvent(w, rc, "log", data) {
 				return
@@ -144,7 +151,7 @@ func (p *Poller) stream(w http.ResponseWriter, r *http.Request, authed func(*htt
 				posTick = nil
 				continue
 			}
-			if !p.writePositions(w, rc, &lastPos) {
+			if !p.writePositions(w, rc, &lastPos, view()) {
 				return
 			}
 		case <-workSig:
@@ -152,7 +159,7 @@ func (p *Poller) stream(w http.ResponseWriter, r *http.Request, authed func(*htt
 				if !stillSignedIn() {
 					break
 				}
-				if !p.writeWork(w, rc, r, u) {
+				if view().Unit(u) && !p.writeWork(w, rc, r, u) {
 					return
 				}
 			}
@@ -161,7 +168,7 @@ func (p *Poller) stream(w http.ResponseWriter, r *http.Request, authed func(*htt
 				return
 			}
 		case <-refresh.C:
-			if !writeUnits(w, rc, p.Snapshot()) {
+			if !writeUnits(w, rc, scopeUnits(p.Snapshot(), view())) {
 				return
 			}
 		}
@@ -214,8 +221,8 @@ func writeEvent(w http.ResponseWriter, rc *http.ResponseController, event string
 // writePositions sends only when something moved, so an idle fleet costs a
 // signed-in stream nothing. Coordinates are operator-only: the public status
 // has none.
-func (p *Poller) writePositions(w http.ResponseWriter, rc *http.ResponseController, last *[]byte) bool {
-	data, err := json.Marshal(p.Positions())
+func (p *Poller) writePositions(w http.ResponseWriter, rc *http.ResponseController, last *[]byte, s scope.Scope) bool {
+	data, err := json.Marshal(scopePositions(p.Positions(), s))
 	if err != nil {
 		return false
 	}

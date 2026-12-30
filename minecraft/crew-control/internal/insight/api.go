@@ -2,13 +2,18 @@ package insight
 
 import (
 	"encoding/json"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/scope"
 	"net/http"
 	"time"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/anon"
 )
 
-type API struct{ tracker *Tracker }
+type API struct {
+	// Scope leaves out findings about worlds and units a request may not see.
+	Scope   scope.Func
+	tracker *Tracker
+}
 
 func NewAPI(t *Tracker) *API { return &API{tracker: t} }
 
@@ -38,8 +43,12 @@ func (a *API) Mount(mux *http.ServeMux, g anon.Gate) {
 	mux.HandleFunc("GET /v1/insights", func(w http.ResponseWriter, r *http.Request) {
 		_, signed := g.Operator(r)
 		list := a.tracker.List()
-		out := make([]view, len(list))
-		for i, in := range list {
+		out := make([]view, 0, len(list))
+		s := a.Scope.Of(r)
+		for _, in := range list {
+			if in.Unit != "" && !s.Unit(in.Unit) || in.World != "" && !s.World(in.World) {
+				continue
+			}
 			v := view{ID: in.ID, Rule: in.Rule, Unit: in.Unit, World: in.World, Fleet: in.Unit == "" && in.World == "", Severity: in.Severity,
 				State: in.State, FirstSeen: in.FirstSeen, Detail: in.Detail}
 			if !in.ResolvedAt.IsZero() {
@@ -50,7 +59,7 @@ func (a *API) Mount(mux *http.ServeMux, g anon.Gate) {
 				v.Evidence = in.Evidence
 				v.Attrs = in.Attrs
 			}
-			out[i] = v
+			out = append(out, v)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")

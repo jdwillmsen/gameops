@@ -12,6 +12,11 @@ import (
 // Memory is the store for local runs and tests; it forgets everything on
 // exit, like the work queue's.
 type Memory struct {
+	// WorldOf, when set, records the world each event was stored in, so that
+	// a world filter can be answered; set before the first write.
+	WorldOf func(unit string) string
+	worlds  map[int64]string
+
 	mu     sync.Mutex
 	nextID int64
 	events []Event
@@ -33,10 +38,19 @@ func (m *Memory) Append(_ context.Context, ev []Event) error {
 		if e.CauseRef == nil {
 			e.CauseRef = LinkCause(e, m.events)
 		}
+		if m.WorldOf != nil {
+			if m.worlds == nil {
+				m.worlds = map[int64]string{}
+			}
+			m.worlds[e.ID] = m.WorldOf(e.Unit)
+		}
 		m.events = append(m.events, e)
 	}
 	return nil
 }
+
+// in reports whether e was stored in world, any when it is empty.
+func (m *Memory) in(world string, e Event) bool { return world == "" || m.worlds[e.ID] == world }
 
 // matches reports whether e answers every set filter of q.
 func (q Query) matches(e Event) bool {
@@ -90,7 +104,7 @@ func order(e []Event, asc bool) {
 }
 
 func (m *Memory) Query(_ context.Context, q Query) (Page, error) {
-	if q.World != "" {
+	if q.World != "" && m.WorldOf == nil {
 		return Page{}, fmt.Errorf("%w: the world filter needs the database", ErrInvalid)
 	}
 	limit := defaultLimit
@@ -102,7 +116,7 @@ func (m *Memory) Query(_ context.Context, q Query) (Page, error) {
 	m.mu.Lock()
 	scan := make([]Event, 0, len(m.events))
 	for _, e := range m.events {
-		if q.matches(e) {
+		if q.matches(e) && m.in(q.World, e) {
 			scan = append(scan, e)
 		}
 	}

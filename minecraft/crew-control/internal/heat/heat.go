@@ -5,6 +5,7 @@
 package heat
 
 import (
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/scope"
 	"math"
 	"slices"
 	"sort"
@@ -82,10 +83,14 @@ type Store struct {
 	// unit stood outside the overworld. It runs on the sampling loop and must
 	// not block.
 	OnDrop func(telemetry.Position)
+	// Scope narrows a query to one world; set before serving.
+	Scope scope.Func
+	// world is the world each unit's cells were recorded in.
+	world map[string]string
 }
 
 func New() *Store {
-	return &Store{slices: map[int64]*slice{}, last: map[string]last{}}
+	return &Store{slices: map[int64]*slice{}, last: map[string]last{}, world: map[string]string{}}
 }
 
 func layerIdx(l Layer) int {
@@ -132,6 +137,22 @@ func (s *Store) Add(unit string, at time.Time, x, z float64, mining bool) {
 		}
 	}
 	s.last[unit] = last{at: at, x: x, z: z, present: true}
+}
+
+// enter drops a unit's cells when it changes world: its coordinates mean
+// nothing on the other world's map.
+func (s *Store) enter(unit, world string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if old, ok := s.world[unit]; ok && old != world {
+		delete(s.last, unit)
+		for _, sl := range s.slices {
+			delete(sl.counts, unit)
+			delete(sl.samples, unit)
+			delete(sl.dropped, unit)
+		}
+	}
+	s.world[unit] = world
 }
 
 // AddYield credits items gained by a unit to the cell it stood in. It is not
@@ -218,6 +239,11 @@ type Grid struct {
 // Query sums the slices inside the window for one unit, or for the whole
 // fleet when unit is empty.
 func (s *Store) Query(unit string, layer Layer, window string, now time.Time) Grid {
+	return s.query(unit, nil, layer, window, now)
+}
+
+// query is Query over only the units keep accepts, all of them when it is nil.
+func (s *Store) query(unit string, keep func(string) bool, layer Layer, window string, now time.Time) Grid {
 	d := Windows[window]
 	g := Grid{Cell: CellSize, Layer: layer, Window: window, Unit: unit, Since: now.Add(-d), Until: now, Cells: [][3]int32{}}
 	from := g.Since.Unix() / 60
@@ -231,7 +257,7 @@ func (s *Store) Query(unit string, layer Layer, window string, now time.Time) Gr
 			continue
 		}
 		for u, b := range sl.counts {
-			if unit != "" && u != unit {
+			if unit != "" && u != unit || keep != nil && !keep(u) {
 				continue
 			}
 			// A yield answer counts items, below, not position samples.

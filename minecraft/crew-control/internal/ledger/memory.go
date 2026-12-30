@@ -10,6 +10,9 @@ import (
 
 // Memory is the ledger for local runs and tests; it forgets everything on exit.
 type Memory struct {
+	// WorldOf, when set, lets a world filter be answered.
+	WorldOf func(unit string) string
+
 	mu     sync.Mutex
 	places map[string]Place
 	stock  map[string]map[string]Stock

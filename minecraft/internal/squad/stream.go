@@ -85,7 +85,7 @@ func (a *API) streamSquads(w http.ResponseWriter, r *http.Request) {
 	var last []byte
 	var sentAt time.Time
 	send := func(force bool) bool {
-		data, err := json.Marshal(a.store.consoleSnapshot())
+		data, err := json.Marshal(a.visibleList(r, a.store.consoleSnapshot()))
 		if err != nil {
 			return false
 		}

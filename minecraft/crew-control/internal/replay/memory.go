@@ -11,6 +11,11 @@ import (
 // Memory is the store for local runs, tests, and for the stretch before the
 // database answers. It forgets everything on exit.
 type Memory struct {
+	// WorldOf, when set, records each sample's world, so that a world filter
+	// can be answered; set before the first write.
+	WorldOf func(unit string) string
+	worlds  map[int64]string
+
 	mu      sync.Mutex
 	nextID  int64
 	samples []Sample
@@ -26,19 +31,28 @@ func (m *Memory) Append(_ context.Context, s []Sample) error {
 	for _, x := range s {
 		m.nextID++
 		x.ID = m.nextID
+		if m.WorldOf != nil {
+			if m.worlds == nil {
+				m.worlds = map[int64]string{}
+			}
+			m.worlds[x.ID] = m.WorldOf(x.Unit)
+		}
 		m.samples = append(m.samples, x)
 	}
 	return nil
 }
 
 func (m *Memory) Query(_ context.Context, q Query) (Page, error) {
-	if q.World != "" {
+	if q.World != "" && m.WorldOf == nil {
 		return Page{}, fmt.Errorf("%w: the world filter needs the database", ErrInvalid)
 	}
 	limit := q.limit()
 	m.mu.Lock()
 	scan := make([]Sample, 0, len(m.samples))
 	for _, s := range m.samples {
+		if q.World != "" && m.worlds[s.ID] != q.World {
+			continue
+		}
 		if q.Unit != "" && s.Unit != q.Unit {
 			continue
 		}
