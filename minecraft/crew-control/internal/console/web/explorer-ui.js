@@ -9,6 +9,7 @@ import {
   KINDS, SEVERITIES, RANGES, PAGE, ROW_CAP, severityOf, readFilter, formatFilter, toServerQuery, emptyFilter, isDefault, chips, dropChip,
   toggleIn, fromPublic, filterAndSort, mergeRows, nextSort, tailsToTop, detailText, matchRow, sortRows,
 } from './explorer.js';
+import { withWorld, worldName } from './world.js';
 
 
 const clock = iso => {
@@ -68,7 +69,7 @@ export function initExplorer(host) {
     error = '';
     paint();
     const q = toServerQuery(filter, { limit: PAGE, cursor: more ? next : '' });
-    const [r] = await Promise.all([host.api('GET', `/v1/explorer/events?${q}`), host.names?.load()]);
+    const [r] = await Promise.all([host.api('GET', withWorld(`/v1/explorer/events?${q}`, host.world?.())), host.names?.load()]);
     if (my !== token || !mounted) return;
     loading = false;
     if (!r.ok) {
@@ -109,7 +110,7 @@ export function initExplorer(host) {
     const my = token;
     // Rebuilt from the newest id seen on any error, so the browser's own retry
     // (which would reuse the stale address) never replays or skips rows.
-    tail = openStream(() => `/v1/explorer/tail?${toServerQuery(filter, { after: head })}`, {
+    tail = openStream(() => withWorld(`/v1/explorer/tail?${toServerQuery(filter, { after: head })}`, host.world?.()), {
       events(ev) {
         if (my !== token) return;
         let d;
@@ -207,6 +208,11 @@ export function initExplorer(host) {
     parts.unit.addEventListener('change', () => { if (parts.unit.value) change({ ...filter, unit: toggleIn(filter.unit, parts.unit.value) }); });
     parts.kind = h('select', { 'aria-label': 'Add kind filter' }, h('option', { value: '', textContent: 'Kind...' }), ...KINDS.map(k => h('option', { value: k, textContent: k })));
     parts.kind.addEventListener('change', () => { if (parts.kind.value) change({ ...filter, kind: toggleIn(filter.kind, parts.kind.value) }); });
+    parts.world = h('select', { 'aria-label': 'World' });
+    parts.world.addEventListener('change', () => host.pickWorld(parts.world.value));
+    parts.retired = h('input', { type: 'checkbox' });
+    parts.retired.addEventListener('change', () => change({ ...filter, retired: parts.retired.checked }));
+    parts.retiredBox = h('label', { className: 'ex-retired' }, parts.retired, ' Include retired');
     parts.sev = h('span', { className: 'ex-sevs', role: 'group', 'aria-label': 'Severity' }, ...SEVERITIES.map(s => {
       const b = h('button', { type: 'button', className: 'ex-sev ' + s.id, title: s.label }, h('span', { className: 'ico', textContent: s.icon, 'aria-hidden': 'true' }), s.label);
       b.dataset.id = s.id;
@@ -257,6 +263,7 @@ export function initExplorer(host) {
         { key: 'unit', label: 'Unit', sortable: true, text: r => { const name = (host.statuses.get(r.unit) || {}).name || host.names?.of(r.unit); return name ? `${name} (${r.unit})` : r.unit; } },
         { key: 'kind', label: 'Kind', sortable: true, text: r => r.kind },
         { key: 'details', label: 'Details', className: 'ex-detail', text: detailText },
+        { key: 'world', label: 'World', className: 'ex-world', text: r => (r.world ? worldName(host.worlds?.() || [], r.world) : '-') },
       ],
     });
     parts.table = parts.grid.el;
@@ -264,7 +271,7 @@ export function initExplorer(host) {
     parts.more.addEventListener('click', () => load(true));
     parts.empty = parts.grid.note;
     root.replaceChildren(
-      h('div', { className: 'ex-bar' }, parts.search, parts.range, parts.custom, parts.unit, parts.kind, parts.sev),
+      h('div', { className: 'ex-bar' }, parts.search, parts.range, parts.custom, parts.world, parts.unit, parts.kind, parts.sev, parts.retiredBox),
       h('div', { className: 'ex-bar' }, parts.chips, parts.reset, parts.link),
       h('div', { className: 'ex-bar' }, parts.live, parts.count, parts.note, parts.saved),
       h('div', { className: 'ex-scroll' }, parts.table, parts.empty, parts.more),
@@ -272,6 +279,19 @@ export function initExplorer(host) {
   }
 
   function paintBar() {
+    const worlds = host.worlds?.() || [];
+    const many = worlds.length > 1;
+    parts.world.hidden = !many;
+    parts.table.classList.toggle('one-world', !many);
+    const sig = worlds.map(w => w.id).join();
+    if (parts.world.dataset.sig !== sig) {
+      parts.world.dataset.sig = sig;
+      parts.world.replaceChildren(h('option', { value: '', textContent: 'World: all' }), ...worlds.map(w => h('option', { value: w.id, textContent: `World: ${w.name}` })));
+    }
+    parts.world.value = host.world?.() || '';
+    // The signed-out feed carries no retired units to include.
+    parts.retiredBox.hidden = !signedIn();
+    parts.retired.checked = filter.retired;
     const ids = host.order();
     const have = parts.unit.options.length - 1;
     if (have !== ids.length) {
@@ -354,6 +374,14 @@ export function initExplorer(host) {
       rows = sortRows([...fresh, ...rows], filter).slice(0, ROW_CAP);
       total += fresh.length;
       paint();
+    },
+    onWorld() {
+      rows = [];
+      total = 0;
+      next = '';
+      head = null;
+      pending = 0;
+      publicRows = [];
     },
     onOperator() {
       if (!mounted) return;

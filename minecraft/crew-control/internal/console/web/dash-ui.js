@@ -336,6 +336,10 @@ export function initDashboard(host = {}) {
       data.onUnits(list, Date.now());
       schedule();
     },
+    onWorld() {
+      data.reset();
+      schedule();
+    },
     onEvents(list) {
       data.onEvents(list);
       schedule();

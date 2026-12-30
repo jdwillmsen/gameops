@@ -4,6 +4,7 @@ import { h } from './kit/dom.js';
 // and never asks for a grid. heat.js holds the logic; this file paints.
 import { themeColor } from './kit/theme.js';
 import { stateView, errorText } from './kit/states.js';
+import { PICK, withWorld } from './world.js';
 import {
   LEVELS, LAYERS, WINDOWS, layerOf, levelOf, legendSteps, boundsOf, fit, cellIndex, cellAt, hottest, summary, heatQuery,
 } from './heat.js';
@@ -53,10 +54,14 @@ export function initHeat(host) {
   async function load() {
     if (!mounted) return;
     if (!host.operator()) { paintAuth(); return; }
+    // Coordinates of two worlds must never share a map, so nothing is asked.
+    if (host.mixed?.()) { token++; grid = null; places = []; showState(stateView('empty', { message: PICK })); return; }
+    const world = host.world?.() || '';
+    if (sel.unit && !host.order().includes(sel.unit)) sel = { ...sel, unit: '' };
     const my = ++token;
     const [r, p] = await Promise.all([
-      host.api('GET', heatQuery(sel), undefined, { cache: 'no-store' }),
-      places.length ? Promise.resolve(null) : host.api('GET', '/v1/places', undefined, { cache: 'no-store' }),
+      host.api('GET', withWorld(heatQuery(sel), world), undefined, { cache: 'no-store' }),
+      places.length ? Promise.resolve(null) : host.api('GET', withWorld('/v1/places', world), undefined, { cache: 'no-store' }),
     ]);
     if (!mounted || my !== token) return;
     if (p && p.ok && Array.isArray(p.data)) places = p.data;

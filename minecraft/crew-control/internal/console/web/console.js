@@ -22,12 +22,17 @@ import { confirmDialog } from '/static/kit/confirm.js';
 import { appearanceOperator } from '/static/kit/theme.js';
 import { initOffboard } from '/static/offboard-ui.js';
 import { step } from '/static/fleet.js';
+import { createLife, needsWorld, withWorld } from '/static/world.js';
+import { initWorlds } from '/static/world-ui.js';
 import { MODES, parse, format, tileSrc, badge, nextMode, gotoBody, playerBody, RETURN_HOME, taskBody, startPoint, splitWork, describeItem, isTyping, canCancel, GATHER_ITEMS, FARM_CROPS, BLUEPRINTS, ROTATIONS, PARALLEL_DEMO, stockBody, seenAgo, stepCount, jobCancellable, jobTitle, placeBody, renameBody, knownState } from '/static/state.js';
 
 const statuses = new Map();
 let order = [];
 let state = parse(location.search, []);
 let focusFrame = null;
+// Whether the units of the world on screen have arrived yet; an empty world
+// sends none, so their count cannot say.
+let seeded = false;
 
 const $ = id => document.getElementById(id);
 const stage = $('stage');
@@ -73,6 +78,7 @@ function renderBar() {
 }
 
 function renderStage() {
+  worlds.paint();
   overview.unmount();
   dash.unmount();
   detail.unmount();
@@ -303,7 +309,8 @@ function onKey(ev) {
 addEventListener('keydown', onKey);
 
 function onUnits(list) {
-  const first = order.length === 0;
+  const first = !seeded;
+  seeded = true;
   order = list.map(s => s.id);
   statuses.clear();
   for (const s of list) statuses.set(s.id, s);
@@ -312,9 +319,10 @@ function onUnits(list) {
   if (first) {
     state = parse(location.search, order);
     apply();
+    loadLife();
     return;
   }
-  if (!statuses.has(state.unit)) state = { ...parse('', order), mode: state.mode, view: state.view, job: state.job };
+  if (!statuses.has(state.unit)) state = { ...parse('', order), mode: state.mode, view: state.view, job: state.job, world: state.world };
   renderBar();
   renderPanel();
   ops.onUnits();
@@ -324,7 +332,7 @@ function onUnits(list) {
 let source = null;
 
 function connect() {
-  source = openStream('/v1/units/stream', {
+  source = openStream(() => withWorld('/v1/units/stream', state.world), {
     units(ev) {
       $('link').textContent = '';
       onUnits(JSON.parse(ev.data));
@@ -377,6 +385,46 @@ function reconnect() {
   if (source) source.close();
   connect();
 }
+
+// ---- worlds and lifecycle ----
+
+const life = createLife((method, path) => api(method, path));
+
+// The server does the filtering, so a change of world drops everything held
+// and reads it again.
+function setWorld(world) {
+  if ((state.world || '') === world) return;
+  state.world = world || undefined;
+  statuses.clear();
+  order = [];
+  seeded = false;
+  state.unit = '';
+  state.job = '';
+  jobs = [];
+  work.clear();
+  places = [];
+  life.clear();
+  ops.onWorld();
+  overview.onWorld();
+  explorer.onWorld();
+  dash.onWorld();
+  sync();
+  renderJobs();
+  renderStage();
+  renderPanel();
+  reconnect();
+  if (jobsOpen) loadPlaces(true);
+}
+
+async function loadLife() {
+  if (!await life.load(state.world || '')) return;
+  overview.onLife();
+  ops.onLife();
+  timeline.onLife();
+}
+
+setInterval(() => { if (document.visibilityState === 'visible') loadLife(); }, 5000);
+setInterval(() => { if (document.visibilityState === 'visible') worlds.load(); }, 60000);
 
 // ---- operator session and command panel ----
 
@@ -441,7 +489,11 @@ function setOperator(op) {
   ledgerGraph.onOperator();
   timeline.onOperator();
   renderJobs();
-  if (changed) reconnect();
+  if (changed) {
+    reconnect();
+    worlds.load();
+    loadLife();
+  }
 }
 
 function renderSession() {
@@ -687,7 +739,24 @@ function renderWork() {
   panel.historyList.replaceChildren(...(history.length ? history.map(i => itemRow(i, false)) : [h('li', { className: 'empty', textContent: 'no history' })]));
 }
 
+const worlds = initWorlds({
+  api: (method, path) => api(method, path),
+  world: () => state.world || '',
+  pick: setWorld,
+  // The list arrived or changed: views that depend on it are drawn again.
+  changed: () => { if (['heat', 'replay', 'ledger', 'fleet'].includes(state.view)) renderStage(); },
+});
+
+// What a view needs to ask the server for the right world.
+const scope = {
+  world: () => state.world || '',
+  worlds: () => worlds.list(),
+  mixed: () => needsWorld(worlds.list(), state.world),
+  life: id => life.of(id),
+};
+
 const ops = initOps({
+  ...scope,
   statuses,
   order: () => order,
   state: () => state,
@@ -716,6 +785,7 @@ const squads = initSquads({ statuses, focus: pickUnit });
 const alertsUI = initAlerts({ operator: () => operator, focus: pickUnit, api, setOperator: next => setOperator(next) });
 
 const overview = initOverview({
+  ...scope,
   statuses,
   order: () => order,
   state: () => state,
@@ -728,6 +798,7 @@ const overview = initOverview({
 const dash = initDashboard();
 
 const detail = initDetail({
+  ...scope,
   statuses,
   state: () => state,
   operator: () => operator,
@@ -737,6 +808,7 @@ const detail = initDetail({
 const unitNames = createUnitNames(api);
 
 const explorer = initExplorer({
+  ...scope,
   names: unitNames,
   statuses,
   order: () => order,
@@ -745,9 +817,11 @@ const explorer = initExplorer({
   api,
   sync,
   signOutIfOver,
+  pickWorld: setWorld,
 });
 
 const timeline = initTimeline({
+  ...scope,
   names: unitNames,
   order: () => order,
   jobs: () => jobs,
@@ -759,6 +833,7 @@ const timeline = initTimeline({
 });
 
 const heat = initHeat({
+  ...scope,
   statuses,
   order: () => order,
   operator: () => operator,
@@ -766,6 +841,7 @@ const heat = initHeat({
 });
 
 const replay = initReplay({
+  ...scope,
   names: unitNames,
   statuses,
   order: () => order,
@@ -785,6 +861,7 @@ const jobGraph = initJobGraph({
 });
 
 const ledgerGraph = initLedgerGraph({
+  ...scope,
   operator: () => operator,
   api,
   setOperator: next => setOperator(next),
@@ -820,7 +897,7 @@ function setJobsOpen(open) {
 // is typing in the list; a refresh the operator asked for always runs.
 async function loadPlaces(force = false) {
   if (!force && $('place-list') && $('place-list').contains(document.activeElement)) return;
-  const r = await api('GET', '/v1/places');
+  const r = await api('GET', withWorld('/v1/places', state.world));
   if (r.status === 401) { setOperator(null); return; }
   if (!r.ok) return;
   if (!force && $('place-list') && $('place-list').contains(document.activeElement)) return;
@@ -1011,4 +1088,5 @@ $('jobs-toggle').addEventListener('click', () => setJobsOpen(!jobsOpen));
 // The stream does not wait for the session check; the check reconnects it if
 // it finds an operator.
 connect();
+worlds.load();
 checkSession();

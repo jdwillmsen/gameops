@@ -5,13 +5,16 @@ import { h } from './kit/dom.js';
 // for signed-in operators only and load nothing without a session.
 
 import { stateView } from './kit/states.js';
+import { withWorld, lifeWord, lifeShape, outOfService } from './world.js';
 import {
-  buildLanes, colorFor, zoomRange, panRange, ticks, cullBars, fetchWindow, jobRows, duration,
+  lifeBand, buildLanes, colorFor, zoomRange, panRange, ticks, cullBars, fetchWindow, jobRows, duration,
 } from './timeline.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const GUTTER = 96;
-const LANE = 24;
+// A lane is its task row with the lifecycle band under it.
+const ROW = 24;
+const LANE = 38;
 const AXIS = 22;
 const PRESETS = [['1h', 3600000], ['6h', 21600000], ['24h', 86400000], ['7d', 604800000]];
 const OUTCOME_WORD = { done: 'done', failed: 'failed', cancelled: 'cancelled', ended: 'ended, outcome unknown', running: 'running' };
@@ -65,6 +68,7 @@ export function initTimeline(host) {
   let fetched = null; // { range, units, lanes, truncated, failure }
   let view = null; // the visible window inside fetched.range
   let loading = 0;
+  let lifeSig = '';
   let selected = null; // the bar, mark or span whose events are open
   let drawn = []; // what the last paint put on screen, by data-i
   let jobLoad = null; // { id, state, job, rows, ... }
@@ -119,6 +123,10 @@ export function initTimeline(host) {
 
   // ---- loading ----
 
+  // Event reads carry the world, so that a unit which changed worlds shows
+  // only its time in this one.
+  const scoped = () => (method, path) => host.api(method, withWorld(path, host.world?.()));
+
   function bounds() { return fetched ? fetched.range : [Date.now() - span, Date.now()]; }
 
   async function load(range) {
@@ -129,7 +137,7 @@ export function initTimeline(host) {
     const units = host.order();
     note.textContent = 'Loading...';
     const t0 = performance.now();
-    const res = await fetchWindow(host.api, units, r);
+    const res = await fetchWindow(scoped(), units, r);
     if (my !== loading || !mounted) return;
     measure('timeline-fetch', t0);
     if (res.failure && res.failure.status === 401) {
@@ -195,8 +203,26 @@ export function initTimeline(host) {
       items.push(h('li', {}, s, MARK_WORD[k]));
     }
     items.push(h('li', {}, h('span', { className: 'tl-sw tl-sw-off' }), 'offline'), h('li', {}, h('span', { className: 'tl-sw tl-sw-dead' }), 'dead'),
-      h('li', {}, h('span', { className: 'tl-sw tl-sw-dash' }), 'cancelled or outcome unknown'));
+      h('li', {}, h('span', { className: 'tl-sw tl-sw-dash' }), 'cancelled or outcome unknown'),
+      h('li', {}, h('span', { className: 'tl-sw tl-sw-life' }), 'lifecycle band (dashed: takes no work)'));
     legend.replaceChildren(...items);
+  }
+
+  // The band says its state in words where there is room, and always in the
+  // tooltip; a state that takes no work is outlined in dashes as well.
+  function bandSegment(unit, seg, x0, x1, y) {
+    const word = lifeWord(seg.state);
+    const width = Math.max(1, x1 - x0);
+    const rect = svg('rect', { class: `tl-life${outOfService(seg.state) ? ' tl-life-out' : ''}`, x: x0, y: y + 1, width, height: 11, rx: 2 });
+    const g = svg('g', { role: 'img', 'aria-label': `${unit} lifecycle ${word}, ${clock(seg.start, true)} to ${clock(seg.end, true)}` }, rect);
+    const title = svg('title');
+    title.textContent = `${word}: ${clock(seg.start, true)} to ${clock(seg.end, true)}`;
+    g.append(title);
+    if (width >= word.length * 7 + 18) {
+      g.append(svg('path', { class: 'tl-life-shape', d: lifeShape(seg.state), transform: `translate(${x0 + 3} ${y + 1.5}) scale(0.83)` }),
+        svgText({ class: 'tl-life-word', x: x0 + 16, y: y + 10 }, word));
+    }
+    return g;
   }
 
   function paintChart() {
@@ -228,9 +254,12 @@ export function initTimeline(host) {
     units.forEach((u, row) => {
       const y = AXIS + row * LANE;
       const lane = fetched.lanes.get(u);
-      const label = svgText({ class: 'tl-lane', x: GUTTER - 8, y: y + LANE / 2 + 4, 'text-anchor': 'end' }, u);
+      const label = svgText({ class: 'tl-lane', x: GUTTER - 8, y: y + ROW / 2 + 4, 'text-anchor': 'end' }, u);
       root.append(svg('line', { class: 'tl-rule', x1: GUTTER, x2: GUTTER + plot, y1: y + LANE, y2: y + LANE }), label);
       const clipped = (s, e) => e >= a && s <= b;
+      lifeBand(fetched.events.filter(e => e.unit === u), { from: fetched.range[0], to: Math.min(fetched.range[1], Date.now()) }, host.life?.(u))
+        .filter(seg => clipped(seg.start, seg.end))
+        .forEach(seg => root.append(bandSegment(u, seg, Math.max(GUTTER, x(seg.start)), Math.min(GUTTER + plot, x(seg.end)), y + ROW)));
       const add = (kind, item) => {
         drawn.push({ kind, item });
         return drawn.length - 1;
@@ -239,7 +268,7 @@ export function initTimeline(host) {
         if (!clipped(s.start, s.end)) continue;
         const x0 = Math.max(GUTTER, x(s.start));
         const x1 = Math.min(GUTTER + plot, x(s.end));
-        root.append(svg('rect', { class: `tl-span tl-span-${s.kind}`, x: x0, y: y + 3, width: Math.max(1, x1 - x0), height: LANE - 6, fill: s.kind === 'offline' ? 'url(#tl-hatch)' : 'var(--bad-bg)', 'data-i': add('span', s) }));
+        root.append(svg('rect', { class: `tl-span tl-span-${s.kind}`, x: x0, y: y + 3, width: Math.max(1, x1 - x0), height: ROW - 6, fill: s.kind === 'offline' ? 'url(#tl-hatch)' : 'var(--bad-bg)', 'data-i': add('span', s) }));
       }
       const bars = cullBars(lane.bars.filter(r => clipped(r.start, r.end)), x);
       for (const r of bars) {
@@ -249,7 +278,7 @@ export function initTimeline(host) {
         used.add(r.template);
         const dashed = r.outcome === 'cancelled' || r.outcome === 'ended';
         const rect = svg('rect', {
-          class: `tl-bar-${r.outcome}`, x: x0, y: y + 4, width: Math.max(1, x1 - x0), height: LANE - 8, rx: 2,
+          class: `tl-bar-${r.outcome}`, x: x0, y: y + 4, width: Math.max(1, x1 - x0), height: ROW - 8, rx: 2,
           fill: dashed ? 'none' : color, 'fill-opacity': r.rolled ? 0.7 : 1,
           stroke: r.outcome === 'failed' ? 'var(--crit)' : color, 'stroke-width': dashed || r.outcome === 'failed' ? 1.6 : 0,
           'data-i': add('bar', r),
@@ -260,7 +289,7 @@ export function initTimeline(host) {
       for (const m of lane.marks) {
         if (m.t < a || m.t > b) continue;
         markKinds.add(m.kind);
-        const g = svg('g', { class: `tl-mark tl-mark-${m.kind}`, transform: `translate(${x(m.t)} ${y + LANE / 2})`, 'data-i': add('mark', m) },
+        const g = svg('g', { class: `tl-mark tl-mark-${m.kind}`, transform: `translate(${x(m.t)} ${y + ROW / 2})`, 'data-i': add('mark', m) },
           svg('path', { d: MARK_PATH[m.kind], fill: m.kind === 'failed' ? 'none' : 'var(--text)', stroke: m.kind === 'failed' ? 'var(--text)' : 'var(--bg)', 'stroke-width': m.kind === 'failed' ? 2 : 1.2 }));
         root.append(g);
       }
@@ -424,7 +453,7 @@ export function initTimeline(host) {
     const open = job.state === 'running';
     const from = Date.parse(job.created) - 60000;
     const to = Math.min(Date.now(), (open ? Date.now() : Date.parse(job.updated)) + 60000);
-    const [res] = await Promise.all([fetchWindow(host.api, units, [from, to]), host.names?.load()]);
+    const [res] = await Promise.all([fetchWindow(scoped(), units, [from, to]), host.names?.load()]);
     if (my !== loading || !mounted) return;
     if (res.failure && res.failure.status === 401) { host.setOperator?.(null); return; }
     // Only this job's events: a unit may have done other work meanwhile.
@@ -507,6 +536,14 @@ export function initTimeline(host) {
       jobLoad = null;
       if (!host.operator()) { loading++; return paint(); }
       if (mode === 'job') loadJob(); else { paint(); load(); }
+    },
+    // Repainted only when a state moved, so a hover or a drag is left alone.
+    onLife() {
+      if (!mounted || mode !== 'units' || !fetched) return;
+      const sig = fetched.units.map(u => host.life(u)?.state || '').join();
+      if (sig === lifeSig) return;
+      lifeSig = sig;
+      paintChart();
     },
     // The job list changed: keep the picker in step without refetching rows.
     onJobs() {

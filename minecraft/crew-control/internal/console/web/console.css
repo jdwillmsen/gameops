@@ -411,3 +411,15 @@ body.kiosk #bar, body.kiosk #side, body.kiosk #dock, body.kiosk #statusbar { dis
 .ap-bad:empty { display: none; }
 /* The palette stretches its text box across the dialog; a swatch is not one. */
 .ap-row input[type="color"] { width: 64px; height: 28px; padding: 2px; border: 1px solid var(--border-strong); border-radius: 4px; background: var(--control); cursor: pointer; }
+
+/* ---- worlds and lifecycle ---- */
+#world-pick { display: inline-flex; gap: 6px; align-items: center; }
+#world-pick[hidden] { display: none; }
+#world { font: inherit; color: inherit; background: var(--control); border: 1px solid var(--border-strong); border-radius: 4px; padding: 3px 6px; max-width: 14em; }
+.life { display: inline-flex; gap: 5px; align-items: center; min-width: 0; }
+.life-shape { flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.life[data-life='failed'] { color: var(--crit); }
+.life[data-life='draining'], .life[data-life='offboarding'] { color: var(--warn); }
+.tile .out { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 6px; align-items: center; justify-content: center; padding: 8px; text-align: center; background: var(--panel); color: var(--text); pointer-events: none; }
+.tile .out .life { font-size: 16px; font-weight: 700; }
+.tile.card .out { display: none; }

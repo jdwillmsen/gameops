@@ -1,3 +1,5 @@
+import { PICK, outOfService, lifeWord, reasonWord } from './world.js';
+import { lifeChip } from './world-ui.js';
 import { h } from '/static/kit/dom.js';
 // The ops-console shell around the camera: roster, wall, event feed, radar,
 // palette, toasts and status bar. console.js owns the stream, the session and
@@ -298,16 +300,36 @@ export function initOps(host) {
   }
   new ResizeObserver(() => layoutWall()).observe($('stage'));
 
+  // A unit that takes no work has no camera worth opening: its tile says where
+  // it is in its lifecycle instead, and the frame is dropped so its socket
+  // closes.
+  function paintService(tile, s) {
+    const life = host.life(s.id);
+    const out = outOfService(life?.state) ? life.state : '';
+    if ((tile.dataset.life || '') === out) return;
+    tile.dataset.life = out;
+    tile.querySelector('.out')?.remove();
+    const frame = tile.querySelector('iframe');
+    if (out) {
+      frame?.remove();
+      tile.querySelector('.cover').after(h('div', { className: 'out' }, lifeChip(out), h('span', { textContent: reasonWord(life.reason_code) })));
+    } else if (!frame && !tile.classList.contains('card')) {
+      tile.prepend(h('iframe', { src: wallSrc(s.id, wallQuality()), title: s.id, tabIndex: -1 }));
+    }
+  }
+
   function refreshTiles() {
     for (const tile of document.querySelectorAll('.tile')) {
       const s = host.statuses.get(tile.dataset.unit);
       if (!s) continue;
+      paintService(tile, s);
       const al = alertsOf(s);
       tile.classList.toggle('offline', !s.online);
       tile.classList.toggle('attacked', underAttack(s));
       tile.classList.toggle('crit', worst(al) === 'crit');
       tile.classList.toggle('warn', worst(al) === 'warn');
-      tile.querySelector('.label').textContent = [`${s.name || s.id}${roleSuffix(s)}  ${badge(s)}`, stateWords(al, underAttack(s))].filter(Boolean).join('  ');
+      const service = tile.dataset.life ? lifeWord(tile.dataset.life) : '';
+      tile.querySelector('.label').textContent = [`${s.name || s.id}${roleSuffix(s)}  ${badge(s)}`, service, stateWords(al, underAttack(s))].filter(Boolean).join('  ');
       tile.querySelector('.fx').replaceChildren(...[...worldChips(s), ...effectChips(s)].map(c => h('span', { className: 'fxchip' + (c.harmful ? ' bad' : ''), textContent: c.label })));
       const info = tile.querySelector('.info');
       if (tile.classList.contains('card')) {
@@ -425,6 +447,7 @@ export function initOps(host) {
     ctx.beginPath(); ctx.moveTo(w / 2, 0); ctx.lineTo(w / 2, h); ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2); ctx.stroke();
     const dim = positions.find(p => p.id === host.state().unit && p.known)?.dim ?? 0;
     radarPts = project(positions.filter(p => p.dim === dim), w, h, 22);
+    $('radar-empty').textContent = host.mixed() ? PICK : 'no positions yet';
     $('radar-empty').hidden = radarPts.length > 0;
     ctx.font = '10px ui-monospace, monospace';
     for (const p of radarPts) {
@@ -671,6 +694,15 @@ export function initOps(host) {
 
   // ---- hooks for console.js ----
 
+  // Another world's units, events and positions are another picture.
+  function onWorld() {
+    positions = [];
+    feed = [];
+    unread = 0;
+    wallPage = 0;
+    drawRadar();
+  }
+
   function onUnits() {
     renderRoster();
     refreshTiles();
@@ -706,6 +738,8 @@ export function initOps(host) {
     putAway,
     dismiss,
     onUnits,
+    onWorld,
+    onLife: refreshTiles,
     onEvents,
     onPositions,
     // Called after the focused unit, mode or view changed.

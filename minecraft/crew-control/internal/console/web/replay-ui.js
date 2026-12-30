@@ -5,6 +5,7 @@ import { h } from './kit/dom.js';
 // a position. replay.js holds the logic; this file paints.
 import { themeColor, isLight } from './kit/theme.js';
 import { stateView } from './kit/states.js';
+import { PICK, withWorld } from './world.js';
 import {
   SPEEDS, WINDOWS, windowOf, buildTracks, phaseMarks, phaseAt, frameAt, trailOf, advance, boundsOf, fit, eventsUpTo, withMs, positionsQuery, eventsQuery,
   fetchAll, summary, clock, recordedTimes, snapTime, MAX_POSITION_PAGES, MAX_EVENT_PAGES, TRAIL_MS,
@@ -74,6 +75,9 @@ export function initReplay(host) {
   async function load() {
     if (!mounted) return;
     if (!host.operator()) { paintAuth(); return; }
+    // Coordinates of two worlds must never share a map, so nothing is asked.
+    if (host.mixed?.()) { token++; data = null; places = []; showState(stateView('empty', { message: PICK })); return; }
+    const world = host.world?.() || '';
     const my = ++token;
     const until = ui && ui.end.value ? new Date(ui.end.value).getTime() : Date.now();
     const since = until - windowOf(sel.window).ms;
@@ -81,9 +85,9 @@ export function initReplay(host) {
     if (!ui) showState(stateView('loading'));
     else ui.sum.textContent = 'Loading...';
     const [pos, evs, pl] = await Promise.all([
-      fetchAll(host.api, cursor => positionsQuery({ since, until, cursor, limit: 5000 }), 'samples', MAX_POSITION_PAGES, current),
-      fetchAll(host.api, cursor => eventsQuery({ since, until, cursor }), 'events', MAX_EVENT_PAGES, current),
-      places.length ? Promise.resolve(null) : host.api('GET', '/v1/places', undefined, { cache: 'no-store' }),
+      fetchAll(host.api, cursor => withWorld(positionsQuery({ since, until, cursor, limit: 5000 }), world), 'samples', MAX_POSITION_PAGES, current),
+      fetchAll(host.api, cursor => withWorld(eventsQuery({ since, until, cursor }), world), 'events', MAX_EVENT_PAGES, current),
+      places.length ? Promise.resolve(null) : host.api('GET', withWorld('/v1/places', world), undefined, { cache: 'no-store' }),
       host.names?.load(),
     ]);
     if (!current() || pos.aborted || evs.aborted) return;
