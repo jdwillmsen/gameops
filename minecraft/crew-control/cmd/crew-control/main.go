@@ -48,6 +48,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/telemetry"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/work"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/worldcol"
+	"github.com/jdwillmsen/gameops/minecraft/internal/chestclaim"
 	"github.com/jdwillmsen/gameops/minecraft/internal/squad"
 )
 
@@ -135,6 +136,7 @@ func main() {
 	// Set once the backend is ready; until then reports cannot be applied
 	// either, so there is nothing for it to miss.
 	var world atomic.Pointer[ledger.Ledger]
+	claims := &claimStore{}
 	// Set with the store; a report that finishes work before then has no job
 	// to wake, and the scheduler's first tick reads the store anyway.
 	var sched atomic.Pointer[jobs.Scheduler]
@@ -234,7 +236,7 @@ func main() {
 		units: units, poller: poller, saves: saves, operators: operators, log: log, store: store, squads: squadStore,
 		unitAuth: unitAuth, offboarder: offboarder, held: held, life: life, eventLog: eventLog, recorder: recorder, world: &world,
 		sched: &sched, heatmap: heatmap, positions: positions, auditPool: &auditPool, alerts: alertEngine,
-		insights: insights, fleet: fleet,
+		insights: insights, fleet: fleet, claims: claims,
 	}.handler()
 	srv := &http.Server{
 		Addr:              addr,
@@ -257,6 +259,7 @@ func main() {
 	go units.Run(ctx, registry.ReloadEvery)
 	go restoreLifecycle(ctx, storeReady, life, eventLog, units, log)
 	go offboarder.Run(ctx, drainStepEvery, drainErrors(log))
+	go runClaims(ctx, claims, units, life, poller, log)
 
 	pollDone := make(chan struct{})
 	go func() { poller.Run(ctx); close(pollDone) }()
@@ -282,12 +285,17 @@ func main() {
 		positions.SetMemoryWorlds(memoryWorlds)
 	}
 
+	if dsn == "" && os.Getenv("WORK_STORE") == "memory" {
+		claims.set(chestclaim.NewMemory())
+	}
+
 	storeDone := make(chan struct{})
 	go func() {
 		openStore(ctx, memoryWorlds, release, store, &world, &sched, eventLog, poller, held, draining(life), places, dsn, os.Getenv("WORK_STORE") == "memory", log, fleet.PruneFinished, func(pool *pgxpool.Pool) {
 			worldcol.For(pool).Configure(func(unit string) string { return worldsOf(units)[unit] },
 				func() { log.Info("world_columns_present", nil) })
 			go alerts.Persist(ctx, alertEngine, alerts.NewPostgres(pool), log)
+			claims.set(ledger.NewPostgresClaims(pool))
 			positions.SetPrimary(replay.NewPostgres(pool))
 			auditPool.Store(pool)
 			go prunePositions(ctx, positions, log, fleet.PruneFinished)

@@ -26,6 +26,8 @@ var untimedRoutes = map[string]bool{
 	"POST /v1/units/{id}/unit-events": true,
 	"POST /v1/units/{id}/hello":       true,
 	"POST /v1/units/{id}/phase":       true,
+	"POST /v1/units/{id}/chest/begin": true,
+	"POST /v1/units/{id}/chest/end":   true,
 	"POST /v1/squads/{id}/hello":      true,
 	"POST /v1/squads/{id}/status":     true,
 	"POST /v1/squads/{id}/callout":    true,
