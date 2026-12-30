@@ -141,8 +141,10 @@ type Mine struct {
 	// Blocks broken from the ground, whose drops may still be on their way.
 	broken int
 
-	selected     bool
-	held         belief.Item
+	selected bool
+	held     belief.Item
+	// Ticks stood waiting for a tool in place of one that broke.
+	awaited      int
 	breakStarted bool
 	// A Start is outstanding: the server is still timing a break that has not
 	// finished. Once the block is gone there is nothing left to abort.
@@ -277,7 +279,7 @@ func (m *Mine) Resume() {
 	}
 	m.phase, m.nav, m.leaves, m.target = mFind, nil, nil, protocol.BlockPos{}
 	m.breakStarted, m.sessionOpen, m.selected = false, false, false
-	m.waited, m.pickInit = 0, false
+	m.waited, m.pickInit, m.awaited = 0, false, 0
 	// A fight that carried the unit off again is a new loss. The walking
 	// budget and the cells that could not be reached are kept.
 	m.returned, m.search = false, nil
@@ -600,9 +602,17 @@ func (m *Mine) breakStep(a Actuator, snap belief.Snapshot, p act.Pose) outcome {
 				if err := a.SelectHotbar(tool.Slot, tool); err != nil {
 					return m.failed(a, err)
 				}
-				m.selected, m.held = true, tool
+				m.selected, m.held, m.awaited = true, tool, 0
 			case m.upkept && !m.bare && !carries(snap, m.tool):
 				m.phase = mFind
+				return outcome{st: Running}
+			// Only a tool this task was using is waited for: a unit that came
+			// without one has nothing to say another is on its way.
+			case !m.bare && !m.upkept && m.held.Name != "" && m.awaited < toolWait:
+				m.awaited++
+				if err := a.Tick(act.Input{Yaw: p.Yaw, Pitch: p.Pitch}); err != nil {
+					return m.failed(a, err)
+				}
 				return outcome{st: Running}
 			case !m.bare:
 				return m.failed(a, fmt.Errorf("no %s in inventory", m.tool))
