@@ -350,7 +350,11 @@ func claimSuite(t *testing.T, mk func(*testing.T) chestclaim.Store) {
 			v := at("crew-01")
 			for x := range chestclaim.MaxUnitClaims + 1 {
 				v.Chest.X = x
-				visit(t, s, v, t0, chestclaim.Report{Stored: coal(1), Keep: coal(1)})
+				g := begin(t, s, v, t0)
+				err := s.End(ctx, v, t0, nil, chestclaim.Report{Visit: g.Visit, Stored: coal(1), Keep: coal(1)})
+				if full := x >= chestclaim.MaxUnitClaims; full != errors.Is(err, chestclaim.ErrFull) || !full && err != nil {
+					t.Fatalf("claim %d: %v", x+1, err)
+				}
 			}
 			other := at("crew-02")
 			other.Chest.X = chestclaim.MaxUnitClaims - 1

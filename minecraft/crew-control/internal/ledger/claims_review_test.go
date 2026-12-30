@@ -103,3 +103,15 @@ func TestAUnitsClaimsAreBounded(t *testing.T) {
 		t.Fatalf("300th chest floor = %d, want 0", got)
 	}
 }
+
+func TestAUnitAtItsClaimBoundIsReportedOnce(t *testing.T) {
+	w := newWire(t)
+	said := map[string]int{}
+	w.h.Failed = func(unit string, _ error) { said[unit]++ }
+	for x := range chestclaim.MaxUnitClaims + 20 {
+		w.claim("crew-01", x, 1)
+	}
+	if said["crew-01"] != 1 {
+		t.Fatalf("reported %d times, want once", said["crew-01"])
+	}
+}

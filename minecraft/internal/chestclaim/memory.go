@@ -108,6 +108,7 @@ func (m *Memory) End(_ context.Context, v Visit, now time.Time, gone []string, r
 	delete(m.leases, at)
 	h := m.holdings(v.World, at.chest, now)
 	h.Settle(v.Unit, gone, r)
+	var full error
 	for unit, items := range h {
 		for item, n := range items {
 			k := claimKey{v.World, at.chest, item, unit}
@@ -117,6 +118,7 @@ func (m *Memory) End(_ context.Context, v Visit, now time.Time, gone []string, r
 				continue
 			}
 			if !exists && m.rows(v.World, unit) >= MaxUnitClaims {
+				full = ErrFull
 				continue
 			}
 			if unit == v.Unit {
@@ -126,7 +128,7 @@ func (m *Memory) End(_ context.Context, v Visit, now time.Time, gone []string, r
 			m.claims[k] = c
 		}
 	}
-	return nil
+	return full
 }
 
 func (m *Memory) Declare(_ context.Context, world, unit string, now time.Time, keep map[string]int) error {

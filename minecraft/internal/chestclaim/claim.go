@@ -54,6 +54,10 @@ const (
 // never used for a database that merely cannot be reached.
 var ErrOff = errors.New("chestclaim: protection is not available")
 
+// ErrFull says a report was applied but for the new claims that would have
+// taken the unit past MaxUnitClaims: what they were for is unprotected.
+var ErrFull = errors.New("chestclaim: the unit is at its bound of claims")
+
 var itemRE = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
 
 type Pos struct {
