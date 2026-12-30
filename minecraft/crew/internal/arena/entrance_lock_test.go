@@ -291,3 +291,28 @@ func TestAFailedReadWhileTakingTheLockReleasesIt(t *testing.T) {
 		t.Fatalf("the lock was left behind: %v", w.objectives)
 	}
 }
+
+// The server writes a structure delete to disk at once but the blocks and the
+// lock later, so a crash can bring back a half-done show after it finished.
+func TestACrashThatForgetsTheRestoreCanStillBeUndone(t *testing.T) {
+	w := newWorld()
+	before := w.snapshot()
+	var mid *world
+	duringShow(w, func() { w.save(); mid = w.disk; w.disk = nil })
+	w.save()
+	if err := w.entrance().Play(func(*Point) {}); err != nil {
+		t.Fatal(err)
+	}
+	// Blocks and scores as they were mid-show, saves as they are now.
+	mid.structures = w.structures
+	w.disk = mid
+	w.crash()
+	e := w.entrance()
+	e.Force = true
+	if err := e.Restore(); err != nil {
+		t.Fatal(err)
+	}
+	if !maps.Equal(before, w.snapshot()) || len(w.objectives) != 0 {
+		t.Fatal("the crash left the show's blocks with nothing to undo them")
+	}
+}

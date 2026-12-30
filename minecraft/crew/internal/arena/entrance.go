@@ -137,15 +137,14 @@ type Entrance struct {
 	token int
 	// parts is what this run has saved and recorded, and so may have changed.
 	parts int
-	// back says every block is restored and on disk; releasing, that the
-	// lock's removal has been sent.
-	back, releasing bool
+	// releasing says the lock's removal has been sent.
+	releasing bool
 }
 
 // fresh forgets an earlier run and takes a new mark.
 func (e *Entrance) fresh() {
 	e.token = rand.IntN(1<<30) + 1
-	e.parts, e.back, e.releasing = 0, false, false
+	e.parts, e.releasing = 0, false
 }
 
 // guard makes cmd run only while this run owns the lock.
@@ -823,7 +822,7 @@ func (e *Entrance) sameOrigin() error {
 }
 
 // restore runs even after a stop request, and waits out a server restart: the
-// lock and the saves are only dropped once every block is back and on disk.
+// lock is only dropped once every block is back.
 func (e *Entrance) restore() error {
 	quiet := *e
 	quiet.Context = nil
@@ -849,29 +848,15 @@ func (e *Entrance) putBack() error {
 		}
 		return err
 	}
-	if !e.back {
-		if err := e.loadSaves(); err != nil {
-			return err
-		}
-		e.back = true
-	}
-	all := e.saves(true, true)
-	var deletes []string
-	for _, s := range all {
-		deletes = append(deletes, e.guard("structure delete "+s.name))
-	}
-	// A save left behind would be loaded by a later restore.
-	out, err := e.send(deletes...)
-	if err != nil {
+	if err := e.loadSaves(); err != nil {
 		return err
 	}
-	for _, s := range all {
-		if !replyFor(out, "Structure ", s.name) && !replyFor(out, "The structure ", s.name) {
-			return fmt.Errorf("arena: %s is still saved: %q", s.name, lastLine(out))
-		}
-	}
+	// The saves are left in the world. The server writes a structure delete to
+	// disk at once but blocks and scores only later, so after a crash a
+	// deleted save could be missing while the show's blocks are still there.
+	// The next run overwrites them, and only a lock makes them load.
 	e.releasing = true
-	out, err = e.send(e.guard("tickingarea remove "+showArea), e.guard("scoreboard objectives remove "+showObjective))
+	out, err := e.send(e.guard("tickingarea remove "+showArea), e.guard("scoreboard objectives remove "+showObjective))
 	if err != nil {
 		return err
 	}
@@ -881,9 +866,8 @@ func (e *Entrance) putBack() error {
 	return nil
 }
 
-// loadSaves puts back what was recorded as saved, and writes the world to disk
-// while the saves still exist: a crash would otherwise bring back the changed
-// blocks with nothing left to undo them.
+// loadSaves puts back what was recorded as saved, and asks for the world to be
+// written to disk while the lock still says what to undo.
 func (e *Entrance) loadSaves() error {
 	if e.parts == 0 {
 		return nil
