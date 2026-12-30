@@ -158,6 +158,21 @@ func TestUnknownBlocksAreFullCubesAndPlantsAreEmpty(t *testing.T) {
 	}
 }
 
+func TestFlowersHaveNoCollision(t *testing.T) {
+	for _, n := range []string{"dandelion", "golden_dandelion", "poppy", "blue_orchid", "allium", "azure_bluet", "red_tulip",
+		"oxeye_daisy", "cornflower", "lily_of_the_valley", "torchflower", "open_eyeblossom", "closed_eyeblossom",
+		"sunflower", "lilac", "rose_bush", "peony", "pitcher_plant", "wildflowers", "pink_petals"} {
+		if Boxes(n, nil) != nil {
+			t.Errorf("%s should have no collision", n)
+		}
+	}
+	for _, n := range []string{"flower_pot", "flowering_azalea", "chorus_flower"} {
+		if Boxes(n, nil) == nil {
+			t.Errorf("%s should have a collision", n)
+		}
+	}
+}
+
 func centreTop(bs []Box) float32 {
 	top := float32(0)
 	for _, b := range bs {

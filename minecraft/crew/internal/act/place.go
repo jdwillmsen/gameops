@@ -361,7 +361,7 @@ func Interactive(name string) bool {
 // replaceable names the blocks a placement may overwrite; everything else,
 // known or not, is treated as occupied.
 func replaceable(name string) bool {
-	return shape.Empty(name) || name == "water" || name == "flowing_water"
+	return shape.Empty(name) && !shape.Plant(name) || name == "water" || name == "flowing_water"
 }
 
 // holdItem resolves the hotbar slot holding item. A stack found only in the

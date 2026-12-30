@@ -41,7 +41,7 @@ const (
 func Empty(name string) bool {
 	switch name {
 	case "air", "cave_air", "void_air", "short_grass", "tall_grass", "fern", "large_fern",
-		"dandelion", "poppy", "torch", "deadbush", "vine", "glow_lichen",
+		"torch", "deadbush", "vine", "glow_lichen",
 		"rail", "golden_rail", "detector_rail", "activator_rail", "structure_void", "light_block":
 		return true
 	}
@@ -50,7 +50,19 @@ func Empty(name string) bool {
 	if strings.HasPrefix(name, "light_block_") {
 		return true
 	}
-	return strings.HasSuffix(name, "_sapling") || strings.HasSuffix(name, "_pressure_plate")
+	return Plant(name) || strings.HasSuffix(name, "_pressure_plate")
+}
+
+// Plant reports whether a block is a flower or a sapling: walked through like
+// air, but the server places nothing into its cell.
+func Plant(name string) bool {
+	switch name {
+	case "dandelion", "golden_dandelion", "poppy", "blue_orchid", "allium", "azure_bluet", "oxeye_daisy",
+		"cornflower", "lily_of_the_valley", "torchflower", "open_eyeblossom", "closed_eyeblossom",
+		"sunflower", "lilac", "rose_bush", "peony", "pitcher_plant", "wildflowers", "pink_petals":
+		return true
+	}
+	return strings.HasSuffix(name, "_tulip") || strings.HasSuffix(name, "_sapling")
 }
 
 // Climbable reports whether a unit inside the block climbs it.
