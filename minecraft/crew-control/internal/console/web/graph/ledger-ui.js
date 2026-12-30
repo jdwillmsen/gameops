@@ -6,7 +6,8 @@ import { h } from '../kit/dom.js';
 // choice between the layered auto layout and the map.
 
 import { stateView } from '../kit/states.js';
-import { PICK, withWorld } from '../world.js';
+import { withWorld } from '../world.js';
+import { gateView } from '../world-ui.js';
 import { createDagGraph } from './graph.js';
 import { ledgerModel, mapPlace, legendChips, staleChip, EDGE_WORDS } from './ledger.js';
 
@@ -100,14 +101,15 @@ export function initLedgerGraph(host, { now = Date.now, refreshMs = REFRESH_MS }
       say(stateView('signedOut', { what: 'see the world ledger' }));
       return;
     }
-    if (host.mixed?.()) {
+    const gate = host.gate?.();
+    if (gate) {
       places = null;
       failure = '';
       fetchedAt = null;
       selected = '';
       clearGraph();
       paintStatus();
-      say(stateView('empty', { message: PICK }));
+      say(gateView(gate, host.reloadWorlds));
       return;
     }
     if (!places) {
@@ -131,7 +133,7 @@ export function initLedgerGraph(host, { now = Date.now, refreshMs = REFRESH_MS }
   // ---- fetching ----
 
   async function load() {
-    if (!mounted || !host.operator() || host.mixed?.()) return;
+    if (!mounted || !host.operator() || host.gate?.()) return;
     const mine = ++inflight;
     const r = await host.api('GET', withWorld('/v1/places', host.world?.()));
     // A newer request, an unmount or a sign-out overtook this one.

@@ -4,7 +4,8 @@ import { h } from './kit/dom.js';
 // and never asks for a grid. heat.js holds the logic; this file paints.
 import { themeColor } from './kit/theme.js';
 import { stateView, errorText } from './kit/states.js';
-import { PICK, withWorld } from './world.js';
+import { withWorld } from './world.js';
+import { gateView } from './world-ui.js';
 import {
   LEVELS, LAYERS, WINDOWS, layerOf, levelOf, legendSteps, boundsOf, fit, cellIndex, cellAt, hottest, summary, heatQuery,
 } from './heat.js';
@@ -55,7 +56,8 @@ export function initHeat(host) {
     if (!mounted) return;
     if (!host.operator()) { paintAuth(); return; }
     // Coordinates of two worlds must never share a map, so nothing is asked.
-    if (host.mixed?.()) { token++; grid = null; places = []; showState(stateView('empty', { message: PICK })); return; }
+    const gate = host.gate?.();
+    if (gate) { token++; grid = null; places = []; showState(gateView(gate, host.reloadWorlds)); return; }
     const world = host.world?.() || '';
     if (sel.unit && !host.order().includes(sel.unit)) sel = { ...sel, unit: '' };
     const my = ++token;

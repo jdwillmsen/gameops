@@ -17,7 +17,7 @@ crew-control; it never calls them to command them.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `CREW_UNITS` | required unless `CREW_REGISTRY_FILE` is set | JSON list `[{"id":"crew-01","name":"Agate","url":"http://crew-01:8080"}]`, 1 to 26 units; an optional `"player"` per unit names its id in the world save when the unit has not reported its own (see [Unit detail](#unit-detail)); an optional `"world"` slug (lowercase letters, digits and dashes, at most 24, default `crew-lab`) names the world the unit plays in and is the `world` label on every fleet series |
-| `CREW_REGISTRY_FILE` | unset | YAML or JSON file declaring worlds and units, re-read while running; see [Unit registry](#unit-registry). When set it replaces `CREW_UNITS`, which then only stands in if the file is refused at start |
+| `CREW_REGISTRY_FILE` | unset | YAML or JSON file declaring worlds and units, re-read while running; see [Unit registry](#unit-registry). When set it replaces `CREW_UNITS`, which then only stands in if the file is refused at start. That fallback knows no visibility: see [Worlds](#worlds) |
 | `LISTEN_ADDR` | `0.0.0.0:8080` | Listen address |
 | `LOG_LEVEL` | `info` | Log level |
 | `PUBLIC_ORIGIN` | unset | `https://host`, lower case, no port or path; its host is the WebAuthn RP ID. Unset, or no operators, turns sign-in off |
@@ -123,8 +123,27 @@ The bar has a **World** selector once more than one world is declared (`world=`
 in the address). The server does the filtering: every route below that takes
 `world=` answers with that world alone, and a world with `visibility: operators`
 is left out of every anonymous answer, `world=` answers and the camera proxy
-included. A unit removed from the roster is placed by its lifecycle history;
-one nothing knows is hidden from anonymous reads while any world is private.
+included. So is any world the registry no longer declares, so taking a private
+world out does not publish its history; units removed from a world still
+declared public stay visible. Each recorded event is judged by the world it
+happened in, so a unit that moves does not carry a private world's history with
+it. An event that names no world, from a unit nothing knows any more, is taken
+to be in `crew-lab`, where everything recorded before worlds happened. An open
+camera connection is checked every second, and closed when its world turns
+private or the operator who opened it signs out.
+
+**`CREW_UNITS` makes every world it names public.** It cannot declare
+visibility. So a registry file refused at start while `CREW_UNITS` is set (the
+fallback), and a rollback that goes back to `CREW_UNITS` alone, publish any
+world that was for operators, history included. With a private world, leave
+`CREW_UNITS` unset, or name only public units in it, and roll back with the
+registry file kept.
+
+Hidden worlds still leave two side hints: the live feed's event numbers (`seq`)
+and alert ids are shared by all worlds, so gaps in them tell an anonymous reader
+that something happened elsewhere, not what or where. Insights are computed
+from a unit's recent history in any world, so just after a unit moves to a
+public world a finding about it can rest on what it did in a private one.
 
 `world=` is taken by `/v1/units/stream`, `/v1/units`, `/v1/alerts` and its
 stream, `/v1/capacity`, and, signed in, by `/v1/events`, `/v1/explorer/*`,

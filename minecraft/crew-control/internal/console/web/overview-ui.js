@@ -200,7 +200,7 @@ export function initOverview(host) {
   emptyClear.addEventListener('click', clearFilters);
   empty.append(emptyText, ' ', emptyClear);
 
-  const strip = createInsightStrip();
+  const strip = createInsightStrip(() => host.world?.() || '');
   root.append(tilesBox, strip.el, bar, wrap);
 
   // ---- rows ----
@@ -607,8 +607,9 @@ export function initOverview(host) {
     onWorld() {
       board.clearPositions();
     },
+    // Not a change the viewer made, so the order waits for the pointer to leave.
     onLife() {
-      render(true);
+      render();
     },
     onPositions(positions) {
       board.positions(positions);

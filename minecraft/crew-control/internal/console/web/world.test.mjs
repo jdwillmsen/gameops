@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PICK, selectorShown, needsWorld, withWorld, worldName, validWorld, LIFE_STATES, lifeWord, lifeShape, outOfService, reasonWord, factText, sessionsOf, createLife } from './world.js';
+import { readFileSync } from 'node:fs';
+import { positionsGate, PICK, selectorShown, needsWorld, withWorld, worldName, validWorld, LIFE_STATES, lifeWord, lifeShape, outOfService, reasonWord, factText, sessionsOf, createLife } from './world.js';
 
 const two = [{ id: 'alpha', name: 'Alpha' }, { id: 'beta', name: 'Beta' }];
 
@@ -64,4 +65,20 @@ test('createLife keeps what is known when a read fails', async () => {
   await life.load('alpha');
   assert.equal(life.of('crew-01').state, 'ready');
   assert.deepEqual(asked, ['/v1/units', '/v1/units?world=alpha']);
+});
+
+test('positions are read only once the world list is known', () => {
+  assert.equal(positionsGate('loading', [], ''), 'wait');
+  assert.equal(positionsGate('failed', [], ''), 'failed');
+  assert.equal(positionsGate('ready', two, ''), 'pick');
+  assert.equal(positionsGate('ready', two.slice(0, 1), ''), '');
+  // A named world is narrowed by the server whatever the list says.
+  assert.equal(positionsGate('loading', [], 'beta'), '');
+});
+
+test('every reason the server writes has words', () => {
+  const go = ['state.go', 'drain.go'].map(f => readFileSync(new URL(`../../lifecycle/${f}`, import.meta.url), 'utf8')).join('');
+  const codes = [...go.matchAll(/^\s*Reason\w+\s*=\s*"([a-z_]+)"/gm)].map(m => m[1]);
+  assert.ok(codes.length > 10);
+  assert.deepEqual(codes.filter(c => reasonWord(c) === 'other reason'), []);
 });

@@ -13,7 +13,9 @@ let insights = [];
 let explanation = {};
 let asked = 0;
 let hold = null;
+const paths = [];
 globalThis.fetch = async path => {
+  paths.push(path);
   const why = path.includes('/explain');
   if (why) asked++;
   if (why && hold) await hold;
@@ -92,4 +94,19 @@ test('the explanation is one list, and says when newer events were left out', ()
   assert.equal(all(box, n => n.tag === 'li').length, 2);
   assert.match(box.textContent, /older history is left out/);
   assert.doesNotMatch(renderWhy(answer('s')).textContent, /older history/);
+});
+
+test('the strip reads capacity and insights for the picked world', async () => {
+  let world = 'beta';
+  paths.length = 0;
+  const strip = createInsightStrip(() => world);
+  strip.start();
+  await settle();
+  await settle();
+  assert.deepEqual(paths.slice(0, 2), ['/v1/capacity?window=1h&world=beta', '/v1/insights?world=beta']);
+  world = '';
+  paths.length = 0;
+  await tick();
+  assert.deepEqual(paths.slice(0, 2), ['/v1/capacity?window=1h', '/v1/insights']);
+  strip.stop();
 });

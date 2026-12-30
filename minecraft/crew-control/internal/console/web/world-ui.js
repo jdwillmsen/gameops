@@ -1,7 +1,8 @@
 import { h } from './kit/dom.js';
 // The bar's World selector and the lifecycle shape and word every view shows.
 // world.js holds the logic.
-import { selectorShown, lifeWord, lifeShape } from './world.js';
+import { stateView } from './kit/states.js';
+import { PICK, selectorShown, lifeWord, lifeShape } from './world.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -16,12 +17,21 @@ export function lifeMark(state) {
 
 export const lifeChip = state => h('span', { class: 'life', 'data-life': state || 'none' }, state ? lifeMark(state) : null, h('span', { text: lifeWord(state) }));
 
+// What a view that draws coordinates shows while it may not read them.
+export function gateView(gate, retry) {
+  if (gate === 'wait') return stateView('loading');
+  if (gate === 'failed') return stateView('error', { message: 'Could not load the list of worlds.', retry });
+  return stateView('empty', { message: PICK });
+}
+
 // host: { api(method, path), world(), pick(world), changed() }
 export function initWorlds(host) {
   const box = document.getElementById('world-pick');
   const select = document.getElementById('world');
   let worlds = [];
   let drawn = '';
+  let status = 'loading';
+  let asked = 0;
 
   select.addEventListener('change', () => host.pick(select.value));
 
@@ -38,12 +48,27 @@ export function initWorlds(host) {
   return {
     list: () => worlds,
     paint,
-    // Read again after a sign-in or out: it changes which worlds there are.
+    status: () => status,
+    // A sign-in or out changes which worlds there are, so the list held is no
+    // longer one to decide by.
+    stale() {
+      status = 'loading';
+    },
     async load() {
+      const my = ++asked;
       const r = await host.api('GET', '/v1/worlds');
-      if (!r.ok || !Array.isArray(r.data)) return;
+      if (my !== asked) return;
+      if (!r.ok || !Array.isArray(r.data)) {
+        // A list already read stays good through a failed refresh.
+        if (status !== 'ready') {
+          status = 'failed';
+          host.changed();
+        }
+        return;
+      }
       const next = r.data.map(w => ({ id: w.id, name: w.name }));
-      const changed = JSON.stringify(next) !== JSON.stringify(worlds);
+      const changed = status !== 'ready' || JSON.stringify(next) !== JSON.stringify(worlds);
+      status = 'ready';
       worlds = next;
       paint();
       // An address naming a world that is not there, or not visible, shows all.
