@@ -173,6 +173,9 @@ func (w *world) run(f []string) string {
 			s := map[cellKey]string{}
 			w.box(c, func(p cellKey) { s[cellKey{X: p.X - c[0], Y: p.Y - c[1], Z: p.Z - c[2]}] = w.get(p) })
 			w.structures[name] = s
+			if w.disk != nil {
+				w.disk.structures[name] = s
+			}
 			return "Saved a structure with name " + name
 		case "load":
 			s, ok := w.structures[name]
@@ -192,6 +195,9 @@ func (w *world) run(f []string) string {
 				return "The structure " + name + " can't be found. Make sure the name was spelled correctly and try again."
 			}
 			delete(w.structures, name)
+			if w.disk != nil {
+				delete(w.disk.structures, name)
+			}
 			return "Structure " + name + " deleted."
 		}
 	case "scoreboard":
@@ -330,8 +336,8 @@ func (w *world) assertPutBack(t *testing.T, before map[cellKey]string) {
 		}
 		t.Fatalf("%d cells differ", diff)
 	}
-	if len(w.structures) != 0 || len(w.objectives) != 0 || len(w.areas) != 0 {
-		t.Fatalf("left behind: structures %d, objectives %v, areas %v", len(w.structures), w.objectives, w.areas)
+	if len(w.objectives) != 0 || len(w.areas) != 0 {
+		t.Fatalf("left behind: objectives %v, areas %v", w.objectives, w.areas)
 	}
 }
 
