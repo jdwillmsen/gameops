@@ -105,6 +105,25 @@ func TestAReportOfADepositOutlastsAControllerRollout(t *testing.T) {
 	}
 }
 
+// A second turn has not read the chest, and what the first read is out of date.
+func TestATurnTakenWithTheChestOpenReportsNoContents(t *testing.T) {
+	ctl := &controller{}
+	chest := new([27]slotStack)
+	r := sharing(t, ctl.serve(t, chestclaim.NewMemory()), "miner-a", map[string]int{"cobblestone": 100}, chest)
+	turns := 0
+	r.gate = once{r.gate, func() bool { return inChest(chest, idCobblestone) > 0 }, &turns}
+	r.give(1, idCobblestone, 64)
+	r.give(2, idCobblestone, 36)
+	store(t, r, "cobblestone", 100)
+	for end := time.Now().Add(3 * time.Second); len(ctl.reports()) < 2 && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	got := ctl.reports()
+	if len(got) != 2 || !strings.Contains(got[1], `"found":null`) {
+		t.Errorf("reports %v, want the second to have found nothing out", got)
+	}
+}
+
 // stuckGate is a chest whose turn never comes.
 type stuckGate struct{ lapsedGate }
 
