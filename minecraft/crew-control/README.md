@@ -213,6 +213,7 @@ Any other path, method, unknown unit or unclean path under `/units/` gets 404
 without an upstream request. Only the `r` query (1 to 3 digits) and the `wire` query (1 or 2
 digits, the camera format the page asks for) are forwarded, and only on `ws`.
 Cookies, `Authorization` and client `X-Forwarded-*` headers are dropped.
+- `POST /v1/units/{id}/chest/begin` and `.../chest/end`: unit-facing like the routes above; see [Shared chests](#shared-chests)
 
 ## Unit tokens
 
@@ -267,6 +268,49 @@ A unit never heard from fails after 5 minutes (`pod_unreachable`) and is retried
 The hello is kept in the `lifecycle` events it causes: `crew_version`, `build`, `kit_rev`, server version and protocol, capabilities and player id. `GET /v1/units/{id}/lifecycle` shows them as `unit`, without the player id. A hello whose kit revision differs from the world's is accepted and logged (`kit_rev_mismatch`).
 
 After a restart each unit resumes from its latest event. Nothing moves until that history can be read, and a database that is away delays it without holding up anything else. A unit removed while crew-control was down is found in that history, and fails and retires 60 s after it is read, as one removed while running does.
+
+## Shared chests
+
+Units may share a chest without spending each other's stock. A unit with
+`CREW_SHARED_CHESTS=true` (see the crew README) claims up to `CREW_PROTECT` of
+each item out of what it stores there, and takes from a chest only what the
+other units have not claimed. Claims bind every role alike.
+
+Units work chests in the game, so nothing here can stop one: crew-control
+decides and the unit obeys. A player, and a unit without the setting, ignores
+claims.
+
+| Route | Body | Answer |
+| --- | --- | --- |
+| `chest/begin` | `{"chest":{"x","y","z"}}` | `{"protection":"on"\|"off","busy","ttl_s","floor":{item:n}}` |
+| `chest/end` | `{"chest",taken,stored,keep}`, the last three `{item:n}` | `{}` |
+
+`begin` leases the chest to the unit for 30 seconds and returns `floor`, the
+sum of every other unit's live claims, in one transaction. While one unit holds
+a chest another is answered `busy` and asks again, so two units never spend the
+same free stock. The unit's world is read from the roster, never from the unit,
+and every key includes it.
+
+A claim ends when its unit is retired, or 24 hours after the unit was last seen
+online; a unit away for less than that keeps it. Taking its own stock spends a
+claim.
+
+The claims are kept in `crew_stock_claim` and `crew_chest_lease`, which a
+platform migration adds apart from this service's releases:
+
+| State | `begin` answers | A sharing unit |
+| --- | --- | --- |
+| tables not there yet | `protection: off` | works chests as before |
+| crew-control without the routes | `404` | works chests as before |
+| database away, or any other error | `503`, or nothing | **takes nothing** from a chest, and the withdrawal fails; it still stores, unclaimed |
+
+The last row is deliberate: claims may exist that cannot be read. To get the
+old behaviour back through a long outage, unset `CREW_SHARED_CHESTS`.
+
+Limits: a claim is on the block the unit opens, so the two halves of a double
+chest are claimed separately; use single chests. The job planner does not
+subtract claims, so a job can plan to take stock its unit will not be given and
+end short.
 
 ## Draining a unit
 
