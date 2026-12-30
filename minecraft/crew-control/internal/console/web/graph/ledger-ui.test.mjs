@@ -103,3 +103,20 @@ test('map layout redraws the same nodes', async () => {
   assert.deepEqual(p.nodes(), ['p:chest-1-2-3', 'p:quarry-1', 'r:cobblestone', 'u:agate']);
   assert.equal(btn.getAttribute('aria-pressed'), 'true');
 });
+
+for (const [gate, words] of [['wait', /Loading/], ['failed', /Could not load the list of worlds/], ['pick', /Pick a world to see positions\./]]) {
+  test(`with the world list at "${gate}", the ledger asks for no places`, async () => {
+    const calls = [];
+    const host = { operator: () => ({ id: 'owner' }), api: async (m, p) => { calls.push(p); return ok(ps()); }, setOperator() {}, gate: () => gate, world: () => '', reloadWorlds() {} };
+    const ui = initLedgerGraph(host, { now: () => NOW, refreshMs: 3600_000 });
+    pages.push(ui);
+    const stage = doc.createElement('div');
+    doc.body.append(stage);
+    ui.mount(stage);
+    await settle();
+    ui.onOperator();
+    await settle();
+    assert.deepEqual(calls, []);
+    assert.match(stage.textContent, words);
+  });
+}

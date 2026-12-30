@@ -139,3 +139,19 @@ test('a unit that leaves the roster loses its row', async () => {
   assert.deepEqual(names(root), ['a']);
   assert.equal(rows(root).length, 1);
 });
+
+test('a lifecycle refresh leaves the order alone while the pointer is over the table', async () => {
+  const { ui, root, statuses, units } = boot([unit('a', { health: 5 }), unit('b', { health: 20 })]);
+  await settle();
+  const health = heads(root).find(h => h.textContent.startsWith('Health') && all(h, n => n.tag === 'button').length);
+  all(health, n => n.tag === 'button')[0].click();
+  await settle();
+  assert.deepEqual(names(root), ['a', 'b']);
+  all(root, n => n.getAttribute('role') === 'rowgroup')[0].dispatch('pointerenter', { pointerType: 'mouse' });
+  units[1] = unit('b', { health: 1 });
+  statuses.set('b', units[1]);
+  ui.onUnits();
+  ui.onLife();
+  await settle();
+  assert.deepEqual(names(root), ['a', 'b']);
+});

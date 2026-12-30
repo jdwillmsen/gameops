@@ -1,3 +1,4 @@
+import { withWorld } from './world.js';
 import { h } from './kit/dom.js';
 // The insight strip on the fleet overview (capacity tiles and the live
 // insight rows) and the Why panel on the unit detail page. Both read public
@@ -38,7 +39,7 @@ function poller(fn) {
   };
 }
 
-export function createInsightStrip() {
+export function createInsightStrip(world = () => '') {
   const root = h('section', { className: 'ins', role: 'region', 'aria-label': 'Insights and capacity' });
   const tiles = h('div', { className: 'ins-tiles' });
   const table = h('details', { className: 'ins-table' }, h('summary', { textContent: 'Capacity by task type' }));
@@ -101,7 +102,7 @@ export function createInsightStrip() {
 
   const p = poller(async () => {
     const my = ++seq;
-    const [cap, ins] = await Promise.all([getJSON(`/v1/capacity?window=${WINDOW}`), getJSON('/v1/insights')]);
+    const [cap, ins] = await Promise.all([getJSON(withWorld(`/v1/capacity?window=${WINDOW}`, world())), getJSON(withWorld('/v1/insights', world()))]);
     if (my !== seq) return;
     if (cap) paintCapacity(cap);
     if (ins) paintInsights(ins.insights);

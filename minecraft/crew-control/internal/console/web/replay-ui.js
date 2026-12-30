@@ -5,7 +5,8 @@ import { h } from './kit/dom.js';
 // a position. replay.js holds the logic; this file paints.
 import { themeColor, isLight } from './kit/theme.js';
 import { stateView } from './kit/states.js';
-import { PICK, withWorld } from './world.js';
+import { withWorld } from './world.js';
+import { gateView } from './world-ui.js';
 import {
   SPEEDS, WINDOWS, windowOf, buildTracks, phaseMarks, phaseAt, frameAt, trailOf, advance, boundsOf, fit, eventsUpTo, withMs, positionsQuery, eventsQuery,
   fetchAll, summary, clock, recordedTimes, snapTime, MAX_POSITION_PAGES, MAX_EVENT_PAGES, TRAIL_MS,
@@ -76,7 +77,8 @@ export function initReplay(host) {
     if (!mounted) return;
     if (!host.operator()) { paintAuth(); return; }
     // Coordinates of two worlds must never share a map, so nothing is asked.
-    if (host.mixed?.()) { token++; data = null; places = []; showState(stateView('empty', { message: PICK })); return; }
+    const gate = host.gate?.();
+    if (gate) { token++; data = null; places = []; showState(gateView(gate, host.reloadWorlds)); return; }
     const world = host.world?.() || '';
     const my = ++token;
     const until = ui && ui.end.value ? new Date(ui.end.value).getTime() : Date.now();

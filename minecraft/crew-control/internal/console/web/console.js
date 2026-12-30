@@ -22,7 +22,7 @@ import { confirmDialog } from '/static/kit/confirm.js';
 import { appearanceOperator } from '/static/kit/theme.js';
 import { initOffboard } from '/static/offboard-ui.js';
 import { step } from '/static/fleet.js';
-import { createLife, needsWorld, withWorld } from '/static/world.js';
+import { createLife, needsWorld, positionsGate, withWorld } from '/static/world.js';
 import { initWorlds } from '/static/world-ui.js';
 import { MODES, parse, format, tileSrc, badge, nextMode, gotoBody, playerBody, RETURN_HOME, taskBody, startPoint, splitWork, describeItem, isTyping, canCancel, GATHER_ITEMS, FARM_CROPS, BLUEPRINTS, ROTATIONS, PARALLEL_DEMO, stockBody, seenAgo, stepCount, jobCancellable, jobTitle, placeBody, renameBody, knownState } from '/static/state.js';
 
@@ -461,6 +461,8 @@ async function api(method, path, body, extra = {}) {
 function setOperator(op) {
   const changed = (operator && operator.id) !== (op && op.id);
   operator = op;
+  // Before any view reads under the new session.
+  if (changed) worlds.stale();
   appearanceOperator(op ? op.id : null);
   if (!op) {
     work.clear();
@@ -753,6 +755,8 @@ const scope = {
   worlds: () => worlds.list(),
   mixed: () => needsWorld(worlds.list(), state.world),
   life: id => life.of(id),
+  gate: () => positionsGate(worlds.status(), worlds.list(), state.world),
+  reloadWorlds: () => worlds.load(),
 };
 
 const ops = initOps({

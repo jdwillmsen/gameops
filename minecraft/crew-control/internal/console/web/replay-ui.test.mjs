@@ -342,7 +342,7 @@ test('the positions the map draws are also listed as text', async () => {
 });
 
 test('with several worlds and none picked, replay says so and asks for no positions', async () => {
-  const p = page({ extra: { mixed: () => true, world: () => '' } });
+  const p = page({ extra: { gate: () => 'pick', world: () => '' } });
   await p.mount();
   assert.equal(p.calls.length, 0);
   assert.equal(one(p.stage, 'rp-state').textContent, 'Pick a world to see positions.');
@@ -350,9 +350,18 @@ test('with several worlds and none picked, replay says so and asks for no positi
 });
 
 test('a picked world goes to the server on every read', async () => {
-  const p = page({ extra: { mixed: () => false, world: () => 'beta' } });
+  const p = page({ extra: { gate: () => '', world: () => 'beta' } });
   await p.mount();
   assert.ok(p.calls.length >= 3);
   assert.deepEqual(p.calls.filter(c => !c.includes('world=beta')), []);
   p.ui.unmount();
 });
+
+for (const gate of ['wait', 'failed']) {
+  test(`with the world list at "${gate}", replay asks for no positions or places`, async () => {
+    const p = page({ extra: { gate: () => gate, world: () => '', reloadWorlds() {} } });
+    await p.mount();
+    assert.deepEqual(p.calls, []);
+    p.ui.unmount();
+  });
+}
