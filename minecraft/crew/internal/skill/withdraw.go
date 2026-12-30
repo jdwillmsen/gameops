@@ -12,6 +12,7 @@ import (
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/chestgate"
 )
 
 const inventorySlots = 36
@@ -64,6 +65,8 @@ type Withdraw struct {
 	phase wPhaseState
 	reach chestApproach
 	exit  pitExit
+
+	turn chestTurn
 
 	seen    ChestSeen
 	hasSeen bool
@@ -148,6 +151,7 @@ func (w *Withdraw) Full() bool { return w.phase.full }
 // short and may be taken once more, up to what the inventory has room for.
 func (w *Withdraw) Resume() {
 	ph := &w.phase
+	w.turn.end(ph.taken)
 	w.exit.interrupt()
 	ph.p, ph.nav, ph.opened, ph.waited, ph.clicks = wStart, nil, false, 0, 0
 	ph.pending, ph.settling, ph.drain = false, false, nil
@@ -190,6 +194,7 @@ func (w *Withdraw) fail(a Actuator, err error) (Status, error) {
 	if open, _, _ := a.Container(); open {
 		_ = a.CloseContainer()
 	}
+	w.turn.end(w.phase.taken)
 	return Failed, err
 }
 
@@ -299,6 +304,20 @@ func (w *Withdraw) climb(a Actuator) outcome {
 func (w *Withdraw) open(a Actuator, snap belief.Snapshot) outcome {
 	ph := &w.phase
 	if !ph.opened {
+		// The turn is had before the chest is opened, so that what is counted
+		// in it was counted while no other unit could take from it.
+		if g := gateOf(a); g != nil {
+			if w.turn.visit == nil {
+				w.turn.visit = g.Visit(chestAt(w.chest))
+				return w.idle(a)
+			}
+			switch state, _, err := w.turn.visit.Poll(); state {
+			case chestgate.Pending:
+				return w.idle(a)
+			case chestgate.Unknown:
+				return w.failed(a, err)
+			}
+		}
 		if err := w.clickOn(a, snap); err != nil {
 			return w.failed(a, err)
 		}
@@ -398,16 +417,20 @@ func (w *Withdraw) take(a Actuator, snap belief.Snapshot) outcome {
 		ph.settling = false
 	}
 
+	if w.turn.visit != nil && w.turn.visit.Lapsed() {
+		return w.failed(a, errLeaseLapsed)
+	}
 	content := a.ContainerContent()
 	ph.full = false
-	present := w.present(content)
+	spare := w.turn.spare(a, ph.names, ph.taken)
+	present := w.present(content, spare)
 	for i := 0; i < chestSlots && i < len(content); i++ {
 		s := content[i].Stack
 		if s.Count == 0 || s.NetworkID == 0 {
 			continue
 		}
 		name, known := ph.names[s.NetworkID]
-		left := w.left(name, present)
+		left := min(w.left(name, present), spare(name))
 		if !known || left <= 0 {
 			continue
 		}
@@ -427,11 +450,11 @@ func (w *Withdraw) take(a Actuator, snap belief.Snapshot) outcome {
 	return w.finish(a, snap)
 }
 
-// present lists the items the chest holds right now.
-func (w *Withdraw) present(content []protocol.ItemInstance) map[string]bool {
+// present lists the items the chest holds right now that the unit may take.
+func (w *Withdraw) present(content []protocol.ItemInstance, spare func(string) int) map[string]bool {
 	out := map[string]bool{}
 	for i := 0; i < chestSlots && i < len(content); i++ {
-		if s := content[i].Stack; s.Count > 0 && s.NetworkID != 0 {
+		if s := content[i].Stack; s.Count > 0 && s.NetworkID != 0 && spare(w.phase.names[s.NetworkID]) > 0 {
 			out[w.phase.names[s.NetworkID]] = true
 		}
 	}
@@ -513,6 +536,7 @@ func (w *Withdraw) finish(a Actuator, snap belief.Snapshot) outcome {
 	if err := a.CloseContainer(); err != nil {
 		return w.failed(a, err)
 	}
+	w.turn.end(w.phase.taken)
 	w.seen, w.hasSeen = ChestSeen{Chest: w.chest, Items: items, At: time.Now()}, true
 	if _, ok := a.(Equipper); w.wear && ok {
 		if _, _, found := w.wearable(snap); found {
