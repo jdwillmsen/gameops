@@ -61,6 +61,7 @@ type wiring struct {
 	alerts    *alerts.Engine
 	insights  *insight.Tracker
 	fleet     *metrics.Fleet
+	claims    *claimStore
 }
 
 // handler builds every route. extra mounts see the router last.
@@ -88,6 +89,7 @@ func (w wiring) handler(extra ...func(*http.ServeMux)) http.Handler {
 		squadMount.Visible = func(r *http.Request) func(string) bool { return view(r).Unit }
 		api.Held = held
 		mountDrain(mux, api, offboarder, operators, poller.PublishWork, log)
+		mountClaims(api, w.claims, units, life, log)
 		(&lifecycle.API{Tracker: life, History: eventLog.Query, Visible: func(r *http.Request, world string) bool {
 			w, ok := units.Snapshot().World(world)
 			if _, signedIn := operators.Operator(r); signedIn {

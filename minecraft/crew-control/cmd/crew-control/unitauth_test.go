@@ -37,6 +37,8 @@ var unitRoutes = map[string]string{
 	"POST /v1/units/{id}/unit-events": byUnit,
 	"POST /v1/units/{id}/hello":       byUnit,
 	"POST /v1/units/{id}/phase":       byUnit,
+	"POST /v1/units/{id}/chest/begin": byUnit,
+	"POST /v1/units/{id}/chest/end":   byUnit,
 	"POST /v1/squads/{id}/hello":      byUnit,
 	"POST /v1/squads/{id}/status":     byUnit,
 	"POST /v1/squads/{id}/callout":    byUnit,
@@ -170,6 +172,7 @@ func newUnitServer(t *testing.T, shared string, keyFiles map[string]string) unit
 	(&lifecycle.UnitAPI{Tracker: tracker, Declared: func(id string) (lifecycle.Declaration, bool) {
 		return declarationOf(snap, id)
 	}}).Mount(api)
+	mountClaims(api, &claimStore{}, snap.Roster, tracker, log)
 	return unitServer{mux, func() string {
 		raw, err := os.ReadFile(out.Name())
 		if err != nil {

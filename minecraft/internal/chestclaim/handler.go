@@ -1,0 +1,128 @@
+package chestclaim
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"time"
+)
+
+const (
+	maxBody = 8 << 10
+
+	// Far past any world's border; only there to keep an id a sane length.
+	maxAcross  = 30_000_000
+	minY, maxY = -64, 320
+)
+
+type BeginRequest struct {
+	Chest *Pos `json:"chest"`
+}
+
+type BeginResponse struct {
+	Protection string         `json:"protection"`
+	Busy       bool           `json:"busy,omitempty"`
+	TTLSeconds int            `json:"ttl_s,omitempty"`
+	Floor      map[string]int `json:"floor,omitempty"`
+}
+
+type EndRequest struct {
+	Chest *Pos `json:"chest"`
+	Delta
+}
+
+// Handler serves the two unit routes. It takes the unit already
+// authenticated, and decides its world itself: a unit cannot name another's.
+type Handler struct {
+	// Store is nil while the database is away.
+	Store func() Store
+	World func(unit string) (string, bool)
+	// Gone lists the retired units of a world, whose claims no longer count.
+	Gone func(world string) []string
+	Now  func() time.Time
+	// Failed reports a store error. It is given no position.
+	Failed func(unit string, err error)
+}
+
+func reply(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// Unknown fields are ignored, so that a newer unit is still served.
+func read(w http.ResponseWriter, r *http.Request, into any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	if err := dec.Decode(into); err != nil {
+		return false
+	}
+	_, err := dec.Token()
+	return errors.Is(err, io.EOF)
+}
+
+func (h *Handler) visit(w http.ResponseWriter, unit string, chest *Pos) (Visit, Store, bool) {
+	if chest == nil || chest.X < -maxAcross || chest.X > maxAcross || chest.Z < -maxAcross || chest.Z > maxAcross ||
+		chest.Y < minY || chest.Y > maxY {
+		http.Error(w, "bad report", http.StatusBadRequest)
+		return Visit{}, nil, false
+	}
+	world, ok := h.World(unit)
+	if !ok {
+		http.NotFound(w, nil)
+		return Visit{}, nil, false
+	}
+	s := h.Store()
+	if s == nil {
+		http.Error(w, "claims unavailable", http.StatusServiceUnavailable)
+		return Visit{}, nil, false
+	}
+	return Visit{World: world, Chest: *chest, Unit: unit}, s, true
+}
+
+func (h *Handler) fail(w http.ResponseWriter, unit string, err error) {
+	if h.Failed != nil {
+		h.Failed(unit, err)
+	}
+	http.Error(w, "claims unavailable", http.StatusServiceUnavailable)
+}
+
+func (h *Handler) Begin(w http.ResponseWriter, r *http.Request, unit string) {
+	var in BeginRequest
+	if !read(w, r, &in) {
+		http.Error(w, "bad report", http.StatusBadRequest)
+		return
+	}
+	v, s, ok := h.visit(w, unit, in.Chest)
+	if !ok {
+		return
+	}
+	floor, busy, err := s.Begin(r.Context(), v, h.Now(), h.Gone(v.World))
+	switch {
+	case errors.Is(err, ErrOff):
+		reply(w, http.StatusOK, BeginResponse{Protection: ProtectionOff})
+	case err != nil:
+		h.fail(w, unit, err)
+	default:
+		reply(w, http.StatusOK, BeginResponse{Protection: ProtectionOn, Busy: busy, Floor: floor,
+			TTLSeconds: int(LeaseTTL / time.Second)})
+	}
+}
+
+func (h *Handler) End(w http.ResponseWriter, r *http.Request, unit string) {
+	var in EndRequest
+	if !read(w, r, &in) {
+		http.Error(w, "bad report", http.StatusBadRequest)
+		return
+	}
+	v, s, ok := h.visit(w, unit, in.Chest)
+	if !ok {
+		return
+	}
+	if err := s.End(r.Context(), v, h.Now(), in.Delta); err != nil && !errors.Is(err, ErrOff) {
+		h.fail(w, unit, err)
+		return
+	}
+	reply(w, http.StatusOK, struct{}{})
+}

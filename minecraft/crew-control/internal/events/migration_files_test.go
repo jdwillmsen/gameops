@@ -9,7 +9,7 @@ import (
 // Every migration after V11 ships the same way: the ConfigMap entry is the SQL
 // file indented under its key, nothing else.
 func TestLaterConfigMapEntriesAreTheirMigrationsIndented(t *testing.T) {
-	for _, name := range []string{"V12__minecraft_crew_event_analytics", "V13__minecraft_crew_alerts", "V14__minecraft_crew_position", "V15__minecraft_crew_drop_unused_indexes", "V16__minecraft_crew_export_audit", "V17__minecraft_crew_worlds", "V18__minecraft_crew_event_world_index", "V19__minecraft_crew_position_world_index"} {
+	for _, name := range []string{"V12__minecraft_crew_event_analytics", "V13__minecraft_crew_alerts", "V14__minecraft_crew_position", "V15__minecraft_crew_drop_unused_indexes", "V16__minecraft_crew_export_audit", "V17__minecraft_crew_worlds", "V18__minecraft_crew_event_world_index", "V19__minecraft_crew_position_world_index", "V20__minecraft_crew_stock_claims"} {
 		sql, err := os.ReadFile("../../migrations/" + name + ".sql")
 		if err != nil {
 			t.Fatal(err)
@@ -34,7 +34,7 @@ func TestLaterConfigMapEntriesAreTheirMigrationsIndented(t *testing.T) {
 
 // Forward-only: a shipped migration may add, never remove or rewrite.
 func TestMigrationsOnlyAdd(t *testing.T) {
-	for _, name := range []string{"V11__minecraft_crew_events", "V12__minecraft_crew_event_analytics", "V13__minecraft_crew_alerts", "V14__minecraft_crew_position", "V16__minecraft_crew_export_audit", "V17__minecraft_crew_worlds", "V18__minecraft_crew_event_world_index", "V19__minecraft_crew_position_world_index"} {
+	for _, name := range []string{"V11__minecraft_crew_events", "V12__minecraft_crew_event_analytics", "V13__minecraft_crew_alerts", "V14__minecraft_crew_position", "V16__minecraft_crew_export_audit", "V17__minecraft_crew_worlds", "V18__minecraft_crew_event_world_index", "V19__minecraft_crew_position_world_index", "V20__minecraft_crew_stock_claims"} {
 		b, err := os.ReadFile("../../migrations/" + name + ".sql")
 		if err != nil {
 			t.Fatal(err)
