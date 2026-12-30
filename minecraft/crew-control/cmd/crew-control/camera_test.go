@@ -60,10 +60,7 @@ func TestAHiddenCameraConnectionIsClosed(t *testing.T) {
 				UnitWorld: func(string) (string, bool) { return "beta", true },
 				Signed:    func(*http.Request) bool { return signed.Load() },
 			}).Of
-			old := recheckEvery
-			recheckEvery = 20 * time.Millisecond
-			defer func() { recheckEvery = old }()
-			srv := httptest.NewServer(hideUnits(proxy.Handler(units, logging.New("error")), units, view))
+			srv := httptest.NewServer(hideUnitsEvery(proxy.Handler(units, logging.New("error")), units, view, 20*time.Millisecond))
 			defer srv.Close()
 			conn, err := net.Dial("tcp", strings.TrimPrefix(srv.URL, "http://"))
 			if err != nil {

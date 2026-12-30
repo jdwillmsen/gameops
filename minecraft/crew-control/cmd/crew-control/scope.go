@@ -14,7 +14,7 @@ import (
 )
 
 // recheckEvery is how often an open connection is checked again.
-var recheckEvery = time.Second
+const recheckEvery = time.Second
 
 // unitWorld is the world a unit is declared in, or for one no longer declared
 // the world its lifecycle last recorded.
@@ -47,6 +47,10 @@ func scopeSource(units *registry.Registry, life *lifecycle.Tracker, signed func(
 // out of the request's scope. The unit-facing routes beside them carry a
 // token and are left alone.
 func hideUnits(next http.Handler, units roster.View, view scope.Func) http.Handler {
+	return hideUnitsEvery(next, units, view, recheckEvery)
+}
+
+func hideUnitsEvery(next http.Handler, units roster.View, view scope.Func, every time.Duration) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := ""
 		if rest, ok := strings.CutPrefix(r.URL.Path, "/units/"); ok {
@@ -70,7 +74,7 @@ func hideUnits(next http.Handler, units roster.View, view scope.Func) http.Handl
 			ctx, cancel := context.WithCancel(r.Context())
 			defer cancel()
 			go func() {
-				tick := time.NewTicker(recheckEvery)
+				tick := time.NewTicker(every)
 				defer tick.Stop()
 				for {
 					select {
