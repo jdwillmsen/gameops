@@ -605,8 +605,8 @@ crafting table within 6 blocks of the chest, and places one beside it if none st
   collecting on the hotbar. A named or enchanted tool is dug with only when no plain one on the
   hotbar can do the job. When one breaks the next on the hotbar is taken up, upkeep or not. Without
   upkeep and with no other pickaxe to take up, a unit whose pickaxe broke stands for up to 200 ticks
-  (10 s) for one to be handed to it before the task fails; a unit that began without one fails at
-  once. When the hotbar is full and nothing can be put away, the new tool changes places with a worn
+  (10 s) for one to be handed to it before the task fails. A unit that began without one fails at
+  once, or after 30 s in `mine_shaft`, which waits for its kit. When the hotbar is full and nothing can be put away, the new tool changes places with a worn
   copy of itself, or with another stack (a sword, food or another tool
   only if there is nothing else). Nothing is dropped.
 - With no pickaxe and no way to make or fetch one, the task stays running and reports
