@@ -112,7 +112,8 @@ func (e *Entrance) openPit() error {
 		}
 		cmds = []string{lift}
 	}
-	_, err = e.send(e.guard("kill " + e.shaft(h, "e[tag="+waveTag+",type=!player,")))
+	// Not only what is still down there: a mob can climb the ladder out.
+	_, err = e.send(e.guard("kill @e[tag=" + waveTag + ",type=!player]"))
 	return err
 }
 

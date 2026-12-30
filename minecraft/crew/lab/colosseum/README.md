@@ -80,7 +80,7 @@ A 3 x 3 pit 20 south of the centre that takes the mobs a wave left behind. Off u
 
 | | |
 |---|---|
-| Order | three seconds of warning (sound, particles, on-screen line), then it opens inside a fence two high; leftover wave mobs are dropped in; after five seconds they are killed and the floor goes back. The next wave waits for it |
+| Order | three seconds of warning (sound, particles, on-screen line), then it opens inside a fence two high; leftover wave mobs are dropped in; after five seconds every one of them is killed, also one that climbed the ladder, and the floor goes back. The next wave waits for it |
 | Place | south of the centre, under the royal box: clear of the lift, the light ring, the gates and the north side where the squad forms up |
 | Falls | three deep, which does no damage |
 | Nobody inside | the fence is higher than anything can jump; a player who gets in is moved out every second and in the same write as the floor goes back. A ladder up the inside of the post is the way out if no director is left |

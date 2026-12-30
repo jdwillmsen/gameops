@@ -117,20 +117,22 @@ func TestPitWarnsFirstAndStaysOpenBriefly(t *testing.T) {
 	}
 }
 
-func TestPitClearsOnlyTheWavesMobs(t *testing.T) {
+// A mob can climb the ladder out, so the leftovers are killed wherever they
+// are by then: between waves every tagged mob is one.
+func TestPitClearsEveryLeftoverAndNothingElse(t *testing.T) {
 	w := newWorld()
 	if err := w.entrance().Pit(); err != nil {
 		t.Fatal(err)
 	}
 	drop := w.sentIndex("tp @e[tag=arena_wave,type=!player] 440.5 -43 20.5")
-	kill := w.sentIndex("kill @e[tag=arena_wave,type=!player,x=439,y=-46,z=19,dx=2,dy=2,dz=2]")
+	kill := w.sentIndex("kill @e[tag=arena_wave,type=!player]")
 	shut := w.sentIndex("structure load " + showPrefix + "pit")
 	if drop < 0 || kill < drop || shut < kill {
 		t.Fatalf("drop %d, kill %d, shut %d", drop, kill, shut)
 	}
 	for _, c := range w.sent {
-		if c := unguarded(c); strings.HasPrefix(c, "kill") && !strings.Contains(c, "tag=arena_wave,type=!player,") {
-			t.Errorf("kills more than the leftovers: %q", c)
+		if c := unguarded(c); strings.HasPrefix(c, "kill") && c != "kill @e[tag=arena_wave,type=!player]" {
+			t.Errorf("kills something else: %q", c)
 		}
 	}
 }
