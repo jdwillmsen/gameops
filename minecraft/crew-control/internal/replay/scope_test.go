@@ -41,3 +41,20 @@ func TestPositionsNeedOneWorld(t *testing.T) {
 		t.Errorf("beta = %d %s", code, body)
 	}
 }
+
+// The route is for operators, and the scope is still what decides which worlds
+// it answers for, should the two ever disagree.
+func TestAWorldOutOfScopeHasNoPositions(t *testing.T) {
+	s := NewMemory()
+	s.WorldOf = func(string) string { return "beta" }
+	_ = s.Append(ctx, track("crew-02", 2, time.Second))
+	api := NewAPI(s)
+	api.Scope = (&scope.Source{Worlds: func() []scope.World { return []scope.World{{ID: "alpha"}, {ID: "beta", Private: true}} }}).Of
+	mux := http.NewServeMux()
+	api.MountOperator(mux, gate(true), func(string) bool { return true })
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/replay/positions?"+rng(nil)+"&world=beta", nil))
+	if rec.Code != 200 || strings.Contains(rec.Body.String(), "crew-02") {
+		t.Errorf("%d %s", rec.Code, rec.Body)
+	}
+}
