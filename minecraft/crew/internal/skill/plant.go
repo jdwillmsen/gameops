@@ -10,6 +10,7 @@ import (
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/world/shape"
 )
 
 // plantClearance is the air a sapling needs above its ground block: a tree
@@ -175,7 +176,9 @@ func (p *Plant) plantable(x, z int32) (protocol.BlockPos, bool) {
 		}
 		for h := int32(1); h <= plantClearance; h++ {
 			above, known := p.world.Block(protocol.BlockPos{x, y + h, z})
-			if !known || !path.Passable(above) || strings.HasSuffix(above, "_sapling") {
+			// The sapling's own cell takes no plant, and no sapling may stand
+			// anywhere above the soil.
+			if !known || !path.Passable(above) || h == 1 && shape.Plant(above) || strings.HasSuffix(above, "_sapling") {
 				return protocol.BlockPos{}, false
 			}
 		}

@@ -16,6 +16,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/inventory"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/scaffold"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/world/shape"
 )
 
 const (
@@ -1045,9 +1046,9 @@ func (m *MineShaft) anchor() bool {
 	ahead := protocol.BlockPos{floor.X() + dir[0], floor.Y() - 1, floor.Z() + dir[1]}
 	var cell protocol.BlockPos
 	switch {
-	case m.passableAt(behind) && !m.passableAt(up(behind, 1)):
+	case m.openAt(behind) && !m.passableAt(up(behind, 1)):
 		cell = behind
-	case m.passableAt(up(floor, -1)) && !m.passableAt(ahead):
+	case m.openAt(up(floor, -1)) && !m.passableAt(ahead):
 		cell = up(floor, -1)
 	default:
 		return false
@@ -1088,6 +1089,13 @@ func (m *MineShaft) firstVoid() int {
 func (m *MineShaft) passableAt(c protocol.BlockPos) bool {
 	name, known := m.world.Block(c)
 	return known && path.Passable(name)
+}
+
+// openAt says a block can be placed in the cell, which a plant that is walked
+// through still refuses.
+func (m *MineShaft) openAt(c protocol.BlockPos) bool {
+	name, known := m.world.Block(c)
+	return known && path.Passable(name) && !shape.Plant(name)
 }
 
 // mend fills the stair's missing floors one at a time, then goes on with

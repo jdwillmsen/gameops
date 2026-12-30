@@ -5,12 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"strings"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/world/shape"
 )
 
 // Cutter is a skill that can say which blocks it broke.
@@ -186,7 +186,7 @@ func (r *Replant) bases(from protocol.BlockPos) []protocol.BlockPos {
 // dirt.
 func (r *Replant) plantable(c protocol.BlockPos) bool {
 	here, known := r.world.Block(c)
-	if !known || !path.Passable(here) || strings.HasSuffix(here, "_sapling") {
+	if !known || !path.Passable(here) || shape.Plant(here) {
 		return false
 	}
 	below, known := r.world.Block(protocol.BlockPos{c.X(), c.Y() - 1, c.Z()})
