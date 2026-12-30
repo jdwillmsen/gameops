@@ -125,7 +125,9 @@ func (w wiring) handler(extra ...func(*http.ServeMux)) http.Handler {
 		replayAPI := replay.NewAPI(positions)
 		replayAPI.Scope = view
 		replayAPI.MountOperator(mux, operators, units.Has)
-		explain.NewAPI(eventLog).Mount(mux, operators)
+		explainAPI := explain.NewAPI(eventLog)
+		explainAPI.Scope = view
+		explainAPI.Mount(mux, operators)
 		export.NewAPI(eventLog, exportAudit(log, auditPool)).MountOperator(mux, operators)
 		invhistory.NewAPI(eventLog, units.Has).Mount(mux, operators)
 		capacityAPI := capacity.NewAPI(eventLog)

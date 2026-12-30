@@ -82,7 +82,7 @@ func routesOf(mux *http.ServeMux) []string {
 
 // What would give the private world away: its ids, its names, a unit's
 // position in it and the task only that unit runs.
-var privateMarks = []string{"crew-04", "Dolomite", "test-yard", "Test yard", "4444", "mine_shaft", "yardsquad"}
+var privateMarks = []string{"crew-04", "Dolomite", "test-yard", "Test yard", "4444", "mine_shaft", "yardsquad", "yard_plot"}
 
 type rig struct {
 	t      *testing.T
@@ -303,6 +303,14 @@ func wiringRig(t *testing.T) *rig {
 			t.Fatal(err)
 		}
 	}
+	// crew-02 once played in the yard: its history comes with it, and a route
+	// that judges it by where it is now would publish what it did there.
+	if err := mem.Append(ctx, []events.Event{
+		{Unit: "crew-02", Kind: "task_done", Severity: events.SevOK, At: now.Add(-2 * time.Minute), Payload: []byte(`{"template":"yard_plot","world":"test-yard"}`)},
+		{Unit: "crew-02", Kind: "task_failed", Severity: events.SevCrit, At: now.Add(-2 * time.Minute), Payload: []byte(`{"template":"yard_plot","world":"test-yard"}`)},
+	}); err != nil {
+		t.Fatal(err)
+	}
 	insights.Apply(now, []insight.Finding{{Rule: "R1", Unit: "crew-01"}, {Rule: "R1", Unit: "crew-04"}, {Rule: "R6", World: "test-yard"}})
 	for squadID, id := range map[string]string{"labsquad": "crew-01", "yardsquad": "crew-04"} {
 		req := httptest.NewRequest(http.MethodPost, "/v1/squads/"+squadID+"/hello", strings.NewReader(`{"unit":"`+id+`","role":"vanguard"}`))
@@ -371,6 +379,7 @@ func TestEveryAnonymousRouteHidesAPrivateWorld(t *testing.T) {
 	for p, mark := range g.sweep() {
 		t.Errorf("private: %s shows %s", p, mark)
 	}
+	g.explainCountsOnlyWhatIsVisible()
 
 	// The yard and its unit go, and a unit leaves the public lab with them.
 	g.declare("", decl[0])
@@ -420,5 +429,17 @@ func (g *rig) signedInViews(t *testing.T) {
 				t.Errorf("%s shows %s", path, mark)
 			}
 		}
+	}
+}
+
+// The explainer answers in counts and ids, which no mark in a sweep matches.
+func (g *rig) explainCountsOnlyWhatIsVisible() {
+	g.t.Helper()
+	h, _ := g.handler()
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	// The unit that moved has one failure in the lab and one in the yard.
+	if _, body := g.read(srv.URL, "/v1/units/crew-02/explain", false); !strings.Contains(body, `"total":1,`) {
+		g.t.Errorf("explain counts another world's failures: %.300s", body)
 	}
 }

@@ -1,12 +1,14 @@
 package telemetry
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/roster"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/scope"
 )
 
@@ -73,5 +75,84 @@ func TestJobsNarrowToTheScope(t *testing.T) {
 	got, ok := scopeJobs([]byte(in), s)
 	if !ok || !strings.Contains(string(got), `"id":"a"`) || strings.Contains(string(got), `"id":"b"`) || strings.Contains(string(got), `"id":"c"`) {
 		t.Errorf("jobs = %s", got)
+	}
+}
+
+// Everything a stream sends after its first answer is narrowed too: changes,
+// the timed refresh, the backlog, the live log, work and jobs.
+func TestEveryStreamEventStaysInScope(t *testing.T) {
+	one, two := newFakeUnit(t, stateKnownWithTask), newFakeUnit(t, stateKnownWithTask)
+	units, err := roster.Parse(`[{"id":"crew-01","name":"Agate","url":"` + one.server.URL + `","world":"alpha"},{"id":"crew-02","name":"Basalt","url":"` + two.server.URL + `","world":"beta"}]`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := NewPoller(units, &http.Client{}, 20*time.Millisecond)
+	p.keepalive = 150 * time.Millisecond
+	p.SetWorkSource(func(_ context.Context, unit string) ([]byte, error) { return []byte(`{"unit":"` + unit + `"}`), nil })
+	p.SetJobsSource(func(context.Context) ([]byte, error) {
+		return []byte(`{"jobs":[{"id":"a","steps":[{"unit":"crew-01"}]},{"id":"b","steps":[{"unit":"crew-02"}]}]}`), nil
+	})
+	p.Scope = (&scope.Source{
+		Worlds: func() []scope.World { return []scope.World{{ID: "alpha"}, {ID: "beta", Private: true}} },
+		UnitWorld: func(id string) (string, bool) {
+			return map[string]string{"crew-01": "alpha", "crew-02": "beta"}[id], true
+		},
+		Signed: authedByHeader,
+	}).Of
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { p.Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
+	waitFor(t, "online", func() bool { s := p.Snapshot(); return s[0].Online && s[1].Online })
+	// A history for the backlog.
+	flap := func() {
+		for _, body := range []string{stateUnknownNoTask, stateKnownWithTask} {
+			one.set(http.StatusOK, body)
+			two.set(http.StatusOK, body)
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+	flap()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/units/stream", p.StreamHandler(authedByHeader))
+	mux.HandleFunc("/alpha/v1/units/stream", func(w http.ResponseWriter, r *http.Request) {
+		r.URL.RawQuery = "world=alpha"
+		p.StreamHandler(authedByHeader)(w, r)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	for name, c := range map[string]struct {
+		ch    <-chan [2]string
+		kinds []string
+	}{
+		"anonymous": {rawStream(t, srv.URL, nil), []string{"units", "events", "log"}},
+		"operator":  {rawStream(t, srv.URL+"/alpha", http.Header{"X-Test-Auth": {"yes"}}), []string{"units", "events", "log", "work", "jobs"}},
+	} {
+		time.Sleep(100 * time.Millisecond)
+		flap()
+		p.PublishWork("crew-01")
+		p.PublishWork("crew-02")
+		p.PublishJobs()
+		// Long enough with nothing changing for the refresh to fire.
+		time.Sleep(500 * time.Millisecond)
+		seen := map[string]int{}
+	read:
+		for {
+			select {
+			case ev := <-c.ch:
+				seen[ev[0]]++
+				if strings.Contains(ev[1], "crew-02") {
+					t.Errorf("%s %s = %.200s", name, ev[0], ev[1])
+				}
+			default:
+				break read
+			}
+		}
+		for _, kind := range c.kinds {
+			if seen[kind] == 0 {
+				t.Errorf("%s never got %s: %v", name, kind, seen)
+			}
+		}
 	}
 }

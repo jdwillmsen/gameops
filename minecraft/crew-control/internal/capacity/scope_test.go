@@ -88,3 +88,26 @@ func TestAnEmptyWorldParameterDoesNotBlankTheAnswerForOthers(t *testing.T) {
 		}
 	}
 }
+
+func TestANarrowedAnswerIsNotCachedForEveryone(t *testing.T) {
+	mem := events.NewMemory()
+	if err := mem.Append(context.Background(), []events.Event{
+		{Unit: "crew-01", Kind: "task_done", Severity: events.SevOK, At: time.Now().Add(-time.Minute), Payload: []byte(`{"template":"haul"}`)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	a := NewAPI(mem)
+	a.Scope = yardScope().Of
+	mux := http.NewServeMux()
+	a.Mount(mux, nil)
+	for _, c := range []struct {
+		path string
+		haul bool
+	}{{"/v1/capacity?world=nowhere", false}, {"/v1/capacity", true}} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest("GET", c.path, nil))
+		if strings.Contains(rec.Body.String(), "haul") != c.haul {
+			t.Errorf("%s = %s", c.path, rec.Body)
+		}
+	}
+}
