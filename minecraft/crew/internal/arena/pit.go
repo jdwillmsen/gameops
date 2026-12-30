@@ -31,6 +31,16 @@ var (
 	pitHole  = hole{dz: pitDistance}
 )
 
+// PitMode says when the pit opens between waves.
+type PitMode int
+
+const (
+	PitOff PitMode = iota
+	// PitLeftovers opens it only when the wave left mobs behind.
+	PitLeftovers
+	PitAlways
+)
+
 // PitCentre is the floor block in the middle of the pit.
 func PitCentre(origin Point) Point {
 	origin.Z += pitDistance
@@ -121,6 +131,28 @@ func (e *Entrance) openPit() error {
 	// Not only what is still down there: a mob can climb the ladder out.
 	_, err = e.send(e.guard("kill @e[tag=" + waveTag + ",type=!player]"))
 	return err
+}
+
+// pitBetweenWaves opens the pit if this run wants one now.
+func (d *Director) pitBetweenWaves() error {
+	switch d.Pit {
+	case PitOff:
+		return nil
+	case PitLeftovers:
+		n, err := d.countMobs(countCommand(), "wave")
+		if stop := d.interrupted(); stop != nil {
+			return stop
+		}
+		// A count that cannot be read costs the pit, not the fight.
+		if err != nil {
+			d.logf("arena: no pit: %v", err)
+			return nil
+		}
+		if n == 0 {
+			return nil
+		}
+	}
+	return d.openPit()
 }
 
 // openPit runs the pit between waves. One that fails is reported and the fight

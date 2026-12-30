@@ -17,7 +17,8 @@
 // show runs the light show that goes before a boss, without a fight, and alone
 // of these commands also takes the proving grounds. run and boss take --show
 // and --lift to use it and the centre lift for their bosses, and run takes
-// --pit to open the floor pit between waves; all are off unless asked for.
+// --pit to open the floor pit after a wave that left mobs behind (--pit=always:
+// after every wave); all are off unless asked for.
 // pit opens it once without a fight.
 //
 // Every command that touches the server (run, boss, reset, duel) takes only
@@ -172,7 +173,7 @@ func gauntlet(args []string, series bool) {
 	keepMobLoot := fs.Bool("keep-mob-loot", false, "leave mob loot on during the run, so wave mobs drop the gear they were handed")
 	warriorKits := fs.String("warrior-kits", "", "comma-separated catalog kits (vanguard/t5), one per --warriors name, handed out before wave one; CLEARS those inventories, t5 or t6, squad warriors only")
 	showFlag, liftFlag := entranceFlags(fs)
-	pitFlag := fs.Bool("pit", false, "open the floor pit between waves")
+	pitFlag := pitMode(fs)
 	family := fs.String("family", string(tactics.FamilyDefault), "opponent family recorded on the scorecard")
 	crew := fs.String("crew-names", strings.Join(arena.DefaultCrewNames, ","), "players allowed online during a run")
 	sf := addScoreFlags(fs)
@@ -286,6 +287,32 @@ func gauntlet(args []string, series bool) {
 	if err != nil {
 		fail("arenadirector: " + err.Error())
 	}
+}
+
+// pitFlag is a bool flag that also takes a mode: --pit, --pit=always.
+type pitFlag struct{ mode arena.PitMode }
+
+func (f *pitFlag) String() string   { return "" }
+func (f *pitFlag) IsBoolFlag() bool { return true }
+
+func (f *pitFlag) Set(v string) error {
+	switch v {
+	case "true", "leftovers":
+		f.mode = arena.PitLeftovers
+	case "always":
+		f.mode = arena.PitAlways
+	case "false":
+		f.mode = arena.PitOff
+	default:
+		return fmt.Errorf("want leftovers or always")
+	}
+	return nil
+}
+
+func pitMode(fs *flag.FlagSet) *arena.PitMode {
+	f := &pitFlag{}
+	fs.Var(f, "pit", "open the floor pit after a wave that left mobs behind; --pit=always after every wave")
+	return &f.mode
 }
 
 func entranceFlags(fs *flag.FlagSet) (show, lift *bool) {

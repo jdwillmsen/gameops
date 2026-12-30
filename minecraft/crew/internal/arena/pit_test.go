@@ -293,35 +293,82 @@ func pitArena(w *world, s *sim) *FakeConsole {
 	}}
 }
 
-func TestDirectorOpensThePitBetweenWaves(t *testing.T) {
-	for _, on := range []bool{false, true} {
-		w, s, clock := newWorld(), newSim(), newFakeClock()
-		f := pitArena(w, s)
-		d := newDirector(f, testBook(wave("one", "zombie", 1, 1, 1), wave("two", "zombie", 1, 1, 1)), clock)
-		l := arenaLayout()
-		d.Layout, d.Pit, d.OpenStartGate = l, on, false
-		res, err := d.Run()
-		if err != nil || res.WavesCleared != 2 {
-			t.Fatalf("on %v: %+v, %v", on, res, err)
+// pitRun fights a boss wave that leaves two adds behind, or a plain wave that
+// leaves none, then a second wave. seen may rewrite a reply.
+func pitRun(t *testing.T, mode PitMode, leftovers bool, seen func(cmd, reply string) string) (*FakeConsole, *world) {
+	t.Helper()
+	w, s, clock := newWorld(), newSim(), newFakeClock()
+	first := wave("one", "zombie", 2, 1, 1)
+	if leftovers {
+		first = Wave{Name: "one", Boss: true, Mobs: []Mob{
+			{Mob: "ravager", Count: 1, Tier: 1, Pen: 1}, {Mob: "zombie", Count: 2, Tier: 1, Pen: 1}}}
+		s.bossRefill, s.countStep = 2, 0
+	}
+	f := pitArena(w, s)
+	answer := f.Respond
+	f.Respond = func(cmd string) (string, error) {
+		// What was left is gone by the second wave.
+		if leftovers && s.summons > 3 {
+			s.countStep = 1
 		}
-		var summons, pits []int
-		for i, c := range f.Cmds {
-			if strings.Contains(c, " run summon zombie") {
-				summons = append(summons, i)
-			}
-			if strings.Contains(c, "structure save "+showPrefix+"pit") {
-				pits = append(pits, i)
-			}
+		out, err := answer(cmd)
+		if seen != nil {
+			out = seen(cmd, out)
 		}
-		switch {
-		case !on && len(pits) != 0:
-			t.Errorf("a pit opened with the flag off")
-		case on && (len(pits) != 1 || pits[0] < summons[0] || pits[0] > summons[1]):
-			t.Errorf("pits at %v, waves at %v", pits, summons)
+		return out, err
+	}
+	d := newDirector(f, testBook(first, wave("two", "zombie", 1, 1, 2)), clock)
+	d.Layout, d.Pit, d.OpenStartGate = arenaLayout(), mode, false
+	res, err := d.Run()
+	if err != nil || res.WavesCleared != 2 {
+		t.Fatalf("mode %v: %+v, %v", mode, res, err)
+	}
+	if len(w.objectives) != 0 {
+		t.Error("the lock was left")
+	}
+	return f, w
+}
+
+func pitsIn(f *FakeConsole) int { return f.Count("structure save " + showPrefix + "pit") }
+
+func TestDirectorOpensThePitOnlyForLeftovers(t *testing.T) {
+	for _, tc := range []struct {
+		mode      PitMode
+		leftovers bool
+		pits      int
+	}{
+		{PitOff, true, 0}, {PitLeftovers, true, 1}, {PitLeftovers, false, 0}, {PitAlways, false, 1}, {PitAlways, true, 1},
+	} {
+		f, _ := pitRun(t, tc.mode, tc.leftovers, nil)
+		if got := pitsIn(f); got != tc.pits {
+			t.Errorf("mode %v leftovers %v: %d pits, want %d", tc.mode, tc.leftovers, got, tc.pits)
 		}
-		if on && len(w.objectives) != 0 {
-			t.Error("the lock was left")
+	}
+}
+
+func TestTheDirectorsPitTakesTheLeftovers(t *testing.T) {
+	f, w := pitRun(t, PitLeftovers, true, nil)
+	// The move goes to the fight's console and the guarded kill to the world's.
+	if f.Count("tp @e[tag="+waveTag) == 0 || w.kills == 0 {
+		t.Fatal("the pit between waves left the mobs alone")
+	}
+}
+
+// One "nothing there" may be another session's reply.
+func TestAStrayMissDoesNotSkipThePit(t *testing.T) {
+	bossDown, missed := false, false
+	f, _ := pitRun(t, PitLeftovers, true, func(cmd, reply string) string {
+		if cmd == bossCountCommand() && strings.Contains(reply, "No targets") {
+			bossDown = true
 		}
+		if bossDown && !missed && cmd == countCommand() {
+			missed = true
+			return found(0)
+		}
+		return reply
+	})
+	if !missed || pitsIn(f) != 1 {
+		t.Fatalf("missed %v, %d pits", missed, pitsIn(f))
 	}
 }
 

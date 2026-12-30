@@ -1,6 +1,8 @@
 package main
 
 import (
+	"flag"
+	"io"
 	"strconv"
 	"strings"
 	"testing"
@@ -186,5 +188,24 @@ func TestPitRefusesDuringAFight(t *testing.T) {
 	}
 	if code := runCommand(t, func() { pit([]string{"--lab", "lab", "--layout", layoutFile}) }); code != 1 || console.Count("structure") != 0 {
 		t.Fatalf("exit %d:\n%s", code, strings.Join(console.Cmds, "\n"))
+	}
+}
+
+func TestPitFlag(t *testing.T) {
+	for args, want := range map[string]arena.PitMode{
+		"": arena.PitOff, "--pit": arena.PitLeftovers, "--pit=leftovers": arena.PitLeftovers,
+		"--pit=true": arena.PitLeftovers, "--pit=always": arena.PitAlways, "--pit=false": arena.PitOff,
+	} {
+		fs := flag.NewFlagSet("t", flag.ContinueOnError)
+		mode := pitMode(fs)
+		if err := fs.Parse(strings.Fields(args)); err != nil || *mode != want {
+			t.Errorf("%q: %v, %v", args, *mode, err)
+		}
+	}
+	fs := flag.NewFlagSet("t", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	pitMode(fs)
+	if fs.Parse([]string{"--pit=sometimes"}) == nil {
+		t.Error("an unknown value was taken")
 	}
 }
