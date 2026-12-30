@@ -51,3 +51,9 @@ body.view-events #dock { display: none; }
   .ex-table td:nth-child(4) { display: none; }
   .ex-table th:nth-child(4) { display: none; }
 }
+
+.ex-bar select[hidden] { display: none; }
+.ex-retired { display: inline-flex; gap: 5px; align-items: center; }
+.ex-retired[hidden] { display: none; }
+/* A lone world needs no column to tell it from. */
+.ex-table.one-world .ex-world { display: none; }

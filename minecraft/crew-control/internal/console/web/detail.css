@@ -110,3 +110,11 @@
 .ih-delta { display: inline-block; min-width: 44px; font-weight: 600; }
 .ih-delta.gain { color: var(--ok); }
 .ih-delta.loss { color: var(--crit); }
+
+/* ---- service ---- */
+.dt-service { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 0; }
+.dt-service dt { opacity: .75; }
+.dt-service dd { margin: 0; overflow-wrap: anywhere; }
+.dt-service ul { margin: 0; padding: 0; list-style: none; }
+.dt-service-msg { margin: 4px 0; color: var(--warn); min-height: 1.2em; }
+#dt-drain h3 { font-size: 13px; }

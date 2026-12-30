@@ -49,6 +49,17 @@ export function createDashData() {
 
   return {
     get version() { return version; },
+    // Another world's units are another fleet.
+    reset() {
+      units = [];
+      samples = [];
+      feed = [];
+      lastTs = null;
+      prev = new Map();
+      idleMs.clear();
+      onlineMs.clear();
+      version++;
+    },
     units: () => units,
     samples: () => samples,
     feed: () => feed,

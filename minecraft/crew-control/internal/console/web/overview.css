@@ -7,7 +7,7 @@ body.view-fleet #dock { height: 96px; }
 
 .ov {
   --ov-row: 28px;
-  --ov-cols: 30px minmax(96px, 1fr) 108px 86px 120px 120px minmax(130px, 1.1fr) minmax(150px, 1.3fr);
+  --ov-cols: 30px minmax(96px, 1fr) 108px 116px 86px 120px 120px minmax(130px, 1.1fr) minmax(150px, 1.3fr);
   position: absolute;
   inset: 0;
   display: flex;
@@ -19,7 +19,7 @@ body.view-fleet #dock { height: 96px; }
   color: var(--text);
   overflow: hidden;
 }
-.ov.has-pos { --ov-cols: 30px minmax(96px, 1fr) 108px 86px 120px 120px minmax(130px, 1.1fr) minmax(150px, 1.3fr) 116px; }
+.ov.has-pos { --ov-cols: 30px minmax(96px, 1fr) 108px 116px 86px 120px 120px minmax(130px, 1.1fr) minmax(150px, 1.3fr) 116px; }
 .ov:not(.has-pos) .ov-h-pos, .ov:not(.has-pos) .ov-c-pos { display: none; }
 
 /* ---- summary strip ---- */
@@ -99,6 +99,7 @@ body.view-fleet #dock { height: 96px; }
 .ov-c-unit { color: var(--muted); }
 .ov-c-name { font-weight: 600; }
 .ov-c-since { opacity: .85; }
+.ov-group { padding: 6px 10px 3px; border-bottom: 1px solid var(--line); background: var(--raised); font-weight: 600; font-size: 12px; }
 .ov-c-pos { opacity: .8; }
 .ov-chip { font-size: 12px; font-weight: 600; }
 .ov-chip.cc-status-idle .cc-icon { color: var(--cc-muted); }
@@ -126,7 +127,7 @@ body.view-fleet #dock { height: 96px; }
 
 /* ---- narrower than a wide desktop: drop the trail and position first ---- */
 @media (max-width: 1100px) {
-  .ov, .ov.has-pos { --ov-cols: 30px minmax(88px, 1fr) 104px 86px 120px 120px minmax(110px, 1.2fr); }
+  .ov, .ov.has-pos { --ov-cols: 30px minmax(88px, 1fr) 100px 112px 76px 104px 104px minmax(100px, 1.2fr); }
   .ov-h-trend, .ov-c-trend, .ov-h-pos, .ov-c-pos { display: none; }
   .ov-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
@@ -136,7 +137,7 @@ body.view-fleet #dock { height: 96px; }
   /* Height is the scarce thing on a phone: camera modes mean nothing here and
      the status bar and event feed repeat the strip and the focus view. */
   body.view-fleet #modes, body.view-fleet #dock, body.view-fleet #statusbar { display: none; }
-  .ov { --ov-row: 62px; padding: 6px; gap: 6px; }
+  .ov { --ov-row: 82px; padding: 6px; gap: 6px; }
   .ov-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
   .ov-tile > .cc-tile { display: block; padding: 4px 6px; }
   .ov-tile .cc-tile-label { font-size: 10px; }
@@ -156,7 +157,7 @@ body.view-fleet #dock { height: 96px; }
   .ov-head { display: none; }
   .ov-row {
     --ov-cols: minmax(0, 0.9fr) minmax(0, 0.95fr) minmax(0, 1.25fr);
-    grid-template-areas: 'name state since' 'hp food task';
+    grid-template-areas: 'name state since' 'hp food task' 'life life life';
     row-gap: 4px;
     padding: 4px 8px 4px 6px;
     scroll-margin-top: 0;
@@ -164,6 +165,7 @@ body.view-fleet #dock { height: 96px; }
   .ov-c-unit { display: none; }
   .ov-c-name { grid-area: name; }
   .ov-c-state { grid-area: state; }
+  .ov-c-life { grid-area: life; font-size: 12px; }
   .ov-c-since { grid-area: since; text-align: right; font-size: 12px; }
   .ov-c-hp { grid-area: hp; }
   .ov-c-food { grid-area: food; }

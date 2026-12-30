@@ -49,7 +49,7 @@ function answer(path) {
   ] });
 }
 
-function page({ operator = { id: 'owner' }, reply = answer } = {}) {
+function page({ operator = { id: 'owner' }, reply = answer, extra = {} } = {}) {
   const calls = [];
   const live = { operator };
   const host = {
@@ -57,6 +57,7 @@ function page({ operator = { id: 'owner' }, reply = answer } = {}) {
     order: () => ['crew-01', 'crew-02'],
     operator: () => live.operator,
     api: async (method, path) => { calls.push(path); return reply(path); },
+    ...extra,
   };
   const ui = initReplay(host);
   const stage = doc.createElement('div');
@@ -337,5 +338,21 @@ test('the positions the map draws are also listed as text', async () => {
   const where = byClass(p.stage, 'rp-events')[1];
   assert.equal(where.getAttribute('aria-label'), 'Unit positions at this moment');
   assert.match(where.textContent, /crew-\d+: x -?\d+, z -?\d+/);
+  p.ui.unmount();
+});
+
+test('with several worlds and none picked, replay says so and asks for no positions', async () => {
+  const p = page({ extra: { mixed: () => true, world: () => '' } });
+  await p.mount();
+  assert.equal(p.calls.length, 0);
+  assert.equal(one(p.stage, 'rp-state').textContent, 'Pick a world to see positions.');
+  p.ui.unmount();
+});
+
+test('a picked world goes to the server on every read', async () => {
+  const p = page({ extra: { mixed: () => false, world: () => 'beta' } });
+  await p.mount();
+  assert.ok(p.calls.length >= 3);
+  assert.deepEqual(p.calls.filter(c => !c.includes('world=beta')), []);
   p.ui.unmount();
 });

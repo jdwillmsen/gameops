@@ -8,9 +8,11 @@ import { isTyping } from './state.js';
 import { sortCell, markSort, orderChildren } from './kit/table.js';
 import { statusRole } from './squad.js';
 import { createInsightStrip } from './insights-ui.js';
+import { lifeChip } from './world-ui.js';
+import { LIFE_STATES, lifeWord } from './world.js';
 import {
   SAMPLE_MS, MAX_HEALTH, STATE_LABEL, SORTS, SORT_LABEL, DEFAULT_DIR, LEVELS,
-  createBoard, sortRows, filterRows, emptyFilter, isFiltered, parseParams, formatParams, sinceLabel, moveFocus, nextAttention, trailLabels,
+  createBoard, groupRows, sortRows, filterRows, emptyFilter, isFiltered, parseParams, formatParams, sinceLabel, moveFocus, nextAttention, trailLabels,
 } from './overview.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -87,7 +89,7 @@ const TILES = [
 
 // host: { statuses, order(), state(), operator(), focus(id), sync() }
 export function initOverview(host) {
-  const board = createBoard();
+  const board = createBoard({ lifeOf: id => host.life?.(id) });
   const initial = parseParams(location.search);
   // User-timing entries are never discarded by the browser, so they are only
   // written when a perf run asks, not on a wall display left open for days.
@@ -154,7 +156,9 @@ export function initOverview(host) {
   dirBtn.addEventListener('click', () => { prefs.dir = prefs.dir === 'asc' ? 'desc' : 'asc'; changed(true); });
   const moreBtn = h('button', { type: 'button', className: 'ov-more', textContent: 'Filters' });
   moreBtn.setAttribute('aria-expanded', 'false');
-  const more = h('div', { className: 'ov-selects' }, kindSel, hpSel, foodSel);
+  const lifeSel = select('Lifecycle', v => { prefs.filter.life = v; changed(); });
+  lifeSel.replaceChildren(h('option', { value: '', textContent: 'Lifecycle: any' }), ...LIFE_STATES.map(s => h('option', { value: s, textContent: `Lifecycle: ${lifeWord(s)}` })));
+  const more = h('div', { className: 'ov-selects' }, kindSel, hpSel, foodSel, lifeSel);
   moreBtn.addEventListener('click', () => {
     const open = !more.classList.contains('open');
     more.classList.toggle('open', open);
@@ -173,12 +177,12 @@ export function initOverview(host) {
   // ---- table ----
 
   const COLS = [
-    ['unit', '#'], ['name', 'Unit'], ['state', 'State'], ['since', 'In state'], ['health', 'Health'], ['hunger', 'Hunger'], ['task', 'Task'], [null, 'Health, 3 min'], ['pos', 'Position'],
+    ['unit', '#'], ['name', 'Unit'], ['state', 'State'], ['life', 'Lifecycle'], ['since', 'In state'], ['health', 'Health'], ['hunger', 'Hunger'], ['task', 'Task'], [null, 'Health, 3 min'], ['pos', 'Position'],
   ];
   const head = h('div', { className: 'ov-head', role: 'row' });
   const heads = new Map();
   for (const [key, label] of COLS) {
-    if (key && key !== 'pos') {
+    if (key && key !== 'pos' && key !== 'life') {
       const cell = sortCell({
         tag: 'div', role: 'columnheader', className: `ov-h ov-h-${key}`, key, label, arrowClass: 'ov-arrow', arrows: ['↑', '↓'], onSort: k => setSort(k, false),
       });
@@ -202,6 +206,8 @@ export function initOverview(host) {
   // ---- rows ----
 
   const entries = new Map();
+  // A header per world while several are on screen.
+  const groups = new Map();
   let roving = '';
 
   function meter(kind) {
@@ -217,6 +223,7 @@ export function initOverview(host) {
     const num = h('div', { className: 'ov-c ov-c-unit', role: 'gridcell' });
     const name = h('div', { className: 'ov-c ov-c-name', role: 'gridcell' });
     const chipHost = h('div', { className: 'ov-c ov-c-state', role: 'gridcell' });
+    const lifeCell = h('div', { className: 'ov-c ov-c-life', role: 'gridcell' });
     const sinceCell = h('div', { className: 'ov-c ov-c-since', role: 'gridcell' });
     const hp = meter('hp');
     const food = meter('food');
@@ -225,11 +232,11 @@ export function initOverview(host) {
     const taskCell = h('div', { className: 'ov-c ov-c-task', role: 'gridcell' }, taskIconHost, taskText);
     const trendHost = h('div', { className: 'ov-c ov-c-trend', role: 'gridcell' });
     const posCell = h('div', { className: 'ov-c ov-c-pos', role: 'gridcell' });
-    const row = h('div', { className: 'ov-row', role: 'row', tabIndex: -1 }, num, name, chipHost, sinceCell, hp.cell, food.cell, taskCell, trendHost, posCell);
+    const row = h('div', { className: 'ov-row', role: 'row', tabIndex: -1 }, num, name, chipHost, lifeCell, sinceCell, hp.cell, food.cell, taskCell, trendHost, posCell);
     row.dataset.unit = r.id;
     const spark = new Sparkline(trendHost, { height: 22, pad: 3, table: false, domain: [0, MAX_HEALTH], name: 'Health', format: n => (n == null ? 'unknown' : String(Math.round(n))) });
     spark.svg.setAttribute('tabindex', '-1');
-    return { id: r.id, row, num, name, chipHost, sinceCell, hp, food, taskIconHost, taskText, spark, posCell, c: {} };
+    return { id: r.id, row, num, name, chipHost, lifeCell, sinceCell, hp, food, taskIconHost, taskText, spark, posCell, c: {} };
   }
 
   // Writes only what differs from the last paint.
@@ -258,8 +265,9 @@ export function initOverview(host) {
       e.name.replaceChildren(r.name, ...(tag ? [' ', h('span', { className: 'role ' + r.role, textContent: tag })] : []));
     });
     // A focused row is read by its label, so it carries the whole story.
-    put(e, 'label', `${r.name}, ${STATE_LABEL[r.state].toLowerCase()}, health ${r.health === null ? 'unknown' : `${Math.round(r.health)} of ${MAX_HEALTH}`}, hunger ${r.hunger === null ? 'unknown' : `${Math.round(r.hunger)} of ${MAX_HEALTH}`}, ${r.taskText}`, v => e.row.setAttribute('aria-label', v));
+    put(e, 'label', `${r.name}, ${STATE_LABEL[r.state].toLowerCase()}, lifecycle ${lifeWord(r.life).toLowerCase()}, health ${r.health === null ? 'unknown' : `${Math.round(r.health)} of ${MAX_HEALTH}`}, hunger ${r.hunger === null ? 'unknown' : `${Math.round(r.hunger)} of ${MAX_HEALTH}`}, ${r.taskText}`, v => e.row.setAttribute('aria-label', v));
     put(e, 'state', r.state, v => { e.chipHost.replaceChildren(stateChip(v)); e.row.dataset.state = v; });
+    put(e, 'life', r.life, v => { e.lifeCell.replaceChildren(lifeChip(v)); });
     put(e, 'since', sinceLabel(r.since, now), v => { e.sinceCell.textContent = v; });
     paintMeter(e, 'hp', e.hp, r.health, r.lowHealth, 'Health');
     paintMeter(e, 'food', e.food, r.hunger, r.lowHunger, 'Hunger');
@@ -312,7 +320,7 @@ export function initOverview(host) {
   let painted = false;
   let hovering = false;
 
-  const visibleIds = () => [...body.children].filter(c => !c.hidden).map(c => c.dataset.unit);
+  const visibleIds = () => [...body.children].filter(c => !c.hidden && c.dataset.unit).map(c => c.dataset.unit);
 
   function render(reorder = false) {
     if (!mounted) return;
@@ -391,7 +399,7 @@ export function initOverview(host) {
     }
     // The row under the pointer would move away mid-click if a changing
     // value re-sorted the list, so order waits for the pointer to leave.
-    if (reorder || !hovering || !painted) orderChildren(body, shown.map(r => entries.get(r.id).row));
+    if (reorder || !hovering || !painted) orderBody(shown);
     painted = true;
 
     for (const [key, cell] of heads) markSort(cell, key === prefs.sort, prefs.dir);
@@ -410,6 +418,28 @@ export function initOverview(host) {
     measure('fleet-render', t0);
   }
 
+  function orderBody(shown) {
+    const grouped = host.world?.() ? null : groupRows(shown, host.worlds?.() || []);
+    const nodes = grouped ? grouped.flatMap(g => [header(g), ...g.rows.map(r => entries.get(r.id).row)]) : shown.map(r => entries.get(r.id).row);
+    for (const [id, el] of groups) {
+      if (grouped && grouped.some(g => g.id === id)) continue;
+      el.remove();
+      groups.delete(id);
+    }
+    orderChildren(body, nodes);
+  }
+
+  function header(g) {
+    let row = groups.get(g.id);
+    if (!row) {
+      row = h('div', { className: 'ov-group', role: 'row' }, h('div', { role: 'rowheader' }));
+      groups.set(g.id, row);
+    }
+    const text = `${g.name} · ${g.rows.length} unit${g.rows.length === 1 ? '' : 's'}`;
+    if (row.firstChild.textContent !== text) row.firstChild.textContent = text;
+    return row;
+  }
+
   let kindSig = '';
   function syncSelects() {
     const kinds = [...new Set([...board.kinds(), ...(prefs.filter.kind ? [prefs.filter.kind] : [])])].sort();
@@ -421,6 +451,7 @@ export function initOverview(host) {
     kindSel.value = prefs.filter.kind;
     hpSel.value = String(prefs.filter.hp);
     foodSel.value = String(prefs.filter.food);
+    lifeSel.value = prefs.filter.life;
   }
 
   function changed(reorder = true) {
@@ -572,6 +603,12 @@ export function initOverview(host) {
     },
     onEvents(incoming, live) {
       board.events(incoming, live);
+    },
+    onWorld() {
+      board.clearPositions();
+    },
+    onLife() {
+      render(true);
     },
     onPositions(positions) {
       board.positions(positions);

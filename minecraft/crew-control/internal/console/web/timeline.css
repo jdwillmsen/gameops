@@ -43,3 +43,9 @@
   .tl-side { position: absolute; inset: auto 0 0 0; width: auto; max-height: 50%; background: var(--cc-surface); border-top: 1px solid var(--cc-grid); }
   .tl-note { margin-left: 0; flex: 1 1 100%; }
 }
+
+.tl-life { fill: var(--control); stroke: var(--muted); stroke-width: 1; }
+.tl-life-out { stroke: var(--warn); stroke-dasharray: 3 2; }
+.tl-life-word { fill: var(--text); font-size: 10px; pointer-events: none; }
+.tl-life-shape { fill: none; stroke: var(--text); stroke-width: 1.8; pointer-events: none; }
+.tl-sw-life { background: var(--control); border: 1px solid var(--muted); }

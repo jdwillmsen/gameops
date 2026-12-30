@@ -1,3 +1,4 @@
+import { createServicePanel } from './service-ui.js';
 import { h } from './kit/dom.js';
 // The unit detail page: what the world save and the live poll hold of one
 // unit — vitals, effects, what it carries — read from the detail route.
@@ -27,6 +28,7 @@ const unitPath = (id, suffix) => `/units/${encodeURIComponent(id)}${suffix}`;
 export function initDetail(host) {
   const why = createWhyPanel();
   const history = createInventoryHistoryPanel();
+  const service = host.worlds ? createServicePanel(host) : null;
   const root = h('section', { className: 'dt' });
   root.setAttribute('aria-label', 'Unit detail');
 
@@ -97,7 +99,7 @@ export function initDetail(host) {
 
   function showState(...kids) {
     forget();
-    root.replaceChildren(...kids);
+    root.replaceChildren(...(service && unit ? [h('div', { className: 'dt-page' }, service.el)] : []), ...kids);
   }
 
   function paintNote(text) {
@@ -135,6 +137,7 @@ export function initDetail(host) {
       stale.setAttribute('role', 'status');
       const page = h('div', { className: 'dt-page' }, h('header', { className: 'dt-head' }, title, fresh, stale));
       view = { title, fresh, stale, page, nodes: new Map(), keys: new Map() };
+      if (service) page.append(service.el);
       root.replaceChildren(page);
     }
     view.title.textContent = d.name || d.id || unit;
@@ -442,6 +445,7 @@ export function initDetail(host) {
         into.append(why.el);
         history.start(unit);
         why.start(unit);
+        service?.start(unit);
       }
       if (!unit) {
         paintNote('No unit is picked.');
@@ -463,6 +467,7 @@ export function initDetail(host) {
       document.removeEventListener('visibilitychange', onVisible);
       why.stop();
       history.stop();
+      service?.stop();
       root.remove();
     },
     // A session change changes what the route answers, so an open page is
@@ -472,6 +477,7 @@ export function initDetail(host) {
     // back.
     onOperator(op = host.operator()) {
       if (!mounted) return;
+      service?.refresh();
       if (!op) {
         token++;
         if (unit) paintAuth();

@@ -69,7 +69,7 @@ test('the history table lists the rows newest first with unit names and levels',
 test('sortable headers carry aria-sort and the default sort is time, newest first', async () => {
   const { root } = boot({ events: [ev(1)] });
   await settle();
-  assert.deepEqual(heads(root).map(h => h.getAttribute('aria-sort')), ['descending', 'none', 'none', 'none', null]);
+  assert.deepEqual(heads(root).map(h => h.getAttribute('aria-sort')), ['descending', 'none', 'none', 'none', null, null]);
 });
 
 test('a header click re-sorts by that column through the server', async () => {
@@ -81,7 +81,7 @@ test('a header click re-sorts by that column through the server', async () => {
   assert.ok(calls.length > before);
   assert.match(calls.at(-1), /sort=kind/);
   assert.match(calls.at(-1), /dir=asc/);
-  assert.deepEqual(heads(root).map(h => h.getAttribute('aria-sort')), ['none', 'none', 'none', 'ascending', null]);
+  assert.deepEqual(heads(root).map(h => h.getAttribute('aria-sort')), ['none', 'none', 'none', 'ascending', null, null]);
 });
 
 test('Enter on a row opens its detail and focus stays on that row', async () => {
