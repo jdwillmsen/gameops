@@ -1,15 +1,20 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/lifecycle"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/registry"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/roster"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/scope"
 )
+
+// recheckEvery is how often an open connection is checked again.
+var recheckEvery = time.Second
 
 // unitWorld is the world a unit is declared in, or for one no longer declared
 // the world its lifecycle last recorded.
@@ -55,10 +60,32 @@ func hideUnits(next http.Handler, units roster.View, view scope.Func) http.Handl
 			if u, ok := units.Resolve(id); ok {
 				id = u.ID
 			}
-			if !view.Of(r).Unit(id) {
+			hidden := func() bool { return !view.Of(r).Unit(id) }
+			if hidden() {
 				http.NotFound(w, r)
 				return
 			}
+			// A camera socket outlives this check: the world may turn
+			// private, or the operator who opened it may sign out.
+			ctx, cancel := context.WithCancel(r.Context())
+			defer cancel()
+			go func() {
+				tick := time.NewTicker(recheckEvery)
+				defer tick.Stop()
+				for {
+					select {
+					case <-ctx.Done():
+						return
+					case <-tick.C:
+						if hidden() {
+							cancel()
+							return
+						}
+					}
+				}
+			}()
+			next.ServeHTTP(w, r.WithContext(ctx))
+			return
 		}
 		next.ServeHTTP(w, r)
 	})

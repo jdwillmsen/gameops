@@ -125,6 +125,16 @@ type Page struct {
 	Next   *Cursor
 }
 
+// World is the world the event's payload says it happened in, empty when it
+// does not say.
+func (e Event) World() string {
+	var p struct {
+		World string `json:"world"`
+	}
+	_ = json.Unmarshal(e.Payload, &p)
+	return p.World
+}
+
 // KindLifecycle is a unit's change into or out of service.
 const KindLifecycle = "lifecycle"
 

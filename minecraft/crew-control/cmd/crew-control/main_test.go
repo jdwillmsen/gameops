@@ -889,3 +889,23 @@ func TestTheRulesAreToldWhatUnitsSayOfTheirPlans(t *testing.T) {
 		t.Errorf("older unit = %+v", u)
 	}
 }
+
+func TestUnitEventsRecordTheWorldTheyHappenedIn(t *testing.T) {
+	mem := events.NewMemory()
+	l := &events.Lazy{}
+	l.Set(mem)
+	w := events.NewWriter(l, logging.New("error"))
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { w.Run(ctx); close(done) }()
+	sink := unitEventSink(w, time.Now, func(string) (string, bool) { return "test-yard", true })
+	if err := sink("crew-01", []byte(`{"kind":"kit_failed","at":"`+time.Now().UTC().Format(time.RFC3339)+`","reason_code":"kit_no_path"}`)); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	<-done
+	page, err := mem.Query(context.Background(), events.Query{Kind: "kit_failed"})
+	if err != nil || len(page.Events) != 1 || page.Events[0].World() != "test-yard" {
+		t.Fatalf("stored %v, %v", page.Events, err)
+	}
+}

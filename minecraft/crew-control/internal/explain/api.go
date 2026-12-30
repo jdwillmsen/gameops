@@ -8,6 +8,7 @@ import (
 
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/anon"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/events"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/scope"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/unitlog"
 )
 
@@ -27,6 +28,9 @@ const (
 // Each request scans the event log, so anonymous callers get a one-hour cap
 // and a short shared cache; signed-in operators get the full 24 h, uncached.
 type API struct {
+	// Scope leaves out what was recorded in a world a request may not see.
+	Scope scope.Func
+
 	store events.Store
 	now   func() time.Time
 	gate  anon.Gate
@@ -108,7 +112,7 @@ func (a *API) explain(w http.ResponseWriter, r *http.Request) {
 	if q.Get("to") != "" {
 		toKey = to.Format(time.RFC3339)
 	}
-	key := unit + "|" + fromKey + "|" + toKey
+	key := unit + "|" + fromKey + "|" + toKey + "|" + a.Scope.Of(r).Asked()
 	anon.Write(w, a.cache.Do(key, scan))
 }
 
@@ -119,6 +123,11 @@ func (a *API) scan(r *http.Request, unit string, from, to time.Time) (anon.Reply
 	evs, truncated, err := events.Scan(r.Context(), a.store, q, maxPages)
 	if err != nil {
 		return failReply(http.StatusServiceUnavailable, "event store unavailable"), false
+	}
+	// By the world of each event: a unit that moved keeps its history, and the
+	// old world may be one this request cannot see.
+	if s := a.Scope.Of(r); !s.All() {
+		evs = slices.DeleteFunc(evs, func(e events.Event) bool { return !s.Row(e.Unit, e.World()) })
 	}
 	es := unitlog.FromAll(evs)
 	slices.Reverse(es)

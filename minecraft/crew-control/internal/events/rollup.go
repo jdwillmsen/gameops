@@ -87,6 +87,7 @@ type unitFold struct {
 type rollup struct {
 	unit        string
 	template    string
+	world       string
 	first, last time.Time
 	count       int
 	// total is the summed run time, so a roll-up still says how much of the
@@ -174,11 +175,11 @@ func (u *unitFold) release(out []Event) []Event {
 }
 
 func (u *unitFold) fold(out []Event, e Event, h Hint) []Event {
-	if u.roll != nil && (u.roll.template != h.Template || !e.At.Truncate(rollupWindow).Equal(u.roll.first.Truncate(rollupWindow))) {
+	if u.roll != nil && (u.roll.template != h.Template || u.roll.world != e.World() || !e.At.Truncate(rollupWindow).Equal(u.roll.first.Truncate(rollupWindow))) {
 		out = u.closeRoll(out)
 	}
 	if u.roll == nil {
-		u.roll = &rollup{unit: e.Unit, template: h.Template, first: e.At}
+		u.roll = &rollup{unit: e.Unit, template: h.Template, world: e.World(), first: e.At}
 	}
 	u.roll.count++
 	u.roll.total += h.Took
@@ -199,7 +200,8 @@ func (u *unitFold) closeRoll(out []Event) []Event {
 		Count    int       `json:"count"`
 		Last     time.Time `json:"last"`
 		TotalMS  int64     `json:"total_ms"`
-	}{text, r.template, r.count, r.last, r.total.Milliseconds()})
+		World    string    `json:"world,omitempty"`
+	}{text, r.template, r.count, r.last, r.total.Milliseconds(), r.world})
 	ms := int(r.total.Milliseconds())
 	return append(out, Event{Unit: r.unit, At: r.first, Kind: KindTaskRollup, Severity: SevOK, Payload: payload,
 		DurationMS: &ms, Outcome: OutcomeOK})

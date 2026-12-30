@@ -98,7 +98,7 @@ func (a *API) scan(r *http.Request, win time.Duration) (anon.Reply, bool) {
 		}
 		truncated = truncated || cut
 		if s := a.Scope.Of(r); !s.All() {
-			evs = slices.DeleteFunc(evs, func(e events.Event) bool { return !s.Unit(e.Unit) })
+			evs = slices.DeleteFunc(evs, func(e events.Event) bool { return !s.Row(e.Unit, e.World()) })
 		}
 		es = append(es, unitlog.FromAll(evs)...)
 	}
