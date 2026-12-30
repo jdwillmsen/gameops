@@ -41,6 +41,7 @@ const (
 
 	partLights = 1
 	partLift   = 2
+	partPit    = 4
 
 	anyScore = "-2147483648..2147483647"
 
@@ -231,17 +232,24 @@ func (e *Entrance) near(radius int) string {
 
 func (e *Entrance) effectsAt() string { return e.near(90) }
 
-// shaft selects what is inside the open lift below floor level.
-func (e *Entrance) shaft(sel string) string {
+// shaft selects what is inside an open hole, up to its floor layer.
+func (e *Entrance) shaft(h hole, sel string) string {
 	o := e.Origin
-	return fmt.Sprintf("@%sx=%d,y=%d,z=%d,dx=2,dy=1,dz=2]", sel, o.X-1, o.Y-2, o.Z-1)
+	return fmt.Sprintf("@%sx=%d,y=%d,z=%d,dx=2,dy=2,dz=2]", sel, o.X-1, o.Y-2, o.Z+h.dz-1)
 }
 
-// liftVolume selects everything on, in or over the lift and its cage.
-func (e *Entrance) liftVolume(sel string) string {
+// volume selects everything on, in or over a hole and its fence.
+func (e *Entrance) volume(h hole, sel string) string {
 	o := e.Origin
 	return fmt.Sprintf("@%sx=%d,y=%d,z=%d,dx=%d,dy=%d,dz=%d]",
-		sel, o.X-liftReach, o.Y-2, o.Z-liftReach, 2*liftReach, cageRoof+2, 2*liftReach)
+		sel, o.X-liftReach, o.Y-2, o.Z+h.dz-liftReach, 2*liftReach, cageRoof+2, 2*liftReach)
+}
+
+// outside is where a player is moved to from a hole.
+func (e *Entrance) outside(h hole) string { return e.at(0, 1, h.dz-liftReach-3) }
+
+func (e *Entrance) fill(x0, y0, z0, x1, y1, z1 int, block string) string {
+	return e.guard(fmt.Sprintf("fill %s %s %s", e.at(x0, y0, z0), e.at(x1, y1, z1), block))
 }
 
 // LightCells are the floor blocks of the show's ring, in the order they light.
@@ -263,22 +271,38 @@ type saved struct {
 	from, to Point
 }
 
-// saves lists the boxes of the lights, the lift or both.
-func (e *Entrance) saves(lights, lift bool) []saved {
+// saves lists the boxes of the parts given.
+func (e *Entrance) saves(parts int) []saved {
 	var all []saved
-	// The lift goes first so that its cage comes down as soon as it can.
-	if lift {
+	// The holes go first so that a cage comes down as soon as it can.
+	for _, h := range holes(parts) {
+		name := showPrefix + "lift"
+		if h == pitHole {
+			name = showPrefix + "pit"
+		}
 		o := e.Origin
 		all = append(all, saved{
-			name: showPrefix + "lift",
-			from: Point{X: o.X - liftReach, Y: o.Y - 2, Z: o.Z - liftReach},
-			to:   Point{X: o.X + liftReach, Y: o.Y + cageRoof, Z: o.Z + liftReach},
+			name: name,
+			from: Point{X: o.X - liftReach, Y: o.Y - 2, Z: o.Z + h.dz - liftReach},
+			to:   Point{X: o.X + liftReach, Y: o.Y + cageRoof, Z: o.Z + h.dz + liftReach},
 		})
 	}
-	if lights {
+	if parts&partLights != 0 {
 		for i, c := range LightCells(e.Origin) {
 			all = append(all, saved{name: fmt.Sprintf("%sl%d", showPrefix, i), from: c, to: c})
 		}
+	}
+	return all
+}
+
+// holes are the openings the parts include.
+func holes(parts int) []hole {
+	var all []hole
+	if parts&partLift != 0 {
+		all = append(all, liftHole)
+	}
+	if parts&partPit != 0 {
+		all = append(all, pitHole)
 	}
 	return all
 }
@@ -323,15 +347,7 @@ func (e *Entrance) Play(summon func(at *Point)) (err error) {
 		return nil
 	}
 	e.fresh()
-	if err := e.lock(); err != nil {
-		// The claim may have landed before the failure. Nothing has changed
-		// yet, so this only drops a lock that would block for two minutes,
-		// and does nothing if the lock is somebody else's.
-		if !errors.Is(err, ErrShowRunning) {
-			if held := e.owned(); held == nil {
-				err = errors.Join(err, e.restore())
-			}
-		}
+	if err := e.acquire(); err != nil {
 		return err
 	}
 	// Runs before the fallback summon above, so the lift is shut again before
@@ -345,7 +361,14 @@ func (e *Entrance) Play(summon func(at *Point)) (err error) {
 	if e.Lift && !lift {
 		e.logf("arena: %s does not go on the lift; it appears on the floor", e.Mob)
 	}
-	if err := e.prepare(lift); err != nil {
+	parts := 0
+	if e.Lights {
+		parts |= partLights
+	}
+	if lift {
+		parts |= partLift
+	}
+	if err := e.prepare(parts); err != nil {
 		return err
 	}
 	if e.Lights {
@@ -363,6 +386,18 @@ func (e *Entrance) Play(summon func(at *Point)) (err error) {
 		return fmt.Errorf("arena: lift: %w", err)
 	}
 	return nil
+}
+
+// acquire takes the lock, or leaves nothing behind.
+func (e *Entrance) acquire() error {
+	err := e.lock()
+	// The claim may have landed before the failure. Nothing has changed yet,
+	// so this only drops a lock that would block for two minutes, and does
+	// nothing if the lock is somebody else's.
+	if err != nil && !errors.Is(err, ErrShowRunning) && e.owned() == nil {
+		err = errors.Join(err, e.restore())
+	}
+	return err
 }
 
 func (e *Entrance) lock() error {
@@ -480,14 +515,14 @@ func (e *Entrance) loadArea() string {
 // prepare loads the chunks, checks the arena is there, saves every block about
 // to change and writes all of that to disk. Nothing may be changed before it
 // returns.
-func (e *Entrance) prepare(lift bool) error {
+func (e *Entrance) prepare(parts int) error {
 	if _, err := e.send(e.loadArea()); err != nil {
 		return err
 	}
-	if err := e.checkArena(e.Lights, lift); err != nil {
+	if err := e.checkArena(parts); err != nil {
 		return err
 	}
-	saves := e.saves(e.Lights, lift)
+	saves := e.saves(parts)
 	var cmds []string
 	for _, s := range saves {
 		cmds = append(cmds, e.guard(s.save()))
@@ -514,13 +549,6 @@ func (e *Entrance) prepare(lift bool) error {
 	}
 	if missing > 0 {
 		return fmt.Errorf("arena: could not save the blocks first, so nothing was changed: %q", lastLine(out))
-	}
-	parts := 0
-	if e.Lights {
-		parts |= partLights
-	}
-	if lift {
-		parts |= partLift
 	}
 	if err := e.record(map[string]int{scoreX: e.Origin.X, scoreY: e.Origin.Y, scoreZ: e.Origin.Z, scoreParts: parts}); err != nil {
 		return err
@@ -552,11 +580,11 @@ func (e *Entrance) record(scores map[string]int) error {
 	return nil
 }
 
-// checkArena refuses to change anything where the arena is not: the lift and
+// checkArena refuses to change anything where the arena is not: the holes and
 // the lights need solid floor with open air over it, as the generator demands.
 // The conditions go to the server in a few long lines, which it answers far
 // faster than a line a block.
-func (e *Entrance) checkArena(lights, lift bool) error {
+func (e *Entrance) checkArena(parts int) error {
 	var lines []string
 	add := func(word string, cells []Point) {
 		var b strings.Builder
@@ -567,9 +595,10 @@ func (e *Entrance) checkArena(lights, lift bool) error {
 		fmt.Fprintf(&b, " run scoreboard players add %s %s 1", scoreOK, showObjective)
 		lines = append(lines, b.String())
 	}
-	if lift {
+	for _, h := range holes(parts) {
 		var floor, open []Point
 		o := e.Origin
+		o.Z += h.dz
 		for x := o.X - liftReach; x <= o.X+liftReach; x++ {
 			for z := o.Z - liftReach; z <= o.Z+liftReach; z++ {
 				for y := o.Y - 3; y <= o.Y+cageRoof; y++ {
@@ -584,7 +613,7 @@ func (e *Entrance) checkArena(lights, lift bool) error {
 		add("unless", floor)
 		add("if", open)
 	}
-	if lights {
+	if parts&partLights != 0 {
 		floor := LightCells(e.Origin)
 		open := slices.Clone(floor)
 		for i := range open {
@@ -613,7 +642,7 @@ func (e *Entrance) checkArena(lights, lift bool) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("arena: there is no arena to change at %d %d %d: the floor under the lift and lights must be solid with open air above, so nothing was changed",
+	return fmt.Errorf("arena: there is no arena to change at %d %d %d: the floor under the lift, pit and lights must be solid with open air above, so nothing was changed",
 		e.Origin.X, e.Origin.Y, e.Origin.Z)
 }
 
@@ -658,7 +687,7 @@ func (e *Entrance) lightShow() error {
 		}
 	}
 	var dark []string
-	for _, s := range e.saves(true, false) {
+	for _, s := range e.saves(partLights) {
 		dark = append(dark, e.guard(s.load()))
 	}
 	// The ring goes out and comes back, each running round it by itself.
@@ -680,17 +709,16 @@ func (e *Entrance) lightShow() error {
 // lifts it a layer at a time. The cage keeps players from falling in, and
 // restore takes it away and puts the floor back.
 func (e *Entrance) rise(appear func(at *Point)) error {
-	outside := e.at(0, 1, -liftReach-3)
-	if err := e.clearLift(outside); err != nil {
+	h := liftHole
+	outside := e.outside(h)
+	if err := e.clear(h, outside); err != nil {
 		return err
 	}
 	const r, top = liftReach, cageRoof
-	fill := func(x0, y0, z0, x1, y1, z1 int, block string) string {
-		return e.guard(fmt.Sprintf("fill %s %s %s", e.at(x0, y0, z0), e.at(x1, y1, z1), block))
-	}
+	fill := e.fill
 	// Players are moved in the same write as the cage goes up round the lift.
 	err := e.step(showStep,
-		"tp "+e.liftVolume("a[")+" "+outside,
+		"tp "+e.volume(h, "a[")+" "+outside,
 		fill(-r, 1, -r, r, top-1, -r, "iron_bars"),
 		fill(-r, 1, r, r, top-1, r, "iron_bars"),
 		fill(-r, 1, 1-r, -r, top-1, r-1, "iron_bars"),
@@ -717,10 +745,10 @@ func (e *Entrance) rise(appear func(at *Point)) error {
 		// Whatever stands on the platform is moved up in the same tick as the
 		// layer appears under it.
 		err := e.step(showStep,
-			"tp "+e.shaft("a[")+" "+outside,
+			"tp "+e.shaft(h, "a[")+" "+outside,
 			fill(-1, dy, -1, 1, dy, 1, block),
 			fmt.Sprintf("tp @e[type=!player,type=!item,x=%d,y=%d,z=%d,dx=2,dy=%d,dz=2] %s",
-				e.Origin.X-1, e.Origin.Y-2, e.Origin.Z-1, dy+2, e.onPlatform(dy+1)),
+				e.Origin.X-1, e.Origin.Y-2, e.Origin.Z-1, dy+2, e.onPlatform(h, dy+1)),
 			"playsound tile.piston.out "+e.effectsAt()+" "+e.at(0, 1, 0)+" 4 0.6",
 			"particle minecraft:campfire_smoke_particle "+e.at(0, 1, 0),
 		)
@@ -732,20 +760,20 @@ func (e *Entrance) rise(appear func(at *Point)) error {
 	return nil
 }
 
-// clearLift moves everything off the lift. A client can report its old place
-// for a moment after being moved, so it takes more than one try.
-func (e *Entrance) clearLift(outside string) error {
+// clear moves everything off a hole. A client can report its old place for a
+// moment after being moved, so it takes more than one try.
+func (e *Entrance) clear(h hole, outside string) error {
 	var out string
 	for range clearTries {
 		if _, err := e.send(
-			"tp "+e.liftVolume("a[")+" "+outside,
-			"tp "+e.liftVolume("e[type=!player,")+" "+outside,
+			"tp "+e.volume(h, "a[")+" "+outside,
+			"tp "+e.volume(h, "e[type=!player,")+" "+outside,
 		); err != nil {
 			return err
 		}
 		e.sleep(showStep)
 		var err error
-		if out, err = e.send("testfor " + e.liftVolume("e[")); err != nil {
+		if out, err = e.send("testfor " + e.volume(h, "e[")); err != nil {
 			return err
 		}
 		if strings.Contains(out, "No targets matched") {
@@ -755,9 +783,10 @@ func (e *Entrance) clearLift(outside string) error {
 	return fmt.Errorf("something is still on it, so it stayed shut: %q", lastLine(out))
 }
 
-// onPlatform is the middle of the platform's top, in entity coordinates.
-func (e *Entrance) onPlatform(dy int) string {
-	return fmt.Sprintf("%g %d %g", float64(e.Origin.X)+0.5, e.Origin.Y+dy, float64(e.Origin.Z)+0.5)
+// onPlatform is the middle of a hole, dy above the floor, in entity
+// coordinates.
+func (e *Entrance) onPlatform(h hole, dy int) string {
+	return fmt.Sprintf("%g %d %g", float64(e.Origin.X)+0.5, e.Origin.Y+dy, float64(e.Origin.Z+h.dz)+0.5)
 }
 
 // Restore puts back what an interrupted entrance left, and releases the lock.
@@ -872,11 +901,14 @@ func (e *Entrance) loadSaves() error {
 	if e.parts == 0 {
 		return nil
 	}
-	saves := e.saves(e.parts&partLights != 0, e.parts&partLift != 0)
-	cmds := []string{
-		"tp " + e.shaft("a[") + " " + e.at(0, 1, -liftReach-3),
-		"tp " + e.shaft("e[type=!player,") + " " + e.onPlatform(1),
-		"effect " + e.effectsAt() + " darkness 0",
+	saves := e.saves(e.parts)
+	cmds := []string{"effect " + e.effectsAt() + " darkness 0"}
+	// Moved in the same write as the floor goes back, ahead of it.
+	for _, h := range holes(e.parts) {
+		cmds = append(cmds,
+			"tp "+e.shaft(h, "e[type=!player,")+" "+e.onPlatform(h, 1),
+			"tp "+e.shaft(h, "a[")+" "+e.outside(h),
+		)
 	}
 	for _, s := range saves {
 		cmds = append(cmds, e.guard(s.load()))

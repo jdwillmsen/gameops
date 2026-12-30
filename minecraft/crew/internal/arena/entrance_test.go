@@ -72,10 +72,13 @@ func newWorld() *world {
 			w.blocks[cellKey{X: x, Y: o.Y, Z: z}] = fmt.Sprintf("floor%d", (x+z)&3)
 		}
 	}
-	for x := o.X - 2; x <= o.X+2; x++ {
-		for z := o.Z - 2; z <= o.Z+2; z++ {
-			for y := o.Y - 3; y < o.Y; y++ {
-				w.blocks[cellKey{X: x, Y: y, Z: z}] = "under"
+	// Under the lift and under the pit south of it.
+	for _, dz := range []int{0, 20} {
+		for x := o.X - 2; x <= o.X+2; x++ {
+			for z := o.Z + dz - 2; z <= o.Z+dz+2; z++ {
+				for y := o.Y - 3; y < o.Y; y++ {
+					w.blocks[cellKey{X: x, Y: y, Z: z}] = "under"
+				}
 			}
 		}
 	}

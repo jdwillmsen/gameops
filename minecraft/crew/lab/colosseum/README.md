@@ -74,6 +74,18 @@ Where the arena stands elsewhere, give `--origin x,y,z` (the floor block in its 
 | Putting back | every changed block is first saved in the world (`structure save`), the world is written to disk, and after the show the blocks are loaded back. The saves stay in the world, to be overwritten by the next run: the server writes blocks to disk late, so a crash in the seconds after a run can bring its lights back, and then its lock comes back with them. A scoreboard objective `gameops_show` names the run that holds the arena: the server runs that run's changes only while it still does. A second start does nothing, and `arenarepair` refuses while it is there |
 | A director that was killed | `arenadirector show --lab ... --restore`, with the same `--layout` or `--origin`, once the lock is two minutes of game time old; `--force` sooner, only when no director is running. A later start does this by itself after the two minutes |
 
+## Pit between waves
+
+A 3 x 3 pit 20 south of the centre that takes the mobs a wave left behind. Off unless asked for: `arenadirector run ... --pit`. Once, without a fight: `arenadirector pit --lab ... --layout ...` (or `--origin`). It shares the entrance's lock, saves and arena check, and `show --restore` shuts one that was left open.
+
+| | |
+|---|---|
+| Order | three seconds of warning (sound, particles, on-screen line), then it opens inside a fence two high; leftover wave mobs are dropped in; after five seconds they are killed and the floor goes back. The next wave waits for it |
+| Place | south of the centre, under the royal box: clear of the lift, the light ring, the gates and the north side where the squad forms up |
+| Falls | three deep, which does no damage |
+| Nobody inside | the fence is higher than anything can jump; a player who gets in is moved out every second and in the same write as the floor goes back. A ladder up the inside of the post is the way out if no director is left |
+| Why it kills | a mob left under the floor would suffocate or have to be let out again, and it would still count against the next wave |
+
 ## Making changes
 
 - Mobs and warriors use `layout.json`, which `colosseum.test.sh` keeps equal to

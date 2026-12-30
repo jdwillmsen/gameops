@@ -1371,6 +1371,7 @@ LIFT_REACH = 2      # how far the boss lift's cage stands from the centre cell
 CAGE_ROOF = 4       # how far above the floor the cage is closed
 LIGHT_RADIUS = 52   # the ring of floor cells the boss show swaps for sea lanterns
 LIGHT_COUNT = 24
+PIT_DISTANCE = 20   # how far south of the centre the pit between waves opens
 
 
 def entrance_clear():
@@ -1379,12 +1380,13 @@ def entrance_clear():
     def at(x, y, z):
         return int(vox[y - Y0, z - Z0, x - X0])
 
-    for dx in range(-LIFT_REACH, LIFT_REACH + 1):
-        for dz in range(-LIFT_REACH, LIFT_REACH + 1):
-            if any(at(CX + dx, y, CZ + dz) in (0, AIR) for y in range(GROUND - 3, GROUND + 1)):
-                return f"the floor under the lift is not solid at {CX + dx},{CZ + dz}"
-            if any(at(CX + dx, y, CZ + dz) not in (0, AIR) for y in range(GROUND + 1, GROUND + CAGE_ROOF + 1)):
-                return f"something stands on the lift at {CX + dx},{CZ + dz}"
+    for what, hz in (("lift", CZ), ("pit", CZ + PIT_DISTANCE)):
+        for dx in range(-LIFT_REACH, LIFT_REACH + 1):
+            for dz in range(-LIFT_REACH, LIFT_REACH + 1):
+                if any(at(CX + dx, y, hz + dz) in (0, AIR) for y in range(GROUND - 3, GROUND + 1)):
+                    return f"the floor under the {what} is not solid at {CX + dx},{hz + dz}"
+                if any(at(CX + dx, y, hz + dz) not in (0, AIR) for y in range(GROUND + 1, GROUND + CAGE_ROOF + 1)):
+                    return f"something stands on the {what} at {CX + dx},{hz + dz}"
     for i in range(LIGHT_COUNT):
         a = 2 * math.pi * i / LIGHT_COUNT
         x, z = CX + round(LIGHT_RADIUS * math.cos(a)), CZ + round(LIGHT_RADIUS * math.sin(a))

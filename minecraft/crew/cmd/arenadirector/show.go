@@ -28,14 +28,23 @@ var kubeContext = func() (string, error) {
 // show runs the entrance with no fight, or puts back one that was cut short.
 // Unlike the fights it also takes the proving grounds, and does not ask to be
 // alone: it is there to be watched.
-func show(args []string) {
-	fs := flag.NewFlagSet("show", flag.ExitOnError)
+func show(args []string) { entrance("show", args) }
+
+// pit opens the floor pit once with no fight, on the same servers as show,
+// whose --restore also shuts a pit left open.
+func pit(args []string) { entrance("pit", args) }
+
+func entrance(name string, args []string) {
+	fs := flag.NewFlagSet(name, flag.ExitOnError)
 	t := common(fs)
 	layoutPath := fs.String("layout", "", "layout JSON, for the arena's floor centre")
 	originFlag := fs.String("origin", "", "x,y,z of the floor block in the arena's centre, where it stands elsewhere than the layout says")
-	lift := fs.Bool("lift", false, "also run the lift, empty")
-	restore := fs.Bool("restore", false, "put back the blocks of an interrupted show and release its lock")
-	force := fs.Bool("force", false, "with --restore: take over a lock that looks young; only with no director running")
+	lift, restore, force := new(bool), new(bool), new(bool)
+	if name == "show" {
+		lift = fs.Bool("lift", false, "also run the lift, empty")
+		restore = fs.Bool("restore", false, "put back the blocks of an interrupted show or pit and release its lock")
+		force = fs.Bool("force", false, "with --restore: take over a lock that looks young; only with no director running")
+	}
 	if err := fs.Parse(args); err != nil {
 		os.Exit(2)
 	}
@@ -71,21 +80,25 @@ func show(args []string) {
 		fmt.Fprintln(os.Stdout, `{"restored":true}`)
 		return
 	}
-	if *lift {
+	if *lift || name == "pit" {
 		for _, cmd := range arena.FightCommands() {
 			out, err := console.Exec(cmd)
 			if err != nil {
 				fail("arenadirector: " + err.Error())
 			}
 			if !strings.Contains(out, "No targets matched") {
-				fail("arenadirector: a fight may be running, so the lift stays shut: " + strings.TrimSpace(out))
+				fail("arenadirector: a fight may be running, so the floor stays shut: " + strings.TrimSpace(out))
 			}
 		}
 	}
-	if err := e.Play(nil); err != nil {
+	play := func() error { return e.Play(nil) }
+	if name == "pit" {
+		play = e.Pit
+	}
+	if err := play(); err != nil {
 		fail("arenadirector: " + err.Error())
 	}
-	fmt.Fprintln(os.Stdout, `{"show":true}`)
+	fmt.Fprintf(os.Stdout, "{%q:true}\n", name)
 }
 
 func showOrigin(flagValue, layoutPath string) (arena.Point, error) {

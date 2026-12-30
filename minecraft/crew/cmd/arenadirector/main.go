@@ -12,11 +12,13 @@
 //	arenadirector dragon --lab <lab> [options]
 //	arenadirector duel --lab <lab> --layout <file> --red A,B --blue C,D [options]
 //	arenadirector show --lab <lab> (--layout <file> | --origin x,y,z) [--lift] [--restore [--force]]
+//	arenadirector pit --lab <lab> (--layout <file> | --origin x,y,z)
 //
 // show runs the light show that goes before a boss, without a fight, and alone
 // of these commands also takes the proving grounds. run and boss take --show
-// and --lift to use it and the centre lift for their bosses; both are off
-// unless asked for.
+// and --lift to use it and the centre lift for their bosses, and run takes
+// --pit to open the floor pit between waves; all are off unless asked for.
+// pit opens it once without a fight.
 //
 // Every command that touches the server (run, boss, reset, duel) takes only
 // the crew lab: --lab and --compose pass arena.ValidateLabConsole, and each of
@@ -107,6 +109,8 @@ func main() {
 		dragon(os.Args[2:])
 	case "show":
 		show(os.Args[2:])
+	case "pit":
+		pit(os.Args[2:])
 	default:
 		usage()
 	}
@@ -120,6 +124,7 @@ func usage() {
 		"       arenadirector boss --lab <lab> --layout <file> --mob <id> [--name W] [--effects \"cmd1,cmd2\"] [--runs N] [--timeout 5m] [--warriors names] [--log <path>] [--trace <path>] [--summary] [--scorecards <path> [--profile name] [--run-id id] [--side s] [--seed n] [--status-url url]]\n"+
 		"       arenadirector dragon --lab <lab> [--runs N] [--timeout 5m] [--warriors names] [--tasks-url name=url,...] [--summon-fallback] [--state <path>] [--log <path>] [--status-url url] [--scorecards <path> ...]\n"+
 		"       arenadirector show --lab <lab> (--layout <file> | --origin x,y,z) [--lift] [--restore [--force]]\n"+
+		"       arenadirector pit --lab <lab> (--layout <file> | --origin x,y,z)\n"+
 		"       arenadirector duel --lab <lab> --layout <file> --red A,B --blue C,D [--kits vanguard/t5,ranger/t5] [--rounds N] [--timeout 2m] [--max-wall 30m] [--red-profile P] [--blue-profile P] [--crew-names names] [--duelists-allow names] [--duelists-roster <file>] [--scores <path>] [--stop-file <path>]")
 	os.Exit(2)
 }
@@ -167,6 +172,7 @@ func gauntlet(args []string, series bool) {
 	keepMobLoot := fs.Bool("keep-mob-loot", false, "leave mob loot on during the run, so wave mobs drop the gear they were handed")
 	warriorKits := fs.String("warrior-kits", "", "comma-separated catalog kits (vanguard/t5), one per --warriors name, handed out before wave one; CLEARS those inventories, t5 or t6, squad warriors only")
 	showFlag, liftFlag := entranceFlags(fs)
+	pitFlag := fs.Bool("pit", false, "open the floor pit between waves")
 	family := fs.String("family", string(tactics.FamilyDefault), "opponent family recorded on the scorecard")
 	crew := fs.String("crew-names", strings.Join(arena.DefaultCrewNames, ","), "players allowed online during a run")
 	sf := addScoreFlags(fs)
@@ -240,6 +246,7 @@ func gauntlet(args []string, series bool) {
 		KeepMobLoot:   *keepMobLoot,
 		Show:          *showFlag,
 		Lift:          *liftFlag,
+		Pit:           *pitFlag,
 		WarriorKits:   splitNames(*warriorKits),
 		Out:           os.Stderr,
 		Interrupt:     ctx,

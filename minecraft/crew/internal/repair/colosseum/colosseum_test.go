@@ -108,3 +108,27 @@ func TestPlanCarriesTheBossEntrance(t *testing.T) {
 		solid(c.X, c.Y, c.Z)
 	}
 }
+
+func TestPlanCarriesThePit(t *testing.T) {
+	ops, err := Plan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := Layout()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := arena.PitCentre(l.Origin())
+	pal := repair.NewPalette()
+	g := repair.NewGrid(repair.Box{X0: p.X - 2, Y0: p.Y - 3, Z0: p.Z - 2, X1: p.X + 2, Y1: p.Y, Z1: p.Z + 2})
+	repair.Paint(g, pal, ops)
+	for x := p.X - 2; x <= p.X+2; x++ {
+		for z := p.Z - 2; z <= p.Z+2; z++ {
+			for y := p.Y - 3; y <= p.Y; y++ {
+				if id := g.At(x, y, z); id == repair.Unknown || repair.IsAir(pal.Name(id)) {
+					t.Errorf("no planned block at %d %d %d", x, y, z)
+				}
+			}
+		}
+	}
+}

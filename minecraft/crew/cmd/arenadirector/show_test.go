@@ -161,3 +161,30 @@ func TestFightsRefuseTheProvingGrounds(t *testing.T) {
 		t.Fatalf("sent %v", console.Cmds)
 	}
 }
+
+func TestPitCommand(t *testing.T) {
+	console := showLab(t)
+	if code := runCommand(t, func() { pit([]string{"--lab", "fwb", "--layout", layoutFile}) }); code != 1 || len(console.Cmds) != 0 {
+		t.Fatalf("FWB: exit %d, sent %v", code, console.Cmds)
+	}
+	if code := runCommand(t, func() { pit([]string{"--lab", "lab", "--layout", layoutFile, "--origin", "440,-44,0"}) }); code != -1 {
+		t.Fatalf("exit %d", code)
+	}
+	if console.Count("structure save gameops:show_pit 438 -46 18") != 1 || console.Count("show_l0") != 0 {
+		t.Fatalf("not the pit alone:\n%s", strings.Join(console.Cmds, "\n"))
+	}
+}
+
+func TestPitRefusesDuringAFight(t *testing.T) {
+	console := showLab(t)
+	answer := console.Respond
+	console.Respond = func(cmd string) (string, error) {
+		if strings.HasPrefix(cmd, "testfor @e[tag=arena_") {
+			return "Found Ravager", nil
+		}
+		return answer(cmd)
+	}
+	if code := runCommand(t, func() { pit([]string{"--lab", "lab", "--layout", layoutFile}) }); code != 1 || console.Count("structure") != 0 {
+		t.Fatalf("exit %d:\n%s", code, strings.Join(console.Cmds, "\n"))
+	}
+}

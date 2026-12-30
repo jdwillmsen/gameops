@@ -90,6 +90,8 @@ type Director struct {
 	// through the centre of the floor.
 	Show bool
 	Lift bool
+	// Pit opens the floor pit between waves.
+	Pit bool
 	// WarriorKits are catalog kits ("vanguard/t5"), one per warrior in
 	// Warriors order, handed out before wave one. "air/t<n>" is the flying
 	// kit: elytra on the chest, firework rockets on the hotbar and a sword.
@@ -477,6 +479,11 @@ func (d *Director) run() (Result, error) {
 			}
 		}
 		if wi < len(waves)-1 {
+			if d.Pit {
+				if err := d.openPit(); err != nil {
+					return result, err
+				}
+			}
 			d.sleep(d.pauseAfter(wave))
 		}
 	}
