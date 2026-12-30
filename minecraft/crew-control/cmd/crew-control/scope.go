@@ -50,7 +50,12 @@ func hideUnits(next http.Handler, units roster.View, view scope.Func) http.Handl
 			id, _, _ = strings.Cut(rest, "/")
 		}
 		if id != "" {
-			if u, ok := units.Resolve(id); ok && !view.Of(r).Unit(u.ID) {
+			// Checked whether or not the roster knows it: a unit that has left
+			// the roster still has a history.
+			if u, ok := units.Resolve(id); ok {
+				id = u.ID
+			}
+			if !view.Of(r).Unit(id) {
 				http.NotFound(w, r)
 				return
 			}
