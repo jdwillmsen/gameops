@@ -187,7 +187,11 @@ func (c *climber) advance(a Actuator) (done bool, err error) {
 		c.item, c.cell, c.centring = item, cellOf(p.Feet), 0
 		if c.height == 0 && c.built == 0 {
 			if !c.seeking {
-				if err := c.wayUp(c.cell); err != nil {
+				err := c.rootIn(c.cell)
+				if err == nil {
+					err = c.wayUp(c.cell)
+				}
+				if err != nil {
 					if c.noWay == nil {
 						c.noWay, c.spots = err, c.spotsNear(c.cell)
 					}
@@ -249,6 +253,15 @@ func (c *climber) advance(a Actuator) (done bool, err error) {
 	return false, c.tick(a, idle)
 }
 
+// rootIn says why a pillar cannot start in cell: the server puts no block into
+// a plant the unit stands in, and the plant may be somebody's to keep.
+func (c *climber) rootIn(cell protocol.BlockPos) error {
+	if name, known := c.world.Block(cell); known && shape.Plant(name) {
+		return fmt.Errorf("trapped standing in %s, with no clear cell to climb from", name)
+	}
+	return nil
+}
+
 // wayUp says whether a pillar from cell could ever reach a walking path to the
 // goal, judged before the first block is spent.
 func (c *climber) wayUp(cell protocol.BlockPos) error {
@@ -288,7 +301,7 @@ func (c *climber) spotsNear(at protocol.BlockPos) []protocol.BlockPos {
 				cell := protocol.BlockPos{at.X() + dx, at.Y() + dy, at.Z() + dz}
 				// A slab underfoot can be stood on but not built into.
 				name, _ := c.world.Block(cell)
-				if cell == at || !shape.Empty(name) || !path.Standable(c.world, cell) {
+				if cell == at || !shape.Empty(name) || shape.Plant(name) || !path.Standable(c.world, cell) {
 					continue
 				}
 				s := spot{cell: cell, away: dx*dx + dy*dy + dz*dz, inOpen: 1}

@@ -1563,6 +1563,10 @@ block of those kinds that a player put at a unit's head is broken too, and
 to 5 minutes, with the task shown as waiting and `trap_backoff` logged once. A
 different block at the head, or a way to walk out, ends the wait.
 
+Flowers and saplings are walked through, but no block can be placed into their
+cell. A unit that has to climb while standing in one walks to a clear cell and
+pillars from there, leaving the plant as it is, and fails if it can reach none.
+
 `build_blueprint` stamps an embedded blueprint (see Crew blueprints) the way a
 builder would: it walks within reach of each cell in build order, breaks a wrong
 block, and places the right one from the creative inventory. Only a unit whose
