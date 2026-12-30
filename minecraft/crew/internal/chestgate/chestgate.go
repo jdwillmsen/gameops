@@ -39,7 +39,6 @@ const (
 	// Taken off a lease: a take asked for at the last moment still has to be
 	// answered, up to fifteen seconds on a loaded server, and then reported.
 	leaseMargin  = time.Minute
-	endTries     = 3
 	declareEvery = 30 * time.Second
 )
 
@@ -91,10 +90,14 @@ type Client struct {
 	busyWait           time.Duration
 	busyEvery          time.Duration
 
+	// stop is closed when the unit is shutting down.
+	stop <-chan struct{}
+
 	mu sync.Mutex
-	// ended is closed once the last report has been sent. The next visit
-	// waits for it, or a late report would give up the lease it had just got.
-	ended chan struct{}
+	// ended holds, for each chest with a report still being sent, what is
+	// closed when it is done with. The next visit to that chest waits for it,
+	// or its new lease would have the report refused.
+	ended map[chestclaim.Pos]chan struct{}
 }
 
 var _ Gate = (*Client)(nil)
@@ -103,17 +106,31 @@ var _ Gate = (*Client)(nil)
 // stores in each chest.
 func New(base *url.URL, unit, token string, keep map[string]int, log Logger) *Client {
 	at := func(leaf string) string { return base.JoinPath("v1", "units", unit, "chest", leaf).String() }
-	done := make(chan struct{})
-	close(done)
 	// An empty list is a statement, that nothing is kept, and null is not.
 	if keep == nil {
 		keep = map[string]int{}
 	}
 	return &Client{begin: at("begin"), end: at("end"), keepAt: at("keep"), token: token, keep: keep, log: log,
-		http: &http.Client{}, now: time.Now, busyWait: busyWait, busyEvery: busyEvery, ended: done}
+		http: &http.Client{}, now: time.Now, busyWait: busyWait, busyEvery: busyEvery, ended: map[chestclaim.Pos]chan struct{}{}}
 }
 
 func (c *Client) Keeps(item string) bool { return c.keep[item] > 0 }
+
+// Until has reports stop being retried once ctx ends. It is set before the
+// first visit.
+func (c *Client) Until(ctx context.Context) { c.stop = ctx.Done() }
+
+// after is what a visit to chest waits for.
+func (c *Client) after(chest chestclaim.Pos) <-chan struct{} {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if done, ok := c.ended[chest]; ok {
+		return done
+	}
+	done := make(chan struct{})
+	close(done)
+	return done
+}
 
 // Declare tells the controller what the unit now keeps, trying until it is
 // heard or ctx ends.
@@ -148,21 +165,19 @@ type visit struct {
 	c     *Client
 	chest chestclaim.Pos
 
-	mu      sync.Mutex
-	state   State
-	floor   map[string]int
-	id      string
-	err     error
-	expires time.Time
-	over    bool
+	mu    sync.Mutex
+	state State
+	floor map[string]int
+	id    string
+	err   error
+	// expires is when nothing more may be taken, and ends when the lease does.
+	expires, ends time.Time
+	over          bool
 }
 
 func (c *Client) Visit(chest chestclaim.Pos) Visit {
-	c.mu.Lock()
-	before := c.ended
-	c.mu.Unlock()
 	v := &visit{c: c, chest: chest}
-	go v.ask(before)
+	go v.ask(c.after(chest))
 	return v
 }
 
@@ -191,13 +206,17 @@ func (v *visit) End(u Usage) {
 	v.over = true
 	// An unanswered request is released by ask when its answer comes.
 	if v.state == Granted {
-		v.c.report(v.chest, v.usage(u))
+		v.c.report(v.chest, v.usage(u), v.ends)
 	}
 }
 
-func (v *visit) ask(before chan struct{}) {
-	<-before
+func (v *visit) ask(before <-chan struct{}) {
 	c := v.c
+	select {
+	case <-before:
+	case <-c.stop:
+		return
+	}
 	deadline := c.now().Add(c.busyWait)
 	for {
 		v.mu.Lock()
@@ -235,44 +254,68 @@ func (v *visit) ask(before chan struct{}) {
 		v.mu.Lock()
 		defer v.mu.Unlock()
 		v.state, v.floor, v.id = state, out.Floor, out.Visit
-		v.expires = asked.Add(time.Duration(out.TTLSeconds)*time.Second - leaseMargin)
+		v.ends = asked.Add(time.Duration(out.TTLSeconds) * time.Second)
+		v.expires = v.ends.Add(-leaseMargin)
 		if why != nil {
 			v.err = fmt.Errorf("%w: %v", ErrUnknown, why)
 			c.log.Error("chest_claims_unreadable", map[string]any{"error": why.Error()})
 		}
 		if v.over && state == Granted {
-			c.report(v.chest, v.usage(Usage{}))
+			c.report(v.chest, v.usage(Usage{}), v.ends)
 		}
 		return
 	}
 }
 
-// report sends what a visit did, after any report before it.
-func (c *Client) report(chest chestclaim.Pos, d chestclaim.Report) {
+// report sends what a visit did, beside whatever the unit does next. It is
+// retried until the lease ends, which outlasts a controller being replaced; a
+// repeat of one already applied changes nothing.
+func (c *Client) report(chest chestclaim.Pos, d chestclaim.Report, until time.Time) {
 	c.mu.Lock()
-	before, done := c.ended, make(chan struct{})
-	c.ended = done
+	before, waiting := c.ended[chest]
+	done := make(chan struct{})
+	c.ended[chest] = done
 	c.mu.Unlock()
 	go func() {
-		defer close(done)
-		<-before
-		var err error
-		for try := range endTries {
-			var res reply
-			_, res, err = c.post(c.end, chestclaim.EndRequest{Chest: &chest, Report: d})
-			if err == nil && res.status == http.StatusOK {
-				return
+		defer func() {
+			c.mu.Lock()
+			if c.ended[chest] == done {
+				delete(c.ended, chest)
 			}
-			if err == nil {
-				err = fmt.Errorf("status %d", res.status)
+			c.mu.Unlock()
+			close(done)
+		}()
+		if waiting {
+			<-before
+		}
+		if err := c.send(chestclaim.EndRequest{Chest: &chest, Report: d}, until); err != nil {
+			// What was stored goes unprotected, and the lease lapses by itself.
+			c.log.Error("chest_claim_lost", map[string]any{"error": err.Error()})
+		}
+	}()
+}
+
+func (c *Client) send(body chestclaim.EndRequest, until time.Time) error {
+	for {
+		_, res, err := c.post(c.end, body)
+		if err == nil {
+			if res.status == http.StatusOK {
+				return nil
 			}
-			if try < endTries-1 {
-				time.Sleep(c.busyEvery)
+			err = fmt.Errorf("status %d", res.status)
+			if res.refused() {
+				return err
 			}
 		}
-		// What was stored goes unprotected, and the lease lapses by itself.
-		c.log.Error("chest_claim_lost", map[string]any{"error": err.Error()})
-	}()
+		if !c.now().Add(c.busyEvery).Before(until) {
+			return err
+		}
+		select {
+		case <-c.stop:
+			return err
+		case <-time.After(c.busyEvery):
+		}
+	}
 }
 
 type reply struct {
@@ -283,6 +326,12 @@ type reply struct {
 // noRoute reports a controller that has no chest routes, as against one that
 // has them and does not know the unit.
 func (a reply) noRoute() bool { return a.status == http.StatusNotFound && !a.marked }
+
+// refused reports an answer that asking again will not change.
+func (a reply) refused() bool {
+	return a.status >= 400 && a.status < 500 &&
+		a.status != http.StatusRequestTimeout && a.status != http.StatusTooManyRequests
+}
 
 func (c *Client) post(to string, body any) (chestclaim.BeginResponse, reply, error) {
 	var out chestclaim.BeginResponse

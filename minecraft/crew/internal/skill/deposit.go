@@ -99,6 +99,10 @@ type Deposit struct {
 	told  int
 	// found is what the chest held as this turn began.
 	found map[string]int
+	// waited counts the ticks spent waiting for the turn, which a hurried
+	// visit does not do for long.
+	turnWaited int
+	hurried    bool
 
 	pending  bool
 	reqID    int32
@@ -126,7 +130,7 @@ func NewDepositChest(world ChestWorld, self func() belief.Snapshot, chest protoc
 	for _, f := range opts {
 		f(&o)
 	}
-	return &Deposit{world: world, ground: world, self: self, chest: chest, item: item, qty: qty, log: o.log, exit: pitExit{journal: o.scaffold, log: o.log, traps: o.traps}, rejected: map[int]bool{}}
+	return &Deposit{world: world, ground: world, self: self, chest: chest, item: item, qty: qty, log: o.log, exit: pitExit{journal: o.scaffold, log: o.log, traps: o.traps}, rejected: map[int]bool{}, hurried: o.hurried}
 }
 
 func (d *Deposit) Name() string { return "deposit_chest" }
@@ -206,7 +210,15 @@ func (d *Deposit) renew(g chestgate.Gate) {
 	if found != nil {
 		found[d.item] += stored
 	}
-	d.visit, d.found = g.Visit(chestAt(d.chest)), found
+	d.visit, d.found, d.turnWaited = g.Visit(chestAt(d.chest)), found, 0
+}
+
+// awaitTurn waits out a turn that has not come.
+func (d *Deposit) awaitTurn(a Actuator) outcome {
+	if d.turnWaited++; d.hurried && d.turnWaited >= waitTicks {
+		return d.failed(a, errNoTurn)
+	}
+	return d.idle(a)
 }
 
 // fail ends the skill with the chest shut.
@@ -347,11 +359,11 @@ func (d *Deposit) open(a Actuator, snap belief.Snapshot) outcome {
 		// answer; only the claim on what is stored needs a turn.
 		if g := gateOf(a); g != nil && g.Keeps(d.item) {
 			if d.visit == nil {
-				d.visit = g.Visit(chestAt(d.chest))
+				d.visit, d.turnWaited = g.Visit(chestAt(d.chest)), 0
 				return d.idle(a)
 			}
 			if state, _, _ := d.visit.Poll(); state == chestgate.Pending {
-				return d.idle(a)
+				return d.awaitTurn(a)
 			}
 		}
 		if err := d.clickOn(a, snap); err != nil {
@@ -483,7 +495,7 @@ func (d *Deposit) move(a Actuator, snap belief.Snapshot, have int) outcome {
 	if d.visit != nil {
 		switch state, _, _ := d.visit.Poll(); {
 		case state == chestgate.Pending:
-			return d.idle(a)
+			return d.awaitTurn(a)
 		// A long deposit takes a fresh turn while the old one is still good,
 		// so that what it stored is claimed.
 		case d.visit.Lapsed():

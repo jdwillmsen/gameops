@@ -15,6 +15,10 @@ import (
 // have the chest by now, and the floor it was given may be out of date.
 var errLeaseLapsed = fmt.Errorf("%w: the turn at the chest ran out", chestgate.ErrUnknown)
 
+// errNoTurn ends a hurried visit whose turn has not come: what it holds up,
+// a meal among them, matters more than waiting, and it is tried again later.
+var errNoTurn = fmt.Errorf("%w: no turn at the chest yet", chestgate.ErrUnknown)
+
 // gateOf is how the unit shares its chests, nil when it does not.
 func gateOf(a Actuator) chestgate.Gate {
 	for {
@@ -37,6 +41,8 @@ func chestAt(p protocol.BlockPos) chestclaim.Pos {
 // chestTurn is a withdrawal's turn at a shared chest.
 type chestTurn struct {
 	visit chestgate.Visit
+	// waited counts the ticks spent waiting for the turn.
+	waited int
 	// found and takenThen are what the chest held, and what had been taken,
 	// when it was first looked into on this turn.
 	found, takenThen map[string]int
