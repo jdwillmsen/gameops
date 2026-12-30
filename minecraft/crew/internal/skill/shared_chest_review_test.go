@@ -124,6 +124,9 @@ func TestALoweredProtectionReleasesTheDifference(t *testing.T) {
 	a := sharing(t, at, "miner-a", map[string]int{"cobblestone": 16}, chest)
 	a.give(1, idCobblestone, 16)
 	store(t, a, "cobblestone", 16)
+	// Visiting again from a new client before the first report is in would
+	// have that report refused.
+	floorOf(t, claims)
 	lowered := sharing(t, at, "miner-a", map[string]int{"cobblestone": 4}, chest)
 	take(t, lowered, "cobblestone", 0)
 	settles(t, claims, 4)
