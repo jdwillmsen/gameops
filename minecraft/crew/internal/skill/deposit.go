@@ -10,6 +10,7 @@ import (
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/chestgate"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
 )
 
@@ -91,6 +92,11 @@ type Deposit struct {
 	seen    ChestSeen
 	hasSeen bool
 
+	// The turn at a shared chest, and how much of what was moved it has been
+	// told of.
+	visit chestgate.Visit
+	told  int
+
 	pending  bool
 	reqID    int32
 	reqSlot  int
@@ -136,6 +142,7 @@ func (d *Deposit) Ready(s belief.Snapshot) error {
 // is forgotten: what was deposited shows in the inventory, which the amount
 // left is read from.
 func (d *Deposit) Resume() {
+	d.report()
 	d.exit.interrupt()
 	d.phase, d.nav, d.opened, d.waited, d.clicks = dStart, nil, false, 0, 0
 	d.pending, d.settling, d.drainErr = false, false, nil
@@ -175,11 +182,25 @@ func (d *Deposit) Step(ctx context.Context, a Actuator) (Status, error) {
 	}
 }
 
+// report gives up the turn at the chest, saying what was stored on it.
+func (d *Deposit) report() {
+	if d.visit == nil {
+		return
+	}
+	var stored map[string]int
+	if n := d.moved - d.told; n > 0 {
+		stored = map[string]int{d.item: n}
+	}
+	d.visit.End(nil, stored)
+	d.visit, d.told = nil, d.moved
+}
+
 // fail ends the skill with the chest shut.
 func (d *Deposit) fail(a Actuator, err error) (Status, error) {
 	if open, _, _ := a.Container(); open {
 		_ = a.CloseContainer()
 	}
+	d.report()
 	return Failed, err
 }
 
@@ -305,6 +326,17 @@ func (d *Deposit) idle(a Actuator) outcome {
 
 func (d *Deposit) open(a Actuator, snap belief.Snapshot) outcome {
 	if !d.opened {
+		// Storing takes nothing from anyone, so it goes ahead whatever the
+		// answer; only the claim on what is stored needs a turn.
+		if g := gateOf(a); g != nil && g.Keeps(d.item) {
+			if d.visit == nil {
+				d.visit = g.Visit(chestAt(d.chest))
+				return d.idle(a)
+			}
+			if state, _, _ := d.visit.Poll(); state == chestgate.Pending {
+				return d.idle(a)
+			}
+		}
 		if err := d.clickOn(a, snap); err != nil {
 			return d.failed(a, err)
 		}
@@ -493,6 +525,7 @@ func (d *Deposit) finish(a Actuator) outcome {
 	if err := a.CloseContainer(); err != nil {
 		return d.failed(a, err)
 	}
+	d.report()
 	d.seen, d.hasSeen = ChestSeen{Chest: d.chest, Items: items, At: time.Now()}, true
 	return outcome{st: Done}
 }
