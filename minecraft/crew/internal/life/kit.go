@@ -375,6 +375,12 @@ func (l *Life) endKit(err error) {
 		metricKitFailures.WithLabelValues(code).Inc()
 		l.logEvent("kit_failed", map[string]any{"error": err.Error(), "reason_code": code, "session_id": sessionid.Current()})
 		unitevent.Emit(unitevent.Event{Kind: "kit_failed", ReasonCode: code, Reason: err.Error()})
+		if errors.Is(err, skill.ErrNoTurn) {
+			// Others are at the chest, which is no fault and may go on for as
+			// long as the crowd does, so it uses up none of the tries.
+			k.blockedUntil = l.tick + l.turnRetry()
+			return
+		}
 		early := errors.Is(err, skill.ErrChestChunkNotLoaded) || errors.Is(err, skill.ErrChestNotOpened)
 		contended := errors.Is(err, skill.ErrSourceRejected)
 		if (early || contended) && k.retryTries < kitRetryTries {
@@ -421,6 +427,12 @@ func (l *Life) endKit(err error) {
 	l.logEvent(event, map[string]any{"missing": missing})
 	k.short = true
 	k.blockedUntil = l.tick + kitEmptyBackoff
+}
+
+// turnRetry is how long to leave a shared chest others are at: seconds, spread
+// so that they do not all come back together.
+func (l *Life) turnRetry() uint64 {
+	return kitRetryBackoff + uint64(l.rng.Intn(kitRetrySpread+1))
 }
 
 // stopKit abandons a visit a fight interrupts, closing the chest. It sends no

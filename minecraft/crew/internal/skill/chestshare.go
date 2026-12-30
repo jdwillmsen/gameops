@@ -15,9 +15,9 @@ import (
 // have the chest by now, and the floor it was given may be out of date.
 var errLeaseLapsed = fmt.Errorf("%w: the turn at the chest ran out", chestgate.ErrUnknown)
 
-// errNoTurn ends a hurried visit whose turn has not come: what it holds up,
+// ErrNoTurn ends a hurried visit whose turn has not come: what it holds up,
 // a meal among them, matters more than waiting, and it is tried again later.
-var errNoTurn = fmt.Errorf("%w: no turn at the chest yet", chestgate.ErrUnknown)
+var ErrNoTurn = fmt.Errorf("%w: no turn at the chest yet", chestgate.ErrUnknown)
 
 // gateOf is how the unit shares its chests, nil when it does not.
 func gateOf(a Actuator) chestgate.Gate {
