@@ -306,8 +306,9 @@ creates no claim.
 A unit keeps sending a report until the lease ends, beside its other work, so
 that it outlasts crew-control being replaced during a rollout; it stops on a
 refusal or when the unit shuts down. It does not ask for the same chest again
-until then. A food, kit or inventory visit waits only 5 seconds for a turn and
-is tried again later, since the unit does not eat while at one.
+until then. A food, kit or inventory visit waits only 5 seconds for a turn,
+since the unit does not eat while at one, and goes back 5 to 15 seconds later
+for as long as others are at the chest.
 
 One case remains. A unit that takes stock and never gets its report in (it
 crashes or is shut down mid-visit, or crew-control stays away past the lease)

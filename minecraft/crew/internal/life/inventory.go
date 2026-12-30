@@ -333,6 +333,10 @@ func (l *Life) abortTrip(a skill.Actuator) {
 // endTrip closes a trip and sets when the next may start.
 func (l *Life) endTrip(err error) {
 	st := &l.inv
+	if errors.Is(err, skill.ErrNoTurn) {
+		st.blockedUntil = l.tick + l.turnRetry()
+		return
+	}
 	if err != nil {
 		l.logEvent("inv_trip_failed", map[string]any{"error": err.Error()})
 		st.blockedUntil = l.tick + uint64(min(invFailBackoff<<st.fails, invMaxBackoff))

@@ -177,6 +177,8 @@ func (l *Life) endFood(err error) {
 		f.fails = 0
 		l.logEvent("food_fetched", nil)
 		return
+	case errors.Is(err, skill.ErrNoTurn):
+		f.blockedUntil = l.tick + l.turnRetry()
 	case err != nil:
 		l.foodTrouble("food_fetch_failed", map[string]any{"error": err.Error(), "reason_code": task.KitReasonCode(err)})
 		f.blockedUntil = l.tick + uint64(min(kitRetryBackoff<<f.fails, kitMaxBackoff))

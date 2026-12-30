@@ -317,7 +317,7 @@ func (w *Withdraw) open(a Actuator, snap belief.Snapshot) outcome {
 			switch state, _, err := w.turn.visit.Poll(); state {
 			case chestgate.Pending:
 				if w.turn.waited++; w.hurried && w.turn.waited >= waitTicks {
-					return w.failed(a, errNoTurn)
+					return w.failed(a, ErrNoTurn)
 				}
 				return w.idle(a)
 			case chestgate.Unknown:

@@ -215,7 +215,7 @@ func (d *Deposit) renew(g chestgate.Gate) {
 // awaitTurn waits out a turn that has not come.
 func (d *Deposit) awaitTurn(a Actuator) outcome {
 	if d.turnWaited++; d.hurried && d.turnWaited >= waitTicks {
-		return d.failed(a, errNoTurn)
+		return d.failed(a, ErrNoTurn)
 	}
 	return d.idle(a)
 }

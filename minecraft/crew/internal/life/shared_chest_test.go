@@ -1,0 +1,112 @@
+package life
+
+import (
+	"context"
+	"math/rand"
+	"testing"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/inventory"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/skill"
+)
+
+// sharedChest gives one unit at a time a turn.
+type sharedChest struct{ holder *queued }
+
+// queued is a hurried visit to a shared chest: it waits five seconds for a
+// turn, as the withdrawal does, and holds one for ten.
+type queued struct {
+	visit
+	chest        *sharedChest
+	waited, held int
+}
+
+func (q *queued) Step(_ context.Context, a skill.Actuator) (skill.Status, error) {
+	switch {
+	case q.chest.holder == nil:
+		q.chest.holder = q
+	case q.chest.holder != q:
+		if q.waited++; q.waited >= 100 {
+			return skill.Failed, skill.ErrNoTurn
+		}
+		return skill.Running, q.r.l.still(a)
+	}
+	if q.held++; q.held < 200 {
+		return skill.Running, q.r.l.still(a)
+	}
+	q.chest.holder = nil
+	q.stock()
+	return skill.Done, nil
+}
+
+func (q *queued) Stop(skill.Actuator) {
+	if q.chest.holder == q {
+		q.chest.holder = nil
+	}
+}
+
+func (q *queued) Ready(belief.Snapshot) error { return nil }
+
+// A whole crew restarted together arrives at its kit chest at once.
+func TestACrowdAtOneKitChestIsServedPromptly(t *testing.T) {
+	const units = 26
+	chest := &sharedChest{}
+	rigs := make([]*rig, units)
+	for i := range rigs {
+		r, _ := kitRig(t)
+		r.l.rng = rand.New(rand.NewSource(int64(i)))
+		r.l.makeKit = func(bool, int) skill.Skill {
+			return &queued{visit: visit{r: r, stock: func() { r.give(0, idStoneSwrd, 1); r.give(1, idBread, 6) }}, chest: chest}
+		}
+		rigs[i] = r
+	}
+	done := map[int]bool{}
+	// The turns alone come to 5200 ticks.
+	const bound = 2 * 5200
+	for tick := 1; len(done) < units; tick++ {
+		if tick > bound {
+			t.Fatalf("%d of %d units served after %d ticks", len(done), units, bound)
+		}
+		for i, r := range rigs {
+			r.step()
+			if !done[i] && r.logged("kit_restocked") {
+				done[i] = true
+				t.Logf("unit %d served at tick %d", len(done), tick)
+			}
+		}
+	}
+}
+
+// visitsIn counts the visits started while every one finds no turn.
+func visitsIn(r *rig, ticks int, made *int) int {
+	r.run(ticks)
+	return *made
+}
+
+func TestNoTurnAtTheFoodChestIsTriedAgainSoon(t *testing.T) {
+	r, _ := foodRig(t, 6)
+	made := 0
+	r.l.makeFood = func() skill.Skill {
+		made++
+		return &visit{r: r, ticks: 3, failure: skill.ErrNoTurn}
+	}
+	// Three minutes: at least one try each twenty seconds, never a rush.
+	if n := visitsIn(r, 3600, &made); n < 9 || n > 40 {
+		t.Fatalf("%d visits in three minutes", n)
+	}
+}
+
+func TestNoTurnAtTheInventoryChestIsTriedAgainSoon(t *testing.T) {
+	r, stubs := invRig(t, chestAt())
+	made := 0
+	r.l.makeDeposit = func(m inventory.Move) skill.Skill {
+		made++
+		d := &depositStub{r: r, move: m, ticks: 3, failure: skill.ErrNoTurn}
+		*stubs = append(*stubs, d)
+		return d
+	}
+	r.fillWithLoot(33)
+	if n := visitsIn(r, 3600, &made); n < 9 || n > 40 {
+		t.Fatalf("%d visits in three minutes", n)
+	}
+}
