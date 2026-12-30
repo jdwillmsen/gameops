@@ -5,6 +5,11 @@
   "z": -758
  },
  "ground_y": 63,
+ "lift": {
+  "x": -300,
+  "y": 63,
+  "z": -758
+ },
  "floor_radius": 60,
  "outer_radius": 104,
  "areas": [

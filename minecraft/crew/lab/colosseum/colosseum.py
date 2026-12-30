@@ -1367,14 +1367,43 @@ def write_plan():
             out.write(open(f).read())
 
 
+LIFT_REACH = 2      # how far the boss lift's cage stands from the centre cell
+LIGHT_RADIUS = 52   # the ring of floor cells the boss show swaps for sea lanterns
+LIGHT_COUNT = 24
+
+
+def entrance_clear():
+    """What the boss entrance needs of the arena: it saves and puts back what is
+    there, but it lifts through solid floor into open air."""
+    def at(x, y, z):
+        return int(vox[y - Y0, z - Z0, x - X0])
+
+    for dx in range(-LIFT_REACH, LIFT_REACH + 1):
+        for dz in range(-LIFT_REACH, LIFT_REACH + 1):
+            if any(at(CX + dx, y, CZ + dz) in (0, AIR) for y in range(GROUND - 3, GROUND + 1)):
+                return f"the floor under the lift is not solid at {CX + dx},{CZ + dz}"
+            if any(at(CX + dx, y, CZ + dz) not in (0, AIR) for y in (GROUND + 1, GROUND + 2)):
+                return f"something stands on the lift at {CX + dx},{CZ + dz}"
+    for i in range(LIGHT_COUNT):
+        a = 2 * math.pi * i / LIGHT_COUNT
+        x, z = CX + round(LIGHT_RADIUS * math.cos(a)), CZ + round(LIGHT_RADIUS * math.sin(a))
+        if at(x, GROUND, z) in (0, AIR) or at(x, GROUND + 1, z) not in (0, AIR):
+            return f"show light {i} at {x},{z} is not an open floor cell"
+    return None
+
+
 def write_layout():
     leaks = [p["id"] for p in PENS if not sealed(p)]
     if leaks:
         sys.exit(f"pens {leaks} are not sealed: a mob could walk out with the gates shut")
+    bad = entrance_clear()
+    if bad:
+        sys.exit(bad)
     area = {"x0": (CX - 68) & ~15, "z0": (CZ - 68) & ~15, "x1": (CX + 67) | 15, "z1": (CZ + 67) | 15}
     layout = {
         "center": {"x": CX, "y": 64, "z": CZ},
         "ground_y": GROUND,
+        "lift": {"x": CX, "y": GROUND, "z": CZ},
         "floor_radius": B0 - 2,
         "outer_radius": A0 + PIL_D,
         "areas": [area],
