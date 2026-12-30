@@ -86,6 +86,10 @@ type Director struct {
 	Kits bool
 	// KeepMobLoot leaves mob loot on, so wave mobs drop their gear.
 	KeepMobLoot bool
+	// Show runs the light show before a boss, and Lift brings one that fits up
+	// through the centre of the floor.
+	Show bool
+	Lift bool
 	// WarriorKits are catalog kits ("vanguard/t5"), one per warrior in
 	// Warriors order, handed out before wave one. "air/t<n>" is the flying
 	// kit: elytra on the chest, firework rockets on the hotbar and a sword.
@@ -511,7 +515,7 @@ func (d *Director) runWave(wave Wave, pending []spawn, runStart, waveStart time.
 				n = len(pending)
 			}
 			for _, sp := range pending[:n] {
-				if err := d.spawnWaveMob(sp); err != nil {
+				if err := d.spawnAny(sp); err != nil {
 					return "", false, err
 				}
 				if sp.Boss {

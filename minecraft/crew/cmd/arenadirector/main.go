@@ -11,6 +11,12 @@
 //	arenadirector boss --summary [--log <path>]
 //	arenadirector dragon --lab <lab> [options]
 //	arenadirector duel --lab <lab> --layout <file> --red A,B --blue C,D [options]
+//	arenadirector show --lab <lab> (--layout <file> | --origin x,y,z) [--lift] [--restore]
+//
+// show runs the light show that goes before a boss, without a fight, and alone
+// of these commands also takes the proving grounds. run and boss take --show
+// and --lift to use it and the centre lift for their bosses; both are off
+// unless asked for.
 //
 // Every command that touches the server (run, boss, reset, duel) takes only
 // the crew lab: --lab and --compose pass arena.ValidateLabConsole, and each of
@@ -99,6 +105,8 @@ func main() {
 		duel(os.Args[2:])
 	case "dragon":
 		dragon(os.Args[2:])
+	case "show":
+		show(os.Args[2:])
 	default:
 		usage()
 	}
@@ -111,6 +119,7 @@ func usage() {
 		"       arenadirector status --lab <lab> [--warriors names]\n"+
 		"       arenadirector boss --lab <lab> --layout <file> --mob <id> [--name W] [--effects \"cmd1,cmd2\"] [--runs N] [--timeout 5m] [--warriors names] [--log <path>] [--trace <path>] [--summary] [--scorecards <path> [--profile name] [--run-id id] [--side s] [--seed n] [--status-url url]]\n"+
 		"       arenadirector dragon --lab <lab> [--runs N] [--timeout 5m] [--warriors names] [--tasks-url name=url,...] [--summon-fallback] [--state <path>] [--log <path>] [--status-url url] [--scorecards <path> ...]\n"+
+		"       arenadirector show --lab <lab> (--layout <file> | --origin x,y,z) [--lift] [--restore]\n"+
 		"       arenadirector duel --lab <lab> --layout <file> --red A,B --blue C,D [--kits vanguard/t5,ranger/t5] [--rounds N] [--timeout 2m] [--max-wall 30m] [--red-profile P] [--blue-profile P] [--crew-names names] [--duelists-allow names] [--duelists-roster <file>] [--scores <path>] [--stop-file <path>]")
 	os.Exit(2)
 }
@@ -157,6 +166,7 @@ func gauntlet(args []string, series bool) {
 	kits := fs.Bool("kits", false, "spawn the mob types the lab's kit catalog covers from it, in their tier's enchanted gear")
 	keepMobLoot := fs.Bool("keep-mob-loot", false, "leave mob loot on during the run, so wave mobs drop the gear they were handed")
 	warriorKits := fs.String("warrior-kits", "", "comma-separated catalog kits (vanguard/t5), one per --warriors name, handed out before wave one; CLEARS those inventories, t5 or t6, squad warriors only")
+	showFlag, liftFlag := entranceFlags(fs)
 	family := fs.String("family", string(tactics.FamilyDefault), "opponent family recorded on the scorecard")
 	crew := fs.String("crew-names", strings.Join(arena.DefaultCrewNames, ","), "players allowed online during a run")
 	sf := addScoreFlags(fs)
@@ -228,6 +238,8 @@ func gauntlet(args []string, series bool) {
 		PlaceSquad:    *placeSquad,
 		Kits:          *kits,
 		KeepMobLoot:   *keepMobLoot,
+		Show:          *showFlag,
+		Lift:          *liftFlag,
 		WarriorKits:   splitNames(*warriorKits),
 		Out:           os.Stderr,
 		Interrupt:     ctx,
@@ -267,6 +279,11 @@ func gauntlet(args []string, series bool) {
 	if err != nil {
 		fail("arenadirector: " + err.Error())
 	}
+}
+
+func entranceFlags(fs *flag.FlagSet) (show, lift *bool) {
+	return fs.Bool("show", false, "run the light show before the boss appears"),
+		fs.Bool("lift", false, "bring a boss that fits up through the centre lift")
 }
 
 func reset(args []string) {
@@ -325,6 +342,7 @@ func boss(args []string) {
 	poll := fs.Duration("poll", 3*time.Second, "delay between squad and boss checks")
 	settle := fs.Duration("settle", 25*time.Second, "wait for the arena chunks to load")
 	placeWait := fs.Duration("place-wait", 3*time.Second, "wait after placing the squad")
+	showFlag, liftFlag := entranceFlags(fs)
 	sf := addScoreFlags(fs)
 	if err := fs.Parse(args); err != nil {
 		os.Exit(2)
@@ -389,6 +407,8 @@ func boss(args []string) {
 		Poll:      *poll,
 		Settle:    *settle,
 		PlaceWait: *placeWait,
+		Show:      *showFlag,
+		Lift:      *liftFlag,
 		Out:       os.Stderr,
 	}
 	rec := sf.recorder(tactics.ScenarioBoss, tactics.FamilyBoss, *mob, b.Warriors, time.Now())

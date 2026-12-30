@@ -52,6 +52,26 @@ Lamp arms, the wall-top ring and the ops-room banks are levers and dust. The
 hatches open with the lever on the pedestal beside each. Levers and buttons
 need a player, so crew units cannot work them; the director uses `fill`.
 
+## Boss entrance
+
+A light show round the floor, then a 3 x 3 lift in the centre that brings the boss up inside a cage of iron bars. Both are off unless asked for: `arenadirector run|boss ... --show --lift`. The show alone, to watch:
+
+```
+go run ./minecraft/crew/cmd/arenadirector show --lab k8s:<ns>/<pod> --layout minecraft/crew/lab/colosseum/layout.json   # add --lift to run the lift empty
+```
+
+Where the arena stands elsewhere, give `--origin x,y,z` (the floor block in its centre) instead of `--layout`. `show` takes the crew lab and the proving grounds; fights take the crew lab only; FWB is refused.
+
+| | |
+|---|---|
+| Timing | about 12 s of show (the arena goes dark, the ring lights, goes out and comes back, a burst at the centre), then about 3 s of lift. Over `kubectl` it may run longer |
+| Lights | 24 floor cells 52 out become sea lanterns for the length of the show |
+| Lift | the centre's 3 x 3 floor opens three deep and rises a layer at a time. Nothing is built that stays: closed, it is the floor |
+| Rides the lift | the mobs in `liftCarries` (`internal/arena/entrance.go`): ravager, iron golem, the illagers and the other walkers no wider than the shaft |
+| Appear on the floor instead | warden (it digs its own way out), wither (its arrival explodes), ender dragon, ghast, and any mob not listed |
+| Putting back | every changed block is first saved in the world (`structure save`) and loaded back, also after a stop. A scoreboard objective `gameops_show` holds the arena, so a second start does nothing, and `arenarepair` refuses while it is there |
+| A director that was killed | `arenadirector show --lab ... --restore`, with the same `--layout` or `--origin`. A later start does this by itself once the lock is two minutes of game time old |
+
 ## Making changes
 
 - Mobs and warriors use `layout.json`, which `colosseum.test.sh` keeps equal to
