@@ -37,8 +37,9 @@ func PitCentre(origin Point) Point {
 	return origin
 }
 
-// Pit warns, opens, drops the waves' leftover mobs in, holds open a moment,
-// clears what fell and puts the floor back. Nobody has to be there for it.
+// Pit warns, opens, holds open a moment and puts the floor back. With
+// Leftovers it also drops the waves' surviving mobs in and clears them. Nobody
+// has to be there for it.
 func (e *Entrance) Pit() (err error) {
 	if e.Console == nil {
 		return fmt.Errorf("arena: no console")
@@ -103,14 +104,19 @@ func (e *Entrance) openPit() error {
 	if err := e.owned(); err != nil {
 		return err
 	}
-	drop := "tp @e[tag=" + waveTag + ",type=!player] " + e.onPlatform(h, 1)
 	lift := "tp " + e.shaft(h, "a[") + " " + outside
-	cmds := []string{lift, drop}
+	cmds := []string{lift}
+	if e.Leftovers {
+		cmds = append(cmds, "tp @e[tag="+waveTag+",type=!player] "+e.onPlatform(h, 1))
+	}
 	for range pitOpenFor {
 		if err := e.step(pitBeat, cmds...); err != nil {
 			return err
 		}
 		cmds = []string{lift}
+	}
+	if !e.Leftovers {
+		return nil
 	}
 	// Not only what is still down there: a mob can climb the ladder out.
 	_, err = e.send(e.guard("kill @e[tag=" + waveTag + ",type=!player]"))
@@ -121,7 +127,7 @@ func (e *Entrance) openPit() error {
 // goes on.
 func (d *Director) openPit() error {
 	e := &Entrance{
-		Console: d.Console, Origin: d.Layout.Origin(),
+		Console: d.Console, Origin: d.Layout.Origin(), Leftovers: true,
 		Out: d.Out, Now: d.Now, Sleep: d.Sleep, Context: d.Interrupt,
 	}
 	if err := e.Pit(); err != nil {

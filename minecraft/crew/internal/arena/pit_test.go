@@ -5,11 +5,19 @@ import (
 	"errors"
 	"maps"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 )
+
+// betweenWaves is the pit as the director runs it, between two waves.
+func betweenWaves(w *world) *Entrance {
+	e := w.entrance()
+	e.Leftovers = true
+	return e
+}
 
 // pitOpenAt runs the pit and calls seen with the world as it stood when the
 // leftovers were dropped in.
@@ -23,7 +31,7 @@ func pitOpenAt(t *testing.T, w *world, seen func()) {
 		}
 		return nil
 	}
-	if err := w.entrance().Pit(); err != nil {
+	if err := betweenWaves(w).Pit(); err != nil {
 		t.Fatal(err)
 	}
 	if !done {
@@ -121,7 +129,7 @@ func TestPitWarnsFirstAndStaysOpenBriefly(t *testing.T) {
 // are by then: between waves every tagged mob is one.
 func TestPitClearsEveryLeftoverAndNothingElse(t *testing.T) {
 	w := newWorld()
-	if err := w.entrance().Pit(); err != nil {
+	if err := betweenWaves(w).Pit(); err != nil {
 		t.Fatal(err)
 	}
 	drop := w.sentIndex("tp @e[tag=arena_wave,type=!player] 440.5 -43 20.5")
@@ -233,7 +241,7 @@ func TestRestoreShutsADeadDirectorsPit(t *testing.T) {
 		}
 		return nil
 	}
-	_ = w.entrance().Pit()
+	_ = betweenWaves(w).Pit()
 	w.fail = nil
 	if maps.Equal(before, w.snapshot()) {
 		t.Fatal("the fixture did not leave the pit open")
@@ -313,6 +321,112 @@ func TestDirectorOpensThePitBetweenWaves(t *testing.T) {
 		}
 		if on && len(w.objectives) != 0 {
 			t.Error("the lock was left")
+		}
+	}
+}
+
+// Run by hand there are no leftovers, and a fight that starts meanwhile has
+// its first wave under the same tag.
+func TestPitByHandTouchesNoMobsOfAFight(t *testing.T) {
+	w := newWorld()
+	if err := w.entrance().Pit(); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range w.sent {
+		if strings.Contains(c, "tag="+waveTag) {
+			t.Errorf("reaches the wave's mobs: %q", unguarded(c))
+		}
+	}
+}
+
+// takenOver gives the lock to another run when a command starting so is sent.
+func takenOver(w *world, at string) {
+	done := false
+	w.fail = func(cmd string) error {
+		if !done && strings.HasPrefix(unguarded(cmd), at) {
+			done = true
+			w.objectives[showObjective][scoreOwner] = 1
+		}
+		return nil
+	}
+}
+
+func TestATakenOverPitKillsNothing(t *testing.T) {
+	w := newWorld()
+	takenOver(w, "tp @e[tag="+waveTag)
+	if err := betweenWaves(w).Pit(); err == nil {
+		t.Fatal("a pit taken over must not report success")
+	}
+	if w.kills != 0 {
+		t.Fatalf("killed %d times without the lock", w.kills)
+	}
+}
+
+func TestAPitTakenOverWhileOpeningDropsNothingIn(t *testing.T) {
+	w := newWorld()
+	takenOver(w, "fill 439 -46 19 441 -44 21 air")
+	_ = betweenWaves(w).Pit()
+	if w.sentIndex("tp @e[tag="+waveTag) >= 0 {
+		t.Fatal("moved mobs over a hole that is no longer this run's")
+	}
+}
+
+// writeWith is the one write that holds a command starting so.
+func writeWith(t *testing.T, w *world, start string) []string {
+	t.Helper()
+	for _, b := range w.batches {
+		lines := strings.Split(b, "\n")
+		for i := range lines {
+			lines[i] = unguarded(lines[i])
+		}
+		if slices.ContainsFunc(lines, func(l string) bool { return strings.HasPrefix(l, start) }) {
+			return lines
+		}
+	}
+	t.Fatalf("nothing sent %q", start)
+	return nil
+}
+
+func movedBefore(t *testing.T, lines []string, move, change string) {
+	t.Helper()
+	m := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, move) })
+	c := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, change) })
+	if m < 0 || c < 0 || m > c {
+		t.Errorf("%q is not ahead of %q in one write: %v", move, change, lines)
+	}
+}
+
+func TestPitMovesPlayersInTheWriteThatOpensIt(t *testing.T) {
+	w := newWorld()
+	if err := w.entrance().Pit(); err != nil {
+		t.Fatal(err)
+	}
+	movedBefore(t, writeWith(t, w, "fill 439 -46 19 441 -44 21 air"), "tp @a[x=438,y=-46,z=18,", "fill ")
+}
+
+func TestPitMovesMobsUpInTheWriteThatShutsIt(t *testing.T) {
+	w := newWorld()
+	if err := w.entrance().Pit(); err != nil {
+		t.Fatal(err)
+	}
+	load := "structure load " + showPrefix + "pit "
+	movedBefore(t, writeWith(t, w, load), "tp @e[type=!player,x=439,y=-46,z=19,", load)
+}
+
+// A later build may record a part this one cannot put back. Releasing its
+// lock would leave those blocks changed with nothing saying so.
+func TestRestoreRefusesPartsItDoesNotKnow(t *testing.T) {
+	for _, parts := range []int{8, partLights | 8, -1} {
+		w, _ := abandoned(t)
+		w.objectives[showObjective][scoreParts] = parts
+		owner := w.objectives[showObjective][scoreOwner]
+		half := w.snapshot()
+		e := forced(w)
+		if err := e.Restore(); err == nil || !strings.Contains(err.Error(), "newer build") {
+			t.Fatalf("parts %d: %v", parts, err)
+		}
+		if !maps.Equal(half, w.snapshot()) || len(w.objectives) != 1 || w.objectives[showObjective][scoreOwner] != owner {
+			t.Fatalf("parts %d: the lock and the blocks must be left as they were", parts)
 		}
 	}
 }

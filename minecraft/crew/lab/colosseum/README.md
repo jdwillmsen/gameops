@@ -76,7 +76,9 @@ Where the arena stands elsewhere, give `--origin x,y,z` (the floor block in its 
 
 ## Pit between waves
 
-A 3 x 3 pit 20 south of the centre that takes the mobs a wave left behind. Off unless asked for: `arenadirector run ... --pit`. Once, without a fight: `arenadirector pit --lab ... --layout ...` (or `--origin`). It shares the entrance's lock, saves and arena check, and `show --restore` shuts one that was left open.
+A 3 x 3 pit 20 south of the centre that takes the mobs a wave left behind. Off unless asked for: `arenadirector run ... --pit`. Once, without a fight: `arenadirector pit --lab ... --layout ...` (or `--origin`). It shares the entrance's lock, saves and arena check, and `show --restore` shuts one that was left open. Run by hand it only opens and shuts: it takes mobs between the waves of a fight and at no other time.
+
+Always restore with the newest build. This one refuses a lock that records something it does not know; a build from before the pit releases such a lock and leaves the pit open.
 
 | | |
 |---|---|

@@ -42,6 +42,7 @@ const (
 	partLights = 1
 	partLift   = 2
 	partPit    = 4
+	knownParts = partLights | partLift | partPit
 
 	anyScore = "-2147483648..2147483647"
 
@@ -99,6 +100,7 @@ var (
 	errTakenOver   = errors.New("arena: another run took this show's lock; its blocks are that run's to put back")
 	errNoLock      = errors.New("arena: there is no show lock")
 	errOtherOrigin = errors.New("arena: the interrupted show is at another origin")
+	errNewerParts  = errors.New("arena: the lock records blocks this build cannot put back, so it keeps the lock: restore with a newer build")
 )
 
 // liftCarries are the bosses that stand in a 3 x 3 shaft and do not wreck it.
@@ -123,6 +125,9 @@ type Entrance struct {
 	Origin Point
 	Lights bool
 	Lift   bool
+	// Leftovers has the pit take the waves' surviving mobs, which only the
+	// director between two waves may say there are.
+	Leftovers bool
 	// Force lets Restore take over a lock that may still be a running show's.
 	Force bool
 	// Mob is the boss that will appear; the lift stays shut for one that does
@@ -834,6 +839,9 @@ func (e *Entrance) sameOrigin() error {
 	parts, _, err := e.score(scoreParts)
 	if err != nil || parts == 0 {
 		return err
+	}
+	if parts&^knownParts != 0 {
+		return fmt.Errorf("%w (%s is %d)", errNewerParts, scoreParts, parts)
 	}
 	for _, c := range []struct {
 		who  string

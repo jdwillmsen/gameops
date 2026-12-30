@@ -40,6 +40,9 @@ type world struct {
 	queued bool
 	// disk is what a crash would leave: the world at the last finished save.
 	disk *world
+	// batches are the writes as sent; kills counts the kill commands that ran.
+	batches []string
+	kills   int
 }
 
 // save keeps what a server that crashes now would come back with.
@@ -107,6 +110,7 @@ func (w *world) snapshot() map[cellKey]string {
 func (w *world) Exec(batch string) (string, error) {
 	w.clock = w.clock.Add(150*time.Millisecond + time.Duration(strings.Count(batch, "\n")+3)*50*time.Millisecond)
 	var out []string
+	w.batches = append(w.batches, batch)
 	for _, cmd := range strings.Split(batch, "\n") {
 		if w.fail != nil {
 			if err := w.fail(cmd); err != nil {
@@ -150,6 +154,9 @@ func (w *world) run(f []string) string {
 	switch f[0] {
 	case "execute":
 		return w.execute(f)
+	case "kill":
+		w.kills++
+		return "Killed"
 	case "save":
 		switch f[1] {
 		case "hold":
