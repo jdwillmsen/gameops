@@ -1,6 +1,7 @@
 // Pure logic for the fleet overview: no DOM, so node can test it. Relative
 // imports keep it loadable from node as well as the browser.
 import { LOW, FEED_CAP, mergeEvents, taskLine } from './fleet.js';
+import { LIFE_STATES, worldName } from './world.js';
 
 export const SAMPLE_MS = 2000;
 // 90 samples at 2 s is a three-minute trail.
@@ -93,9 +94,9 @@ export function sortRows(rows, key, dir = 'asc') {
 
 // ---- filtering ----
 
-export const emptyFilter = () => ({ q: '', states: [], kind: '', hp: 0, food: 0 });
+export const emptyFilter = () => ({ q: '', states: [], kind: '', hp: 0, food: 0, life: '' });
 
-export const isFiltered = f => !!(f.q || f.states.length || f.kind || f.hp || f.food);
+export const isFiltered = f => !!(f.q || f.states.length || f.kind || f.hp || f.food || f.life);
 
 export function filterRows(rows, f) {
   const q = f.q.trim().toLowerCase();
@@ -103,11 +104,24 @@ export function filterRows(rows, f) {
     if (q && !`${r.name} ${r.id} ${r.taskText} ${STATE_LABEL[r.state]}`.toLowerCase().includes(q)) return false;
     if (f.states.length && !f.states.includes(r.state)) return false;
     if (f.kind && r.kind !== f.kind) return false;
+    if (f.life && r.life !== f.life) return false;
     // A unit that reports no health is not "low", so it stays out of the cut.
     if (f.hp && !(known(r.health) && r.health <= f.hp)) return false;
     if (f.food && !(known(r.hunger) && r.hunger <= f.food)) return false;
     return true;
   });
+}
+
+// Rows under a header per world, in the order the rows came in; null when one
+// world needs no header.
+export function groupRows(rows, worlds) {
+  if (worlds.length < 2) return null;
+  const by = new Map();
+  for (const r of rows) {
+    if (!by.has(r.world)) by.set(r.world, []);
+    by.get(r.world).push(r);
+  }
+  return [...by.keys()].sort().map(id => ({ id, name: worldName(worlds, id), rows: by.get(id) }));
 }
 
 // ---- summary ----
@@ -139,7 +153,7 @@ export function parseParams(search) {
   return {
     sort,
     dir,
-    filter: { q: (q.get('q') || '').slice(0, 40), states, kind: (q.get('task') || '').slice(0, 30), hp: level(q.get('hp')), food: level(q.get('food')) },
+    filter: { q: (q.get('q') || '').slice(0, 40), states, kind: (q.get('task') || '').slice(0, 30), hp: level(q.get('hp')), food: level(q.get('food')), life: pick(q.get('life'), LIFE_STATES, '') },
   };
 }
 
@@ -153,6 +167,7 @@ export function formatParams({ sort, dir, filter }) {
   if (filter.kind) q.set('task', filter.kind);
   if (filter.hp) q.set('hp', String(filter.hp));
   if (filter.food) q.set('food', String(filter.food));
+  if (filter.life) q.set('life', filter.life);
   return q.toString();
 }
 
@@ -206,7 +221,7 @@ const push = (arr, v, cap) => {
 // Holds what the console learns over time: how long each unit has been in its
 // state, which tasks the feed called stuck, a short trail of health, and the
 // feed window the done/failed counts come from.
-export function createBoard({ window = WINDOW, feedCap = FEED_CAP } = {}) {
+export function createBoard({ window = WINDOW, feedCap = FEED_CAP, lifeOf = () => null } = {}) {
   let units = [];
   let feed = [];
   let freshAt = -Infinity;
@@ -375,6 +390,8 @@ export function createBoard({ window = WINDOW, feedCap = FEED_CAP } = {}) {
           id: s.id,
           name: s.name || s.id,
           role: s.role || '',
+          world: s.world || '',
+          life: lifeOf(s.id)?.state || '',
           index: index + 1,
           state,
           since: st ? { at: st.at, exact: st.src !== 'open' } : null,

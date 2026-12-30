@@ -3,7 +3,9 @@
 // hold) and on the server for operators (over the stored history), so the
 // two answer alike.
 
-export const KINDS = ['online', 'offline', 'died', 'respawned', 'task_started', 'task_done', 'task_failed', 'task_cancelled', 'task_ended', 'tasks_missed', 'stuck', 'low_health', 'low_hunger', 'tool_worn', 'effect_gained', 'effect_lost', 'threat_high', 'fight_ended', 'rubberbanding'];
+import { lifeWord } from './world.js';
+
+export const KINDS = ['online', 'offline', 'died', 'respawned', 'task_started', 'task_done', 'task_failed', 'task_cancelled', 'task_ended', 'tasks_missed', 'stuck', 'low_health', 'low_hunger', 'tool_worn', 'effect_gained', 'effect_lost', 'threat_high', 'fight_ended', 'rubberbanding', 'lifecycle'];
 
 // Every level has an icon and a word, so none rides on colour alone.
 export const SEVERITIES = [
@@ -31,7 +33,7 @@ export const PREFIX = 'f.';
 export const PAGE = 100;
 export const ROW_CAP = 1000;
 
-export const emptyFilter = () => ({ unit: [], kind: [], severity: [], task: '', q: '', range: '', since: '', until: '', sort: 'at', dir: 'desc' });
+export const emptyFilter = () => ({ unit: [], kind: [], severity: [], task: '', q: '', range: '', since: '', until: '', retired: false, sort: 'at', dir: 'desc' });
 
 const listOf = (v, allowed) => [...new Set((v || '').split(',').map(s => s.trim()).filter(s => s && (!allowed || allowed.includes(s))))];
 const timeOf = v => (v && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString().replace('.000Z', 'Z') : '');
@@ -50,6 +52,7 @@ export function readFilter(search, prefix = PREFIX) {
   f.range = RANGES.some(r => r.id === get('range')) ? get('range') : '';
   f.since = timeOf(get('since'));
   f.until = timeOf(get('until'));
+  f.retired = get('include_retired') === 'true';
   f.sort = SORTS.includes(get('sort')) ? get('sort') : 'at';
   f.dir = get('dir') === 'asc' ? 'asc' : 'desc';
   return f;
@@ -69,6 +72,7 @@ export function writeParams(f, prefix = '') {
   put('until', f.until);
   // A custom start replaces the relative range, as on the server.
   if (!f.since) put('range', f.range);
+  if (f.retired) p.set(prefix + 'include_retired', 'true');
   if (f.sort !== 'at') p.set(prefix + 'sort', f.sort);
   if (f.dir === 'asc') p.set(prefix + 'dir', 'asc');
   return p;
@@ -118,10 +122,11 @@ export const toggleIn = (list, v) => (list.includes(v) ? list.filter(x => x !== 
 
 // A public feed event has no id of its own beyond its sequence and no
 // payload; it becomes a row of the same shape as a stored one.
-export const fromPublic = e => ({ id: e.seq, unit: e.unit, at: e.at, kind: e.kind, severity: e.level, payload: { text: e.text } });
+export const fromPublic = e => ({ id: e.seq, unit: e.unit, at: e.at, kind: e.kind, severity: e.level, ...(e.world ? { world: e.world } : {}), payload: { text: e.text } });
 
 export function detailText(row) {
   const p = row.payload;
+  if (row.kind === 'lifecycle' && p) return `${p.from ? lifeWord(p.from) : 'New'} to ${lifeWord(p.to)}`;
   if (p && typeof p.text === 'string' && p.text) return p.text;
   const s = p && Object.keys(p).length ? JSON.stringify(p) : '';
   return s.length > 140 ? s.slice(0, 139) + '…' : s;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFilter, writeParams, formatFilter, toServerQuery, emptyFilter, isDefault, chips, dropChip, toggleIn, fromPublic, matchRow, sortRows, filterAndSort, mergeRows, nextSort, tailsToTop, detailText, severityOf, SEVERITIES } from './explorer.js';
+import { KINDS, readFilter, writeParams, formatFilter, toServerQuery, emptyFilter, isDefault, chips, dropChip, toggleIn, fromPublic, matchRow, sortRows, filterAndSort, mergeRows, nextSort, tailsToTop, detailText, severityOf, SEVERITIES } from './explorer.js';
 
 const row = (id, over = {}) => ({ id, unit: 'crew-01', at: '2026-10-20T12:00:00Z', kind: 'online', severity: 'ok', payload: {}, ...over });
 
@@ -120,4 +120,24 @@ test('a row held through a database outage is replaced by its stored copy', () =
   assert.deepEqual(m.rows.map(r => r.id), [9, 1]);
   assert.equal(m.replaced, 1);
   assert.equal(mergeRows([held], [row(9, { unit: 'crew-02' })]).rows.length, 2);
+});
+
+test('lifecycle is a kind, and its rows read in closed words', () => {
+  assert.ok(KINDS.includes('lifecycle'));
+  const row = { kind: 'lifecycle', payload: { from: 'joining', to: 'ready' }, reason_code: 'retry' };
+  assert.equal(detailText(row), 'Joining to Ready');
+  assert.equal(detailText({ kind: 'lifecycle', payload: { from: '<i>', to: 'failed' } }), 'Unknown to Failed');
+});
+
+test('include retired travels in the address and to the server', () => {
+  const f = readFilter('f.include_retired=true');
+  assert.equal(f.retired, true);
+  assert.match(toServerQuery(f), /include_retired=true/);
+  assert.match(formatFilter(f), /f\.include_retired=true/);
+  assert.equal(readFilter('').retired, false);
+  assert.doesNotMatch(toServerQuery(readFilter('')), /retired/);
+});
+
+test('a public row keeps its world', () => {
+  assert.equal(fromPublic({ seq: 1, unit: 'a', at: '', kind: 'online', level: 'ok', text: '', world: 'beta' }).world, 'beta');
 });
