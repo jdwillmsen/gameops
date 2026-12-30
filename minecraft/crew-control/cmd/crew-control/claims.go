@@ -100,7 +100,11 @@ func mountClaims(api *work.API, claims *claimStore, units roster.View, life *lif
 		},
 		Now: time.Now,
 		Failed: func(unit string, err error) {
-			log.Warn("chest_claim_failed", logging.Fields{"unit": unit, "error": err.Error()})
+			event := "chest_claim_failed"
+			if errors.Is(err, chestclaim.ErrFull) {
+				event = "chest_claim_bound_reached"
+			}
+			log.Warn(event, logging.Fields{"unit": unit, "error": err.Error()})
 		},
 	}
 	api.HandleUnitMarked("POST /v1/units/{id}/chest/begin", h.Begin)

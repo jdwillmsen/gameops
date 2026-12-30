@@ -326,7 +326,8 @@ A report of a deposit lost the same way leaves that stock unclaimed.
 - A unit that lowers `CREW_PROTECT` gives up the difference when it starts.
 - A unit whose hello no longer says it shares chests gives up every claim. A
   unit in idle mode sends no hello and keeps them until it is retired.
-- A unit holds at most 256 claims, one per chest and item.
+- A unit holds at most 256 claims, one per chest and item; crew-control logs
+  `chest_claim_bound_reached` once for a unit that hits it.
 
 ### When claims end
 

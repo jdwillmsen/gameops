@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"sync"
 	"time"
 )
 
@@ -47,8 +48,11 @@ type Handler struct {
 	// Gone lists the retired units of a world, whose claims no longer count.
 	Gone func(world string) []string
 	Now  func() time.Time
-	// Failed reports a store error. It is given no position.
+	// Failed reports a store error, and once for each unit that it has reached
+	// its bound of claims. It is given no position.
 	Failed func(unit string, err error)
+	// full holds the units already reported at their bound.
+	full sync.Map
 }
 
 func reply(w http.ResponseWriter, status int, v any) {
@@ -140,7 +144,12 @@ func (h *Handler) End(w http.ResponseWriter, r *http.Request, unit string) {
 	if !ok {
 		return
 	}
-	if err := s.End(r.Context(), v, h.Now(), h.Gone(v.World), in.Report); err != nil && !errors.Is(err, ErrOff) {
+	switch err := s.End(r.Context(), v, h.Now(), h.Gone(v.World), in.Report); {
+	case errors.Is(err, ErrFull):
+		if _, said := h.full.LoadOrStore(unit, true); !said && h.Failed != nil {
+			h.Failed(unit, err)
+		}
+	case err != nil && !errors.Is(err, ErrOff):
 		h.fail(w, unit, err)
 		return
 	}

@@ -183,7 +183,8 @@ func (p *PostgresClaims) Begin(ctx context.Context, v chestclaim.Visit, now time
 
 func (p *PostgresClaims) End(ctx context.Context, v chestclaim.Visit, now time.Time, gone []string, r chestclaim.Report) error {
 	chest := v.Chest.ID()
-	return p.inTx(ctx, v.World, now, func(ctx context.Context, tx pgx.Tx) error {
+	var full bool
+	err := p.inTx(ctx, v.World, now, func(ctx context.Context, tx pgx.Tx) error {
 		// Giving the lease up is what makes a report count once, and it
 		// commits or not together with what the report changes.
 		tag, err := tx.Exec(ctx, `DELETE FROM `+leaseTable+`
@@ -204,6 +205,7 @@ func (p *PostgresClaims) End(ctx context.Context, v chestclaim.Visit, now time.T
 			}
 		}
 		h.Settle(v.Unit, gone, r)
+		full = false
 		for unit, items := range h {
 			for item, n := range items {
 				switch {
@@ -216,15 +218,17 @@ func (p *PostgresClaims) End(ctx context.Context, v chestclaim.Visit, now time.T
 						WHERE world = $1 AND chest_id = $2 AND item = $3 AND unit_id = $4`,
 						v.World, chest, item, unit, n, unit == v.Unit, now)
 				default:
+					var tag pgconn.CommandTag
 					// An expired row not yet swept is taken over; otherwise
 					// a unit at its bound gets no new one.
-					_, err = tx.Exec(ctx, `INSERT INTO `+claimTable+` (world, chest_id, item, unit_id, amount, renewed_at)
+					tag, err = tx.Exec(ctx, `INSERT INTO `+claimTable+` (world, chest_id, item, unit_id, amount, renewed_at)
 						SELECT $1, $2, $3, $4, $5::int, $6::timestamptz
 						WHERE (SELECT count(*) FROM `+claimTable+` WHERE world = $1 AND unit_id = $4) < $7
 							OR EXISTS (SELECT 1 FROM `+claimTable+` WHERE world = $1 AND chest_id = $2 AND item = $3 AND unit_id = $4)
 						ON CONFLICT (world, chest_id, item, unit_id) DO UPDATE SET amount = EXCLUDED.amount,
 							renewed_at = EXCLUDED.renewed_at`,
 						v.World, chest, item, unit, n, now, chestclaim.MaxUnitClaims)
+					full = full || err == nil && tag.RowsAffected() == 0
 				}
 				if err != nil {
 					return err
@@ -233,6 +237,10 @@ func (p *PostgresClaims) End(ctx context.Context, v chestclaim.Visit, now time.T
 		}
 		return nil
 	})
+	if err == nil && full {
+		return chestclaim.ErrFull
+	}
+	return err
 }
 
 func (p *PostgresClaims) Declare(ctx context.Context, world, unit string, now time.Time, keep map[string]int) error {
