@@ -119,18 +119,35 @@ func buildPool(t *testing.T, w simWorld, start [3]float32, cells []BuildCell, jo
 	return st == Done
 }
 
+// poolSample is the step between the seeds every run builds, which keeps the
+// sweep to what CI has time for.
+const poolSample = 100
+
+// sweptSeeds are the seeds of the sweep from from up to to, every step-th one.
+func sweptSeeds(from, to, step int) []int {
+	var seeds []int
+	for seed := from; seed < to; seed += step {
+		if seed <= 810 || seed >= 5000 {
+			seeds = append(seeds, seed)
+		}
+	}
+	return seeds
+}
+
 // A change to how water is poured tends to finish some pools and lose others,
-// so each pool that does not finish is listed and no other may join it. The
-// whole sweep takes minutes without the race detector: set POOL_SWEEP=1 to run
-// it, or split it with POOL_SWEEP=<from>:<to>.
+// so each pool that does not finish is listed and no other may join it. Every
+// run builds a fixed sample. The whole sweep takes minutes without the race
+// detector: set POOL_SWEEP=1 to run it, or split it with POOL_SWEEP=<from>:<to>.
 func TestPoolSweep(t *testing.T) {
 	span := os.Getenv("POOL_SWEEP")
-	if span == "" {
-		t.Skip("set POOL_SWEEP to build every pool")
-	}
-	from, to := 0, 5600
-	if _, err := fmt.Sscanf(span, "%d:%d", &from, &to); err != nil && span != "1" {
-		t.Fatalf("POOL_SWEEP=%q: want 1 or <from>:<to>", span)
+	from, to, step := 0, 5600, 1
+	switch {
+	case span == "":
+		step = poolSample
+	case span != "1":
+		if _, err := fmt.Sscanf(span, "%d:%d", &from, &to); err != nil {
+			t.Fatalf("POOL_SWEEP=%q: want 1 or <from>:<to>", span)
+		}
 	}
 	if *updatePools && span != "1" {
 		t.Fatal("-update-pools needs POOL_SWEEP=1")
@@ -138,10 +155,7 @@ func TestPoolSweep(t *testing.T) {
 	known := readPools(t)
 	unfinished := map[bool][]int{}
 	for _, journal := range []bool{false, true} {
-		for seed := from; seed < to; seed++ {
-			if seed > 810 && seed < 5000 {
-				continue
-			}
+		for _, seed := range sweptSeeds(from, to, step) {
 			done, ok := sweepPool(t, seed, journal)
 			if !ok {
 				continue
