@@ -1,4 +1,4 @@
-package chestclaim
+package ledger
 
 import (
 	"context"
@@ -9,21 +9,25 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jdwillmsen/gameops/minecraft/internal/chestclaim"
 )
 
 type failing struct {
-	Store
+	chestclaim.Store
 	err error
 }
 
-func (f failing) Begin(context.Context, Visit, time.Time, []string) (map[string]int, bool, error) {
+func (f failing) Begin(context.Context, chestclaim.Visit, time.Time, []string) (map[string]int, bool, error) {
 	return nil, false, f.err
 }
-func (f failing) End(context.Context, Visit, time.Time, Delta) error { return f.err }
+func (f failing) End(context.Context, chestclaim.Visit, time.Time, chestclaim.Delta) error {
+	return f.err
+}
 
-func handlerFor(s Store) *Handler {
-	return &Handler{
-		Store: func() Store { return s },
+func handlerFor(s chestclaim.Store) *chestclaim.Handler {
+	return &chestclaim.Handler{
+		Store: func() chestclaim.Store { return s },
 		World: func(unit string) (string, bool) { return "crew-lab", strings.HasPrefix(unit, "crew-") },
 		Gone:  func(string) []string { return nil },
 		Now:   time.Now,
@@ -36,12 +40,12 @@ func post(h func(http.ResponseWriter, *http.Request, string), unit, body string)
 	return w
 }
 
-func began(t *testing.T, w *httptest.ResponseRecorder) BeginResponse {
+func began(t *testing.T, w *httptest.ResponseRecorder) chestclaim.BeginResponse {
 	t.Helper()
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", w.Code, w.Body)
 	}
-	var out BeginResponse
+	var out chestclaim.BeginResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
 		t.Fatal(err)
 	}
@@ -51,8 +55,8 @@ func began(t *testing.T, w *httptest.ResponseRecorder) BeginResponse {
 const visit = `{"chest":{"x":1,"y":64,"z":1}}`
 
 func TestHandlerLeasesAndTellsTheFloor(t *testing.T) {
-	h := handlerFor(NewMemory())
-	if got := began(t, post(h.Begin, "crew-01", visit)); got.Protection != ProtectionOn || got.Busy || got.TTLSeconds != 30 {
+	h := handlerFor(chestclaim.NewMemory())
+	if got := began(t, post(h.Begin, "crew-01", visit)); got.Protection != chestclaim.ProtectionOn || got.Busy || got.TTLSeconds != 30 {
 		t.Fatalf("begin = %+v", got)
 	}
 	if got := began(t, post(h.Begin, "crew-02", visit)); !got.Busy {
@@ -68,20 +72,20 @@ func TestHandlerLeasesAndTellsTheFloor(t *testing.T) {
 }
 
 func TestHandlerSaysOffOnlyWhenNoClaimCanExist(t *testing.T) {
-	h := handlerFor(failing{err: ErrOff})
-	if got := began(t, post(h.Begin, "crew-01", visit)); got.Protection != ProtectionOff {
+	h := handlerFor(failing{err: chestclaim.ErrOff})
+	if got := began(t, post(h.Begin, "crew-01", visit)); got.Protection != chestclaim.ProtectionOff {
 		t.Fatalf("begin = %+v", got)
 	}
 	if w := post(h.End, "crew-01", visit); w.Code != http.StatusOK {
 		t.Fatalf("end with no tables = %d", w.Code)
 	}
-	for name, h := range map[string]*Handler{
+	for name, h := range map[string]*chestclaim.Handler{
 		"a failing database": handlerFor(failing{err: errors.New("down")}),
 		"no database yet":    handlerFor(nil),
 	} {
 		for route, f := range map[string]func(http.ResponseWriter, *http.Request, string){"begin": h.Begin, "end": h.End} {
 			w := post(f, "crew-01", visit)
-			if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), ProtectionOff) {
+			if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), chestclaim.ProtectionOff) {
 				t.Errorf("%s, %s: %d %s", name, route, w.Code, w.Body)
 			}
 		}
@@ -89,7 +93,7 @@ func TestHandlerSaysOffOnlyWhenNoClaimCanExist(t *testing.T) {
 }
 
 func TestHandlerRefusesBadReports(t *testing.T) {
-	h := handlerFor(NewMemory())
+	h := handlerFor(chestclaim.NewMemory())
 	for _, body := range []string{``, `{}`, `{"chest":{"x":1,"y":900,"z":1}}`, visit + `{}`} {
 		if w := post(h.Begin, "crew-01", body); w.Code != http.StatusBadRequest {
 			t.Errorf("%q: %d", body, w.Code)
