@@ -115,7 +115,37 @@ A retired unit's id and name are not given out again. The history that says so i
 
 Only `CREW_REGISTRY_FILE` retires units, since `CREW_UNITS` does not list stopped ones; a unit already retired is refused from either.
 
-Not yet acted on: `server`, `level`, `world_db` (unit detail still reads `CREW_WORLD_DB`), `kit_rev`, `retire` and `operators`. `visibility: operators` hides a world from anonymous `GET /v1/worlds` only; other public routes still show its units. `places` seed the ledger only when `CREW_PLACES` is unset and there is one world, and only at start.
+Not yet acted on: `server`, `level`, `world_db` (unit detail still reads `CREW_WORLD_DB`), `kit_rev`, `retire` and `operators`. `visibility: operators` is enforced, see [Worlds](#worlds). `places` seed the ledger only when `CREW_PLACES` is unset and there is one world, and only at start.
+
+## Worlds
+
+The bar has a **World** selector once more than one world is declared (`world=`
+in the address). The server does the filtering: every route below that takes
+`world=` answers with that world alone, and a world with `visibility: operators`
+is left out of every anonymous answer, `world=` answers and the camera proxy
+included. A unit removed from the roster is placed by its lifecycle history;
+one nothing knows is hidden from anonymous reads while any world is private.
+
+`world=` is taken by `/v1/units/stream`, `/v1/units`, `/v1/alerts` and its
+stream, `/v1/capacity`, and, signed in, by `/v1/events`, `/v1/explorer/*`,
+`/v1/heatmap`, `/v1/replay/positions` and `/v1/places`. Coordinates of two
+worlds are never mixed: with more than one world and no `world=`, the heatmap
+and replay routes answer 400 `Pick a world to see positions.` and the unit
+stream sends no positions. The console's Ledger view asks for nothing until a
+world is picked. `/v1/places` without `world=` still lists every place, for the
+Places tab.
+
+The world filter on `/v1/events`, `/v1/replay/positions` and `/v1/places` reads
+the database's `world` columns (V17), and is refused until they exist. A place
+added by hand takes the default world there.
+
+The console also shows each unit's [lifecycle](#unit-lifecycle) as a word with a
+shape: a column, filter (`life=`) and per-world groups in the fleet view, a tile
+in place of the camera on the wall for a unit that takes no work, a band per
+unit in the timeline, and a Service section on unit detail with versions, kit
+revision, sessions and, for operators, the drain controls. The explorer has a
+`lifecycle` kind and **Include retired** (`include_retired=true`); without it
+the rows of retired units are left out unless the unit is named.
 
 ## Routes
 

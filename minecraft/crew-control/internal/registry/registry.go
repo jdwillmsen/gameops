@@ -243,10 +243,10 @@ func (r *Registry) adopt(snap *Snapshot) {
 	}
 	r.log.Info("registry_loaded", logging.Fields{"rev": snap.Rev, "worlds": len(snap.Worlds), "units": len(snap.Roster.Units())})
 	for _, w := range snap.Worlds {
-		if w.Visibility == VisibilityOperators || len(w.Operators) > 0 {
+		if len(w.Operators) > 0 {
 			// Said aloud because the declaration reads as a restriction.
 			r.log.Warn("registry_access_not_enforced", logging.Fields{"world": w.ID,
-				"effect": "visibility hides the world from /v1/worlds only; operators is not checked"})
+				"effect": "operators is not checked: every operator can read and command this world"})
 		}
 	}
 }

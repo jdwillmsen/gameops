@@ -328,7 +328,8 @@ export function initOps(host) {
       tile.classList.toggle('attacked', underAttack(s));
       tile.classList.toggle('crit', worst(al) === 'crit');
       tile.classList.toggle('warn', worst(al) === 'warn');
-      const service = tile.dataset.life ? lifeWord(tile.dataset.life) : '';
+      // The badge already says a stopped unit is stopped.
+      const service = tile.dataset.life && !s.stopped ? lifeWord(tile.dataset.life) : '';
       tile.querySelector('.label').textContent = [`${s.name || s.id}${roleSuffix(s)}  ${badge(s)}`, service, stateWords(al, underAttack(s))].filter(Boolean).join('  ');
       tile.querySelector('.fx').replaceChildren(...[...worldChips(s), ...effectChips(s)].map(c => h('span', { className: 'fxchip' + (c.harmful ? ' bad' : ''), textContent: c.label })));
       const info = tile.querySelector('.info');

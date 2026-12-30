@@ -115,6 +115,7 @@
 .dt-service { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 0; }
 .dt-service dt { opacity: .75; }
 .dt-service dd { margin: 0; overflow-wrap: anywhere; }
+.dt-service .life { vertical-align: bottom; }
 .dt-service ul { margin: 0; padding: 0; list-style: none; }
 .dt-service-msg { margin: 4px 0; color: var(--warn); min-height: 1.2em; }
 #dt-drain h3 { font-size: 13px; }
