@@ -238,6 +238,9 @@ func (w *Withdraw) start(a Actuator) outcome {
 	}
 	ph.waited = 0
 	if name != "chest" && name != "trapped_chest" {
+		if g := gateOf(a); g != nil {
+			g.Gone(chestAt(w.chest))
+		}
 		return w.failed(a, errors.New("no chest at the target"))
 	}
 	p := a.Pose()

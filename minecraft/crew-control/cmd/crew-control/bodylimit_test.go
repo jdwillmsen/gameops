@@ -156,7 +156,7 @@ func routes(t *testing.T) map[string]bool {
 					return true
 				}
 				sel, ok := call.Fun.(*ast.SelectorExpr)
-				if !ok || !slices.Contains([]string{"Handle", "HandleFunc", "HandleUnit"}, sel.Sel.Name) {
+				if !ok || !slices.Contains([]string{"Handle", "HandleFunc", "HandleUnit", "HandleUnitMarked"}, sel.Sel.Name) {
 					return true
 				}
 				pattern, ok := value(call.Args[0])
@@ -168,7 +168,7 @@ func routes(t *testing.T) map[string]bool {
 					}
 					t.Fatalf("%s: this test cannot read the pattern", fset.Position(call.Pos()))
 				}
-				unit := sel.Sel.Name == "HandleUnit"
+				unit := sel.Sel.Name == "HandleUnit" || sel.Sel.Name == "HandleUnitMarked"
 				if guard, ok := call.Args[1].(*ast.CallExpr); ok {
 					if s, ok := guard.Fun.(*ast.SelectorExpr); ok {
 						unit = unit || slices.Contains([]string{"guard", "reading", "training"}, s.Sel.Name)

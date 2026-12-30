@@ -25,6 +25,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/statusapi"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/task"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/world/blocks"
+	"github.com/jdwillmsen/gameops/minecraft/internal/chestclaim"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 )
@@ -386,6 +387,10 @@ func factsOf(cfg config.Config, serverVersion string, protocolID int32, uniqueID
 	caps := []string{"mine", "fell", "haul", "shaft", "deposit", "fight", "repair", "build", "drain"}
 	if cfg.CameraEnabled {
 		caps = append(caps, "camera")
+	}
+	// Without it the controller drops the claims this unit made before.
+	if cfg.SharedChests {
+		caps = append(caps, chestclaim.Capability)
 	}
 	return control.Facts{CrewVersion: version, Build: buildRevision(), KitRev: cfg.KitRev,
 		ServerVersion: serverVersion, Protocol: protocolID, UniqueID: uniqueID, Capabilities: caps}

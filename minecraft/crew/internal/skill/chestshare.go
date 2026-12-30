@@ -37,9 +37,9 @@ func chestAt(p protocol.BlockPos) chestclaim.Pos {
 // chestTurn is a withdrawal's turn at a shared chest.
 type chestTurn struct {
 	visit chestgate.Visit
-	// open and takenThen are what the chest held, and what had been taken,
+	// found and takenThen are what the chest held, and what had been taken,
 	// when it was first looked into on this turn.
-	open, takenThen map[string]int
+	found, takenThen map[string]int
 	// told is what of the takings has been reported.
 	told map[string]int
 }
@@ -48,36 +48,34 @@ type chestTurn struct {
 // count and the count at opening less what has been taken since are both
 // used, the smaller winning, since either can lag the other.
 func (t *chestTurn) spare(a Actuator, names map[int32]string, taken map[string]int) func(string) int {
-	var floor map[string]int
-	if t.visit != nil {
-		_, floor, _ = t.visit.Poll()
-	}
-	if len(floor) == 0 {
+	if t.visit == nil {
 		return func(string) int { return math.MaxInt }
 	}
+	_, floor, _ := t.visit.Poll()
 	now := chestItems(a, names)
-	if t.open == nil {
-		t.open, t.takenThen = now, maps.Clone(taken)
+	if t.found == nil {
+		t.found, t.takenThen = now, maps.Clone(taken)
 	}
 	return func(name string) int {
 		keep := floor[name]
 		if keep <= 0 {
 			return math.MaxInt
 		}
-		return max(min(now[name], t.open[name]-(taken[name]-t.takenThen[name]))-keep, 0)
+		return max(min(now[name], t.found[name]-(taken[name]-t.takenThen[name]))-keep, 0)
 	}
 }
 
+// end reports the turn.
 func (t *chestTurn) end(taken map[string]int) {
 	if t.visit == nil {
 		return
 	}
-	delta := map[string]int{}
+	u := chestgate.Usage{Found: t.found, Taken: map[string]int{}}
 	for item, n := range taken {
 		if n > t.told[item] {
-			delta[item] = n - t.told[item]
+			u.Taken[item] = n - t.told[item]
 		}
 	}
-	t.visit.End(delta, nil)
-	t.visit, t.open, t.takenThen, t.told = nil, nil, nil, maps.Clone(taken)
+	t.visit.End(u)
+	t.visit, t.found, t.takenThen, t.told = nil, nil, nil, maps.Clone(taken)
 }

@@ -49,7 +49,7 @@ standing rules: `docs/specs/2026-10-14-crew-design.md`.
 | `KIT_FOOD` | `8` | Most food items one visit to the kit chest takes (1 to 64) |
 | `KIT_REACH` | `96` | How far from the kit chest, in blocks, a unit still sets out for it (8 to 1000). Raise it only where the chest's chunks stay loaded the whole way |
 | `TOOL_UPKEEP` | `false` | While gathering, the unit replaces its own worn or broken pickaxe or axe ([Tool upkeep](#tool-upkeep)). For a unit nothing else hands tools to |
-| `CREW_SHARED_CHESTS` | `false` | The unit takes turns at chests and leaves what other units protect there; needs `CONTROL_URL`. While the claims cannot be read it takes nothing from a chest. Set it on every unit sharing a chest, as one without it ignores claims ([Shared chests](../crew-control/README.md#shared-chests)) |
+| `CREW_SHARED_CHESTS` | `false` | The unit takes turns at chests and leaves what other units protect there; needs `CONTROL_URL`. While the claims cannot be read it takes nothing from a chest. Set it on every unit sharing a chest, as one without it ignores claims. It does not limit which chests a role uses ([Shared chests](../crew-control/README.md#shared-chests)) |
 | `CREW_PROTECT` | unset | With `CREW_SHARED_CHESTS`, how much of each item the unit protects out of what it stores in a chest, as `coal=16,bread=8` |
 | `KIT_GEAR` | `false` | A kit visit also takes armour, put on from the unit's own inventory screen once the chest is shut, and a pickaxe and an axe the unit lacks |
 | `RECOVER_DROPS` | `false` | A unit that died walks back to the death point and picks up what it dropped (see Recovering drops) |

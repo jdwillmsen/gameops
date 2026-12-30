@@ -12,6 +12,7 @@ import (
 
 	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/logging"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/events"
+	"github.com/jdwillmsen/gameops/minecraft/internal/chestclaim"
 )
 
 const (
@@ -27,7 +28,7 @@ var roleCapabilities = map[string][]string{
 	"warrior": {"fight"}, "mender": {"repair"}, "builder": {"build"},
 }
 
-var commonCapabilities = []string{"deposit", "camera", CapabilityDrain}
+var commonCapabilities = []string{"deposit", "camera", CapabilityDrain, chestclaim.Capability}
 
 // allowed is the claimed capabilities the role permits.
 func allowed(role string, claimed []string) []string {
@@ -65,7 +66,9 @@ type UnitAPI struct {
 	// Wake ends the unit's held poll, so work kept back while it was not
 	// ready goes out at once.
 	Wake func(unit string)
-	Log  *logging.Logger
+	// OnHello is told what an accepted hello said the unit can do.
+	OnHello func(unit string, capabilities []string)
+	Log     *logging.Logger
 }
 
 func (a *UnitAPI) Mount(g Guard) {
@@ -186,11 +189,15 @@ func (a *UnitAPI) hello(w http.ResponseWriter, r *http.Request, unit string) {
 	if differs(in.KitRev, d.KitRev) && a.Log != nil {
 		a.Log.Warn("kit_rev_mismatch", logging.Fields{"unit": unit, "unit_rev": in.KitRev, "world_rev": strconv.Quote(d.KitRev)})
 	}
+	capabilities := allowed(d.Role, in.Capabilities)
 	state, err := a.Tracker.Hello(unit, in.SessionID, in.Phase, Code(in.ReasonCode), Facts{
 		CrewVersion: events.CleanVersion(in.CrewVersion), Build: in.Build, KitRev: in.KitRev,
 		ServerVersion: in.Server.Version, Protocol: in.Server.Protocol, PlayerID: in.Player.UniqueID,
-		Capabilities: allowed(d.Role, in.Capabilities),
+		Capabilities: capabilities,
 	}, time.Now())
+	if err == nil && a.OnHello != nil {
+		a.OnHello(unit, capabilities)
+	}
 	a.answer(w, d, state, err)
 }
 

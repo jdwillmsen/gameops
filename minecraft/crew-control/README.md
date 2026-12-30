@@ -213,7 +213,7 @@ Any other path, method, unknown unit or unclean path under `/units/` gets 404
 without an upstream request. Only the `r` query (1 to 3 digits) and the `wire` query (1 or 2
 digits, the camera format the page asks for) are forwarded, and only on `ws`.
 Cookies, `Authorization` and client `X-Forwarded-*` headers are dropped.
-- `POST /v1/units/{id}/chest/begin` and `.../chest/end`: unit-facing like the routes above; see [Shared chests](#shared-chests)
+- `POST /v1/units/{id}/chest/begin`, `.../chest/end` and `.../chest/keep`: unit-facing like the routes above; see [Shared chests](#shared-chests)
 
 ## Unit tokens
 
@@ -274,7 +274,11 @@ After a restart each unit resumes from its latest event. Nothing moves until tha
 Units may share a chest without spending each other's stock. A unit with
 `CREW_SHARED_CHESTS=true` (see the crew README) claims up to `CREW_PROTECT` of
 each item out of what it stores there, and takes from a chest only what the
-other units have not claimed. Claims bind every role alike.
+other units have not claimed.
+
+Roles are not enforced. Which chests a role uses is set by each unit's own
+configuration, any unit with the setting may take unprotected stock from any
+chest, and claims bind every unit with the setting, whatever its role.
 
 Units work chests in the game, so nothing here can stop one: crew-control
 decides and the unit obeys. A player, and a unit without the setting, ignores
@@ -282,30 +286,61 @@ claims.
 
 | Route | Body | Answer |
 | --- | --- | --- |
-| `chest/begin` | `{"chest":{"x","y","z"}}` | `{"protection":"on"\|"off","busy","ttl_s","floor":{item:n}}` |
-| `chest/end` | `{"chest",taken,stored,keep}`, the last three `{item:n}` | `{}` |
+| `chest/begin` | `{"chest":{"x","y","z"}}` | `{"protection":"on"\|"off","busy","ttl_s","visit","floor":{item:n}}` |
+| `chest/end` | `{"chest","visit",found,taken,stored,keep}`, the last four `{item:n}` | `{}` |
+| `chest/keep` | `{"keep":{item:n}}` | `{"protection":"on"\|"off"}` |
 
-`begin` leases the chest to the unit for 30 seconds and returns `floor`, the
+`begin` leases the chest to the unit for 90 seconds and returns `floor`, the
 sum of every other unit's live claims, in one transaction. While one unit holds
 a chest another is answered `busy` and asks again, so two units never spend the
-same free stock. The unit's world is read from the roster, never from the unit,
-and every key includes it.
+same free stock. A unit takes nothing more after the first 30 seconds of a
+turn, which leaves time for the last take to be answered and reported. The
+unit's world is read from the roster, never from the unit, and every key
+includes it.
 
-A claim ends when its unit is retired, or 24 hours after the unit was last seen
-online; a unit away for less than that keeps it. Taking its own stock spends a
-claim.
+`end` is applied once, and only while its `visit` still holds the chest, in the
+transaction that gives the chest up. A repeat, from a lost reply or after a
+restart, is answered the same and changes nothing; a report with no live lease
+creates no claim.
 
-The claims are kept in `crew_stock_claim` and `crew_chest_lease`, which a
-platform migration adds apart from this service's releases:
+### How claims change
+
+- A unit's own withdrawal comes out of unclaimed stock first, and out of its
+  claim only when what is left no longer covers it.
+- `found` is the chest's whole contents as the unit opened it. Claims that add
+  up to more than that are shrunk in proportion, rounded down, so stock taken
+  by a player does not stay locked. An empty chest, or one a unit finds gone,
+  ends them all. A chest not read shrinks nothing.
+- A unit that lowers `CREW_PROTECT` gives up the difference when it starts.
+- A unit whose hello no longer says it shares chests gives up every claim. A
+  unit in idle mode sends no hello and keeps them until it is retired.
+- A unit holds at most 256 claims, one per chest and item.
+
+### When claims end
+
+A claim ends when its unit is retired, or once the unit has gone unseen for 24
+hours of watching. Claims are tended every 10 seconds. Time crew-control was
+down, or could not reach its database, is not counted against a unit, and after
+a start or such a gap every claim has at least 15 minutes for its unit to be
+seen.
+
+### When something is missing
+
+The claims are kept in `crew_stock_claim`, `crew_chest_lease` and
+`crew_claim_watch`, which a platform migration adds apart from this service's
+releases:
 
 | State | `begin` answers | A sharing unit |
 | --- | --- | --- |
 | tables not there yet | `protection: off` | works chests as before |
-| crew-control without the routes | `404` | works chests as before |
+| crew-control without the routes | `404` without the `X-Crew-Chests` header | works chests as before |
+| unit not in the roster | `404` with the header | **takes nothing** from a chest |
 | database away, or any other error | `503`, or nothing | **takes nothing** from a chest, and the withdrawal fails; it still stores, unclaimed |
 
-The last row is deliberate: claims may exist that cannot be read. To get the
-old behaviour back through a long outage, unset `CREW_SHARED_CHESTS`.
+The last two rows are deliberate: claims may exist that cannot be read. To have
+a unit work chests as before through a long outage, unset
+`CREW_SHARED_CHESTS` on it. It then ignores everyone's claims, and its own are
+dropped once it says hello to a crew-control that can reach the database.
 
 Limits: a claim is on the block the unit opens, so the two halves of a double
 chest are claimed separately; use single chests. The job planner does not

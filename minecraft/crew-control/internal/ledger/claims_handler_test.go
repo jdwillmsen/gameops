@@ -18,10 +18,10 @@ type failing struct {
 	err error
 }
 
-func (f failing) Begin(context.Context, chestclaim.Visit, time.Time, []string) (map[string]int, bool, error) {
-	return nil, false, f.err
+func (f failing) Begin(context.Context, chestclaim.Visit, time.Time, []string) (chestclaim.Grant, error) {
+	return chestclaim.Grant{}, f.err
 }
-func (f failing) End(context.Context, chestclaim.Visit, time.Time, chestclaim.Delta) error {
+func (f failing) End(context.Context, chestclaim.Visit, time.Time, []string, chestclaim.Report) error {
 	return f.err
 }
 
@@ -56,15 +56,18 @@ const visit = `{"chest":{"x":1,"y":64,"z":1}}`
 
 func TestHandlerLeasesAndTellsTheFloor(t *testing.T) {
 	h := handlerFor(chestclaim.NewMemory())
-	if got := began(t, post(h.Begin, "crew-01", visit)); got.Protection != chestclaim.ProtectionOn || got.Busy || got.TTLSeconds != 30 {
+	first := began(t, post(h.Begin, "crew-01", visit))
+	if got := first; got.Protection != chestclaim.ProtectionOn || got.Busy || got.TTLSeconds != 90 || got.Visit == "" {
 		t.Fatalf("begin = %+v", got)
 	}
 	if got := began(t, post(h.Begin, "crew-02", visit)); !got.Busy {
 		t.Fatalf("second begin = %+v, want busy", got)
 	}
-	end := `{"chest":{"x":1,"y":64,"z":1},"stored":{"coal":5},"keep":{"coal":8}}`
-	if w := post(h.End, "crew-01", end); w.Code != http.StatusOK {
-		t.Fatalf("end %d", w.Code)
+	end := `{"chest":{"x":1,"y":64,"z":1},"visit":"` + first.Visit + `","stored":{"coal":5},"keep":{"coal":8}}`
+	for range 2 {
+		if w := post(h.End, "crew-01", end); w.Code != http.StatusOK || w.Body.String() != "{}\n" {
+			t.Fatalf("end %d %q", w.Code, w.Body)
+		}
 	}
 	if got := began(t, post(h.Begin, "crew-02", visit)); got.Floor["coal"] != 5 {
 		t.Fatalf("floor = %v", got.Floor)
