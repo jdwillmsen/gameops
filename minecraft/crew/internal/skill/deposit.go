@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"time"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
@@ -97,8 +96,10 @@ type Deposit struct {
 	// told of.
 	visit chestgate.Visit
 	told  int
-	// found is what the chest held as this turn began.
-	found map[string]int
+	// found is what the chest held as this turn began. renewed says this turn
+	// began with the chest already open, so nothing was read as it did.
+	found   map[string]int
+	renewed bool
 	// waited counts the ticks spent waiting for the turn, which a hurried
 	// visit does not do for long.
 	turnWaited int
@@ -153,6 +154,8 @@ func (d *Deposit) Resume() {
 	d.exit.interrupt()
 	d.phase, d.nav, d.opened, d.waited, d.clicks = dStart, nil, false, 0, 0
 	d.pending, d.settling, d.drainErr = false, false, nil
+	// The chest is opened anew, and so read anew.
+	d.renewed = false
 }
 
 func (d *Deposit) Step(ctx context.Context, a Actuator) (Status, error) {
@@ -202,15 +205,11 @@ func (d *Deposit) report() {
 	d.visit, d.told, d.found = nil, d.moved, nil
 }
 
-// renew takes a fresh turn with the chest still open. What it now holds is
-// what it held plus what went in: reading it again could miss that.
+// renew takes a fresh turn with the chest still open. It reports no contents:
+// the chest is not read again, and the last reading is out of date.
 func (d *Deposit) renew(g chestgate.Gate) {
-	found, stored := maps.Clone(d.found), d.moved-d.told
 	d.report()
-	if found != nil {
-		found[d.item] += stored
-	}
-	d.visit, d.found, d.turnWaited = g.Visit(chestAt(d.chest)), found, 0
+	d.visit, d.renewed, d.turnWaited = g.Visit(chestAt(d.chest)), true, 0
 }
 
 // awaitTurn waits out a turn that has not come.
@@ -359,7 +358,7 @@ func (d *Deposit) open(a Actuator, snap belief.Snapshot) outcome {
 		// answer; only the claim on what is stored needs a turn.
 		if g := gateOf(a); g != nil && g.Keeps(d.item) {
 			if d.visit == nil {
-				d.visit, d.turnWaited = g.Visit(chestAt(d.chest)), 0
+				d.visit, d.renewed, d.turnWaited = g.Visit(chestAt(d.chest)), false, 0
 				return d.idle(a)
 			}
 			if state, _, _ := d.visit.Poll(); state == chestgate.Pending {
@@ -501,7 +500,7 @@ func (d *Deposit) move(a Actuator, snap belief.Snapshot, have int) outcome {
 		case d.visit.Lapsed():
 			d.renew(gateOf(a))
 			return d.idle(a)
-		case state == chestgate.Granted && d.found == nil:
+		case state == chestgate.Granted && d.found == nil && !d.renewed:
 			d.found = chestItems(a, d.names)
 		}
 	}
