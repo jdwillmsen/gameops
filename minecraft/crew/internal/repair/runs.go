@@ -16,6 +16,10 @@ import (
 // is no answer.
 var ErrRunAreas = errors.New("repair: an arena run is under way, or was killed and left its ticking areas")
 
+// ErrShowRunning means a boss entrance holds the arena: a repair now would
+// take its lights out and fill the open lift.
+var ErrShowRunning = errors.New("repair: a show is running, or one was interrupted: put its blocks back with `arenadirector show --restore`")
+
 // runAreaName is how the director names its areas.
 var runAreaName = regexp.MustCompile(`crew-arena-run-\d+`)
 
@@ -61,6 +65,9 @@ func CheckNoRun(c arena.Console) error {
 			continue
 		}
 		_, listed, headed := strings.Cut(replies, areasHeader)
+		if strings.Contains(listed, "- "+arena.ShowArea+":") {
+			return ErrShowRunning
+		}
 		if runs := runAreaName.FindAllString(listed, -1); runs != nil {
 			slices.Sort(runs)
 			return fmt.Errorf("%w (%s); if nothing is running, remove each with `tickingarea remove <name>`",

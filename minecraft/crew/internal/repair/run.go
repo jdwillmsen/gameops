@@ -105,11 +105,17 @@ func Apply(c arena.Console, p Plan, rep *Report, o Options) (err error) {
 	if err = fightClear(c); err != nil {
 		return err
 	}
+	if err = showClear(c); err != nil {
+		return err
+	}
 	sleep(quiet)
 	if err = stopped(); err != nil {
 		return err
 	}
 	if err = fightClear(c); err != nil {
+		return err
+	}
+	if err = showClear(c); err != nil {
 		return err
 	}
 	sent := func(cmd string) error {
@@ -163,6 +169,9 @@ func Apply(c arena.Console, p Plan, rep *Report, o Options) (err error) {
 			if err = fightClear(c); err != nil {
 				return err
 			}
+			if err = showClear(c); err != nil {
+				return err
+			}
 		}
 		if err = sent(cmd); err != nil {
 			return err
@@ -190,6 +199,18 @@ func fightClear(c arena.Console) error {
 		if n > 0 {
 			return fmt.Errorf("%w (%d tagged mobs)", ErrFightActive, n)
 		}
+	}
+	return nil
+}
+
+// showClear refuses while the show lock is in the world.
+func showClear(c arena.Console) error {
+	held, err := arena.ShowHeld(c)
+	if err != nil {
+		return fmt.Errorf("repair: %w", err)
+	}
+	if held {
+		return ErrShowRunning
 	}
 	return nil
 }

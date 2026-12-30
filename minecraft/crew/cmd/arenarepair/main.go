@@ -18,7 +18,7 @@
 // waits until the arena has been idle for --settle, as the server log tells it,
 // and each rescan waits the same after this run's own last block change. It
 // refuses the copy, exiting 2, while the server holds a director run's ticking
-// areas. --settle 0 turns both the wait and that check off. It also exits 2,
+// areas or a boss entrance's. --settle 0 turns both the wait and that check off. It also exits 2,
 // copying and resuming nothing, when another job has world saving paused.
 // apply --execute scans again after repairing and runs further passes, up to
 // --passes, while cells are still damaged; it exits 1 if any remain. Cells
@@ -200,7 +200,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, d deps) i
 func exitCode(err error) int {
 	var busy *arena.NotAloneError
 	if errors.Is(err, repair.ErrFightActive) || errors.Is(err, repair.ErrRunAreas) ||
-		errors.Is(err, repair.ErrSavingHeld) || errors.As(err, &busy) {
+		errors.Is(err, repair.ErrSavingHeld) ||
+		errors.Is(err, repair.ErrShowRunning) || errors.As(err, &busy) {
 		return 2
 	}
 	return 1
