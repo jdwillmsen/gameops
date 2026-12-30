@@ -295,3 +295,22 @@ func TestShellConsoleReportsFailures(t *testing.T) {
 		t.Errorf("Exec error = %v", err)
 	}
 }
+
+func TestShellConsoleSendReadsNoLog(t *testing.T) {
+	s := newFakeServer(map[string]string{"testfor @e": realFound})
+	c := s.console()
+	start := s.clock.Now()
+	if err := c.Send("setblock 0 0 0 sand\nsetblock 1 0 0 sand"); err != nil {
+		t.Fatal(err)
+	}
+	if !s.clock.Now().Equal(start) || !slices.Equal(s.sent, []string{"setblock 0 0 0 sand", "setblock 1 0 0 sand"}) {
+		t.Fatalf("sent %v after %v", s.sent, s.clock.Now().Sub(start))
+	}
+	// The next command still waits out what was sent without being confirmed.
+	if _, err := c.Exec("testfor @e"); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.clock.Now().Sub(start); got < 2*time.Second/commandRate {
+		t.Errorf("followed after only %v", got)
+	}
+}

@@ -104,6 +104,24 @@ func newShell(sendArgs, logsArgs []string) *shellConsole {
 	}
 }
 
+// Send writes cmd without waiting for the server to say anything back.
+func (c *shellConsole) Send(cmd string) error {
+	c.pace()
+	args := append(append([]string{}, c.sendArgs[1:]...), cmd)
+	if _, err := c.run(c.sendArgs[0], args); err != nil {
+		return fmt.Errorf("send %q: %w", cmd, err)
+	}
+	c.last, c.queued = c.now(), strings.Count(cmd, "\n")+1
+	return nil
+}
+
+// pace holds back until the server has had time to run an unconfirmed send.
+func (c *shellConsole) pace() {
+	if wait := time.Duration(c.queued)*time.Second/commandRate - c.now().Sub(c.last); wait > 0 {
+		c.sleep(wait)
+	}
+}
+
 // Exec sends one command and returns what the server logged while running it.
 //
 // The console is shared and its replies carry no request id, so the command is
@@ -114,9 +132,7 @@ func newShell(sendArgs, logsArgs []string) *shellConsole {
 // other parser would notice one. Lines the server logs on its own can be in the
 // reply too.
 func (c *shellConsole) Exec(cmd string) (string, error) {
-	if wait := time.Duration(c.queued)*time.Second/commandRate - c.now().Sub(c.last); wait > 0 {
-		c.sleep(wait)
-	}
+	c.pace()
 	c.marked++
 	name := fmt.Sprintf("crew-reply-%d-%d", c.now().UnixNano(), c.marked)
 	opened, done := name+"-open", name+"-done"

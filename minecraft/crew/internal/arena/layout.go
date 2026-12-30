@@ -20,6 +20,16 @@ type Layout struct {
 	Pens        []Pen     `json:"pens"`
 	StartGate   StartGate `json:"start_gate"`
 	Boss        Point     `json:"boss"`
+	// Lift is the floor cell the boss lift comes up through.
+	Lift *Point `json:"lift,omitempty"`
+}
+
+// Origin is the floor block in the middle of the arena.
+func (l Layout) Origin() Point {
+	if l.Lift != nil {
+		return *l.Lift
+	}
+	return Point{X: l.Center.X, Y: l.GroundY, Z: l.Center.Z}
 }
 
 // Area is a chunk-aligned column the run must keep loaded.

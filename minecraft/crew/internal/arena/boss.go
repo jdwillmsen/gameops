@@ -66,6 +66,10 @@ type BossTest struct {
 	// PlaceWait lets the teleports land before the boss appears.
 	PlaceWait time.Duration
 
+	// Show and Lift are the boss's entrance, as on the Director.
+	Show bool
+	Lift bool
+
 	// Record receives each finished run before the next one starts.
 	Record func(BossRecord) error
 
@@ -270,16 +274,21 @@ func (b *BossTest) bossSelector() string {
 
 func (b *BossTest) killCommand() string { return "kill " + b.bossSelector() }
 
-func (b *BossTest) summonCommand() string {
+func (b *BossTest) summonPoint() Point {
 	p := squadStartPoint(b.Layout, 0)
+	p.Z += bossDistance
+	return p
+}
+
+func (b *BossTest) summonCommand(p Point) string {
 	if b.Event != "" {
 		// With a spawn event the name moves after the rotations; the plain
 		// form below is a syntax error here.
-		return fmt.Sprintf("summon %s %d %d %d 0 0 %s %q", b.Mob, p.X, p.Y, p.Z+bossDistance, b.Event, b.Name)
+		return fmt.Sprintf("summon %s %d %d %d 0 0 %s %q", b.Mob, p.X, p.Y, p.Z, b.Event, b.Name)
 	}
 	// Bedrock reads the name before the coordinates; the other order summons
 	// an unnamed mob that the kill check can never find.
-	return fmt.Sprintf("summon %s %q %d %d %d", b.Mob, b.Name, p.X, p.Y, p.Z+bossDistance)
+	return fmt.Sprintf("summon %s %q %d %d %d", b.Mob, b.Name, p.X, p.Y, p.Z)
 }
 
 // Run checks the server is crew-only, loads the arena, and fights Runs times.
@@ -388,11 +397,35 @@ func (b *BossTest) fight(ctx context.Context, d *Director, run int) (BossRecord,
 		return BossRecord{}, err
 	}
 
-	startTS := b.now()
-	if b.Observer != nil {
-		b.Observer.FightStart(startTS)
+	var startTS time.Time
+	var out string
+	summoned := false
+	summon := func(at *Point) {
+		p := b.summonPoint()
+		if at != nil {
+			p = *at
+		}
+		startTS = b.now()
+		if b.Observer != nil {
+			b.Observer.FightStart(startTS)
+		}
+		summoned = true
+		out, err = d.exec(b.summonCommand(p))
 	}
-	out, err := d.exec(b.summonCommand())
+	if b.Show || b.Lift {
+		e := &Entrance{
+			Console: b.Console, Origin: b.Layout.Origin(), Lights: b.Show, Lift: b.Lift, Mob: b.Mob,
+			Out: b.Out, Now: b.Now, Sleep: b.Sleep, Context: ctx,
+		}
+		if serr := e.Play(summon); serr != nil {
+			b.logf("%v", serr)
+		}
+	} else {
+		summon(nil)
+	}
+	if !summoned {
+		return BossRecord{}, ctx.Err()
+	}
 	if err != nil {
 		return BossRecord{}, err
 	}
