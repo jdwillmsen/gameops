@@ -258,6 +258,9 @@ func (m *MineShaft) ore(a Actuator, snap belief.Snapshot) outcome {
 		m.cutShort, m.phase = true, shSeg
 		return next
 	}
+	if m.awaitPickaxe(snap) {
+		return m.idle(a)
+	}
 	tier, err := m.selectPickaxe(a, snap)
 	if err != nil {
 		return m.failed(a, err)

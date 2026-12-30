@@ -200,6 +200,8 @@ type MineShaft struct {
 	// one selected, chosen again once its slot no longer holds it.
 	upkept bool
 	held   belief.Item
+	// Ticks stood waiting for a pickaxe in place of one that broke.
+	awaited int
 	// rested says the unit has stood still once before the step in hand, the
 	// only moment a worn pickaxe can be replaced while it still digs.
 	rested bool
@@ -316,6 +318,7 @@ func (m *MineShaft) Stop(a Actuator) {
 // steps taken, the cells opened and the tries on the cell in hand.
 func (m *MineShaft) Resume() {
 	m.nav, m.brk, m.selected, m.waited, m.reachTried = nil, cellBreak{}, false, 0, false
+	m.awaited = 0
 	switch m.phase {
 	case shBreak, shSettle, shReach:
 		m.phase = shDig
@@ -587,6 +590,9 @@ func (m *MineShaft) dig(a Actuator, snap belief.Snapshot) outcome {
 		if _, _, armed := bestPickaxe(snap, 0); !armed && m.upkept {
 			return m.idle(a)
 		}
+		if m.awaitPickaxe(snap) {
+			return m.idle(a)
+		}
 		if _, err := m.selectPickaxe(a, snap); err != nil {
 			return m.failed(a, err)
 		}
@@ -604,6 +610,20 @@ func (m *MineShaft) dig(a Actuator, snap belief.Snapshot) outcome {
 	}
 	m.phase = shWalk
 	return next
+}
+
+// awaitPickaxe says to stand a tick longer for a pickaxe in place of one that
+// broke. A unit that has held none this dive is not waiting for one.
+func (m *MineShaft) awaitPickaxe(snap belief.Snapshot) bool {
+	if _, _, ok := bestPickaxe(snap, m.needTier()); ok {
+		m.awaited = 0
+		return false
+	}
+	if m.upkept || m.held.Name == "" || m.awaited >= toolWait {
+		return false
+	}
+	m.awaited++
+	return true
 }
 
 // selectPickaxe holds the best pickaxe on the hotbar, once, and reports its

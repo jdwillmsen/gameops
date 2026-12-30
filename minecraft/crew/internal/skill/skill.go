@@ -263,6 +263,10 @@ const (
 	eyeHeight = 1.62
 	// A wait that long is a fault, not slowness: 5 s at 20 ticks per second.
 	waitTicks = 100
+	// How long a unit stands for a tool in place of the one that broke. A server
+	// that tops units up looks every 2 s, so this is five looks, with room for
+	// one running behind.
+	toolWait = 200
 	// How long a skill waits for chunks a unit has only just joined beside: they
 	// can take far longer than a server answer.
 	chunkWaitTicks = 600
