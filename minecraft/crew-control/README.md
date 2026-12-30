@@ -335,7 +335,8 @@ A claim ends when its unit is retired, or once the unit has gone unseen for 24
 hours of watching. Claims are tended every 10 seconds. Time crew-control was
 down, or could not reach its database, is not counted against a unit, and after
 a start or such a gap every claim has at least 15 minutes for its unit to be
-seen.
+seen. So a crew-control that restarts every 10 to 14 minutes never ends the
+claim of a unit that is gone; retiring the unit does.
 
 ### When something is missing
 
