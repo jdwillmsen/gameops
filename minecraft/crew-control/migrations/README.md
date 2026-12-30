@@ -19,7 +19,7 @@ platform repo is where they ship.
 | `V17__minecraft_crew_worlds.sql`, `.configmap.yaml` | A `world` column (default `crew-lab`) on the seven crew tables, the ledger's world-keyed unique indexes, and the empty `crew_world` and `crew_unit` tables. Needs V16 first only for version order. |
 | `V18__minecraft_crew_event_world_index.sql`, `.configmap.yaml` | `(world, at, id)` on `crew_event`, built concurrently. The Flyway job needs `FLYWAY_POSTGRESQL_TRANSACTIONAL_LOCK=false`. |
 | `V19__minecraft_crew_position_world_index.sql`, `.configmap.yaml` | The same on `crew_position`. |
-| `V20__minecraft_crew_stock_claims.sql`, `.configmap.yaml` | The `crew_stock_claim` and `crew_chest_lease` tables behind shared chests. Independent of the others. Until it is applied every unit is told protection is off and chests work as before. |
+| `V20__minecraft_crew_stock_claims.sql`, `.configmap.yaml` | The `crew_stock_claim`, `crew_chest_lease` and `crew_claim_watch` tables behind shared chests. Independent of the others. Until it is applied every unit is told protection is off and chests work as before. |
 
 Migrations only add: a test fails on a `DROP`, `DELETE`, `UPDATE`, `RENAME` or
 `ALTER COLUMN`. The one exception is V15, which a test limits to dropping

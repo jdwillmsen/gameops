@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"time"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
@@ -96,6 +97,8 @@ type Deposit struct {
 	// told of.
 	visit chestgate.Visit
 	told  int
+	// found is what the chest held as this turn began.
+	found map[string]int
 
 	pending  bool
 	reqID    int32
@@ -187,12 +190,23 @@ func (d *Deposit) report() {
 	if d.visit == nil {
 		return
 	}
-	var stored map[string]int
+	u := chestgate.Usage{Found: d.found}
 	if n := d.moved - d.told; n > 0 {
-		stored = map[string]int{d.item: n}
+		u.Stored = map[string]int{d.item: n}
 	}
-	d.visit.End(nil, stored)
-	d.visit, d.told = nil, d.moved
+	d.visit.End(u)
+	d.visit, d.told, d.found = nil, d.moved, nil
+}
+
+// renew takes a fresh turn with the chest still open. What it now holds is
+// what it held plus what went in: reading it again could miss that.
+func (d *Deposit) renew(g chestgate.Gate) {
+	found, stored := maps.Clone(d.found), d.moved-d.told
+	d.report()
+	if found != nil {
+		found[d.item] += stored
+	}
+	d.visit, d.found = g.Visit(chestAt(d.chest)), found
 }
 
 // fail ends the skill with the chest shut.
@@ -228,6 +242,9 @@ func (d *Deposit) start(a Actuator) outcome {
 	}
 	d.waited = 0
 	if name != "chest" && name != "trapped_chest" {
+		if g := gateOf(a); g != nil {
+			g.Gone(chestAt(d.chest))
+		}
 		return d.failed(a, errors.New("no chest at the target"))
 	}
 	p := a.Pose()
@@ -461,6 +478,20 @@ func (d *Deposit) move(a Actuator, snap belief.Snapshot, have int) outcome {
 			return d.idle(a)
 		}
 		d.settling = false
+	}
+
+	if d.visit != nil {
+		switch state, _, _ := d.visit.Poll(); {
+		case state == chestgate.Pending:
+			return d.idle(a)
+		// A long deposit takes a fresh turn while the old one is still good,
+		// so that what it stored is claimed.
+		case d.visit.Lapsed():
+			d.renew(gateOf(a))
+			return d.idle(a)
+		case state == chestgate.Granted && d.found == nil:
+			d.found = chestItems(a, d.names)
+		}
 	}
 
 	remaining := min(d.qty-(d.base-have), d.qty-d.moved)

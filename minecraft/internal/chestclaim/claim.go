@@ -8,8 +8,11 @@ package chestclaim
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"regexp"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -17,16 +20,34 @@ import (
 const (
 	// MaxUnseen is how long a claim outlives the last sight of its unit.
 	MaxUnseen = 24 * time.Hour
+	// Slack covers the lag between a unit being seen and its claim being
+	// renewed, so that one back just inside the day does not lose it.
+	Slack = time.Minute
+	// MaxGap is the longest silence that is still watching. Past it nobody
+	// was there to see a unit, so the time does not count against one.
+	MaxGap = 2 * time.Minute
+	// Grace is what every claim has left, at the least, after a start or a
+	// gap, for its unit to be seen again.
+	Grace = 15 * time.Minute
+
 	// LeaseTTL bounds a chest visit, so that a unit that dies with a chest
 	// open does not shut the others out of it.
-	LeaseTTL = 30 * time.Second
+	LeaseTTL = 90 * time.Second
 
 	// MaxAmount is what a double chest of full stacks holds.
 	MaxAmount = 54 * 64
 	MaxItems  = 64
+	// MaxUnitClaims bounds how many chest and item pairs one unit holds.
+	MaxUnitClaims = 256
 
 	ProtectionOn  = "on"
 	ProtectionOff = "off"
+
+	// RouteHeader is on every answer of the chest routes. Without it a 404 is
+	// a controller that has no such routes; with it, one that will not say.
+	RouteHeader = "X-Crew-Chests"
+	// Capability is what a unit that leaves others' stock alone says it can do.
+	Capability = "shared_chests"
 )
 
 // ErrOff says the schema has nowhere to keep claims, so none can exist. It is
@@ -59,29 +80,55 @@ type Visit struct {
 	Unit  string
 }
 
-// Delta is what a visit did to the unit's claim. Stored raises it, up to Keep,
-// and Taken lowers it.
-type Delta struct {
+// Report is what a visit did. A nil map says the unit cannot tell, which is
+// not the same as an empty one.
+type Report struct {
+	// Visit is the id Begin gave. A report is applied once, and only while
+	// that visit still holds the chest.
+	Visit string `json:"visit"`
+	// Found is the chest's whole contents as the unit found it on opening.
+	// What it held afterwards is worked out from what the unit moved, since a
+	// client is not told of every change its own requests make.
+	Found map[string]int `json:"found"`
+	// Taken and Stored are what the unit itself moved.
 	Taken  map[string]int `json:"taken,omitempty"`
 	Stored map[string]int `json:"stored,omitempty"`
-	Keep   map[string]int `json:"keep,omitempty"`
+	// Keep is the most the unit protects of each item.
+	Keep map[string]int `json:"keep"`
+}
+
+// Grant is the answer to a unit asking for a chest.
+type Grant struct {
+	// Busy means another unit holds the chest and nothing was changed.
+	Busy  bool
+	Visit string
+	// Floor is what the unit must leave: the sum of the live claims of every
+	// other unit not gone.
+	Floor map[string]int
 }
 
 type Store interface {
-	// Begin leases the chest to the visiting unit and returns what it must
-	// leave there: the sum of the live claims of every other unit not in gone.
-	// busy means another unit holds the lease and nothing was changed. The
-	// lease and the read are one transaction.
-	Begin(ctx context.Context, v Visit, now time.Time, gone []string) (floor map[string]int, busy bool, err error)
-	// End applies d to the unit's claim and gives up its lease. It works
-	// without a lease, since a slow visit may have outlived it.
-	End(ctx context.Context, v Visit, now time.Time, d Delta) error
-	// Renew records that the unit was seen. An expired claim stays expired.
-	Renew(ctx context.Context, world, unit string, now time.Time) error
-	// Release drops everything the unit holds.
-	Release(ctx context.Context, world, unit string) error
-	// Sweep drops expired claims and leases.
-	Sweep(ctx context.Context, now time.Time) error
+	// Begin leases the chest to the visiting unit. The lease and the read of
+	// the floor are one transaction.
+	Begin(ctx context.Context, v Visit, now time.Time, gone []string) (Grant, error)
+	// End applies r to the chest's claims and gives up the lease, in one
+	// transaction. A repeat, or a report from a visit that no longer holds
+	// the chest, changes nothing and is no error.
+	End(ctx context.Context, v Visit, now time.Time, gone []string, r Report) error
+	// Declare lowers the unit's claims in every chest to what it now keeps.
+	Declare(ctx context.Context, world, unit string, now time.Time, keep map[string]int) error
+	// Tend renews the claims of the units seen, drops those of the units
+	// released and whatever has expired, and records that it was watching. It
+	// is all or nothing.
+	Tend(ctx context.Context, world string, now time.Time, seen, released []string) error
+}
+
+// NewVisitID returns an id no other visit has had.
+func NewVisitID() string {
+	var b [16]byte
+	// Read never fails.
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
 }
 
 // Clean drops what a store could not hold, so that one odd entry does not
@@ -97,4 +144,83 @@ func Clean(m map[string]int) map[string]int {
 }
 
 // Live reports whether a claim last renewed at renewed still counts.
-func Live(renewed, now time.Time) bool { return now.Sub(renewed) < MaxUnseen }
+func Live(renewed, now time.Time) bool { return now.Sub(renewed) < MaxUnseen+Slack }
+
+// Resumed is when a claim counts as renewed once watching starts again at now,
+// having stopped at watched. It is meant for claims live at watched.
+func Resumed(renewed, watched, now time.Time) time.Time {
+	at := renewed.Add(now.Sub(watched))
+	if least := now.Add(Grace - MaxUnseen - Slack); at.Before(least) {
+		at = least
+	}
+	if at.After(now) {
+		at = now
+	}
+	return at
+}
+
+// Holdings is the live claims on one chest, by unit and then item.
+type Holdings map[string]map[string]int
+
+func (h Holdings) others(unit, item string, gone []string) (sum int) {
+	for u, items := range h {
+		if u != unit && !slices.Contains(gone, u) {
+			sum += items[item]
+		}
+	}
+	return sum
+}
+
+// fit shrinks claims until none adds up to more than the chest holds, each in
+// proportion and rounded down.
+func (h Holdings) fit(holds map[string]int, gone []string) {
+	sums := map[string]int{}
+	for unit, items := range h {
+		if !slices.Contains(gone, unit) {
+			for item, n := range items {
+				sums[item] += n
+			}
+		}
+	}
+	for unit, items := range h {
+		if slices.Contains(gone, unit) {
+			continue
+		}
+		for item, n := range items {
+			if have := holds[item]; sums[item] > have {
+				items[item] = n * have / sums[item]
+			}
+		}
+	}
+}
+
+// Settle applies unit's report to the claims on a chest, in place. What had
+// gone before the visit is everyone's loss. What the unit took comes out of
+// the free stock first and out of its own claim only when that runs short.
+func (h Holdings) Settle(unit string, gone []string, r Report) {
+	mine := h[unit]
+	if mine == nil {
+		mine = map[string]int{}
+		h[unit] = mine
+	}
+	if r.Found != nil {
+		found := Clean(r.Found)
+		h.fit(found, gone)
+		for item, n := range Clean(r.Taken) {
+			if mine[item] > 0 {
+				mine[item] = min(mine[item], max(found[item]-n-h.others(unit, item, gone), 0))
+			}
+		}
+	}
+	keep := Clean(r.Keep)
+	for item, n := range Clean(r.Stored) {
+		if keep[item] > 0 {
+			mine[item] += n
+		}
+	}
+	if r.Keep != nil {
+		for item, n := range mine {
+			mine[item] = min(n, keep[item])
+		}
+	}
+}

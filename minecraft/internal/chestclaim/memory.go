@@ -17,8 +17,8 @@ type claim struct {
 type leaseKey struct{ world, chest string }
 
 type lease struct {
-	unit    string
-	expires time.Time
+	unit, visit string
+	expires     time.Time
 }
 
 // Memory is the store for local runs and tests; it forgets everything on exit.
@@ -26,105 +26,147 @@ type Memory struct {
 	mu     sync.Mutex
 	claims map[claimKey]claim
 	leases map[leaseKey]lease
+	// watched is when each world was last tended.
+	watched map[string]time.Time
 }
 
 var _ Store = (*Memory)(nil)
 
 func NewMemory() *Memory {
-	return &Memory{claims: map[claimKey]claim{}, leases: map[leaseKey]lease{}}
+	return &Memory{claims: map[claimKey]claim{}, leases: map[leaseKey]lease{}, watched: map[string]time.Time{}}
 }
 
-func (m *Memory) Begin(_ context.Context, v Visit, now time.Time, gone []string) (map[string]int, bool, error) {
+// resume forgives the time nobody was watching.
+func (m *Memory) resume(world string, now time.Time) {
+	watched, ok := m.watched[world]
+	if ok && now.Sub(watched) <= MaxGap {
+		return
+	}
+	if ok {
+		for k, c := range m.claims {
+			if k.world == world && Live(c.renewed, watched) {
+				c.renewed = Resumed(c.renewed, watched, now)
+				m.claims[k] = c
+			}
+		}
+	}
+	m.watched[world] = now
+}
+
+func (m *Memory) holdings(world, chest string, now time.Time) Holdings {
+	h := Holdings{}
+	for k, c := range m.claims {
+		if k.world == world && k.chest == chest && Live(c.renewed, now) {
+			if h[k.unit] == nil {
+				h[k.unit] = map[string]int{}
+			}
+			h[k.unit][k.item] = c.amount
+		}
+	}
+	return h
+}
+
+func (m *Memory) rows(world, unit string) (n int) {
+	for k := range m.claims {
+		if k.world == world && k.unit == unit {
+			n++
+		}
+	}
+	return n
+}
+
+func (m *Memory) Begin(_ context.Context, v Visit, now time.Time, gone []string) (Grant, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.resume(v.World, now)
 	at := leaseKey{v.World, v.Chest.ID()}
 	if l, ok := m.leases[at]; ok && l.unit != v.Unit && now.Before(l.expires) {
-		return nil, true, nil
+		return Grant{Busy: true}, nil
 	}
-	m.leases[at] = lease{v.Unit, now.Add(LeaseTTL)}
-	floor := map[string]int{}
-	for k, c := range m.claims {
-		if k.world == v.World && k.chest == at.chest && k.unit != v.Unit &&
-			!slices.Contains(gone, k.unit) && Live(c.renewed, now) {
-			floor[k.item] += c.amount
+	g := Grant{Visit: NewVisitID(), Floor: map[string]int{}}
+	m.leases[at] = lease{v.Unit, g.Visit, now.Add(LeaseTTL)}
+	for unit, items := range m.holdings(v.World, at.chest, now) {
+		if unit == v.Unit || slices.Contains(gone, unit) {
+			continue
+		}
+		for item, n := range items {
+			g.Floor[item] += n
 		}
 	}
-	return floor, false, nil
+	return g, nil
 }
 
-func (m *Memory) End(_ context.Context, v Visit, now time.Time, d Delta) error {
+func (m *Memory) End(_ context.Context, v Visit, now time.Time, gone []string, r Report) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	chest := v.Chest.ID()
-	keep := Clean(d.Keep)
-	for item, n := range Clean(d.Stored) {
-		if keep[item] == 0 {
-			continue
-		}
-		k := claimKey{v.World, chest, item, v.Unit}
-		held := 0
-		if c, ok := m.claims[k]; ok && Live(c.renewed, now) {
-			held = c.amount
-		}
-		m.claims[k] = claim{min(keep[item], held+n), now}
+	m.resume(v.World, now)
+	at := leaseKey{v.World, v.Chest.ID()}
+	// Giving the lease up is what makes a report count once.
+	if l, ok := m.leases[at]; !ok || l.unit != v.Unit || l.visit != r.Visit || !now.Before(l.expires) {
+		return nil
 	}
-	for item, n := range Clean(d.Taken) {
-		k := claimKey{v.World, chest, item, v.Unit}
-		c, ok := m.claims[k]
-		if !ok || !Live(c.renewed, now) {
-			continue
-		}
-		if c.amount <= n {
-			delete(m.claims, k)
-			continue
-		}
-		m.claims[k] = claim{c.amount - n, now}
-	}
-	at := leaseKey{v.World, chest}
-	if m.leases[at].unit == v.Unit {
-		delete(m.leases, at)
-	}
-	return nil
-}
-
-func (m *Memory) Renew(_ context.Context, world, unit string, now time.Time) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for k, c := range m.claims {
-		if k.world == world && k.unit == unit && Live(c.renewed, now) {
-			c.renewed = now
+	delete(m.leases, at)
+	h := m.holdings(v.World, at.chest, now)
+	h.Settle(v.Unit, gone, r)
+	for unit, items := range h {
+		for item, n := range items {
+			k := claimKey{v.World, at.chest, item, unit}
+			c, exists := m.claims[k]
+			if n <= 0 {
+				delete(m.claims, k)
+				continue
+			}
+			if !exists && m.rows(v.World, unit) >= MaxUnitClaims {
+				continue
+			}
+			if unit == v.Unit {
+				c.renewed = now
+			}
+			c.amount = n
 			m.claims[k] = c
 		}
 	}
 	return nil
 }
 
-func (m *Memory) Release(_ context.Context, world, unit string) error {
+func (m *Memory) Declare(_ context.Context, world, unit string, now time.Time, keep map[string]int) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for k := range m.claims {
-		if k.world == world && k.unit == unit {
+	m.resume(world, now)
+	keep = Clean(keep)
+	for k, c := range m.claims {
+		if k.world != world || k.unit != unit || c.amount <= keep[k.item] {
+			continue
+		}
+		if keep[k.item] == 0 {
 			delete(m.claims, k)
+			continue
 		}
-	}
-	for k, l := range m.leases {
-		if k.world == world && l.unit == unit {
-			delete(m.leases, k)
-		}
+		c.amount = keep[k.item]
+		m.claims[k] = c
 	}
 	return nil
 }
 
-func (m *Memory) Sweep(_ context.Context, now time.Time) error {
+func (m *Memory) Tend(_ context.Context, world string, now time.Time, seen, released []string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.resume(world, now)
+	m.watched[world] = now
 	for k, c := range m.claims {
-		if !Live(c.renewed, now) {
+		if k.world != world {
+			continue
+		}
+		switch {
+		case slices.Contains(released, k.unit) || !Live(c.renewed, now):
 			delete(m.claims, k)
+		case slices.Contains(seen, k.unit):
+			c.renewed = now
+			m.claims[k] = c
 		}
 	}
 	for k, l := range m.leases {
-		if !now.Before(l.expires) {
+		if k.world == world && (slices.Contains(released, l.unit) || !now.Before(l.expires)) {
 			delete(m.leases, k)
 		}
 	}

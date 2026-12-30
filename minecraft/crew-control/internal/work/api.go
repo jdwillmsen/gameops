@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/roster"
+	"github.com/jdwillmsen/gameops/minecraft/internal/chestclaim"
 	"github.com/jdwillmsen/gameops/minecraft/internal/unitauth"
 )
 
@@ -114,6 +115,17 @@ func (a *API) HandleUnit(pattern string, h func(http.ResponseWriter, *http.Reque
 		return
 	}
 	a.mux.HandleFunc(pattern, a.guard(h))
+}
+
+// HandleUnitMarked is HandleUnit for a route whose absence means something to
+// a unit. Every answer, a refusal included, says the route is there, and it is
+// mounted without a token too, to refuse rather than to look missing.
+func (a *API) HandleUnitMarked(pattern string, h func(http.ResponseWriter, *http.Request, string)) {
+	guarded := a.guard(h)
+	a.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(chestclaim.RouteHeader, "1")
+		guarded(w, r)
+	})
 }
 
 // Wake ends a waiting poll for unit so it can pick up new work.

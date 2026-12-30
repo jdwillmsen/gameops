@@ -39,6 +39,7 @@ var unitRoutes = map[string]string{
 	"POST /v1/units/{id}/phase":       byUnit,
 	"POST /v1/units/{id}/chest/begin": byUnit,
 	"POST /v1/units/{id}/chest/end":   byUnit,
+	"POST /v1/units/{id}/chest/keep":  byUnit,
 	"POST /v1/squads/{id}/hello":      byUnit,
 	"POST /v1/squads/{id}/status":     byUnit,
 	"POST /v1/squads/{id}/callout":    byUnit,

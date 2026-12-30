@@ -20,26 +20,36 @@ type sharingRig struct {
 
 func (s sharingRig) ChestGate() chestgate.Gate { return s.gate }
 
-// control serves the real claim routes over an in-memory store.
-func control(t *testing.T, store chestclaim.Store) *url.URL {
-	t.Helper()
+// routes is the real claim routes over an in-memory store. declared says which
+// units the controller knows.
+func routes(store chestclaim.Store, declared func(string) bool) *http.ServeMux {
 	h := &chestclaim.Handler{
 		Store: func() chestclaim.Store { return store },
-		World: func(string) (string, bool) { return "crew-lab", true },
+		World: func(unit string) (string, bool) { return "crew-lab", declared(unit) },
 		Gone:  func(string) []string { return nil },
 		Now:   time.Now,
 	}
 	mux := http.NewServeMux()
-	for leaf, f := range map[string]func(http.ResponseWriter, *http.Request, string){"begin": h.Begin, "end": h.End} {
+	for leaf, f := range map[string]func(http.ResponseWriter, *http.Request, string){"begin": h.Begin, "end": h.End, "keep": h.Keep} {
 		mux.HandleFunc("POST /v1/units/{id}/chest/"+leaf, func(w http.ResponseWriter, r *http.Request) { f(w, r, r.PathValue("id")) })
 	}
-	srv := httptest.NewServer(mux)
+	return mux
+}
+
+func serve(t *testing.T, h http.Handler) *url.URL {
+	t.Helper()
+	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	u, err := url.Parse(srv.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return u
+}
+
+func control(t *testing.T, store chestclaim.Store) *url.URL {
+	t.Helper()
+	return serve(t, routes(store, func(string) bool { return true }))
 }
 
 // rigs keeps each rig's stack ids apart.
@@ -173,15 +183,15 @@ func floorOf(t *testing.T, s chestclaim.Store) map[string]int {
 	v := chestclaim.Visit{World: "crew-lab", Chest: chestAt(chestPos), Unit: "onlooker"}
 	// A report may still be on its way, holding the chest.
 	for range 500 {
-		floor, busy, err := s.Begin(context.Background(), v, time.Now(), nil)
+		g, err := s.Begin(context.Background(), v, time.Now(), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !busy {
-			if err := s.End(context.Background(), v, time.Now(), chestclaim.Delta{}); err != nil {
+		if !g.Busy {
+			if err := s.End(context.Background(), v, time.Now(), nil, chestclaim.Report{Visit: g.Visit}); err != nil {
 				t.Fatal(err)
 			}
-			return floor
+			return g.Floor
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -273,8 +283,9 @@ func (lapsedGate) Keeps(string) bool                    { return false }
 func (lapsedGate) Poll() (chestgate.State, map[string]int, error) {
 	return chestgate.Granted, nil, nil
 }
-func (lapsedGate) Lapsed() bool            { return true }
-func (lapsedGate) End(_, _ map[string]int) {}
+func (lapsedGate) Lapsed() bool        { return true }
+func (lapsedGate) End(chestgate.Usage) {}
+func (lapsedGate) Gone(chestclaim.Pos) {}
 
 func TestNothingIsTakenOnATurnThatRanOut(t *testing.T) {
 	r := sharingRig{withdrawRig(t), lapsedGate{}}
@@ -291,4 +302,45 @@ func TestASoftenedActuatorStillSharesChests(t *testing.T) {
 	if gateOf(softStep{Actuator: r, world: r.world}) == nil {
 		t.Fatal("the gate was lost")
 	}
+}
+
+// once wraps a gate so that its first turn runs out as soon as something has
+// moved, and counts the turns taken.
+type once struct {
+	chestgate.Gate
+	moved func() bool
+	turns *int
+}
+
+func (o once) Visit(p chestclaim.Pos) chestgate.Visit {
+	*o.turns++
+	v := o.Gate.Visit(p)
+	if *o.turns > 1 {
+		return v
+	}
+	return runsOut{v, o.moved}
+}
+
+type runsOut struct {
+	chestgate.Visit
+	moved func() bool
+}
+
+func (r runsOut) Lapsed() bool { return r.moved() }
+
+// The second turn must not take the chest for what it was on opening, which
+// would shrink the claim on what the first turn stored.
+func TestADepositThatOutlivesItsTurnClaimsAllItStored(t *testing.T) {
+	claims := chestclaim.NewMemory()
+	chest := new([27]slotStack)
+	r := sharing(t, control(t, claims), "miner-a", map[string]int{"cobblestone": 100}, chest)
+	turns := 0
+	r.gate = once{r.gate, func() bool { return inChest(chest, idCobblestone) > 0 }, &turns}
+	r.give(1, idCobblestone, 64)
+	r.give(2, idCobblestone, 36)
+	store(t, r, "cobblestone", 100)
+	if turns != 2 {
+		t.Fatalf("%d turns, want 2", turns)
+	}
+	settles(t, claims, 100)
 }

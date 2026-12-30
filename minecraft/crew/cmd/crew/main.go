@@ -290,7 +290,11 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 	// One for the whole process, so that reports stay in order across sessions.
 	var chests chestgate.Gate
 	if cfg.SharedChests && !cfg.Idle() {
-		chests = chestgate.New(cfg.ControlURL, cfg.UnitID, cfg.ControlToken, cfg.Protect, logAdapter{log})
+		client := chestgate.New(cfg.ControlURL, cfg.UnitID, cfg.ControlToken, cfg.Protect, logAdapter{log})
+		// So that what was lowered or dropped since the last run is given up
+		// without waiting for a chest to be visited.
+		go client.Declare(ctx)
+		chests = client
 	}
 
 	gate, runPresence := presenceGate(cfg, logAdapter{log})

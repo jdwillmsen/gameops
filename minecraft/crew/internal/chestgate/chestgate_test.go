@@ -1,7 +1,9 @@
 package chestgate
 
 import (
+	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -57,14 +59,15 @@ func TestWhatEachAnswerMeans(t *testing.T) {
 	}{
 		"an old crew-control":  {say(404, "404 page not found"), Off},
 		"no tables yet":        {say(200, `{"protection":"off"}`), Off},
-		"granted":              {say(200, `{"protection":"on","ttl_s":30}`), Granted},
+		"granted":              {say(200, `{"protection":"on","ttl_s":90,"visit":"v"}`), Granted},
 		"a database away":      {say(503, "claims unavailable"), Unknown},
 		"a refused token":      {say(401, ""), Unknown},
 		"a server error":       {say(500, ""), Unknown},
 		"an answer cut short":  {say(200, `{"protection":`), Unknown},
 		"an empty answer":      {say(200, `{}`), Unknown},
-		"a grant with no time": {say(200, `{"protection":"on"}`), Unknown},
-		"a chest kept busy":    {say(200, `{"protection":"on","busy":true,"ttl_s":30}`), Unknown},
+		"a grant with no time": {say(200, `{"protection":"on","visit":"v"}`), Unknown},
+		"a grant with no id":   {say(200, `{"protection":"on","ttl_s":90}`), Unknown},
+		"a chest kept busy":    {say(200, `{"protection":"on","busy":true,"ttl_s":90}`), Unknown},
 	} {
 		t.Run(name, func(t *testing.T) {
 			st, err := answer(t, clientFor(t, c.h).Visit(chestclaim.Pos{}))
@@ -84,7 +87,7 @@ func TestAnUnreachableControllerIsUnknown(t *testing.T) {
 }
 
 func TestAGrantLapsesBeforeTheLeaseDoes(t *testing.T) {
-	c := clientFor(t, say(200, `{"protection":"on","ttl_s":30}`))
+	c := clientFor(t, say(200, `{"protection":"on","ttl_s":90,"visit":"v"}`))
 	var later atomic.Int64
 	start := time.Now()
 	c.now = func() time.Time { return start.Add(time.Duration(later.Load())) }
@@ -93,7 +96,7 @@ func TestAGrantLapsesBeforeTheLeaseDoes(t *testing.T) {
 	if v.Lapsed() {
 		t.Fatal("lapsed at once")
 	}
-	later.Store(int64(chestclaim.LeaseTTL - leaseMargin))
+	later.Store(int64(90*time.Second - leaseMargin))
 	if !v.Lapsed() {
 		t.Fatal("still good when the lease is nearly over")
 	}
@@ -111,15 +114,51 @@ func TestTheNextVisitWaitsForTheLastReport(t *testing.T) {
 		<-mu
 		order = append(order, r.URL.Path[len("/v1/units/crew-01/chest/"):])
 		mu <- struct{}{}
-		_, _ = w.Write([]byte(`{"protection":"on","ttl_s":30}`))
+		_, _ = w.Write([]byte(`{"protection":"on","ttl_s":90,"visit":"v"}`))
 	})
 	v := c.Visit(chestclaim.Pos{})
 	answer(t, v)
-	v.End(nil, nil)
-	v.End(nil, nil)
+	v.End(Usage{})
+	v.End(Usage{})
 	answer(t, c.Visit(chestclaim.Pos{}))
 	<-mu
 	if len(order) != 3 || order[1] != "end" || order[2] != "begin" {
 		t.Fatalf("calls %v, want begin end begin", order)
+	}
+}
+
+// A take asked for just before the grant lapses may be answered this much
+// later, and reported after that, all of which must fit inside the lease.
+func TestTheMarginCoversTheLongestTakeAndItsReport(t *testing.T) {
+	const answer = 15 * time.Second
+	if longest := answer + endTries*requestTimeout; leaseMargin <= longest {
+		t.Fatalf("margin %v, want more than %v", leaseMargin, longest)
+	}
+}
+
+// A route that says it is there and does not know the unit is not a route that
+// is missing.
+func TestAMarkedNotFoundIsUnknown(t *testing.T) {
+	c := clientFor(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set(chestclaim.RouteHeader, "1")
+		w.WriteHeader(http.StatusNotFound)
+	})
+	st, err := answer(t, c.Visit(chestclaim.Pos{}))
+	if st != Unknown || !errors.Is(err, ErrUnknown) {
+		t.Fatalf("state %d, err %v", st, err)
+	}
+}
+
+// Keeping nothing is said, not left out, so that old claims are given up.
+func TestDeclareSaysAnEmptyListOfWhatIsKept(t *testing.T) {
+	got := make(chan string, 1)
+	c := clientFor(t, func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got <- r.URL.Path + " " + string(b)
+		_, _ = w.Write([]byte(`{"protection":"on"}`))
+	})
+	c.Declare(context.Background())
+	if said := <-got; said != `/v1/units/crew-01/chest/keep {"keep":{}}` {
+		t.Fatal(said)
 	}
 }

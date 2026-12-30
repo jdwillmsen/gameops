@@ -24,15 +24,21 @@ type BeginResponse struct {
 	Protection string         `json:"protection"`
 	Busy       bool           `json:"busy,omitempty"`
 	TTLSeconds int            `json:"ttl_s,omitempty"`
+	Visit      string         `json:"visit,omitempty"`
 	Floor      map[string]int `json:"floor,omitempty"`
 }
 
 type EndRequest struct {
 	Chest *Pos `json:"chest"`
-	Delta
+	Report
 }
 
-// Handler serves the two unit routes. It takes the unit already
+// KeepRequest is a unit saying the most it protects of each item.
+type KeepRequest struct {
+	Keep map[string]int `json:"keep"`
+}
+
+// Handler serves the unit routes. It takes the unit already
 // authenticated, and decides its world itself: a unit cannot name another's.
 type Handler struct {
 	// Store is nil while the database is away.
@@ -62,23 +68,28 @@ func read(w http.ResponseWriter, r *http.Request, into any) bool {
 	return errors.Is(err, io.EOF)
 }
 
+func (h *Handler) known(w http.ResponseWriter, unit string) (string, Store, bool) {
+	world, ok := h.World(unit)
+	if !ok {
+		http.Error(w, "unknown unit", http.StatusNotFound)
+		return "", nil, false
+	}
+	s := h.Store()
+	if s == nil {
+		http.Error(w, "claims unavailable", http.StatusServiceUnavailable)
+		return "", nil, false
+	}
+	return world, s, true
+}
+
 func (h *Handler) visit(w http.ResponseWriter, unit string, chest *Pos) (Visit, Store, bool) {
 	if chest == nil || chest.X < -maxAcross || chest.X > maxAcross || chest.Z < -maxAcross || chest.Z > maxAcross ||
 		chest.Y < minY || chest.Y > maxY {
 		http.Error(w, "bad report", http.StatusBadRequest)
 		return Visit{}, nil, false
 	}
-	world, ok := h.World(unit)
-	if !ok {
-		http.NotFound(w, nil)
-		return Visit{}, nil, false
-	}
-	s := h.Store()
-	if s == nil {
-		http.Error(w, "claims unavailable", http.StatusServiceUnavailable)
-		return Visit{}, nil, false
-	}
-	return Visit{World: world, Chest: *chest, Unit: unit}, s, true
+	world, s, ok := h.known(w, unit)
+	return Visit{World: world, Chest: deref(chest), Unit: unit}, s, ok
 }
 
 func (h *Handler) fail(w http.ResponseWriter, unit string, err error) {
@@ -88,7 +99,15 @@ func (h *Handler) fail(w http.ResponseWriter, unit string, err error) {
 	http.Error(w, "claims unavailable", http.StatusServiceUnavailable)
 }
 
+func deref(p *Pos) Pos {
+	if p == nil {
+		return Pos{}
+	}
+	return *p
+}
+
 func (h *Handler) Begin(w http.ResponseWriter, r *http.Request, unit string) {
+	w.Header().Set(RouteHeader, "1")
 	var in BeginRequest
 	if !read(w, r, &in) {
 		http.Error(w, "bad report", http.StatusBadRequest)
@@ -98,19 +117,20 @@ func (h *Handler) Begin(w http.ResponseWriter, r *http.Request, unit string) {
 	if !ok {
 		return
 	}
-	floor, busy, err := s.Begin(r.Context(), v, h.Now(), h.Gone(v.World))
+	g, err := s.Begin(r.Context(), v, h.Now(), h.Gone(v.World))
 	switch {
 	case errors.Is(err, ErrOff):
 		reply(w, http.StatusOK, BeginResponse{Protection: ProtectionOff})
 	case err != nil:
 		h.fail(w, unit, err)
 	default:
-		reply(w, http.StatusOK, BeginResponse{Protection: ProtectionOn, Busy: busy, Floor: floor,
+		reply(w, http.StatusOK, BeginResponse{Protection: ProtectionOn, Busy: g.Busy, Visit: g.Visit, Floor: g.Floor,
 			TTLSeconds: int(LeaseTTL / time.Second)})
 	}
 }
 
 func (h *Handler) End(w http.ResponseWriter, r *http.Request, unit string) {
+	w.Header().Set(RouteHeader, "1")
 	var in EndRequest
 	if !read(w, r, &in) {
 		http.Error(w, "bad report", http.StatusBadRequest)
@@ -120,9 +140,30 @@ func (h *Handler) End(w http.ResponseWriter, r *http.Request, unit string) {
 	if !ok {
 		return
 	}
-	if err := s.End(r.Context(), v, h.Now(), in.Delta); err != nil && !errors.Is(err, ErrOff) {
+	if err := s.End(r.Context(), v, h.Now(), h.Gone(v.World), in.Report); err != nil && !errors.Is(err, ErrOff) {
 		h.fail(w, unit, err)
 		return
 	}
 	reply(w, http.StatusOK, struct{}{})
+}
+
+func (h *Handler) Keep(w http.ResponseWriter, r *http.Request, unit string) {
+	w.Header().Set(RouteHeader, "1")
+	var in KeepRequest
+	if !read(w, r, &in) {
+		http.Error(w, "bad report", http.StatusBadRequest)
+		return
+	}
+	world, s, ok := h.known(w, unit)
+	if !ok {
+		return
+	}
+	switch err := s.Declare(r.Context(), world, unit, h.Now(), in.Keep); {
+	case errors.Is(err, ErrOff):
+		reply(w, http.StatusOK, BeginResponse{Protection: ProtectionOff})
+	case err != nil:
+		h.fail(w, unit, err)
+	default:
+		reply(w, http.StatusOK, BeginResponse{Protection: ProtectionOn})
+	}
 }
