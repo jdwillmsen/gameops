@@ -15,9 +15,12 @@ import (
 
 var t0 = time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
 
-func TestWorldFilterIsRejectedUntilExplorerSupportsIt(t *testing.T) {
-	if _, err := ParseParams(url.Values{"world": {"crew-lab"}}); err == nil {
-		t.Fatal("world filter should be rejected by the explorer")
+func TestWorldFilterIsValidated(t *testing.T) {
+	if p, err := ParseParams(url.Values{"world": {"crew-lab"}}); err != nil || p.Filter.World != "crew-lab" {
+		t.Fatalf("world = %q, %v", p.Filter.World, err)
+	}
+	if _, err := ParseParams(url.Values{"world": {"not a world"}}); err == nil {
+		t.Fatal("a malformed world must be refused, not ignored")
 	}
 }
 

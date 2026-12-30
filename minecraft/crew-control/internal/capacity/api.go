@@ -3,10 +3,12 @@ package capacity
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/anon"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/events"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/scope"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/unitlog"
 )
 
@@ -23,6 +25,9 @@ const (
 // request scans the event log, so anonymous callers get a one-hour cap and a
 // short shared cache; signed-in operators get the full 24 h, uncached.
 type API struct {
+	// Scope leaves out the work of units a request may not see.
+	Scope scope.Func
+
 	store events.Store
 	now   func() time.Time
 	gate  anon.Gate
@@ -75,7 +80,7 @@ func (a *API) get(w http.ResponseWriter, r *http.Request) {
 		anon.Write(w, rep)
 		return
 	}
-	anon.Write(w, a.cache.Do(win.String(), scan))
+	anon.Write(w, a.cache.Do(win.String()+"|"+a.Scope.Of(r).Asked(), scan))
 }
 
 // scan reads the window's completions and failures. The second result says
@@ -92,6 +97,9 @@ func (a *API) scan(r *http.Request, win time.Duration) (anon.Reply, bool) {
 			return failReply(http.StatusServiceUnavailable, "event store unavailable"), false
 		}
 		truncated = truncated || cut
+		if s := a.Scope.Of(r); !s.All() {
+			evs = slices.DeleteFunc(evs, func(e events.Event) bool { return !s.Unit(e.Unit) })
+		}
 		es = append(es, unitlog.FromAll(evs)...)
 	}
 	rep := Compute(from, to, es)

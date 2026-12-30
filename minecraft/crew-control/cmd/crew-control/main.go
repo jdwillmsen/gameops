@@ -50,6 +50,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/registry"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/replay"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/roster"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/scope"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/telemetry"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/work"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/worldcol"
@@ -224,6 +225,12 @@ func main() {
 	// unlike the work store it is ready the moment the process is.
 	squadStore := squad.NewStore()
 	insights := insight.NewTracker()
+	view := scope.Func(scopeSource(units, life, func(r *http.Request) bool {
+		_, ok := operators.Operator(r)
+		return ok
+	}).Of)
+	poller.Scope = view
+	heatmap.Scope = view
 	offboarder := offboarderFor(life, store, squadStore, poller, units, &world)
 
 	// No WriteTimeout: it would cut the camera websocket and the status
@@ -238,13 +245,14 @@ func main() {
 	var auditPool atomic.Pointer[pgxpool.Pool]
 	srv := &http.Server{
 		Addr: addr,
-		Handler: newHandler(units, poller, saves, operators.Operator, log, operators.Mount, func(mux *http.ServeMux) {
+		Handler: hideUnits(newHandler(units, poller, saves, operators.Operator, log, operators.Mount, func(mux *http.ServeMux) {
 			api, squadMount := mountUnitRoutes(mux, store, squadStore, units, unitAuth, poller.PublishWork)
 			api.MountOperator(mux, operators)
 			units.MountWorlds(mux, func(r *http.Request) bool {
 				_, ok := operators.Operator(r)
 				return ok
 			}, func() map[string]bool { return onlineUnits(poller) })
+			squadMount.Visible = func(r *http.Request) func(string) bool { return view(r).Unit }
 			api.Held = held
 			mountDrain(mux, api, offboarder, operators, poller.PublishWork, log)
 			(&lifecycle.API{Tracker: life, History: eventLog.Query, Visible: func(r *http.Request, world string) bool {
@@ -269,21 +277,30 @@ func main() {
 			}
 			squadMount.MountOperator(mux, squadGate{operators})
 
-			alerts.NewAPI(alertEngine).MountOperator(mux, operators)
+			alertAPI := alerts.NewAPI(alertEngine)
+			alertAPI.Scope = view
+			alertAPI.MountOperator(mux, operators)
 
 			poller.SetWorkSource(api.Feed)
 			events.NewAPI(eventLog).MountOperator(mux, operators)
 			appearance.Mount(mux, appearance.NewStore(dataDir()), operators, log)
 			explore := explorer.NewAPI(explorer.StoreSource{Store: eventLog}, explorer.NewMemoryViews(), operators)
 			explore.Units = life
+			explore.Scope = view
 			explore.Mount(mux)
 			heatmap.MountOperator(mux, operators, units.Has)
-			replay.NewAPI(positions).MountOperator(mux, operators, units.Has)
+			replayAPI := replay.NewAPI(positions)
+			replayAPI.Scope = view
+			replayAPI.MountOperator(mux, operators, units.Has)
 			explain.NewAPI(eventLog).Mount(mux, operators)
 			export.NewAPI(eventLog, exportAudit(log, &auditPool)).MountOperator(mux, operators)
 			invhistory.NewAPI(eventLog, units.Has).Mount(mux, operators)
-			capacity.NewAPI(eventLog).Mount(mux, operators)
-			insight.NewAPI(insights).Mount(mux, operators)
+			capacityAPI := capacity.NewAPI(eventLog)
+			capacityAPI.Scope = view
+			capacityAPI.Mount(mux, operators)
+			insightAPI := insight.NewAPI(insights)
+			insightAPI.Scope = view
+			insightAPI.Mount(mux, operators)
 			promquery.New(os.Getenv("PROMETHEUS_URL"), units.Has, log).MountOperator(mux, operators)
 			ledger.NewAPI(func() ledger.Ledger {
 				if l := world.Load(); l != nil {
@@ -300,7 +317,7 @@ func main() {
 			}, poller.PublishJobs)
 			jobAPI.MountOperator(mux, operators)
 			poller.SetJobsSource(jobAPI.Feed)
-		}, mountMetrics(fleet)),
+		}, mountMetrics(fleet)), units, view),
 		ReadHeaderTimeout: 5 * time.Second,
 		BaseContext:       func(net.Listener) context.Context { return streamCtx },
 	}
@@ -335,9 +352,18 @@ func main() {
 	recordDone := make(chan struct{})
 	go func() { recorder.Run(ctx); close(recordDone) }()
 
+	var memoryWorlds func(string) string
+	if dsn == "" && os.Getenv("WORK_STORE") == "memory" {
+		memoryWorlds = func(unit string) string {
+			w, _ := unitWorld(units, life)(unit)
+			return w
+		}
+		positions.SetMemoryWorlds(memoryWorlds)
+	}
+
 	storeDone := make(chan struct{})
 	go func() {
-		openStore(ctx, release, store, &world, &sched, eventLog, poller, held, draining(life), places, dsn, os.Getenv("WORK_STORE") == "memory", log, fleet.PruneFinished, func(pool *pgxpool.Pool) {
+		openStore(ctx, memoryWorlds, release, store, &world, &sched, eventLog, poller, held, draining(life), places, dsn, os.Getenv("WORK_STORE") == "memory", log, fleet.PruneFinished, func(pool *pgxpool.Pool) {
 			worldcol.For(pool).Configure(func(unit string) string { return worldsOf(units)[unit] },
 				func() { log.Info("world_columns_present", nil) })
 			go alerts.Persist(ctx, alertEngine, alerts.NewPostgres(pool), log)
@@ -620,7 +646,7 @@ func postgresDSN() (string, error) {
 // The memory store needs an explicit opt-in: a production deployment that
 // lost its PG_HOST would otherwise run on a queue that vanishes on restart,
 // and nothing would say so. Unconfigured behaves like a database that is down.
-func openStore(ctx context.Context, release *releaser, store *work.Lazy, world *atomic.Pointer[ledger.Ledger], sched *atomic.Pointer[jobs.Scheduler], eventLog *events.Lazy, poller *telemetry.Poller, held, leaving func(string) bool, places []ledger.Place, dsn string, memory bool, log *logging.Logger, observe prune.Observer, onPool ...func(*pgxpool.Pool)) {
+func openStore(ctx context.Context, memoryWorlds func(string) string, release *releaser, store *work.Lazy, world *atomic.Pointer[ledger.Ledger], sched *atomic.Pointer[jobs.Scheduler], eventLog *events.Lazy, poller *telemetry.Poller, held, leaving func(string) bool, places []ledger.Place, dsn string, memory bool, log *logging.Logger, observe prune.Observer, onPool ...func(*pgxpool.Pool)) {
 	var (
 		backend work.Store
 		led     ledger.Ledger
@@ -630,9 +656,11 @@ func openStore(ctx context.Context, release *releaser, store *work.Lazy, world *
 	case dsn == "" && memory:
 		log.Info("work_store_memory", nil)
 		backend = work.NewMemory()
-		led = ledger.NewMemory()
+		memLedger, memEvents := ledger.NewMemory(), events.NewMemory()
+		memLedger.WorldOf, memEvents.WorldOf = memoryWorlds, memoryWorlds
+		led = memLedger
 		js = jobs.NewMemory()
-		eventLog.Connect(events.NewMemory())
+		eventLog.Connect(memEvents)
 	case dsn == "":
 		log.Error("work_store_unconfigured", logging.Fields{"effect": "work routes answer 503; set PG_HOST, or WORK_STORE=memory for development"})
 		return

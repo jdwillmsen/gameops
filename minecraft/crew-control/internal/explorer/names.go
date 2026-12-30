@@ -22,7 +22,8 @@ type unitName struct {
 
 // unitNames lets history views name units that are no longer declared, which
 // the status stream does not carry.
-func (a *API) unitNames(w http.ResponseWriter, _ *http.Request) {
+func (a *API) unitNames(w http.ResponseWriter, r *http.Request) {
+	s := a.Scope.Of(r)
 	if a.Units == nil || !a.Units.Started() {
 		fail(w, http.StatusServiceUnavailable, "lifecycle not ready")
 		return
@@ -30,6 +31,9 @@ func (a *API) unitNames(w http.ResponseWriter, _ *http.Request) {
 	out := []unitName{}
 	// A unit dropped from the declaration is not listed until it retires.
 	for _, r := range a.Units.List(true) {
+		if !s.World(r.World) {
+			continue
+		}
 		out = append(out, unitName{ID: r.ID, Name: r.Name, Retired: r.State == lifecycle.Retired})
 	}
 	reply(w, http.StatusOK, out)

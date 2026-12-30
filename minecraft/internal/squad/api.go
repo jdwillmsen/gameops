@@ -76,6 +76,9 @@ type Units interface {
 }
 
 type API struct {
+	// Visible says which units a public read may show; nil shows all.
+	Visible func(*http.Request) func(unit string) bool
+
 	store squadBackend
 	units Units
 	auth  *unitauth.Auth
@@ -141,10 +144,13 @@ func RoutesWith(mux *http.ServeMux, st *Store, units Units, auth *unitauth.Auth)
 	// unit-facing poll serves both behind its token.
 	mux.HandleFunc("GET /v1/squads/stream", a.streamSquads)
 	mux.HandleFunc("GET /v1/squads", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, st.consoleSnapshot())
+		writeJSON(w, http.StatusOK, a.visibleList(r, st.consoleSnapshot()))
 	})
 	mux.HandleFunc("GET /v1/squads/{id}", func(w http.ResponseWriter, r *http.Request) {
 		v, ok := st.consoleSquad(r.PathValue("id"))
+		if ok && a.Visible != nil {
+			v, ok = narrowSquad(v, a.Visible(r))
+		}
 		if !ok {
 			http.NotFound(w, r)
 			return

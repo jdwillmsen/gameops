@@ -42,6 +42,7 @@ func (s *Store) Sample(src Source, now time.Time) {
 			}
 			continue
 		}
+		s.enter(p.ID, p.World)
 		mining := st.Task != nil && strings.HasPrefix(st.Task.Template, "gather")
 		s.Add(p.ID, now, float64(p.X), float64(p.Z), mining)
 	}

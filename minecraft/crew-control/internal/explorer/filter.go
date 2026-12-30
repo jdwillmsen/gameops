@@ -6,6 +6,7 @@ package explorer
 
 import (
 	"errors"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/roster"
 	"net/url"
 	"slices"
 	"strconv"
@@ -48,6 +49,10 @@ type Filter struct {
 	// means "the last hour" each time it is opened, and it only applies when
 	// Since is not set.
 	Range time.Duration
+	// World and IncludeRetired narrow what is read, not what a saved view
+	// keeps: the console takes the world from its own selector.
+	World          string
+	IncludeRetired bool
 }
 
 type Sort struct {
@@ -86,9 +91,16 @@ var severityRank = map[string]int{events.SevOK: 0, events.SevInfo: 1, events.Sev
 func ParseParams(v url.Values) (Params, error) {
 	p := Params{Limit: defaultLim, Sort: Sort{By: ByAt, Desc: true}}
 	var err error
-	// Ignoring it would answer with every world's events.
 	if v.Has("world") {
-		return p, errors.New("the explorer has no world filter yet")
+		if !roster.ValidWorld(v.Get("world")) {
+			return p, errors.New("bad world")
+		}
+		p.Filter.World = v.Get("world")
+	}
+	if s := v.Get("include_retired"); s != "" {
+		if p.Filter.IncludeRetired, err = strconv.ParseBool(s); err != nil {
+			return p, errors.New("include_retired must be true or false")
+		}
 	}
 	if p.Filter.Units, err = list(v, "unit"); err != nil {
 		return p, err

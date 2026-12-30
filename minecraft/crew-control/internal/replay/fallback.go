@@ -38,6 +38,10 @@ func (f *Fallback) SetPrimary(s Store) { f.primary.Store(&s) }
 // Degraded reports whether the last write went to memory.
 func (f *Fallback) Degraded() bool { return f.writeDown.Load() || f.primary.Load() == nil }
 
+// SetMemoryWorlds lets the memory store answer a world filter, for a run with
+// no database at all. Call before the first write.
+func (f *Fallback) SetMemoryWorlds(worldOf func(unit string) string) { f.mem.WorldOf = worldOf }
+
 func (f *Fallback) store() Store {
 	if p := f.primary.Load(); p != nil {
 		return *p

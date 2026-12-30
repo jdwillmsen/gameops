@@ -142,7 +142,7 @@ func TestOpenStoreReleasesBeforeServing(t *testing.T) {
 	go func() {
 		defer close(done)
 		var world atomic.Pointer[ledger.Ledger]
-		openStore(ctx, r, served, &world, &atomic.Pointer[jobs.Scheduler]{}, &events.Lazy{},
+		openStore(ctx, nil, r, served, &world, &atomic.Pointer[jobs.Scheduler]{}, &events.Lazy{},
 			telemetry.NewPoller(roster.Roster{}, &http.Client{}, time.Second), nil, nil, nil, "", true, logging.New("error"), nil)
 	}()
 	select {

@@ -2,7 +2,9 @@ package alerts
 
 import (
 	"encoding/json"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/scope"
 	"net/http"
+	"slices"
 	"time"
 )
 
@@ -22,6 +24,9 @@ type Gate interface {
 // API serves the alert list and stream to everyone and acknowledge and mute
 // to signed-in operators.
 type API struct {
+	// Scope leaves out alerts of units a request may not see.
+	Scope scope.Func
+
 	e       *Engine
 	now     func() time.Time
 	streams chan struct{}
@@ -32,8 +37,8 @@ func NewAPI(e *Engine) *API {
 }
 
 func (a *API) MountOperator(mux *http.ServeMux, g Gate) {
-	mux.HandleFunc("GET /v1/alerts", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, a.payload())
+	mux.HandleFunc("GET /v1/alerts", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, a.payload(r))
 	})
 	mux.HandleFunc("GET /v1/alerts/stream", a.stream)
 	mux.Handle("POST /v1/alerts/{id}/ack", g.Require(http.HandlerFunc(a.ack)))
@@ -50,8 +55,12 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 // payload is the list plus the snoozed rules; both are free of coordinates
 // and operator ids.
-func (a *API) payload() map[string]any {
-	return map[string]any{"alerts": a.e.List(), "snoozed": a.e.Snoozed(a.now())}
+func (a *API) payload(r *http.Request) map[string]any {
+	list := a.e.List()
+	if s := a.Scope.Of(r); !s.All() {
+		list = slices.DeleteFunc(list, func(al Alert) bool { return !s.Unit(al.Unit) })
+	}
+	return map[string]any{"alerts": list, "snoozed": a.e.Snoozed(a.now())}
 }
 
 func (a *API) ack(w http.ResponseWriter, r *http.Request) {
@@ -59,7 +68,7 @@ func (a *API) ack(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "unknown_alert"})
 		return
 	}
-	writeJSON(w, http.StatusOK, a.payload())
+	writeJSON(w, http.StatusOK, a.payload(r))
 }
 
 // muteFor reads {"for":"30m"}; "0s" lifts and a missing body means the
@@ -96,7 +105,7 @@ func (a *API) mute(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "unknown_alert"})
 		return
 	}
-	writeJSON(w, http.StatusOK, a.payload())
+	writeJSON(w, http.StatusOK, a.payload(r))
 }
 
 // snooze mutes one alert type, for the same bounded periods as a mute.
@@ -109,7 +118,7 @@ func (a *API) snooze(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "unknown_rule"})
 		return
 	}
-	writeJSON(w, http.StatusOK, a.payload())
+	writeJSON(w, http.StatusOK, a.payload(r))
 }
 
 // stream sends the whole list on connect, on every change and on a timer;
@@ -131,7 +140,7 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 	h.Set("X-Accel-Buffering", "no")
 	rc := http.NewResponseController(w)
 	send := func() bool {
-		data, err := json.Marshal(a.payload())
+		data, err := json.Marshal(a.payload(r))
 		if err != nil {
 			return false
 		}

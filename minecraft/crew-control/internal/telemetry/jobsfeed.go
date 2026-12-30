@@ -61,5 +61,8 @@ func (p *Poller) writeJobs(w http.ResponseWriter, rc *http.ResponseController, r
 	if !ok {
 		return true
 	}
+	if data, ok = scopeJobs(data, p.Scope.Of(r)); !ok {
+		return true
+	}
 	return writeEvent(w, rc, "jobs", data)
 }
