@@ -34,6 +34,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/arena"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/camera"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/chestgate"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/config"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/control"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/dnsevict"
@@ -286,6 +287,12 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 		}
 	}
 
+	// One for the whole process, so that reports stay in order across sessions.
+	var chests chestgate.Gate
+	if cfg.SharedChests && !cfg.Idle() {
+		chests = chestgate.New(cfg.ControlURL, cfg.UnitID, cfg.ControlToken, cfg.Protect, logAdapter{log})
+	}
+
 	gate, runPresence := presenceGate(cfg, logAdapter{log})
 	// Presence is for idle units alone, which are never drained, so the two
 	// gates never stand in each other's way.
@@ -303,7 +310,7 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 		},
 		gate,
 		func(ctx context.Context, spawned func()) error {
-			return session(ctx, cfg, auth, tracker, world, hub, runner, journal, remembered, lf, idle, draining, beginSession, spawned, lc, log)
+			return session(ctx, cfg, auth, tracker, world, hub, runner, journal, remembered, lf, idle, draining, beginSession, spawned, lc, chests, log)
 		},
 		tracker.Reset,
 		logAdapter{log},
@@ -433,7 +440,7 @@ func scaffoldOptions(opts []statusapi.Option, journal *scaffold.Journal, tracker
 	}))
 }
 
-func session(ctx context.Context, cfg config.Config, auth authn, tracker *belief.Tracker, world *blocks.Store, hub *camera.Hub, runner *task.Runner, journal *scaffold.Journal, remembered *memory.Store, lf *life.Life, idle *afk.Reflex, draining *drain.Switch, beginSession func(ctx context.Context, addr string), spawned func(), lc *control.Lifecycle, log *logging.Logger) error {
+func session(ctx context.Context, cfg config.Config, auth authn, tracker *belief.Tracker, world *blocks.Store, hub *camera.Hub, runner *task.Runner, journal *scaffold.Journal, remembered *memory.Store, lf *life.Life, idle *afk.Reflex, draining *drain.Switch, beginSession func(ctx context.Context, addr string), spawned func(), lc *control.Lifecycle, chests chestgate.Gate, log *logging.Logger) error {
 	unitSkin := unitSkinFor(cfg, log)
 	addr := cfg.Address()
 
@@ -475,6 +482,7 @@ func session(ctx context.Context, cfg config.Config, auth authn, tracker *belief
 	go markDraining(markCtx, conn.WritePacket, gd.EntityRuntimeID, draining.Draining, markEvery)
 	u.correctionLog = logAdapter{log}
 	u.items = gd.Items
+	u.chests = chests
 	if idle != nil {
 		idle.Begin(gd.EntityRuntimeID, gd.EntityUniqueID)
 		u.afk = idle

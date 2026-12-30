@@ -11,6 +11,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/afk"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/camera"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/chestgate"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/config"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/control"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/craft"
@@ -51,7 +52,9 @@ type unit struct {
 	// login, possibly before the actuator exists to read it.
 	creative *packet.CreativeContent
 
-	act           *act.Actuator
+	act *act.Actuator
+	// chests is nil for a unit that does not share them.
+	chests        chestgate.Gate
 	correctionLog act.CorrectionLogger
 	// afk is the idle reflex, which reads packets the runner never passes
 	// it; nil in work mode.
@@ -167,6 +170,23 @@ func (h heldRecorder) WritePacket(pk packet.Packet) error {
 	return err
 }
 
+// sharingActuator is an actuator whose unit shares its chests. It embeds the
+// concrete type so that nothing the actuator can do is hidden by the wrapping.
+type sharingActuator struct {
+	*act.Actuator
+	chests chestgate.Gate
+}
+
+func (s sharingActuator) ChestGate() chestgate.Gate { return s.chests }
+
+// hands is what the unit's tasks work the world with.
+func (u *unit) hands(a *act.Actuator) skill.Actuator {
+	if u.chests == nil {
+		return a
+	}
+	return sharingActuator{a, u.chests}
+}
+
 // startActing waits for the position the server reports: the spawn game data
 // carries only a placeholder, and an actuator started from it would be
 // corrected on its first tick.
@@ -201,7 +221,7 @@ func (u *unit) startActing() error {
 		own, table := a.GridHeld()
 		return own || table
 	})
-	u.runner.SetActuator(a)
+	u.runner.SetActuator(u.hands(a))
 	return nil
 }
 

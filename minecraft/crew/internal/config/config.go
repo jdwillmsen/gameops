@@ -142,6 +142,10 @@ type Config struct {
 	// ToolUpkeep has the unit replace a worn or broken tool itself while it
 	// gathers, for one that nothing else hands tools to.
 	ToolUpkeep bool
+	// SharedChests has the unit leave what other units protect in a chest, and
+	// Protect is how much of each item it protects of what it stores.
+	SharedChests bool
+	Protect      map[string]int
 	// RecoverDrops sends a unit that died back to pick up what it dropped.
 	RecoverDrops bool
 	// Combat is the combat baseline of a unit with no warrior role.
@@ -371,6 +375,10 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	shared, protect, err := sharedChests(controlURL)
+	if err != nil {
+		return Config{}, err
+	}
 	recoverDrops, err := boolDefault("RECOVER_DROPS", false)
 	if err != nil {
 		return Config{}, err
@@ -484,6 +492,9 @@ func Load() (Config, error) {
 		KitGear:   kitGear,
 
 		ToolUpkeep: toolUpkeep,
+
+		SharedChests: shared,
+		Protect:      protect,
 
 		RecoverDrops: recoverDrops,
 		Combat:       combat,

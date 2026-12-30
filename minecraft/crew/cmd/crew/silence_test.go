@@ -91,7 +91,7 @@ func sessionAgainst(t *testing.T, w *netherNetWorld, d time.Duration) (spawned, 
 		nil, nil, lf, nil, nil, func(context.Context, string) {}, func() {
 			spawned = true
 			time.AfterFunc(d, func() { timedOut.Store(true); cancel() })
-		}, nil, log)
+		}, nil, nil, log)
 	return spawned, timedOut.Load(), err
 }
 
