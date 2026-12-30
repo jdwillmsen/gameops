@@ -2,7 +2,11 @@
 // for operators is left out for anyone else, and world= narrows the rest.
 package scope
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/roster"
+)
 
 type World struct {
 	ID string
@@ -21,24 +25,28 @@ type Source struct {
 
 // Scope is one request's view. The zero value shows everything.
 type Scope struct {
-	asked     bool
-	want      string
-	hidden    map[string]bool
+	want string
+	// public is the worlds an anonymous reader may see, nil for an operator.
+	// It lists what may be shown, not what may not, so that a world taken out
+	// of the registry stays hidden with its history.
+	public    map[string]bool
 	visible   int
 	unitWorld func(string) (string, bool)
 }
 
 func (s *Source) Of(r *http.Request) Scope {
-	q := r.URL.Query()
-	out := Scope{asked: q.Has("world"), want: q.Get("world"), unitWorld: s.UnitWorld}
+	// A world= with no value names no world, and narrows nothing.
+	out := Scope{want: r.URL.Query().Get("world"), unitWorld: s.UnitWorld}
 	signed := s.Signed != nil && s.Signed(r)
+	if !signed {
+		out.public = map[string]bool{}
+	}
 	for _, w := range s.Worlds() {
-		if w.Private && !signed {
-			if out.hidden == nil {
-				out.hidden = map[string]bool{}
+		if !signed {
+			if w.Private {
+				continue
 			}
-			out.hidden[w.ID] = true
-			continue
+			out.public[w.ID] = true
 		}
 		out.visible++
 	}
@@ -56,31 +64,33 @@ func (f Func) Of(r *http.Request) Scope {
 }
 
 // All reports that nothing is filtered out.
-func (s Scope) All() bool { return !s.asked && len(s.hidden) == 0 }
+func (s Scope) All() bool { return s.want == "" && s.public == nil }
 
 // Asked is the world the request named, empty when it named none.
 func (s Scope) Asked() string { return s.want }
 
 // Mixed reports that more than one world is visible and none was picked, when
 // positions would be mixed.
-func (s Scope) Mixed() bool { return !s.asked && s.visible > 1 }
+func (s Scope) Mixed() bool { return s.want == "" && s.visible > 1 }
 
 func (s Scope) World(w string) bool {
-	return !s.hidden[w] && (!s.asked || w == s.want)
+	return (s.public == nil || s.public[w]) && (s.want == "" || w == s.want)
 }
 
-// Unit is whether a unit is in scope. One whose world nothing knows may have
-// played in a private world.
+// Unit is whether a unit is in scope. One whose world nothing knows is taken
+// to be in the default world, which is where everything recorded before there
+// were worlds happened.
 func (s Scope) Unit(id string) bool {
 	if s.All() {
 		return true
 	}
+	w := roster.DefaultWorld
 	if s.unitWorld != nil {
-		if w, ok := s.unitWorld(id); ok {
-			return s.World(w)
+		if known, ok := s.unitWorld(id); ok {
+			w = known
 		}
 	}
-	return false
+	return s.World(w)
 }
 
 // Row is whether something recorded about a unit is in scope, by the world it

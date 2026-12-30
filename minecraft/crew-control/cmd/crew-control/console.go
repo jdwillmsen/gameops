@@ -104,7 +104,7 @@ func (w wiring) handler(extra ...func(*http.ServeMux)) http.Handler {
 		// to a blueprint replace this without touching the routes.
 		api.OnBlocks = func(string, uuid.UUID, work.Blocks) {}
 		api.OnTerminal = chainWake(api.OnTerminal, sched)
-		api.OnUnitEvent = unitEventSink(recorder, time.Now)
+		api.OnUnitEvent = unitEventSink(recorder, time.Now, unitWorld(units, life))
 		api.OnPoll = func(unit, session, phase, degraded string) {
 			life.Beat(unit, events.CleanSession(session), lifecycle.Phase(phase), lifecycle.Code(degraded), time.Now())
 		}

@@ -34,9 +34,10 @@ func TestUnitRoutesOfAHiddenUnitAreNotFound(t *testing.T) {
 		"/units/crew-02/detail":     404,
 		"/v1/units/crew-02/explain": 404,
 		"/v1/units/crew-01/explain": 200,
-		// A removed unit, and one nothing knows, may have been in a private world.
+		// A removed unit's history says it was private; one nothing knows is
+		// taken for the default world, and its rows are filtered one by one.
 		"/v1/units/crew-03/explain": 404,
-		"/v1/units/crew-09/explain": 404,
+		"/v1/units/crew-09/explain": 200,
 		"/v1/units/crew-02/hello":   200,
 		"/v1/squads":                200,
 	} {

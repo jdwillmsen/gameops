@@ -747,7 +747,7 @@ func jobOf(store work.Store) func(context.Context, uuid.UUID) (uuid.UUID, error)
 // unitEventSink records an event a unit reported about itself. FromUnit does
 // the validation: a kind outside the closed list or a malformed session is
 // refused, an unknown reason code is stored as other.
-func unitEventSink(rec *events.Writer, now func() time.Time) func(string, []byte) error {
+func unitEventSink(rec *events.Writer, now func() time.Time, worldOf ...func(string) (string, bool)) func(string, []byte) error {
 	return func(unit string, body []byte) error {
 		var u events.UnitEvent
 		dec := json.NewDecoder(bytes.NewReader(body))
@@ -758,9 +758,29 @@ func unitEventSink(rec *events.Writer, now func() time.Time) func(string, []byte
 		if err != nil {
 			return err
 		}
+		for _, of := range worldOf {
+			if w, ok := of(unit); ok {
+				e.Payload = withWorld(e.Payload, w)
+			}
+		}
 		rec.Add(e, events.Hint{})
 		return nil
 	}
+}
+
+// withWorld records the world in a payload, so that the row can still be told
+// apart once its unit has moved.
+func withWorld(payload json.RawMessage, world string) json.RawMessage {
+	fields := map[string]any{}
+	if len(payload) > 0 && json.Unmarshal(payload, &fields) != nil {
+		return payload
+	}
+	fields["world"] = world
+	out, err := json.Marshal(fields)
+	if err != nil {
+		return payload
+	}
+	return out
 }
 
 // bornEvent maps a polled event onto its history row, and the hint the idle

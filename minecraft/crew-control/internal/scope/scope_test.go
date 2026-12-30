@@ -76,3 +76,42 @@ func TestNothingConfiguredShowsEverything(t *testing.T) {
 		t.Error("an unset scope must not filter")
 	}
 }
+
+// A world taken out of the registry says nothing about who it was for, so its
+// history stays with operators.
+func TestAnUndeclaredWorldIsPrivate(t *testing.T) {
+	src := &Source{
+		Worlds:    func() []World { return []World{{ID: "alpha"}} },
+		UnitWorld: func(id string) (string, bool) { return "beta", id == "crew-02" },
+		Signed:    func(r *http.Request) bool { return r.Header.Get("X-Op") != "" },
+	}
+	anon, op := src.Of(get("/", false)), src.Of(get("/", true))
+	if anon.All() || anon.World("beta") || anon.Unit("crew-02") || anon.Row("crew-01", "beta") {
+		t.Error("an undeclared world showed to an anonymous reader")
+	}
+	// A unit removed from a world still declared public keeps its history.
+	if !anon.Row("crew-09", "alpha") {
+		t.Error("a row of a public world was hidden")
+	}
+	if !op.All() || !op.World("beta") || !op.Unit("crew-02") {
+		t.Error("an operator lost sight of an undeclared world")
+	}
+}
+
+// With the one lab, rows from before worlds were recorded name none, and
+// nothing may know of the unit any more.
+func TestARowWithNoWorldBelongsToTheDefaultWorld(t *testing.T) {
+	src := &Source{
+		Worlds:    func() []World { return []World{{ID: "crew-lab"}} },
+		UnitWorld: func(string) (string, bool) { return "", false },
+	}
+	if s := src.Of(get("/", false)); !s.Row("crew-09", "") || !s.Unit("crew-09") {
+		t.Error("today's single world hid its own history")
+	}
+}
+
+func TestAnEmptyWorldParameterNarrowsNothing(t *testing.T) {
+	if s := source().Of(get("/?world=", false)); !s.World("alpha") || s.Asked() != "" {
+		t.Error("world= with no value blanked the answer")
+	}
+}
