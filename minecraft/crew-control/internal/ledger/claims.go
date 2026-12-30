@@ -22,6 +22,12 @@ const (
 
 	undefinedTable = "42P01"
 	deadlocked     = "40P01"
+	// Every claim transaction waits its turn on one row, so a session that
+	// died holding it would otherwise have each request wait out its whole
+	// timeout on a pooled connection, leaving none for anything else. These
+	// last only for the transaction.
+	bounds = `SELECT set_config('lock_timeout', '1s', true),
+		set_config('idle_in_transaction_session_timeout', '2s', true)`
 	// Tries of a transaction the database picked to break a deadlock.
 	deadlockTries = 3
 )
@@ -54,6 +60,9 @@ func (p *PostgresClaims) inTx(ctx context.Context, world string, now time.Time, 
 	_, started := p.started.Load(world)
 	for range deadlockTries {
 		err = p.db.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, bounds); err != nil {
+				return err
+			}
 			if !p.present.Load() {
 				var there bool
 				if err := tx.QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL AND to_regclass($2) IS NOT NULL
