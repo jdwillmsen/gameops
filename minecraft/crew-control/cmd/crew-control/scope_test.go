@@ -17,6 +17,10 @@ func TestUnitRoutesOfAHiddenUnitAreNotFound(t *testing.T) {
 	view := (&scope.Source{
 		Worlds: func() []scope.World { return []scope.World{{ID: "crew-lab"}, {ID: "beta", Private: true}} },
 		UnitWorld: func(id string) (string, bool) {
+			// crew-03 has left the roster; only its history says where it was.
+			if id == "crew-03" {
+				return "beta", true
+			}
 			u, ok := units.Get(id)
 			return u.World, ok
 		},
@@ -30,6 +34,9 @@ func TestUnitRoutesOfAHiddenUnitAreNotFound(t *testing.T) {
 		"/units/crew-02/detail":     404,
 		"/v1/units/crew-02/explain": 404,
 		"/v1/units/crew-01/explain": 200,
+		// A removed unit, and one nothing knows, may have been in a private world.
+		"/v1/units/crew-03/explain": 404,
+		"/v1/units/crew-09/explain": 404,
 		"/v1/units/crew-02/hello":   200,
 		"/v1/squads":                200,
 	} {
