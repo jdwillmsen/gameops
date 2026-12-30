@@ -98,6 +98,9 @@ type Client struct {
 	// closed when it is done with. The next visit to that chest waits for it,
 	// or its new lease would have the report refused.
 	ended map[chestclaim.Pos]chan struct{}
+	// asked is the same for a request for a turn still unanswered: arriving
+	// after the next one, it would take the chest back from it.
+	asked map[chestclaim.Pos]chan struct{}
 }
 
 var _ Gate = (*Client)(nil)
@@ -111,7 +114,7 @@ func New(base *url.URL, unit, token string, keep map[string]int, log Logger) *Cl
 		keep = map[string]int{}
 	}
 	return &Client{begin: at("begin"), end: at("end"), keepAt: at("keep"), token: token, keep: keep, log: log,
-		http: &http.Client{}, now: time.Now, busyWait: busyWait, busyEvery: busyEvery, ended: map[chestclaim.Pos]chan struct{}{}}
+		http: &http.Client{}, now: time.Now, busyWait: busyWait, busyEvery: busyEvery, ended: map[chestclaim.Pos]chan struct{}{}, asked: map[chestclaim.Pos]chan struct{}{}}
 }
 
 func (c *Client) Keeps(item string) bool { return c.keep[item] > 0 }
@@ -177,7 +180,22 @@ type visit struct {
 
 func (c *Client) Visit(chest chestclaim.Pos) Visit {
 	v := &visit{c: c, chest: chest}
-	go v.ask(c.after(chest))
+	done := make(chan struct{})
+	c.mu.Lock()
+	before := c.asked[chest]
+	c.asked[chest] = done
+	c.mu.Unlock()
+	go func() {
+		defer func() {
+			c.mu.Lock()
+			if c.asked[chest] == done {
+				delete(c.asked, chest)
+			}
+			c.mu.Unlock()
+			close(done)
+		}()
+		v.ask(before)
+	}()
 	return v
 }
 
@@ -210,10 +228,19 @@ func (v *visit) End(u Usage) {
 	}
 }
 
+// ask waits for the request before this one, if any, and for any report on the
+// chest, which that request may have been answered with.
 func (v *visit) ask(before <-chan struct{}) {
 	c := v.c
+	if before != nil {
+		select {
+		case <-before:
+		case <-c.stop:
+			return
+		}
+	}
 	select {
-	case <-before:
+	case <-c.after(v.chest):
 	case <-c.stop:
 		return
 	}

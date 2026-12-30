@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -257,5 +258,57 @@ func TestAReportIsNotRetriedPastTheLease(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	if after := ends.Load(); before < 2 || after != before {
 		t.Fatalf("%d then %d tries", before, after)
+	}
+}
+
+// A visit given up while its request is still on the way must not have that
+// request arrive after the next visit's and take the chest back.
+func TestALateRequestDoesNotReplaceTheNextVisitsTurn(t *testing.T) {
+	claims := chestclaim.NewMemory()
+	h := &chestclaim.Handler{
+		Store: func() chestclaim.Store { return claims },
+		World: func(string) (string, bool) { return "crew-lab", true },
+		Gone:  func(string) []string { return nil },
+		Now:   time.Now,
+	}
+	var begins atomic.Int32
+	c := clientFor(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/end") {
+			h.End(w, r, "crew-01")
+			return
+		}
+		if begins.Add(1) == 1 {
+			time.Sleep(200 * time.Millisecond)
+		}
+		h.Begin(w, r, "crew-01")
+	})
+	c.keep = map[string]int{"coal": 16}
+	chest := chestclaim.Pos{X: 1, Y: 64, Z: 1}
+	given := c.Visit(chest)
+	for begins.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	given.End(Usage{})
+	next := c.Visit(chest)
+	answer(t, next)
+	// Past the slow request's arrival.
+	time.Sleep(300 * time.Millisecond)
+	next.End(Usage{Found: map[string]int{}, Stored: map[string]int{"coal": 16}})
+
+	other := chestclaim.Visit{World: "crew-lab", Chest: chest, Unit: "other"}
+	for end := time.Now().Add(3 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		g, err := claims.Begin(context.Background(), other, time.Now(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !g.Busy && g.Floor["coal"] == 16 {
+			return
+		}
+		if !g.Busy {
+			_ = claims.End(context.Background(), other, time.Now(), nil, chestclaim.Report{Visit: g.Visit})
+		}
+		if time.Now().After(end) {
+			t.Fatalf("protected %d of what was stored, want 16", g.Floor["coal"])
+		}
 	}
 }
