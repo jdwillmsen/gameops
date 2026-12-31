@@ -612,7 +612,7 @@ def light_ring():
     for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
         lx, lz = x + dx, z + dz
         if (lx, lz) not in on_ring and d2[lz - Z0, lx - X0] > 40.5:
-            lever(lx, yd, lz, '["lever_direction"="up_east_west","open_bit"=false]')
+            cell(lx, yd, lz, mat("redstone_block"))
             break
 
 
@@ -1002,14 +1002,12 @@ def furnish_rooms():
     dress(7, (GOLD, GILDED), GILDED, GOLD, CHISEL, DEEP, GOLD, border=DIAMOND)
     # --- 8 operations room
     finish_room(8, DEEP, PBBRICK, DBRICK)
-    ops_lever = mat("lever", '["lever_direction"="up_east_west","open_bit"=false]', True)
     for j, side in enumerate((-1, 1)):
         bank = where(8, "back") & (np.sign(q16) == side) & (np.abs(q16) > 1.5) & (np.abs(q16) < hw16 - 2.5)
         put(bank & (Yw == 50), REDLAMP)
         put(bank & (Yw == 51), DUST)
         end = bank & (Yw == 51) & (np.abs(q16) < 2.6)
-        put(end, ops_lever)
-        KEPT_LEVERS.update((X0 + int(x), Y0 + int(y), Z0 + int(z)) for y, z, x in np.argwhere(end))
+        put(end, AIR)
     feat(8, "mid", 50, 50, [CARTO, LECT, 0, 0], 3)
     feat(8, "sides", 50, 50, [FLETCH, 0, 0], 3)
     dress(8, (DEEP, PBBRICK), PBBRICK, LAPIS, CDEEP, DBRICK, CDEEP, border=LAPIS)
@@ -1152,7 +1150,8 @@ def furnish_hall():
                 else:
                     cell(x, 50, z, DUST)
             x, z = (CX + sign * 5, CZ) if axis == "x" else (CX, CZ + sign * 5)
-            lever(x, 50, z, '["lever_direction"="up_east_west","open_bit"=false]')
+            cell(x, FLOOR_Y, z, mat("redstone_block"))
+            cell(x, 50, z, DUST)
 
 
 furnish_hall()
