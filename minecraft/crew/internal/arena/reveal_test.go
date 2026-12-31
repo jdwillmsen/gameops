@@ -133,3 +133,14 @@ func TestTheBossStandsUpThereAndIsAnnounced(t *testing.T) {
 		t.Errorf("stood at %d, set down at %d", up, down)
 	}
 }
+
+// A dark boss on a dark platform was a smudge from across the floor.
+func TestTheBossStandsOnAGlowingTopOverRed(t *testing.T) {
+	r := runReveal(t, false)
+	o := testOrigin
+	for dy, want := range map[int]string{1: "red_concrete", 2: "sea_lantern"} {
+		if got := r.stood[Point{X: o.X, Y: o.Y + dy, Z: o.Z}]; got != want {
+			t.Errorf("layer %d is %q, want %q", dy, got, want)
+		}
+	}
+}

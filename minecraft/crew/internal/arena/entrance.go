@@ -745,9 +745,11 @@ func (e *Entrance) rise(appear func(at *Point)) error {
 		return e.step(layerBeat, cmds...)
 	}
 	for dy := -2; dy <= liftTop; dy++ {
-		block := "polished_deepslate"
+		// Bright against the sand and lit from below: a dark boss on a dark
+		// platform is lost from across the floor.
+		block := "red_concrete"
 		if dy == liftTop {
-			block = "gilded_blackstone"
+			block = "sea_lantern"
 		}
 		if err := move(dy, dy+1, block); err != nil {
 			return err
