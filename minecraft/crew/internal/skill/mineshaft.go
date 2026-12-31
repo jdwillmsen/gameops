@@ -319,7 +319,8 @@ func (m *MineShaft) Stop(a Actuator) {
 // steps taken, the cells opened and the tries on the cell in hand.
 func (m *MineShaft) Resume() {
 	m.nav, m.brk, m.selected, m.waited, m.reachTried = nil, cellBreak{}, false, 0, false
-	m.awaited = 0
+	// The wait for a pickaxe in place of one that broke is kept: a fight
+	// must not start those seconds again.
 	switch m.phase {
 	case shBreak, shSettle, shReach:
 		m.phase = shDig

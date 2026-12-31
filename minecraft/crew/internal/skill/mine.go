@@ -279,7 +279,9 @@ func (m *Mine) Resume() {
 	}
 	m.phase, m.nav, m.leaves, m.target = mFind, nil, nil, protocol.BlockPos{}
 	m.breakStarted, m.sessionOpen, m.selected = false, false, false
-	m.waited, m.pickInit, m.awaited = 0, false, 0
+	// The wait for a pickaxe in place of one that broke is kept: a fight
+	// must not start those seconds again.
+	m.waited, m.pickInit = 0, false
 	// A fight that carried the unit off again is a new loss. The walking
 	// budget and the cells that could not be reached are kept.
 	m.returned, m.search = false, nil
