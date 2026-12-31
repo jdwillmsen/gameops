@@ -393,6 +393,19 @@ func TestTheSweepFailsARouteItCannotRead(t *testing.T) {
 	}
 }
 
+// redeclare rewrites the registry with the same units and the yard as said,
+// and waits for it to be read.
+func (g *rig) redeclare(yard string) []string {
+	g.t.Helper()
+	var decl []string
+	for _, u := range g.units.Units() {
+		decl = append(decl, fmt.Sprintf(`{id: %s, name: %s, world: %s, url: %q}`, u.ID, u.Name, u.World, u.URL.String()))
+	}
+	g.declare(yard, decl...)
+	g.waitFor("the yard "+yard, func(s *registry.Snapshot) bool { w, _ := s.World("test-yard"); return w.Visibility == yard })
+	return decl
+}
+
 // Each route that names a world's units is checked with the world public, so
 // the sweep is known to be able to see it, then private, then gone.
 func TestEveryAnonymousRouteHidesAPrivateWorld(t *testing.T) {
@@ -417,15 +430,7 @@ func TestEveryAnonymousRouteHidesAPrivateWorld(t *testing.T) {
 		g.signedInViews(t)
 	})
 
-	decl := func() []string {
-		var out []string
-		for _, u := range g.units.Units() {
-			out = append(out, fmt.Sprintf(`{id: %s, name: %s, world: %s, url: %q}`, u.ID, u.Name, u.World, u.URL.String()))
-		}
-		return out
-	}()
-	g.declare("operators", decl...)
-	g.waitFor("the yard private", func(s *registry.Snapshot) bool { w, _ := s.World("test-yard"); return w.Visibility == "operators" })
+	decl := g.redeclare(registry.VisibilityOperators)
 	for p, what := range g.sweep() {
 		t.Errorf("private: %s %s", p, what)
 	}
