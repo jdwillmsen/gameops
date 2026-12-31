@@ -291,15 +291,8 @@ func main() {
 
 	storeDone := make(chan struct{})
 	go func() {
-		openStore(ctx, memoryWorlds, release, store, &world, &sched, eventLog, poller, held, draining(life), places, dsn, os.Getenv("WORK_STORE") == "memory", log, fleet.PruneFinished, func(pool *pgxpool.Pool) {
-			worldcol.For(pool).Configure(func(unit string) string { return worldsOf(units)[unit] },
-				func() { log.Info("world_columns_present", nil) })
-			go alerts.Persist(ctx, alertEngine, alerts.NewPostgres(pool), log)
-			claims.set(ledger.NewPostgresClaims(pool))
-			positions.SetPrimary(replay.NewPostgres(pool))
-			auditPool.Store(pool)
-			go prunePositions(ctx, positions, log, fleet.PruneFinished)
-		})
+		openStore(ctx, memoryWorlds, release, store, &world, &sched, eventLog, poller, held, draining(life), places, dsn, os.Getenv("WORK_STORE") == "memory", log, fleet.PruneFinished,
+			usePostgres(ctx, units, alertEngine, claims, positions, &auditPool, fleet.PruneFinished, log))
 		close(storeDone)
 	}()
 
@@ -566,6 +559,23 @@ func postgresDSN() (string, error) {
 		RawQuery: "sslmode=require",
 	}
 	return u.String(), nil
+}
+
+// usePostgres is the onPool hook: once the work store has a pool, claims and
+// the other pool-backed stores switch to it. Until then the chest routes have
+// nowhere to keep stock.
+func usePostgres(ctx context.Context, units roster.View, engine *alerts.Engine, claims *claimStore,
+	positions *replay.Fallback, auditPool *atomic.Pointer[pgxpool.Pool], observe prune.Observer,
+	log *logging.Logger) func(*pgxpool.Pool) {
+	return func(pool *pgxpool.Pool) {
+		worldcol.For(pool).Configure(func(unit string) string { return worldsOf(units)[unit] },
+			func() { log.Info("world_columns_present", nil) })
+		go alerts.Persist(ctx, engine, alerts.NewPostgres(pool), log)
+		claims.set(ledger.NewPostgresClaims(pool))
+		positions.SetPrimary(replay.NewPostgres(pool))
+		auditPool.Store(pool)
+		go prunePositions(ctx, positions, log, observe)
+	}
 }
 
 // openStore fills store once a backend is ready, then prunes it until ctx
