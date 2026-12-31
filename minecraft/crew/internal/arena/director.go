@@ -113,6 +113,8 @@ type Director struct {
 	fought []string
 	// sofar is the types of the waves started, any of which may still be about.
 	sofar []string
+	// fightFrom is when a boss's entrance let it go.
+	fightFrom time.Time
 	// sawChange is set once a mob of this fight has turned into another type.
 	sawChange bool
 
@@ -552,7 +554,12 @@ func (d *Director) runWave(wave Wave, pending []spawn, runStart, waveStart time.
 		}
 
 		if wave.Boss {
-			for phaseAt < len(phases) && phases[phaseAt].At.Duration <= d.now().Sub(waveStart) {
+			// Phases are time spent fighting, so an entrance does not count.
+			from := waveStart
+			if d.fightFrom.After(from) {
+				from = d.fightFrom
+			}
+			for phaseAt < len(phases) && phases[phaseAt].At.Duration <= d.now().Sub(from) {
 				p := phases[phaseAt]
 				phaseAt++
 				if p.Callout != "" {

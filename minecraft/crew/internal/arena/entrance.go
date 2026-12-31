@@ -147,6 +147,8 @@ type Entrance struct {
 	token int
 	// parts is what this run has saved and recorded, and so may have changed.
 	parts int
+	// released is when the floor came back and the barriers went.
+	released time.Time
 	// releasing says the lock's removal has been sent.
 	releasing bool
 }
@@ -154,7 +156,7 @@ type Entrance struct {
 // fresh forgets an earlier run and takes a new mark.
 func (e *Entrance) fresh() {
 	e.token = rand.IntN(1<<30) + 1
-	e.parts, e.releasing = 0, false
+	e.parts, e.releasing, e.released = 0, false, time.Time{}
 }
 
 // guard makes cmd run only while this run owns the lock.
@@ -892,6 +894,7 @@ func (e *Entrance) restore() error {
 	var err error
 	for range loadTries {
 		err = quiet.putBack()
+		e.released = quiet.released
 		if err == nil || errors.Is(err, errTakenOver) {
 			return err
 		}
@@ -955,6 +958,7 @@ func (e *Entrance) loadSaves() error {
 			return fmt.Errorf("arena: %s is not back: %q", s.name, lastLine(out))
 		}
 	}
+	e.released = e.now()
 	return e.saveWorld()
 }
 
@@ -989,6 +993,12 @@ func (d *Director) spawnBoss(s spawn) error {
 	}
 	if !summoned {
 		return d.interrupted()
+	}
+	if e.Lift {
+		// A boss held behind barriers has not started to fight.
+		if d.fightFrom = e.released; d.fightFrom.IsZero() {
+			d.fightFrom = d.now()
+		}
 	}
 	return serr
 }
