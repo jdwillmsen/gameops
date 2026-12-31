@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/registry"
 	"github.com/jdwillmsen/gameops/minecraft/internal/chestclaim"
 )
 
@@ -24,12 +25,15 @@ type claimCalls struct {
 	token string
 }
 
-func (c claimCalls) post(path, token, body string) (int, http.Header, string) {
+func (c claimCalls) post(path, token, body string, with ...func(*http.Request)) (int, http.Header, string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, c.base+path, strings.NewReader(body))
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	for _, w := range with {
+		w(req)
 	}
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -125,6 +129,11 @@ func TestAHelloWithoutSharedChestsDropsTheUnitsClaims(t *testing.T) {
 // the router as it finds routes, are asked here as a stranger would ask them.
 func TestTheChestRoutesStayClosedToAnonymousReaders(t *testing.T) {
 	g, c := claimRig(t)
+	g.redeclare(registry.VisibilityOperators)
+	if code, body := g.read(c.base, "/auth/me", true); code != http.StatusOK {
+		t.Fatalf("the operator is not signed in: %d %s", code, body)
+	}
+	signedIn := func(r *http.Request) { r.AddCookie(g.cookie) }
 	var routes []string
 	_, patterns := g.handler()
 	for _, p := range patterns {
@@ -145,7 +154,11 @@ func TestTheChestRoutesStayClosedToAnonymousReaders(t *testing.T) {
 					code, _, out := c.post(path, "", "{"+oneChest+"}")
 					return code, out
 				},
-				"signed-in operator": func() (int, string) { return g.read(c.base, path, true) },
+				"signed-in operator GET": func() (int, string) { return g.read(c.base, path, true) },
+				"signed-in operator POST": func() (int, string) {
+					code, _, out := c.post(path, "", "{"+oneChest+"}", signedIn)
+					return code, out
+				},
 			} {
 				code, body := ask()
 				if code < 400 {
