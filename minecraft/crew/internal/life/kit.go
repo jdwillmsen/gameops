@@ -136,6 +136,8 @@ type kitState struct {
 	// failed says the last finished visit ended in an error, and short that it
 	// ran and the chest still left something missing.
 	failed, short bool
+	// toldNoTurn says this spell at a taken chest has already been logged.
+	toldNoTurn bool
 	// asked is what the visit under way was started for.
 	asked kitMissing
 }
@@ -283,7 +285,7 @@ func (l *Life) kitWants(s belief.Snapshot, working bool) bool {
 	}
 	m := l.missing(s)
 	if !m.any() {
-		k.needing = false
+		k.needing, k.toldNoTurn = false, false
 		return false
 	}
 	if !k.needing {
@@ -372,10 +374,16 @@ func (l *Life) endKit(err error) {
 		code := task.KitReasonCode(err)
 		// Stored once, so a reader never sees a failing unit as recovered.
 		l.kitFailure.Store(&code)
-		metricKitFailures.WithLabelValues(code).Inc()
-		l.logEvent("kit_failed", map[string]any{"error": err.Error(), "reason_code": code, "session_id": sessionid.Current()})
-		unitevent.Emit(unitevent.Event{Kind: "kit_failed", ReasonCode: code, Reason: err.Error()})
-		if errors.Is(err, skill.ErrNoTurn) {
+		noTurn := errors.Is(err, skill.ErrNoTurn)
+		if !noTurn || !k.toldNoTurn {
+			metricKitFailures.WithLabelValues(code).Inc()
+			l.logEvent("kit_failed", map[string]any{"error": err.Error(), "reason_code": code, "session_id": sessionid.Current()})
+			unitevent.Emit(unitevent.Event{Kind: "kit_failed", ReasonCode: code, Reason: err.Error()})
+			if noTurn {
+				k.toldNoTurn = true
+			}
+		}
+		if noTurn {
 			// Others are at the chest, which is no fault and may go on for as
 			// long as the crowd does, so it uses up none of the tries.
 			k.blockedUntil = l.tick + l.turnRetry()
@@ -404,7 +412,7 @@ func (l *Life) endKit(err error) {
 		k.fails = min(k.fails+1, 4)
 		return
 	}
-	k.retryTries, k.fails = 0, 0
+	k.retryTries, k.fails, k.toldNoTurn = 0, 0, false
 	m := l.missing(l.self())
 	if !m.any() {
 		l.logEvent("kit_restocked", nil)
