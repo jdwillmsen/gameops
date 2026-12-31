@@ -7,6 +7,69 @@
  "ground_y": 63,
  "doors": [
   {
+   "name": "gate-east",
+   "group": "gates",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": 62,
+     "dy": 1,
+     "dz": -1,
+     "open": "iron_door [\"door_hinge_bit\"=false,\"open_bit\"=true,\"upper_block_bit\"=false,\"minecraft:cardinal_direction\"=\"east\"]",
+     "closed": "iron_door [\"door_hinge_bit\"=false,\"open_bit\"=false,\"upper_block_bit\"=false,\"minecraft:cardinal_direction\"=\"east\"]"
+    },
+    {
+     "dx": 63,
+     "dy": 1,
+     "dz": 0,
+     "open": "iron_door [\"door_hinge_bit\"=true,\"open_bit\"=true,\"upper_block_bit\"=false,\"minecraft:cardinal_direction\"=\"east\"]",
+     "closed": "iron_door [\"door_hinge_bit\"=true,\"open_bit\"=false,\"upper_block_bit\"=false,\"minecraft:cardinal_direction\"=\"east\"]"
+    }
+   ]
+  },
+  {
+   "name": "gate-west",
+   "group": "gates",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": -62,
+     "dy": 1,
+     "dz": -1,
+     "open": "iron_door [\"door_hinge_bit\"=false,\"open_bit\"=true,\"upper_block_bit\"=false,\"minecraft:cardinal_direction\"=\"east\"]",
+     "closed": "iron_door [\"door_hinge_bit\"=false,\"open_bit\"=false,\"upper_block_bit\"=false,\"minecraft:cardinal_direction\"=\"east\"]"
+    },
+    {
+     "dx": -63,
+     "dy": 1,
+     "dz": 0,
+     "open": "iron_door [\"door_hinge_bit\"=true,\"open_bit\"=true,\"upper_block_bit\"=false,\"minecraft:cardinal_direction\"=\"east\"]",
+     "closed": "iron_door [\"door_hinge_bit\"=true,\"open_bit\"=false,\"upper_block_bit\"=false,\"minecraft:cardinal_direction\"=\"east\"]"
+    }
+   ]
+  },
+  {
+   "name": "gate-south",
+   "group": "gates",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": -1,
+     "dy": 1,
+     "dz": 62,
+     "open": "iron_door [\"door_hinge_bit\"=false,\"open_bit\"=true,\"upper_block_bit\"=false,\"minecraft:cardinal_direction\"=\"north\"]",
+     "closed": "iron_door [\"door_hinge_bit\"=false,\"open_bit\"=false,\"upper_block_bit\"=false,\"minecraft:cardinal_direction\"=\"north\"]"
+    },
+    {
+     "dx": 0,
+     "dy": 1,
+     "dz": 63,
+     "open": "iron_door [\"door_hinge_bit\"=true,\"open_bit\"=true,\"upper_block_bit\"=false,\"minecraft:cardinal_direction\"=\"north\"]",
+     "closed": "iron_door [\"door_hinge_bit\"=true,\"open_bit\"=false,\"upper_block_bit\"=false,\"minecraft:cardinal_direction\"=\"north\"]"
+    }
+   ]
+  },
+  {
    "name": "hatch-se",
    "group": "hatches",
    "default": "closed",

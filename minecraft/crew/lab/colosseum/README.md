@@ -28,29 +28,34 @@ not `plan.txt`, and expect a full build to clear and re-dress the armour stands.
 | Sand floor | 124 across, a circle, with ring bands and a gold medallion |
 | Stands | four tiers, aisles every fourth bay, lanterns on the aisles |
 | Outer wall | four arcaded storeys and an attic, 80 bays, banners, masts |
-| Gates | four, on the axes; each is a portcullis of iron bars. The north one is the squad's start gate (the director opens it with `fill ... air` and puts the bars back when the run ends, fails or is interrupted). The other three have a double iron door set in the bars and a lever either side of it |
+| Gates | four, on the axes; each is a portcullis of iron bars. The north one is the squad's start gate (the director opens it with `fill ... air` and puts the bars back when the run ends, fails or is interrupted). The other three have a double iron door set in the bars, built shut |
 | Spawn pens | twelve, under the stands, each a straight 3 x 3 gate of iron bars the director opens and shuts. The generator refuses to write a build in which a pen could reach the arena with its gate shut |
 | Royal box | gold-trimmed canopy over the south stands, a throne, and a fanfare of noteblocks on one button |
-| Wall-top lights | a runway of redstone lamps along the top of the wall, one lever, a repeater every ten cells; the signal ripples round. Four ladders up the inside of the wall reach it |
+| Wall-top lights | a runway of redstone lamps along the top of the wall, always lit, a repeater every ten cells. Four ladders up the inside of the wall reach it |
 | Plaza | paving, lamp posts, four fountains, colonnaded avenues |
 
 Underground, floor y 49:
 
 | Part | Notes |
 |---|---|
-| Hall of champions | round, 82 across, columns, chandeliers, a centre fountain, a stand of every gear tier on a plinth, four lamp arms with a lever each |
-| Water lifts | four glass tanks with a soul-sand base carry a mob up to an iron hatch in the arena floor; a lever on the pedestal beside each hatch opens it |
+| Hall of champions | round, 82 across, columns, chandeliers, a centre fountain, a stand of every gear tier on a plinth, four lamp arms, always lit |
+| Water lifts | four glass tanks with a soul-sand base carry a mob up to an iron hatch in the arena floor; the server opens the hatches |
 | Ring corridor | round the hall, arches in |
 | Sixteen chambers | forge, armoury, gear selection, library, barracks, infirmary, trophy hall, treasury (iron door), operations room, baths, kitchen, shrine, beast cages, cells, storage, lounge. Each has a chequered floor, wainscot and frieze, a stepped cove with ribs, pilasters, lit wall niches, corner lamps and chandeliers, in its own materials, plus props of its own (a lava-free grate hearth in the forge, a sunken pool in the baths, bar-fronted stalls and cells). Chests are stocked and armour stands dressed by `decor.cmds` |
 | Four tunnels | from the ring out under the avenues, climbing a stair to the plaza |
-| Secret closets | one off each tunnel, behind a two-high stone plug held shut by two sticky pistons; the lever on the tunnel wall (up = shut) cuts their power and they pull the plug into the wall. Each closet holds a trophy chest |
-| Side galleries | eight, two off each gate tunnel under the stands (y 64-66). A sandstone panel in the tunnel wall, indistinguishable from the wall, slides along it when the lever eight blocks down the tunnel is flipped (same piston door as the closets). Each holds a chest: armoury, infirmary, gear, library, barracks, storage, lounge, trophy |
+| Secret closets | one off each tunnel, behind a two-high stone plug held shut by two sticky pistons, which the server releases from inside the wall. Each closet holds a trophy chest |
+| Side galleries | eight, two off each gate tunnel under the stands (y 64-66). A sandstone panel in the tunnel wall, indistinguishable from the wall, slides along it (same piston door as the closets). Each holds a chest: armoury, infirmary, gear, library, barracks, storage, lounge, trophy |
 
-## Controls
+## Doors
 
-Lamp arms, the wall-top ring and the ops-room banks are levers and dust. The
-hatches open with the lever on the pedestal beside each. Levers and buttons
-need a player, so crew units cannot work them; the director uses `fill`.
+There are no levers. From the console tooling, on the crew lab or the proving grounds (`--origin x,y,z` where the arena stands elsewhere):
+
+```
+arenadirector doors --lab k8s:<ns>/<pod> --open <name|group|all>     # or --close
+arenadirector stop --lab k8s:<ns>/<pod>                             # end a show, put every door back as built
+```
+
+Groups: `gates`, `hatches`, `closets`, `panels`, all built shut. Names are in `layout.json`. Lamps have no switch: the hall arms and wall-top ring are built lit, the gate arcs and operations banks unlit. Before changing anything the command reads every door cell it will touch and refuses if one is neither open nor shut. It shares the show's lock.
 
 ## Boss entrance
 

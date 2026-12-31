@@ -142,14 +142,7 @@ def prop(name, states="", late=True):
 
 
 
-KEPT_LEVERS = set()     # every lever still built; any other fails the build
 SERVER_DOORS = []       # what the server opens and shuts instead of a lever
-
-
-def lever(x, y, z, states):
-    """A lever that may be built: only where nobody sees it from floor or stands."""
-    KEPT_LEVERS.add((x, y, z))
-    cell(x, y, z, mat("lever", states, True))
 
 
 def door_of(name, group, cells, default="closed"):
@@ -309,7 +302,18 @@ def gates():
                 lane_ = ((zs[None] == off) if axis == "x" else (xs[None] == off)) & grille & sel
                 put(lane_ & (REL == 0), door(hinge, False, facing))
                 put(lane_ & (REL == 1), door(hinge, True, facing))
-            # a pier either side of the port carries a lever on its arena face
+            # the server sets the lower half of each leaf, and the upper half follows it
+            leaf = []
+            for hinge, off in ((False, -1), (True, 0)):
+                lane_ = ((zs[None] == off) if axis == "x" else (xs[None] == off)) & grille & sel
+                for yi, zi, xi in np.argwhere(lane_ & (REL == 0)):
+                    states = (f'["door_hinge_bit"={"true" if hinge else "false"},"open_bit"=%s,'
+                              f'"upper_block_bit"=false,"minecraft:cardinal_direction"="{facing}"]')
+                    leaf.append((X0 + int(xi), Y0 + int(yi), Z0 + int(zi),
+                                 "iron_door " + states % "true", "iron_door " + states % "false"))
+            side = {("x", 1): "east", ("x", -1): "west", ("z", 1): "south"}[(axis, sign)]
+            door_of("gate-" + side, "gates", leaf)
+            # the lintel line of each port starts from the piers either side
             pier = grille & sel & (REL <= 8) & (((zs[None] == 3) | (zs[None] == -4)) if axis == "x" else ((xs[None] == 3) | (xs[None] == -4)))
             put(pier, CUT)
             LEVERS_AT.append((axis, sign, pier))
@@ -322,19 +326,6 @@ gates()
 
 FACE = {(0, -1): "north", (0, 1): "south", (-1, 0): "west", (1, 0): "east"}
 
-
-def gate_levers():
-    """A lever on the tunnel face of each pier of a gate's sally port."""
-    for axis, sign, pier in LEVERS_AT:
-        step = (sign, 0) if axis == "x" else (0, sign)
-        for yi, zi, xi in np.argwhere(pier & (REL == 1)):
-            x, z = X0 + int(xi), Z0 + int(zi)
-            cx_, cz_ = x + step[0], z + step[1]
-            face = FACE[(step[0], step[1])]
-            lever(cx_, Y0 + int(yi), cz_, f'["lever_direction"="{face}","open_bit"=false]')
-
-
-gate_levers()
 
 
 GATE_DOORS = [v for (n, _), v in MATS.items() if n == "iron_door"]
@@ -1413,20 +1404,19 @@ def entrance_clear():
     return None
 
 
-def stray_levers():
-    """Levers in the build that are not on the short list of those kept."""
+def built_levers():
+    """Where a lever is built. There must be none: the server works every door."""
     ids = [v for (n, _), v in MATS.items() if n == "lever"]
-    found = {(X0 + int(x), Y0 + int(y), Z0 + int(z)) for y, z, x in np.argwhere(np.isin(vox, ids))}
-    return sorted(found - KEPT_LEVERS)
+    return [(X0 + int(x), Y0 + int(y), Z0 + int(z)) for y, z, x in np.argwhere(np.isin(vox, ids))]
 
 
 def write_layout():
     leaks = [p["id"] for p in PENS if not sealed(p)]
     if leaks:
         sys.exit(f"pens {leaks} are not sealed: a mob could walk out with the gates shut")
-    stray = stray_levers()
-    if stray:
-        sys.exit(f"{len(stray)} levers are built that should not be, first at {stray[0]}")
+    found = built_levers()
+    if found:
+        sys.exit(f"{len(found)} levers are built, first at {found[0]}; the arena has none")
     bad = entrance_clear()
     if bad:
         sys.exit(bad)
