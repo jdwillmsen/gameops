@@ -1369,6 +1369,7 @@ def write_plan():
 
 LIFT_REACH = 2      # how far the boss lift's cage stands from the centre cell
 CAGE_ROOF = 6       # how far above the floor the lift's barriers are closed
+MARKER_TOP = 18     # how high the column of light over a standing boss reaches
 LIGHT_RADIUS = 52   # the ring of floor cells the boss show swaps for sea lanterns
 LIGHT_COUNT = 24
 
@@ -1383,7 +1384,7 @@ def entrance_clear():
         for dz in range(-LIFT_REACH, LIFT_REACH + 1):
             if any(at(CX + dx, y, CZ + dz) in (0, AIR) for y in range(GROUND - 3, GROUND + 1)):
                 return f"the floor under the lift is not solid at {CX + dx},{CZ + dz}"
-            if any(at(CX + dx, y, CZ + dz) not in (0, AIR) for y in range(GROUND + 1, GROUND + CAGE_ROOF + 1)):
+            if any(at(CX + dx, y, CZ + dz) not in (0, AIR) for y in range(GROUND + 1, GROUND + MARKER_TOP + 1)):
                 return f"something stands on the lift at {CX + dx},{CZ + dz}"
     for i in range(LIGHT_COUNT):
         a = 2 * math.pi * i / LIGHT_COUNT

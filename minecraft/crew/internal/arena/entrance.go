@@ -48,6 +48,12 @@ const (
 	lightRadius = 52
 	lightGroup  = 3
 
+	// reach covers the arena, the top of its outer wall included, which is
+	// 120 blocks from the centre. farVolume is what a sound keeps for a
+	// listener past its normal range; nearer ones hear it as before.
+	reach     = 121
+	farVolume = 0.4
+
 	// liftReach is how far the lift's cage stands from the centre cell.
 	liftReach = 2
 	// cageRoof is how far above the floor the cage is closed, clear of the
@@ -55,6 +61,8 @@ const (
 	cageRoof = 6
 	// liftTop is the platform's highest layer above the floor.
 	liftTop = 2
+	// markerTop is how high the column of light over a standing boss reaches.
+	markerTop = 18
 
 	// The reveal is what makes the boss impossible to miss: a slow climb, a
 	// stand above the floor and a way back down.
@@ -241,7 +249,12 @@ func (e *Entrance) near(radius int) string {
 	return fmt.Sprintf("@a[x=%d,y=%d,z=%d,r=%d]", e.Origin.X, e.Origin.Y, e.Origin.Z, radius)
 }
 
-func (e *Entrance) effectsAt() string { return e.near(90) }
+func (e *Entrance) effectsAt() string { return e.near(reach) }
+
+// sound plays a sound from a place to everyone in the arena.
+func (e *Entrance) sound(name, from string, volume, pitch float64) string {
+	return fmt.Sprintf("playsound %s %s %s %g %.2g %g", name, e.effectsAt(), from, volume, pitch, farVolume)
+}
 
 // shaft selects what is inside the open lift below floor level.
 func (e *Entrance) shaft(sel string) string {
@@ -284,7 +297,7 @@ func (e *Entrance) saves(lights, lift bool) []saved {
 		all = append(all, saved{
 			name: showPrefix + "lift",
 			from: Point{X: o.X - liftReach, Y: o.Y - 2, Z: o.Z - liftReach},
-			to:   Point{X: o.X + liftReach, Y: o.Y + cageRoof, Z: o.Z + liftReach},
+			to:   Point{X: o.X + liftReach, Y: o.Y + markerTop, Z: o.Z + liftReach},
 		})
 	}
 	if lights {
@@ -584,7 +597,7 @@ func (e *Entrance) checkArena(lights, lift bool) error {
 		o := e.Origin
 		for x := o.X - liftReach; x <= o.X+liftReach; x++ {
 			for z := o.Z - liftReach; z <= o.Z+liftReach; z++ {
-				for y := o.Y - 3; y <= o.Y+cageRoof; y++ {
+				for y := o.Y - 3; y <= o.Y+markerTop; y++ {
 					if c := (Point{X: x, Y: y, Z: z}); y <= o.Y {
 						floor = append(floor, c)
 					} else {
@@ -649,7 +662,7 @@ func (e *Entrance) lightShow() error {
 	err := e.step(1200*time.Millisecond,
 		"effect "+e.effectsAt()+" darkness 16 0 true",
 		"title "+e.effectsAt()+" actionbar Something stirs below",
-		"playsound mob.warden.heartbeat "+e.effectsAt()+" "+centre+" 4 0.6",
+		e.sound("mob.warden.heartbeat", centre, 4, 0.6),
 	)
 	if err != nil {
 		return err
@@ -664,7 +677,7 @@ func (e *Entrance) lightShow() error {
 	for i := 0; i < lightCount; i += lightGroup {
 		pitch := 0.6 + 1.2*float64(i)/lightCount
 		cmds := append(light(i, i+lightGroup),
-			fmt.Sprintf("playsound note.pling %s %s 4 %.2f", e.effectsAt(), centre, pitch))
+			e.sound("note.pling", centre, 4, pitch))
 		if err := e.step(showStep+100*time.Millisecond, cmds...); err != nil {
 			return err
 		}
@@ -683,7 +696,7 @@ func (e *Entrance) lightShow() error {
 	return e.step(time.Second,
 		"particle minecraft:huge_explosion_emitter "+e.at(0, 2, 0),
 		"particle minecraft:knockback_roar_particle "+e.at(0, 1, 0),
-		"playsound random.explode "+e.effectsAt()+" "+centre+" 4 0.7",
+		e.sound("random.explode", centre, 4, 0.7),
 		"camerashake add "+e.effectsAt()+" 0.5 1 positional",
 	)
 }
@@ -716,7 +729,7 @@ func (e *Entrance) rise(appear func(at *Point)) error {
 		fill(r, 1, 1-r, r, top-1, r-1, "barrier"),
 		fill(-r, top, -r, r, top, r, "barrier"),
 		fill(-1, -2, -1, 1, 0, 1, "air"),
-		"playsound tile.piston.in "+e.effectsAt()+" "+centre+" 4 0.6",
+		e.sound("tile.piston.in", centre, 4, 0.6),
 	)
 	if err != nil {
 		return err
@@ -742,7 +755,7 @@ func (e *Entrance) rise(appear func(at *Point)) error {
 		// Whatever stands on the platform moves in the same write as the layer
 		// appears under it or leaves it.
 		cmds = append(cmds, "tp "+mobs+" "+e.onPlatform(feet),
-			"playsound tile.piston.out "+e.effectsAt()+" "+centre+" 4 0.6",
+			e.sound("tile.piston.out", centre, 4, 0.6),
 			"particle minecraft:campfire_smoke_particle "+e.at(0, feet, 0))
 		return e.step(layerBeat, cmds...)
 	}
@@ -763,11 +776,16 @@ func (e *Entrance) rise(appear func(at *Point)) error {
 			stand = append(stand, fill(x, liftTop+1, z, x, liftTop+1, z, "light_block_15"))
 		}
 	}
+	// A column of light above the roof picks the boss out from across the arena.
 	stand = append(stand,
-		"playsound mob.enderdragon.growl "+e.effectsAt()+" "+centre+" 4 0.8",
+		fill(0, cageRoof+2, 0, 0, markerTop, 0, `end_rod ["facing_direction"=1]`),
+		e.sound("mob.enderdragon.growl", centre, 4, 0.8),
 		"title "+e.effectsAt()+" title "+e.bossName(),
 	)
 	if err := e.step(standFor, stand...); err != nil {
+		return err
+	}
+	if err := e.step(0, fill(0, cageRoof+2, 0, 0, markerTop, 0, "air")); err != nil {
 		return err
 	}
 	for dy := liftTop; dy > 0; dy-- {
