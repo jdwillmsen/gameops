@@ -18,6 +18,8 @@ var testOrigin = Point{X: 440, Y: -44, Z: 0}
 
 type cellKey = Point
 
+func (p Point) String() string { return fmt.Sprintf("%d,%d,%d", p.X, p.Y, p.Z) }
+
 // world answers the entrance's commands the way a private Bedrock server was
 // seen to answer them, over a map of blocks.
 type world struct {
@@ -161,10 +163,15 @@ func (w *world) run(f []string) string {
 		return "filled"
 	case "setblock":
 		c := ints(f[1:4])
-		w.blocks[cellKey{X: c[0], Y: c[1], Z: c[2]}] = f[4]
+		w.blocks[cellKey{X: c[0], Y: c[1], Z: c[2]}] = strings.Join(f[4:], " ")
 		return "Block placed"
 	case "testforblock":
-		return "Successfully found the block"
+		c := ints(f[1:4])
+		at := cellKey{X: c[0], Y: c[1], Z: c[2]}
+		if want := strings.Join(f[4:], " "); w.get(at) != want {
+			return "The block at " + at.String() + " is " + w.get(at) + " (expected: " + want + ")."
+		}
+		return "Successfully found the block at " + at.String() + "."
 	case "structure":
 		name := f[2]
 		switch f[1] {

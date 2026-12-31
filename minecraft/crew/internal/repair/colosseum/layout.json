@@ -5,6 +5,64 @@
   "z": -758
  },
  "ground_y": 63,
+ "doors": [
+  {
+   "name": "hatch-se",
+   "group": "hatches",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": 22,
+     "dy": 1,
+     "dz": 12,
+     "open": "iron_trapdoor [\"direction\"=0,\"open_bit\"=true,\"upside_down_bit\"=false]",
+     "closed": "iron_trapdoor [\"direction\"=0,\"open_bit\"=false,\"upside_down_bit\"=false]"
+    }
+   ]
+  },
+  {
+   "name": "hatch-sw",
+   "group": "hatches",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": -22,
+     "dy": 1,
+     "dz": 12,
+     "open": "iron_trapdoor [\"direction\"=0,\"open_bit\"=true,\"upside_down_bit\"=false]",
+     "closed": "iron_trapdoor [\"direction\"=0,\"open_bit\"=false,\"upside_down_bit\"=false]"
+    }
+   ]
+  },
+  {
+   "name": "hatch-ne",
+   "group": "hatches",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": 22,
+     "dy": 1,
+     "dz": -12,
+     "open": "iron_trapdoor [\"direction\"=0,\"open_bit\"=true,\"upside_down_bit\"=false]",
+     "closed": "iron_trapdoor [\"direction\"=0,\"open_bit\"=false,\"upside_down_bit\"=false]"
+    }
+   ]
+  },
+  {
+   "name": "hatch-nw",
+   "group": "hatches",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": -22,
+     "dy": 1,
+     "dz": -12,
+     "open": "iron_trapdoor [\"direction\"=0,\"open_bit\"=true,\"upside_down_bit\"=false]",
+     "closed": "iron_trapdoor [\"direction\"=0,\"open_bit\"=false,\"upside_down_bit\"=false]"
+    }
+   ]
+  }
+ ],
  "lift": {
   "x": -300,
   "y": 63,

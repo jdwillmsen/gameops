@@ -141,6 +141,22 @@ def prop(name, states="", late=True):
     return mat(name, states, late)
 
 
+
+KEPT_LEVERS = set()     # every lever still built; any other fails the build
+SERVER_DOORS = []       # what the server opens and shuts instead of a lever
+
+
+def lever(x, y, z, states):
+    """A lever that may be built: only where nobody sees it from floor or stands."""
+    KEPT_LEVERS.add((x, y, z))
+    cell(x, y, z, mat("lever", states, True))
+
+
+def door_of(name, group, cells, default="closed"):
+    SERVER_DOORS.append({"name": name, "group": group, "default": default,
+                  "cells": [{"dx": x - CX, "dy": y - GROUND, "dz": z - CZ, "open": o, "closed": c}
+                            for x, y, z, o, c in cells]})
+
 # ---- 1. surface shell ---------------------------------------------------------
 def top_rel(dv):
     return 6 + np.floor((dv - 1) * 0.95)
@@ -308,15 +324,14 @@ FACE = {(0, -1): "north", (0, 1): "south", (-1, 0): "west", (1, 0): "east"}
 
 
 def gate_levers():
-    """A lever on each face of the two piers of a gate's sally port."""
+    """A lever on the tunnel face of each pier of a gate's sally port."""
     for axis, sign, pier in LEVERS_AT:
         step = (sign, 0) if axis == "x" else (0, sign)
         for yi, zi, xi in np.argwhere(pier & (REL == 1)):
             x, z = X0 + int(xi), Z0 + int(zi)
-            for k in (-1, 1):                       # k=-1: arena side, k=1: outside
-                cx_, cz_ = x + k * step[0], z + k * step[1]
-                face = FACE[(k * step[0], k * step[1])]
-                cell(cx_, Y0 + int(yi), cz_, mat("lever", f'["lever_direction"="{face}","open_bit"=false]', True))
+            cx_, cz_ = x + step[0], z + step[1]
+            face = FACE[(step[0], step[1])]
+            lever(cx_, Y0 + int(yi), cz_, f'["lever_direction"="{face}","open_bit"=false]')
 
 
 gate_levers()
@@ -374,7 +389,6 @@ def gate_lighting():
     x0, y0, z0, x1, y1, z1 = START_GATE
     sx, sz = x0 - 1, z1
     assert vox[GROUND + 2 - Y0, sz - Z0, sx - X0] == CUT, "start gate lever has no support"
-    cell(sx, GROUND + 2, sz + 1, mat("lever", '["lever_direction"="south","open_bit"=false]', True))
     anchors.append((sx, sz + 1, "start"))
     feeds["start"] = [(sx, sz + 1)]
 
@@ -598,7 +612,7 @@ def light_ring():
     for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
         lx, lz = x + dx, z + dz
         if (lx, lz) not in on_ring and d2[lz - Z0, lx - X0] > 40.5:
-            cell(lx, yd, lz, mat("lever", '["lever_direction"="up_east_west","open_bit"=false]', True))
+            lever(lx, yd, lz, '["lever_direction"="up_east_west","open_bit"=false]')
             break
 
 
@@ -988,13 +1002,14 @@ def furnish_rooms():
     dress(7, (GOLD, GILDED), GILDED, GOLD, CHISEL, DEEP, GOLD, border=DIAMOND)
     # --- 8 operations room
     finish_room(8, DEEP, PBBRICK, DBRICK)
-    lever = mat("lever", '["lever_direction"="up_east_west","open_bit"=false]', True)
+    ops_lever = mat("lever", '["lever_direction"="up_east_west","open_bit"=false]', True)
     for j, side in enumerate((-1, 1)):
         bank = where(8, "back") & (np.sign(q16) == side) & (np.abs(q16) > 1.5) & (np.abs(q16) < hw16 - 2.5)
         put(bank & (Yw == 50), REDLAMP)
         put(bank & (Yw == 51), DUST)
         end = bank & (Yw == 51) & (np.abs(q16) < 2.6)
-        put(end, lever)
+        put(end, ops_lever)
+        KEPT_LEVERS.update((X0 + int(x), Y0 + int(y), Z0 + int(z)) for y, z, x in np.argwhere(end))
     feat(8, "mid", 50, 50, [CARTO, LECT, 0, 0], 3)
     feat(8, "sides", 50, 50, [FLETCH, 0, 0], 3)
     dress(8, (DEEP, PBBRICK), PBBRICK, LAPIS, CDEEP, DBRICK, CDEEP, border=LAPIS)
@@ -1121,7 +1136,9 @@ def furnish_hall():
         cell(px, GROUND, pz, WATER)
         cell(px, GROUND + 1, pz, mat("iron_trapdoor", '["direction"=0,"open_bit"=false,"upside_down_bit"=false]', True))
         cell(px + 1, GROUND + 1, pz, CHISEL)
-        cell(px + 1, GROUND + 2, pz, mat("lever", '["lever_direction"="up_east_west","open_bit"=false]', True))
+        hatch = '["direction"=0,"open_bit"=%s,"upside_down_bit"=false]'
+        name = "hatch-" + ("s" if sz > 0 else "n") + ("e" if sx > 0 else "w")
+        door_of(name, "hatches", [(px, GROUND + 1, pz, "iron_trapdoor " + hatch % "true", "iron_trapdoor " + hatch % "false")])
     # lamp arms along the axes, one lever each at the fountain
     for sign in (1, -1):
         for axis in ("x", "z"):
@@ -1135,7 +1152,7 @@ def furnish_hall():
                 else:
                     cell(x, 50, z, DUST)
             x, z = (CX + sign * 5, CZ) if axis == "x" else (CX, CZ + sign * 5)
-            cell(x, 50, z, mat("lever", '["lever_direction"="up_east_west","open_bit"=false]', True))
+            lever(x, 50, z, '["lever_direction"="up_east_west","open_bit"=false]')
 
 
 furnish_hall()
@@ -1248,7 +1265,8 @@ def closet(origin, u, v, a0, dy=0, skin=None, kind="trophy", **_):
     fill_at(a0 + 8, a0 + 8, 5, 5, 50, 50, DBRICK)
     put_at(a0 + 8, 5, 51, DUST)
     put_at(a0 + 8, 4, 51, skin if skin is not None else DBRICK)
-    put_at(a0 + 8, 3, 51, mat("lever", f'["lever_direction"="{FACE[(-v[0], -v[1])]}","open_bit"=true]', True))
+    lx, lz = at(a0 + 8, 3)
+    lever(lx, 51 + dy, lz, f'["lever_direction"="{FACE[(-v[0], -v[1])]}","open_bit"=true]')
     SECRETS.append(at(a0 + 8, 3) + (51 + dy,))
 
 
@@ -1394,10 +1412,20 @@ def entrance_clear():
     return None
 
 
+def stray_levers():
+    """Levers in the build that are not on the short list of those kept."""
+    ids = [v for (n, _), v in MATS.items() if n == "lever"]
+    found = {(X0 + int(x), Y0 + int(y), Z0 + int(z)) for y, z, x in np.argwhere(np.isin(vox, ids))}
+    return sorted(found - KEPT_LEVERS)
+
+
 def write_layout():
     leaks = [p["id"] for p in PENS if not sealed(p)]
     if leaks:
         sys.exit(f"pens {leaks} are not sealed: a mob could walk out with the gates shut")
+    stray = stray_levers()
+    if stray:
+        sys.exit(f"{len(stray)} levers are built that should not be, first at {stray[0]}")
     bad = entrance_clear()
     if bad:
         sys.exit(bad)
@@ -1405,6 +1433,7 @@ def write_layout():
     layout = {
         "center": {"x": CX, "y": 64, "z": CZ},
         "ground_y": GROUND,
+        "doors": SERVER_DOORS,
         "lift": {"x": CX, "y": GROUND, "z": CZ},
         "floor_radius": B0 - 2,
         "outer_radius": A0 + PIL_D,

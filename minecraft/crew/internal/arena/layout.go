@@ -22,6 +22,8 @@ type Layout struct {
 	Boss        Point     `json:"boss"`
 	// Lift is the floor cell the boss lift comes up through.
 	Lift *Point `json:"lift,omitempty"`
+	// Doors are what `arenadirector doors` moves.
+	Doors []Door `json:"doors,omitempty"`
 }
 
 // Origin is the floor block in the middle of the arena.

@@ -107,6 +107,10 @@ func main() {
 		dragon(os.Args[2:])
 	case "show":
 		show(os.Args[2:])
+	case "doors":
+		doors(os.Args[2:])
+	case "stop":
+		stop(os.Args[2:])
 	default:
 		usage()
 	}
@@ -120,6 +124,8 @@ func usage() {
 		"       arenadirector boss --lab <lab> --layout <file> --mob <id> [--name W] [--effects \"cmd1,cmd2\"] [--runs N] [--timeout 5m] [--warriors names] [--log <path>] [--trace <path>] [--summary] [--scorecards <path> [--profile name] [--run-id id] [--side s] [--seed n] [--status-url url]]\n"+
 		"       arenadirector dragon --lab <lab> [--runs N] [--timeout 5m] [--warriors names] [--tasks-url name=url,...] [--summon-fallback] [--state <path>] [--log <path>] [--status-url url] [--scorecards <path> ...]\n"+
 		"       arenadirector show --lab <lab> (--layout <file> | --origin x,y,z) [--lift] [--restore [--force]]\n"+
+		"       arenadirector doors --lab <lab> (--open|--close <name|all>) [--origin x,y,z]\n"+
+		"       arenadirector stop --lab <lab> [--origin x,y,z]\n"+
 		"       arenadirector duel --lab <lab> --layout <file> --red A,B --blue C,D [--kits vanguard/t5,ranger/t5] [--rounds N] [--timeout 2m] [--max-wall 30m] [--red-profile P] [--blue-profile P] [--crew-names names] [--duelists-allow names] [--duelists-roster <file>] [--scores <path>] [--stop-file <path>]")
 	os.Exit(2)
 }
