@@ -6,8 +6,10 @@ import (
 	"testing"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/chestgate"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/inventory"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/skill"
+	"github.com/jdwillmsen/gameops/minecraft/internal/chestclaim"
 )
 
 // sharedChest gives one unit at a time a turn.
@@ -151,5 +153,39 @@ func TestABusyInventoryChestIsLeftLongerAndLoggedOnce(t *testing.T) {
 	}
 	if n := r.times("inv_no_turn"); n != 1 {
 		t.Fatalf("inv_no_turn lines = %d, want 1; log = %+v", n, r.log.lines)
+	}
+}
+
+type dropGate struct{ abandoned int }
+
+func (d *dropGate) Visit(chestclaim.Pos) chestgate.Visit { return dropVisit{} }
+func (d *dropGate) Keeps(string) bool                    { return false }
+func (d *dropGate) Gone(chestclaim.Pos)                  {}
+func (d *dropGate) Abandon()                             { d.abandoned++ }
+
+type dropVisit struct{}
+
+func (dropVisit) Poll() (chestgate.State, map[string]int, error) {
+	return chestgate.Pending, nil, nil
+}
+func (dropVisit) Lapsed() bool        { return false }
+func (dropVisit) End(chestgate.Usage) {}
+
+type gatedAct struct {
+	skill.Actuator
+	g chestgate.Gate
+}
+
+func (g gatedAct) ChestGate() chestgate.Gate { return g.g }
+
+func TestResetGivesUpDroppedChestVisits(t *testing.T) {
+	r, _ := kitRig(t)
+	g := &dropGate{}
+	if err := r.l.Tend(context.Background(), gatedAct{r.a, g}, r.tracker.Snapshot()); err != nil {
+		t.Fatal(err)
+	}
+	r.l.Reset()
+	if g.abandoned != 1 {
+		t.Fatalf("Reset abandoned %d times, want 1", g.abandoned)
 	}
 }

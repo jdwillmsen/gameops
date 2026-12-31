@@ -312,3 +312,49 @@ func TestALateRequestDoesNotReplaceTheNextVisitsTurn(t *testing.T) {
 		}
 	}
 }
+
+// A visit dropped without End, as a death does, must not hold the next one
+// for the busy wait of every request queued ahead of it.
+func TestADroppedVisitDoesNotHoldUpTheNext(t *testing.T) {
+	c := clientFor(t, say(200, `{"protection":"on","busy":true,"ttl_s":90}`))
+	c.busyWait, c.busyEvery = 300*time.Millisecond, 20*time.Millisecond
+	for range 3 {
+		_ = c.Visit(chestclaim.Pos{})
+	}
+	time.Sleep(30 * time.Millisecond)
+	c.Abandon()
+	start := time.Now()
+	if st, err := answer(t, c.Visit(chestclaim.Pos{})); st != Unknown {
+		t.Fatalf("state %d, err %v", st, err)
+	}
+	if took := time.Since(start); took > 500*time.Millisecond {
+		t.Fatalf("the next visit waited %v", took)
+	}
+}
+
+// A chest that is gone stays gone through a death or a lost session, so giving
+// the open visits up must not lose the report that ends its claims.
+func TestAbandonDoesNotDropAGoneChest(t *testing.T) {
+	var free atomic.Bool
+	var ends atomic.Int32
+	c := clientFor(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/end") {
+			ends.Add(1)
+		}
+		if !free.Load() {
+			_, _ = w.Write([]byte(`{"protection":"on","busy":true,"ttl_s":90}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"protection":"on","ttl_s":90,"visit":"v"}`))
+	})
+	c.busyWait, c.busyEvery = 5*time.Second, 20*time.Millisecond
+	c.Gone(chestclaim.Pos{})
+	time.Sleep(30 * time.Millisecond)
+	c.Abandon()
+	free.Store(true)
+	for end := time.Now().Add(500 * time.Millisecond); ends.Load() == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the gone chest was never reported")
+		}
+	}
+}

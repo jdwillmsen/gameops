@@ -15,6 +15,7 @@ import (
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/chestgate"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/inventory"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/memory"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/path"
@@ -229,6 +230,9 @@ type Life struct {
 	food    foodState
 	rec     recoverState
 	inv     invState
+	// chests is the shared-chest gate last seen on the actuator, so Reset
+	// can give up visits a death or a lost session dropped.
+	chests chestgate.Gate
 	// night is the night's bed or shelter, and home the walk back to base.
 	night nightState
 	home  homeState
@@ -337,6 +341,9 @@ func (l *Life) Reset() {
 	l.idle, l.swim = idleState{}, swimState{}
 	// A visit under way is dropped with the rest of the kit state.
 	l.kitBusy.Store(false)
+	if d, ok := l.chests.(interface{ Abandon() }); ok {
+		d.Abandon()
+	}
 	l.eat, l.kit, l.rec, l.rest = eatState{}, kitState{}, recoverState{}, restState{}
 	l.inv, l.food = invState{}, foodState{}
 	l.misses.Store(0)

@@ -101,6 +101,9 @@ type Client struct {
 	// asked is the same for a request for a turn still unanswered: arriving
 	// after the next one, it would take the chest back from it.
 	asked map[chestclaim.Pos]chan struct{}
+	// live is every visit not yet ended that a death or a lost session gives
+	// up instead of leaving the next visit to wait it out.
+	live map[*visit]struct{}
 }
 
 var _ Gate = (*Client)(nil)
@@ -114,7 +117,7 @@ func New(base *url.URL, unit, token string, keep map[string]int, log Logger) *Cl
 		keep = map[string]int{}
 	}
 	return &Client{begin: at("begin"), end: at("end"), keepAt: at("keep"), token: token, keep: keep, log: log,
-		http: &http.Client{}, now: time.Now, busyWait: busyWait, busyEvery: busyEvery, ended: map[chestclaim.Pos]chan struct{}{}, asked: map[chestclaim.Pos]chan struct{}{}}
+		http: &http.Client{}, now: time.Now, busyWait: busyWait, busyEvery: busyEvery, ended: map[chestclaim.Pos]chan struct{}{}, asked: map[chestclaim.Pos]chan struct{}{}, live: map[*visit]struct{}{}}
 }
 
 func (c *Client) Keeps(item string) bool { return c.keep[item] > 0 }
@@ -152,7 +155,8 @@ func (c *Client) Declare(ctx context.Context) {
 }
 
 func (c *Client) Gone(chest chestclaim.Pos) {
-	v := c.Visit(chest)
+	// Kept out of live: a chest stays gone whatever becomes of the unit.
+	v := c.visit(chest, false)
 	go func() {
 		for {
 			if state, _, _ := v.Poll(); state != Pending {
@@ -178,10 +182,16 @@ type visit struct {
 	over          bool
 }
 
-func (c *Client) Visit(chest chestclaim.Pos) Visit {
+func (c *Client) Visit(chest chestclaim.Pos) Visit { return c.visit(chest, true) }
+
+// visit starts asking for a turn, which Abandon gives up if abandonable.
+func (c *Client) visit(chest chestclaim.Pos, abandonable bool) *visit {
 	v := &visit{c: c, chest: chest}
 	done := make(chan struct{})
 	c.mu.Lock()
+	if abandonable {
+		c.live[v] = struct{}{}
+	}
 	before := c.asked[chest]
 	c.asked[chest] = done
 	c.mu.Unlock()
@@ -222,9 +232,27 @@ func (v *visit) End(u Usage) {
 		return
 	}
 	v.over = true
+	v.c.mu.Lock()
+	delete(v.c.live, v)
+	v.c.mu.Unlock()
 	// An unanswered request is released by ask when its answer comes.
 	if v.state == Granted {
 		v.c.report(v.chest, v.usage(u), v.ends)
+	}
+}
+
+// Abandon ends every visit still open, as after a death or a lost session.
+// The next visit then waits only for a report already on its way, not for
+// each dropped request to run out its busy wait.
+func (c *Client) Abandon() {
+	c.mu.Lock()
+	live := make([]*visit, 0, len(c.live))
+	for v := range c.live {
+		live = append(live, v)
+	}
+	c.mu.Unlock()
+	for _, v := range live {
+		v.End(Usage{})
 	}
 }
 
