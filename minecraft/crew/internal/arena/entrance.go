@@ -51,8 +51,16 @@ const (
 	// liftReach is how far the lift's cage stands from the centre cell.
 	liftReach = 2
 	// cageRoof is how far above the floor the cage is closed, clear of the
-	// tallest mob the lift carries.
-	cageRoof = 4
+	// tallest mob the lift carries standing on the raised platform.
+	cageRoof = 6
+	// liftTop is the platform's highest layer above the floor.
+	liftTop = 2
+
+	// The reveal is what makes the boss impossible to miss: a slow climb, a
+	// stand above the floor and a way back down.
+	fadeWait  = 1500 * time.Millisecond
+	layerBeat = time.Second
+	standFor  = 4500 * time.Millisecond
 
 	// The server runs one console line a tick, so every line of a step costs
 	// 50 ms: the counts above are what fits a show of this length.
@@ -127,6 +135,8 @@ type Entrance struct {
 	// Mob is the boss that will appear; the lift stays shut for one that does
 	// not fit it. Empty runs the lift with nothing on it.
 	Mob string
+	// Name is what the boss is announced as; empty takes it from Mob.
+	Name string
 
 	Out     io.Writer
 	Now     func() time.Time
@@ -680,6 +690,11 @@ func (e *Entrance) lightShow() error {
 // lifts it a layer at a time. The cage keeps players from falling in, and
 // restore takes it away and puts the floor back.
 func (e *Entrance) rise(appear func(at *Point)) error {
+	// Darkness hid the climb; it needs a moment to leave the screen.
+	if _, err := e.send("effect " + e.effectsAt() + " darkness 0"); err != nil {
+		return err
+	}
+	e.sleep(fadeWait)
 	outside := e.at(0, 1, -liftReach-3)
 	if err := e.clearLift(outside); err != nil {
 		return err
@@ -688,16 +703,18 @@ func (e *Entrance) rise(appear func(at *Point)) error {
 	fill := func(x0, y0, z0, x1, y1, z1 int, block string) string {
 		return e.guard(fmt.Sprintf("fill %s %s %s", e.at(x0, y0, z0), e.at(x1, y1, z1), block))
 	}
-	// Players are moved in the same write as the cage goes up round the lift.
+	centre := e.at(0, 1, 0)
+	// Barriers hold everything in and cannot be seen. Players are moved in the
+	// same write as they go up round the lift.
 	err := e.step(showStep,
 		"tp "+e.liftVolume("a[")+" "+outside,
-		fill(-r, 1, -r, r, top-1, -r, "iron_bars"),
-		fill(-r, 1, r, r, top-1, r, "iron_bars"),
-		fill(-r, 1, 1-r, -r, top-1, r-1, "iron_bars"),
-		fill(r, 1, 1-r, r, top-1, r-1, "iron_bars"),
-		fill(-r, top, -r, r, top, r, "iron_bars"),
+		fill(-r, 1, -r, r, top-1, -r, "barrier"),
+		fill(-r, 1, r, r, top-1, r, "barrier"),
+		fill(-r, 1, 1-r, -r, top-1, r-1, "barrier"),
+		fill(r, 1, 1-r, r, top-1, r-1, "barrier"),
+		fill(-r, top, -r, r, top, r, "barrier"),
 		fill(-1, -2, -1, 1, 0, 1, "air"),
-		"playsound tile.piston.in "+e.effectsAt()+" "+e.at(0, 1, 0)+" 4 0.6",
+		"playsound tile.piston.in "+e.effectsAt()+" "+centre+" 4 0.6",
 	)
 	if err != nil {
 		return err
@@ -708,28 +725,72 @@ func (e *Entrance) rise(appear func(at *Point)) error {
 	}
 	foot := Point{X: e.Origin.X, Y: e.Origin.Y - 2, Z: e.Origin.Z}
 	appear(&foot)
+	// Everything inside the barriers that is not a player is the boss.
+	mobs := fmt.Sprintf("@e[type=!player,type=!item,x=%d,y=%d,z=%d,dx=2,dy=%d,dz=2]",
+		e.Origin.X-1, e.Origin.Y-2, e.Origin.Z-1, top+1)
+	players := "tp " + e.shaft("a[") + " " + outside
+	// It is out of reach behind the barriers; the weakness keeps it from
+	// reaching through them.
+	if _, err := e.send("effect " + mobs + " weakness 30 255 true"); err != nil {
+		return err
+	}
 	e.sleep(2 * showStep)
-	for dy := -2; dy <= 0; dy++ {
+	move := func(layer, feet int, block string) error {
+		cmds := []string{players, fill(-1, layer, -1, 1, layer, 1, block)}
+		// Whatever stands on the platform moves in the same write as the layer
+		// appears under it or leaves it.
+		cmds = append(cmds, "tp "+mobs+" "+e.onPlatform(feet),
+			"playsound tile.piston.out "+e.effectsAt()+" "+centre+" 4 0.6",
+			"particle minecraft:campfire_smoke_particle "+e.at(0, feet, 0))
+		return e.step(layerBeat, cmds...)
+	}
+	for dy := -2; dy <= liftTop; dy++ {
 		block := "polished_deepslate"
-		if dy == 0 {
+		if dy == liftTop {
 			block = "gilded_blackstone"
 		}
-		// Whatever stands on the platform is moved up in the same tick as the
-		// layer appears under it.
-		err := e.step(showStep,
-			"tp "+e.shaft("a[")+" "+outside,
-			fill(-1, dy, -1, 1, dy, 1, block),
-			fmt.Sprintf("tp @e[type=!player,type=!item,x=%d,y=%d,z=%d,dx=2,dy=%d,dz=2] %s",
-				e.Origin.X-1, e.Origin.Y-2, e.Origin.Z-1, dy+2, e.onPlatform(dy+1)),
-			"playsound tile.piston.out "+e.effectsAt()+" "+e.at(0, 1, 0)+" 4 0.6",
-			"particle minecraft:campfire_smoke_particle "+e.at(0, 1, 0),
-		)
-		if err != nil {
+		if err := move(dy, dy+1, block); err != nil {
 			return err
 		}
 	}
-	e.sleep(showStep)
-	return nil
+	var stand []string
+	for _, x := range []int{-1, 1} {
+		for _, z := range []int{-1, 1} {
+			stand = append(stand, fill(x, liftTop+1, z, x, liftTop+1, z, "light_block_15"))
+		}
+	}
+	stand = append(stand,
+		"playsound mob.enderdragon.growl "+e.effectsAt()+" "+centre+" 4 0.8",
+		"title "+e.effectsAt()+" title "+e.bossName(),
+	)
+	if err := e.step(standFor, stand...); err != nil {
+		return err
+	}
+	for dy := liftTop; dy > 0; dy-- {
+		if err := move(dy, dy, "air"); err != nil {
+			return err
+		}
+	}
+	_, err = e.send("effect " + mobs + " weakness 0")
+	return err
+}
+
+// bossName is the on-screen line: one line, whatever the wave book calls it.
+func (e *Entrance) bossName() string {
+	name := e.Name
+	if name == "" {
+		words := strings.Split(strings.TrimPrefix(e.Mob, "minecraft:"), "_")
+		for i, w := range words {
+			if w != "" {
+				words[i] = strings.ToUpper(w[:1]) + w[1:]
+			}
+		}
+		name = strings.Join(words, " ")
+	}
+	if name = strings.Join(strings.Fields(name), " "); name == "" {
+		return "The challenger"
+	}
+	return name
 }
 
 // clearLift moves everything off the lift. A client can report its old place
@@ -911,7 +972,7 @@ func (d *Director) entering(s spawn) bool {
 // and the fight goes on.
 func (d *Director) spawnBoss(s spawn) error {
 	e := &Entrance{
-		Console: d.Console, Origin: d.Layout.Origin(), Lights: d.Show, Lift: d.Lift, Mob: s.Type,
+		Console: d.Console, Origin: d.Layout.Origin(), Lights: d.Show, Lift: d.Lift, Mob: s.Type, Name: s.Name,
 		Out: d.Out, Now: d.Now, Sleep: d.Sleep, Context: d.Interrupt,
 	}
 	var summoned bool

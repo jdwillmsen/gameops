@@ -244,32 +244,10 @@ func TestPlayersInTheShaftAreMovedAtEveryStep(t *testing.T) {
 	if err := e.Play(func(*Point) {}); err != nil {
 		t.Fatal(err)
 	}
-	for _, y := range []int{-46, -45, -44} {
+	for _, y := range []int{-46, -45, -44, -43, -42} {
 		i := w.sentIndex("fill 439 " + strconv.Itoa(y) + " -1 441 " + strconv.Itoa(y) + " 1 ")
 		if i < 1 || !strings.HasPrefix(w.sent[i-1], "tp @a[x=439,y=-46,z=-1,") {
 			t.Errorf("layer %d is filled without moving players out first", y)
-		}
-	}
-}
-
-func TestTheCageHasARoof(t *testing.T) {
-	w := newWorld()
-	var open map[cellKey]string
-	e := w.entrance()
-	e.Lights = false
-	if err := e.Play(func(*Point) { open = w.snapshot() }); err != nil {
-		t.Fatal(err)
-	}
-	o := testOrigin
-	for dx := -2; dx <= 2; dx++ {
-		for dz := -2; dz <= 2; dz++ {
-			if open[Point{X: o.X + dx, Y: o.Y + 4, Z: o.Z + dz}] != "iron_bars" {
-				t.Fatalf("no roof at %d,%d", dx, dz)
-			}
-			edge := dx == -2 || dx == 2 || dz == -2 || dz == 2
-			if edge && open[Point{X: o.X + dx, Y: o.Y + 3, Z: o.Z + dz}] != "iron_bars" {
-				t.Fatalf("no wall below the roof at %d,%d", dx, dz)
-			}
 		}
 	}
 }

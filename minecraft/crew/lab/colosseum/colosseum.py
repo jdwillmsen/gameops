@@ -1368,7 +1368,7 @@ def write_plan():
 
 
 LIFT_REACH = 2      # how far the boss lift's cage stands from the centre cell
-CAGE_ROOF = 4       # how far above the floor the cage is closed
+CAGE_ROOF = 6       # how far above the floor the lift's barriers are closed
 LIGHT_RADIUS = 52   # the ring of floor cells the boss show swaps for sea lanterns
 LIGHT_COUNT = 24
 

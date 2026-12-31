@@ -415,13 +415,13 @@ func TestEntranceLiftSteps(t *testing.T) {
 		t.Fatal(err)
 	}
 	clear := w.sentIndex("tp @a[")
-	cage := w.sentIndex("fill 438 -43 -2")
+	cage := w.sentIndex("fill 438 -43 -2 442 -39 -2 barrier")
 	open := w.sentIndex("fill 439 -46 -1 441 -44 1 air")
 	if clear < 0 || cage < clear || open < cage || summonedAt < open {
 		t.Fatalf("clear %d, cage %d, open %d, summon %d: wrong order", clear, cage, open, summonedAt)
 	}
 	// Each step fills one layer, then moves what stands there onto it.
-	for _, y := range []int{-46, -45, -44} {
+	for _, y := range []int{-46, -45, -44, -43, -42} {
 		i := w.sentIndex(fmt.Sprintf("fill 439 %d -1 441 %d 1 ", y, y))
 		if i < summonedAt {
 			t.Fatalf("layer %d not raised after the summon", y)
