@@ -90,6 +90,8 @@ type rig struct {
 	file   string
 	units  *registry.Registry
 	cookie *http.Cookie
+	// extra mounts routes of a test's own beside the program's.
+	extra []func(*http.ServeMux)
 }
 
 func (g *rig) declare(yard string, units ...string) {
@@ -108,7 +110,7 @@ func (g *rig) declare(yard string, units ...string) {
 // one declaration into the next.
 func (g *rig) handler() (http.Handler, []string) {
 	var mux *http.ServeMux
-	h := g.wiring.handler(func(m *http.ServeMux) { mux = m })
+	h := g.wiring.handler(append(slices.Clone(g.extra), func(m *http.ServeMux) { mux = m })...)
 	return h, routesOf(mux)
 }
 
@@ -129,7 +131,18 @@ func (g *rig) read(base, path string, signed bool) (int, string) {
 	return res.StatusCode, string(body)
 }
 
-// sweep reads every anonymous route and answers which gave a private mark away.
+// answered is whether a request was served or turned away as not the reader's.
+// Anything else, such as a missing parameter, leaves the route unseen.
+func answered(code int) bool {
+	switch code {
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound:
+		return true
+	}
+	return code >= http.StatusOK && code < http.StatusBadRequest
+}
+
+// sweep reads every anonymous route and answers what is wrong with which: a
+// private mark it showed, or that no query got it to answer.
 func (g *rig) sweep() map[string]string {
 	g.t.Helper()
 	h, patterns := g.handler()
@@ -169,7 +182,8 @@ func (g *rig) sweep() map[string]string {
 			paths = append(paths, "/units/"+id+"/"+f)
 		}
 	}
-	leaks := map[string]string{}
+	found := map[string]string{}
+	read, codes := map[string]bool{}, map[string]int{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, 12)
@@ -179,20 +193,26 @@ func (g *rig) sweep() map[string]string {
 			slots <- struct{}{}
 			go func() {
 				defer func() { <-slots; wg.Done() }()
-				_, body := g.read(srv.URL, p+q, false)
+				code, body := g.read(srv.URL, p+q, false)
+				mu.Lock()
+				defer mu.Unlock()
+				read[p], codes[p] = read[p] || answered(code), code
 				// What the request itself named is not news to its sender.
 				for _, mark := range privateMarks {
 					if strings.Contains(body, mark) && !strings.Contains(p+q, mark) {
-						mu.Lock()
-						leaks[p+q] = mark
-						mu.Unlock()
+						found[p+q] = "shows " + mark
 					}
 				}
 			}()
 		}
 	}
 	wg.Wait()
-	return leaks
+	for _, p := range paths {
+		if !read[p] {
+			found[p] = fmt.Sprintf("was never read, so give the sweep what it asks for: status %d", codes[p])
+		}
+	}
+	return found
 }
 
 func wiringRig(t *testing.T) *rig {
@@ -348,12 +368,42 @@ func (g *rig) waitFor(what string, ok func(*registry.Snapshot) bool) {
 	}
 }
 
+// A route that only refuses what it was asked has shown nothing to check, so
+// the sweep must not pass it.
+func TestTheSweepFailsARouteItCannotRead(t *testing.T) {
+	g := wiringRig(t)
+	needs := func(param string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get(param) == "" {
+				http.Error(w, param+" is required", http.StatusBadRequest)
+			}
+		}
+	}
+	g.extra = append(g.extra, func(mux *http.ServeMux) {
+		mux.HandleFunc("GET /v1/needs-since", needs("since"))
+		mux.HandleFunc("GET /v1/needs-world", needs("world"))
+	})
+	found := g.sweep()
+	if found["/v1/needs-since"] == "" {
+		t.Error("a route that answered 400 to every query passed the sweep")
+	}
+	// Refused without a world, but read with one.
+	if what := found["/v1/needs-world"]; what != "" {
+		t.Errorf("/v1/needs-world %s", what)
+	}
+}
+
 // Each route that names a world's units is checked with the world public, so
 // the sweep is known to be able to see it, then private, then gone.
 func TestEveryAnonymousRouteHidesAPrivateWorld(t *testing.T) {
 	g := wiringRig(t)
 
 	seen := g.sweep()
+	for p, what := range seen {
+		if !strings.HasPrefix(what, "shows ") {
+			t.Errorf("public: %s %s", p, what)
+		}
+	}
 	for _, p := range []string{
 		"/v1/units/stream", "/v1/units", "/v1/worlds", "/v1/alerts", "/v1/alerts/stream", "/v1/squads", "/v1/squads/stream",
 		"/v1/insights", "/v1/capacity", "/units/crew-04/v1/state", "/units/crew-04/camera",
@@ -376,8 +426,8 @@ func TestEveryAnonymousRouteHidesAPrivateWorld(t *testing.T) {
 	}()
 	g.declare("operators", decl...)
 	g.waitFor("the yard private", func(s *registry.Snapshot) bool { w, _ := s.World("test-yard"); return w.Visibility == "operators" })
-	for p, mark := range g.sweep() {
-		t.Errorf("private: %s shows %s", p, mark)
+	for p, what := range g.sweep() {
+		t.Errorf("private: %s %s", p, what)
 	}
 	g.explainCountsOnlyWhatIsVisible()
 
@@ -387,8 +437,8 @@ func TestEveryAnonymousRouteHidesAPrivateWorld(t *testing.T) {
 		_, ok := s.World("test-yard")
 		return !ok && len(s.Roster.Units()) == 1
 	})
-	for p, mark := range g.sweep() {
-		t.Errorf("removed: %s shows %s", p, mark)
+	for p, what := range g.sweep() {
+		t.Errorf("removed: %s %s", p, what)
 	}
 	h, _ := g.handler()
 	srv := httptest.NewServer(h)
