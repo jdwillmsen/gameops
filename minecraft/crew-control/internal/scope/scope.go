@@ -32,6 +32,9 @@ type Scope struct {
 	public    map[string]bool
 	visible   int
 	unitWorld func(string) (string, bool)
+	// partial is true when some declared world is closed to this reader, so a
+	// unit whose world nothing knows may have been in one of those.
+	partial bool
 }
 
 func (s *Source) Of(r *http.Request) Scope {
@@ -44,6 +47,7 @@ func (s *Source) Of(r *http.Request) Scope {
 	for _, w := range s.Worlds() {
 		if !signed {
 			if w.Private {
+				out.partial = true
 				continue
 			}
 			out.public[w.ID] = true
@@ -78,19 +82,24 @@ func (s Scope) World(w string) bool {
 }
 
 // Unit is whether a unit is in scope. One whose world nothing knows is taken
-// to be in the default world, which is where everything recorded before there
-// were worlds happened.
+// to be in the default world when no declared world is closed to the reader,
+// which is where everything recorded before there were worlds happened. When
+// one is closed, that unit may have been in it and stays hidden.
 func (s Scope) Unit(id string) bool {
 	if s.All() {
 		return true
 	}
-	w := roster.DefaultWorld
 	if s.unitWorld != nil {
 		if known, ok := s.unitWorld(id); ok {
-			w = known
+			return s.World(known)
 		}
 	}
-	return s.World(w)
+	// A unit nothing knows the world of may have been in a world this
+	// reader may not see.
+	if s.partial {
+		return false
+	}
+	return s.World(roster.DefaultWorld)
 }
 
 // Row is whether something recorded about a unit is in scope, by the world it

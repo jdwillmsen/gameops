@@ -66,6 +66,8 @@ func hideUnitsEvery(next http.Handler, units roster.View, view scope.Func, every
 			}
 			hidden := func() bool { return !view.Of(r).Unit(id) }
 			if hidden() {
+				// The same answer as a unit that does not exist, so a 404
+				// does not say that a hidden unit is there.
 				http.NotFound(w, r)
 				return
 			}

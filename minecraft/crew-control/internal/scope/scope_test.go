@@ -115,3 +115,25 @@ func TestAnEmptyWorldParameterNarrowsNothing(t *testing.T) {
 		t.Error("world= with no value blanked the answer")
 	}
 }
+
+// Narrowing to the default world leaves no world unseen by the reader, so a
+// unit nothing knows the world of is still taken to be in it.
+func TestAskingForTheDefaultWorldKeepsAnUnknownUnit(t *testing.T) {
+	src := &Source{
+		Worlds:    func() []World { return []World{{ID: "crew-lab"}, {ID: "fwb"}} },
+		UnitWorld: func(string) (string, bool) { return "", false },
+		Signed:    func(r *http.Request) bool { return r.Header.Get("X-Op") != "" },
+	}
+	for name, signed := range map[string]bool{"anonymous": false, "operator": true} {
+		if !src.Of(get("/?world=crew-lab", signed)).Unit("crew-99") {
+			t.Errorf("%s lost an unknown unit by asking for the default world", name)
+		}
+		if src.Of(get("/?world=fwb", signed)).Unit("crew-99") {
+			t.Errorf("%s got an unknown unit in another world", name)
+		}
+	}
+	src.Worlds = func() []World { return []World{{ID: "crew-lab"}, {ID: "fwb", Private: true}} }
+	if src.Of(get("/?world=crew-lab", false)).Unit("crew-99") {
+		t.Error("an unknown unit showed to an anonymous reader with a private world")
+	}
+}
