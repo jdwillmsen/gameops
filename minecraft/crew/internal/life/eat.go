@@ -5,6 +5,7 @@ import (
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/act"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/chestgate"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/skill"
 )
 
@@ -103,6 +104,9 @@ func (l *Life) Tending(s belief.Snapshot, working bool) bool {
 // Tend sends exactly one input for a tick Tending claimed.
 func (l *Life) Tend(ctx context.Context, a skill.Actuator, s belief.Snapshot) error {
 	l.Cancel()
+	if h, ok := a.(chestgate.Holder); ok {
+		l.chests = h.ChestGate()
+	}
 	// A fight may have ended with the shield raised or a bow half drawn; a
 	// meal needs the hand, and an item use would keep either up.
 	l.stowShield(a)
