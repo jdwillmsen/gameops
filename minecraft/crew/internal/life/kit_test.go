@@ -633,3 +633,14 @@ func TestTheLongWaitEndsBeforeTheControllersKitLimit(t *testing.T) {
 		t.Errorf("a failed visit is retried after %d ticks, the limit is %d", kitFailBackoff, controllerLimit)
 	}
 }
+
+func TestACrowdedKitChestLogsOncePerSpell(t *testing.T) {
+	r, _ := kitRig(t)
+	r.l.makeKit = func(bool, int) skill.Skill {
+		return &visit{r: r, ticks: 3, failure: skill.ErrNoTurn}
+	}
+	r.run(kitSettleTicks + 1800)
+	if n := r.times("kit_failed"); n != 1 {
+		t.Fatalf("kit_failed lines = %d, want 1; log = %+v", n, r.log.lines)
+	}
+}
