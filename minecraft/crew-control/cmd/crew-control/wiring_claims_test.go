@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"strings"
@@ -212,4 +213,61 @@ func TestTheProgramProtectsAndTendsClaims(t *testing.T) {
 	if got := c.floor("crew-02"); got != 0 {
 		t.Fatalf("floor = %d: the dropped claim was never removed", got)
 	}
+}
+
+// The Postgres path sets the claim store in onPool; without that the chest
+// routes stay unanswered once the database is up.
+func TestTheProgramWiresPostgresClaims(t *testing.T) {
+	dsn := os.Getenv("CREW_PG_TEST_DSN")
+	if dsn == "" {
+		t.Skip("CREW_PG_TEST_DSN not set")
+	}
+	host, port, db, user, pass := pgEnvFromDSN(t, dsn)
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	_ = l.Close()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestMainProcess$")
+	cmd.Env = []string{runMain + "=1", "LISTEN_ADDR=" + addr, "WORK_TOKEN=unit-token",
+		"DATA_DIR=" + t.TempDir(), "LOG_LEVEL=error",
+		"PG_HOST=" + host, "PG_PORT=" + port, "PG_DATABASE=" + db, "PG_USERNAME=" + user, "PG_PASSWORD=" + pass,
+		`CREW_UNITS=[{"id":"crew-01","name":"Agate","url":"http://127.0.0.1:1"},{"id":"crew-02","name":"Basalt","url":"http://127.0.0.1:1"}]`}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	c := claimCalls{t: t, base: "http://" + addr, token: "unit-token"}
+	// An empty body is refused before the store is looked at, so wait on a
+	// real visit: the database comes up after the listener.
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if code, _, _ := c.post("/v1/units/crew-01/chest/begin", c.token, "{"+oneChest+"}"); code == http.StatusOK {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the program never served the chest routes with a Postgres claim store")
+		}
+	}
+	c.claim("crew-01")
+	if got := c.floor("crew-02"); got != 4 {
+		t.Fatalf("floor = %d, want 4", got)
+	}
+}
+
+func pgEnvFromDSN(t *testing.T, dsn string) (host, port, db, user, pass string) {
+	t.Helper()
+	u, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host = u.Hostname()
+	port = u.Port()
+	if port == "" {
+		port = "5432"
+	}
+	db = strings.TrimPrefix(u.Path, "/")
+	user = u.User.Username()
+	pass, _ = u.User.Password()
+	return host, port, db, user, pass
 }
