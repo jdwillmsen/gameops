@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -82,7 +83,32 @@ func routesOf(mux *http.ServeMux) []string {
 
 // What would give the private world away: its ids, its names, a unit's
 // position in it and the task only that unit runs.
-var privateMarks = []string{"crew-04", "Dolomite", "test-yard", "Test yard", "4444", "mine_shaft", "yardsquad", "yard_plot"}
+var privateMarks = []string{"crew-04", "Dolomite", "test-yard", "Test yard", privatePos, "mine_shaft", "yardsquad", "yard_plot"}
+
+// shows is whether a body gives a mark away. The position is looked for as a
+// number of its own, because four such digits also turn up in the fraction of
+// a timestamp.
+func shows(body, mark string) bool {
+	if mark == privatePos {
+		return privatePosRE.MatchString(body)
+	}
+	return strings.Contains(body, mark)
+}
+
+const privatePos = "4444"
+
+var privatePosRE = regexp.MustCompile(`(^|\D)` + privatePos + `(\D|$)`)
+
+func TestThePrivatePositionIsNotFoundInATimestamp(t *testing.T) {
+	if shows(`{"from":"2026-12-31T06:14:44.144448235Z"}`, privatePos) {
+		t.Error("a timestamp counts as the private position")
+	}
+	for _, body := range []string{`{"x":4444}`, `[4444.5,64]`, `[-4444, 7]`} {
+		if !shows(body, privatePos) {
+			t.Errorf("%s hides the private position", body)
+		}
+	}
+}
 
 type rig struct {
 	t      *testing.T
@@ -199,7 +225,7 @@ func (g *rig) sweep() map[string]string {
 				read[p], codes[p] = read[p] || answered(code), code
 				// What the request itself named is not news to its sender.
 				for _, mark := range privateMarks {
-					if strings.Contains(body, mark) && !strings.Contains(p+q, mark) {
+					if shows(body, mark) && !strings.Contains(p+q, mark) {
 						found[p+q] = "shows " + mark
 					}
 				}
@@ -479,8 +505,8 @@ func (g *rig) signedInViews(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("%s = %d without %s: %.300s", path, code, want, body)
 		}
-		for _, mark := range []string{"crew-04", "Dolomite", "4444", "[1111,", "mine_shaft"} {
-			if strings.Contains(body, mark) {
+		for _, mark := range []string{"crew-04", "Dolomite", privatePos, "[1111,", "mine_shaft"} {
+			if shows(body, mark) {
 				t.Errorf("%s shows %s", path, mark)
 			}
 		}
