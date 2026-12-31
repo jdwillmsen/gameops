@@ -443,3 +443,49 @@ func (g *rig) explainCountsOnlyWhatIsVisible() {
 		g.t.Errorf("explain counts another world's failures: %.300s", body)
 	}
 }
+
+// An event a unit reports is stored with the world that unit plays in, so a
+// later move cannot rewrite where it happened.
+func TestAReportedUnitEventKeepsTheUnitsWorld(t *testing.T) {
+	g := wiringRig(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go g.wiring.recorder.Run(ctx)
+	h, _ := g.handler()
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	body := `{"kind":"kit_failed","at":"` + time.Now().UTC().Format(time.RFC3339) + `","reason_code":"kit_no_path"}`
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/v1/units/crew-04/unit-events", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer unit-token")
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusNoContent {
+		t.Fatalf("unit-events = %d", res.StatusCode)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		page, err := g.wiring.eventLog.Query(context.Background(), events.Query{Unit: "crew-04", Kind: "kit_failed"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range page.Events {
+			if e.World() == "test-yard" {
+				return
+			}
+			if e.World() != "" {
+				t.Fatalf("world = %q, want test-yard", e.World())
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the reported event never stored the unit's world")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
