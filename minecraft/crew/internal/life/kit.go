@@ -435,6 +435,16 @@ func (l *Life) turnRetry() uint64 {
 	return kitRetryBackoff + uint64(l.rng.Intn(kitRetrySpread+1))
 }
 
+// turnWait is how long to leave a shared chest after misses misses in a row.
+// The first few come back soon; after that the wait grows so a chest that
+// stays taken does not keep pulling the unit off its task.
+func (l *Life) turnWait(misses int) uint64 {
+	if misses < kitRetryTries {
+		return l.turnRetry()
+	}
+	return uint64(min(kitFailBackoff<<(misses-kitRetryTries), kitMaxBackoff))
+}
+
 // stopKit abandons a visit a fight interrupts, closing the chest. It sends no
 // input, which the fight's own tick does.
 func (l *Life) stopKit(a skill.Actuator) {

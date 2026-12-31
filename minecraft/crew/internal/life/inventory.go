@@ -92,6 +92,10 @@ type invState struct {
 	// blockedUntil is the tick before which no trip starts.
 	blockedUntil uint64
 	fails        int
+	// turns counts the trips in a row that found no turn at the chest.
+	turns int
+	// toldBusy says this spell of a taken chest has already been logged.
+	toldBusy bool
 
 	dropAt      map[string]uint64
 	dropRepeats map[string]int
@@ -334,7 +338,12 @@ func (l *Life) abortTrip(a skill.Actuator) {
 func (l *Life) endTrip(err error) {
 	st := &l.inv
 	if errors.Is(err, skill.ErrNoTurn) {
-		st.blockedUntil = l.tick + l.turnRetry()
+		if !st.toldBusy {
+			l.logEvent("inv_no_turn", nil)
+			st.toldBusy = true
+		}
+		st.blockedUntil = l.tick + l.turnWait(st.turns)
+		st.turns = min(st.turns+1, 8)
 		return
 	}
 	if err != nil {
@@ -343,7 +352,7 @@ func (l *Life) endTrip(err error) {
 		st.fails = min(st.fails+1, 4)
 		return
 	}
-	st.fails = 0
+	st.fails, st.turns, st.toldBusy = 0, 0, false
 	// The skill waited for its deposits to show in belief, so a fresh snapshot
 	// already counts them.
 	if now := l.self(); l.cfg.Inventory.Policy.Plan(now.Inventory).Full(l.cfg.Inventory.Policy) {

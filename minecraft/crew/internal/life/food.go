@@ -40,6 +40,8 @@ type foodState struct {
 	// move to the hotbar start.
 	blockedUntil, holdUntil uint64
 	fails                   int
+	// turns counts the visits in a row that found no turn at the chest.
+	turns int
 	// told holds the troubles this spell without food has already logged.
 	told map[string]bool
 }
@@ -66,7 +68,7 @@ func (l *Life) wantsFood(s belief.Snapshot) bool {
 		return false
 	}
 	if _, ok := pickFood(s.Inventory, s.Hunger); ok {
-		f.hungry, f.told, f.fails = false, nil, 0
+		f.hungry, f.told, f.fails, f.turns = false, nil, 0, 0
 		return false
 	}
 	if s.Hunger >= fullHunger || s.Hunger > l.eatLimit(s, l.working) {
@@ -174,11 +176,13 @@ func (l *Life) endFood(err error) {
 	_, carried := carriedFood(s)
 	switch {
 	case onBar || carried:
-		f.fails = 0
+		f.fails, f.turns = 0, 0
 		l.logEvent("food_fetched", nil)
 		return
 	case errors.Is(err, skill.ErrNoTurn):
-		f.blockedUntil = l.tick + l.turnRetry()
+		l.foodTrouble("food_no_turn", nil)
+		f.blockedUntil = l.tick + l.turnWait(f.turns)
+		f.turns = min(f.turns+1, 8)
 	case err != nil:
 		l.foodTrouble("food_fetch_failed", map[string]any{"error": err.Error(), "reason_code": task.KitReasonCode(err)})
 		f.blockedUntil = l.tick + uint64(min(kitRetryBackoff<<f.fails, kitMaxBackoff))

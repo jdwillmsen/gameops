@@ -90,9 +90,9 @@ func TestNoTurnAtTheFoodChestIsTriedAgainSoon(t *testing.T) {
 		made++
 		return &visit{r: r, ticks: 3, failure: skill.ErrNoTurn}
 	}
-	// Three minutes: at least one try each twenty seconds, never a rush.
-	if n := visitsIn(r, 3600, &made); n < 9 || n > 40 {
-		t.Fatalf("%d visits in three minutes", n)
+	// The first misses come back within seconds, never a rush.
+	if n := visitsIn(r, 1200, &made); n < 4 || n > 16 {
+		t.Fatalf("%d visits in the first minute", n)
 	}
 }
 
@@ -106,7 +106,50 @@ func TestNoTurnAtTheInventoryChestIsTriedAgainSoon(t *testing.T) {
 		return d
 	}
 	r.fillWithLoot(33)
-	if n := visitsIn(r, 3600, &made); n < 9 || n > 40 {
-		t.Fatalf("%d visits in three minutes", n)
+	if n := visitsIn(r, 1200, &made); n < 4 || n > 16 {
+		t.Fatalf("%d visits in the first minute", n)
+	}
+}
+
+// A chest that stays unavailable must not keep pulling a hungry unit off its
+// task, and the retries must not fill the log.
+func TestABusyFoodChestIsLeftLongerAndLoggedOnce(t *testing.T) {
+	r, _ := foodRig(t, 6)
+	made := 0
+	r.l.makeFood = func() skill.Skill {
+		made++
+		return &visit{r: r, ticks: 3, failure: skill.ErrNoTurn}
+	}
+	r.run(kitSettleTicks + 1800)
+	early := made
+	r.run(2400)
+	later := made - early
+	if later > 3 {
+		t.Fatalf("%d visits in the later two minutes after %d earlier, want a longer wait", later, early)
+	}
+	if n := r.times("food_no_turn"); n != 1 {
+		t.Fatalf("food_no_turn lines = %d, want 1; log = %+v", n, r.log.lines)
+	}
+}
+
+func TestABusyInventoryChestIsLeftLongerAndLoggedOnce(t *testing.T) {
+	r, stubs := invRig(t, chestAt())
+	made := 0
+	r.l.makeDeposit = func(m inventory.Move) skill.Skill {
+		made++
+		d := &depositStub{r: r, move: m, ticks: 3, failure: skill.ErrNoTurn}
+		*stubs = append(*stubs, d)
+		return d
+	}
+	r.fillWithLoot(33)
+	r.run(1800)
+	early := made
+	r.run(2400)
+	later := made - early
+	if later > 3 {
+		t.Fatalf("%d visits in the later two minutes after %d earlier, want a longer wait", later, early)
+	}
+	if n := r.times("inv_no_turn"); n != 1 {
+		t.Fatalf("inv_no_turn lines = %d, want 1; log = %+v", n, r.log.lines)
 	}
 }
