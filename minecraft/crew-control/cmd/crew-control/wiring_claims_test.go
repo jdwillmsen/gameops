@@ -11,10 +11,17 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/logging"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/alerts"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/ledger"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/metrics"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/registry"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/replay"
 	"github.com/jdwillmsen/gameops/minecraft/internal/chestclaim"
 )
 
@@ -225,6 +232,39 @@ func TestTheProgramProtectsAndTendsClaims(t *testing.T) {
 	c.hello("crew-01", "Agate", `["deposit","shared_chests"]`)
 	if got := c.floor("crew-02"); got != 0 {
 		t.Fatalf("floor = %d: the dropped claim was never removed", got)
+	}
+}
+
+// The same without a database: a pool connects only when it is first asked
+// something.
+func TestAPostgresPoolBecomesTheClaimStore(t *testing.T) {
+	pool, err := pgxpool.New(context.Background(), "postgres://crew:crew@127.0.0.1:1/crew")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	// Already ended, so that what the pool starts stops at once.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	log := logging.New("error")
+	units, err := registry.Open("", `[{"id":"crew-01","name":"Agate","url":"http://127.0.0.1:1"}]`, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims := &claimStore{}
+	usePostgres(ctx, units, alertsFor(units, alerts.Config{}, time.Now()), claims,
+		replay.NewFallback(log), &atomic.Pointer[pgxpool.Pool]{}, metrics.New(nil).PruneFinished, log)(pool)
+	if _, ok := claims.get().(*ledger.PostgresClaims); !ok {
+		t.Fatalf("claim store = %T, want the Postgres one", claims.get())
+	}
+	// Persist writes once more on the way out, on a context that is not
+	// cancelled, so Close must wait until that attempt has left the pool.
+	deadline := time.Now().Add(10 * time.Second)
+	for pool.Stat().AcquiredConns() > 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the pool was still in use after the hook returned")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
