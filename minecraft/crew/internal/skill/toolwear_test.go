@@ -151,6 +151,29 @@ func TestMineGivesUpOnAPickaxeThatNeverComes(t *testing.T) {
 	}
 }
 
+func TestMineKeepsThePickaxeWaitAcrossAnInterruption(t *testing.T) {
+	t.Parallel()
+	s := newShop(newRig(t, toolWorld(), feetAt(2, 1, 2)))
+	s.tool(0, idWoodenPick, 1)
+	without := handsOver(s, 0)
+	m := NewMineBlock(s.world, s.self, "stone", "cobblestone", "pickaxe", 8, 0)
+	if _, err := s.run(t, m, 8000, func() bool { return *without >= 80 }); err != nil && *without < 80 {
+		t.Fatal(err)
+	}
+	if interrupt(t, s.rig, m, 0) {
+		t.Fatal("finished before the interruption")
+	}
+	st, err := s.run(t, m, 8000, nil)
+	if st != Failed || err == nil || err.Error() != "no pickaxe in inventory" {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	// Restarting the wait would add another toolWait ticks after the 80
+	// already spent; keeping it leaves the total near toolWait.
+	if *without > toolWait+60 {
+		t.Errorf("gave up after %d ticks without a pickaxe, want about %d", *without, toolWait)
+	}
+}
+
 func TestShaftWaitsForAPickaxeInPlaceOfTheOneThatBroke(t *testing.T) {
 	t.Parallel()
 	w := mineWorld()
@@ -178,5 +201,29 @@ func TestShaftGivesUpOnAPickaxeThatNeverComes(t *testing.T) {
 	}
 	if s.breaks != 1 {
 		t.Errorf("%d blocks broken, want none without a pickaxe", s.breaks)
+	}
+}
+
+func TestShaftKeepsThePickaxeWaitAcrossAnInterruption(t *testing.T) {
+	t.Parallel()
+	w := mineWorld()
+	s := newShop(newRig(t, w, feetAt(3, 1, 3)))
+	s.tool(0, idWoodenPick, 1)
+	without := handsOver(s, 0)
+	m := newShaft(t, w, s.rig, oreSpec(4), nil)
+	if _, err := s.run(t, m, 8000, func() bool { return *without >= 80 }); err != nil && *without < 80 {
+		t.Fatal(err)
+	}
+	if interrupt(t, s.rig, m, 0) {
+		t.Fatal("finished before the interruption")
+	}
+	st, err := s.run(t, m, 8000, nil)
+	if st != Failed || err == nil || err.Error() != "no pickaxe in inventory" {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	// Restarting the wait would add another toolWait ticks after the 80
+	// already spent; keeping it leaves the total near toolWait.
+	if *without > toolWait+60 {
+		t.Errorf("gave up after %d ticks without a pickaxe, want about %d", *without, toolWait)
 	}
 }
