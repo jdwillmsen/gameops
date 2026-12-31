@@ -1216,14 +1216,14 @@ vault()
 
 # ---- 5b. secret doors ---------------------------------------------------------------
 # Each axis tunnel hides a closet behind a two-high stone plug. Two sticky
-# pistons hold it shut while powered; a lever on the tunnel wall cuts the power
+# pistons hold it shut while powered; the server cuts the power from inside the wall
 # and they pull the plug into a pocket in the wall. One dust cell sits on a
 # block that touches the lower piston and beside the upper one, so both follow
-# the same lever. Lever up (on) is shut.
+# the same cell. Powered is shut.
 SECRETS = []                                   # (x, z, y) of each lever, for the docs
 
 
-def closet(origin, u, v, a0, dy=0, skin=None, kind="trophy", **_):
+def closet(origin, u, v, a0, name, group, dy=0, skin=None, kind="trophy"):
     """A room behind a sliding plug, in a frame of along `a` (u) and lateral `l` (v)."""
     def at(a, l):
         return origin[0] + u[0] * a + v[0] * l, origin[1] + u[1] * a + v[1] * l
@@ -1263,18 +1263,20 @@ def closet(origin, u, v, a0, dy=0, skin=None, kind="trophy", **_):
     fill_at(a0 + 2, a0 + 2, 5, 5, 51, 51, DUST)
     fill_at(a0 + 2, a0 + 8, 6, 6, 51, 51, DUST)
     fill_at(a0 + 8, a0 + 8, 5, 5, 50, 50, DBRICK)
-    put_at(a0 + 8, 5, 51, DUST)
+    # the server's switch, hidden in the wall where the dust starts: a redstone block shuts the plug
+    x, z = at(a0 + 8, 5)
+    cell(x, 51 + dy, z, mat("redstone_block"))
+    door_of(name, group, [(x, 51 + dy, z, "air", "redstone_block")])
     put_at(a0 + 8, 4, 51, skin if skin is not None else DBRICK)
-    lx, lz = at(a0 + 8, 3)
-    lever(lx, 51 + dy, lz, f'["lever_direction"="{FACE[(-v[0], -v[1])]}","open_bit"=true]')
-    SECRETS.append(at(a0 + 8, 3) + (51 + dy,))
+    SECRETS.append(at(a0 + 8, 5) + (51 + dy,))
 
 
 def secret_door(axis, sa, sl):
     a0 = (A0 if axis == "x" else B0) + 10
     u = (sa, 0) if axis == "x" else (0, sa)
     v = (0, sl) if axis == "x" else (sl, 0)
-    closet((CX, CZ), u, v, a0)
+    side = {("x", 1): "east", ("x", -1): "west", ("z", 1): "south", ("z", -1): "north"}[(axis, sa)]
+    closet((CX, CZ), u, v, a0, "closet-" + side, "closets")
 
 
 for _axis, _sa, _sl in (("x", 1, 1), ("x", -1, -1), ("z", 1, -1), ("z", -1, 1)):
@@ -1288,7 +1290,7 @@ for _axis, _s, *_kinds in GALLERIES:
     for _t, _kind in zip((1, -1), _kinds):
         _u = (_s, 0) if _axis == "x" else (0, _s)
         _v = (0, _t) if _axis == "x" else (_t, 0)
-        closet((CX + 2 * _v[0], CZ + 2 * _v[1]), _u, _v, A0 + 22, dy=14, skin=SANDST, kind=_kind)
+        closet((CX + 2 * _v[0], CZ + 2 * _v[1]), _u, _v, A0 + 22, "panel-" + _kind, "panels", dy=14, skin=SANDST, kind=_kind)
 
 
 gate_lighting()

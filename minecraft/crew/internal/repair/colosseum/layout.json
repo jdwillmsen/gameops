@@ -61,6 +61,174 @@
      "closed": "iron_trapdoor [\"direction\"=0,\"open_bit\"=false,\"upside_down_bit\"=false]"
     }
    ]
+  },
+  {
+   "name": "closet-east",
+   "group": "closets",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": 80,
+     "dy": -12,
+     "dz": 5,
+     "open": "air",
+     "closed": "redstone_block"
+    }
+   ]
+  },
+  {
+   "name": "closet-west",
+   "group": "closets",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": -80,
+     "dy": -12,
+     "dz": -5,
+     "open": "air",
+     "closed": "redstone_block"
+    }
+   ]
+  },
+  {
+   "name": "closet-south",
+   "group": "closets",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": -5,
+     "dy": -12,
+     "dz": 80,
+     "open": "air",
+     "closed": "redstone_block"
+    }
+   ]
+  },
+  {
+   "name": "closet-north",
+   "group": "closets",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": 5,
+     "dy": -12,
+     "dz": -80,
+     "open": "air",
+     "closed": "redstone_block"
+    }
+   ]
+  },
+  {
+   "name": "panel-armoury",
+   "group": "panels",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": 92,
+     "dy": 2,
+     "dz": 7,
+     "open": "air",
+     "closed": "redstone_block"
+    }
+   ]
+  },
+  {
+   "name": "panel-infirmary",
+   "group": "panels",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": 92,
+     "dy": 2,
+     "dz": -7,
+     "open": "air",
+     "closed": "redstone_block"
+    }
+   ]
+  },
+  {
+   "name": "panel-gear",
+   "group": "panels",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": -92,
+     "dy": 2,
+     "dz": 7,
+     "open": "air",
+     "closed": "redstone_block"
+    }
+   ]
+  },
+  {
+   "name": "panel-library",
+   "group": "panels",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": -92,
+     "dy": 2,
+     "dz": -7,
+     "open": "air",
+     "closed": "redstone_block"
+    }
+   ]
+  },
+  {
+   "name": "panel-barracks",
+   "group": "panels",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": 7,
+     "dy": 2,
+     "dz": 92,
+     "open": "air",
+     "closed": "redstone_block"
+    }
+   ]
+  },
+  {
+   "name": "panel-storage",
+   "group": "panels",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": -7,
+     "dy": 2,
+     "dz": 92,
+     "open": "air",
+     "closed": "redstone_block"
+    }
+   ]
+  },
+  {
+   "name": "panel-lounge",
+   "group": "panels",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": 7,
+     "dy": 2,
+     "dz": -92,
+     "open": "air",
+     "closed": "redstone_block"
+    }
+   ]
+  },
+  {
+   "name": "panel-trophy",
+   "group": "panels",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": -7,
+     "dy": 2,
+     "dz": -92,
+     "open": "air",
+     "closed": "redstone_block"
+    }
+   ]
   }
  ],
  "lift": {
