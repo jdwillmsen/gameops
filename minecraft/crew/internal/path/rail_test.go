@@ -96,3 +96,21 @@ func TestWeighingADropLeavesThePlansLeapsTheirBudget(t *testing.T) {
 		t.Errorf("the plan's count went from 7 to %d and the drop's to %d", v.searched, v.pitSearched)
 	}
 }
+
+// On open ground the detours round a closed fence take every node there is long
+// before the way over it is tried.
+func TestAPlanFromAfarStillGoesOverAFenceThatHasNoWayRound(t *testing.T) {
+	w := open(96)
+	w.box("oak_fence", 45, 1, 45, 51, 1, 51)
+	w.box("air", 46, 1, 46, 50, 1, 50)
+	w.box("stone", 44, 1, 48, 44, 1, 48)
+	to := protocol.BlockPos{48, 1, 48}
+	for _, from := range []protocol.BlockPos{{40, 1, 48}, {28, 1, 48}, {8, 1, 48}} {
+		if plan, err := Find(shy{w, false}, from, to, 0); err != nil {
+			t.Errorf("from %v: plan %v, err %v", from, plan, err)
+		}
+		if plan, err := Find(shy{w, true}, from, to, 0); !errors.Is(err, ErrNoPath) {
+			t.Errorf("never, from %v: plan %v, err %v, want no way", from, plan, err)
+		}
+	}
+}
