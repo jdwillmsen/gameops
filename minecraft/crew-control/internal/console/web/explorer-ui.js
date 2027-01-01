@@ -28,7 +28,9 @@ export function initExplorer(host) {
   const root = h('section', { className: 'ex' });
   root.setAttribute('aria-label', 'Event explorer');
   let mounted = false;
-  let filter = emptyFilter();
+  // Read before the first mount: the console rewrites the address from query()
+  // ahead of mounting, which would otherwise erase what it was opened with.
+  let filter = readFilter(location.search);
   let rows = [];
   let total = 0;
   let next = '';
