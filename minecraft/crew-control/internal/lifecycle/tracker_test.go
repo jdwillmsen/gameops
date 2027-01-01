@@ -350,3 +350,41 @@ func TestLatestReadsHistoryBack(t *testing.T) {
 		t.Fatalf("latest = %+v", got)
 	}
 }
+
+// A unit moved from a hidden world to an open one would otherwise show there
+// what it said of itself in the hidden one.
+func TestAUnitThatChangesWorldLeavesItsFactsBehind(t *testing.T) {
+	moved := []Unit{{ID: "crew-01", Name: "Agate", World: "open"}}
+	facts := &Facts{KitRev: "k7"}
+
+	t.Run("while running", func(t *testing.T) {
+		s := newSim(t)
+		s.run(time.Minute, inWorld)
+		if _, err := s.tr.Hello("crew-01", inWorld.SessionID, PhaseReady, "", *facts, s.now); err != nil {
+			t.Fatal(err)
+		}
+		s.run(time.Second, inWorld)
+		if r, _ := s.tr.Get("crew-01"); r.facts == nil {
+			t.Fatal("the facts went without a move")
+		}
+		s.units = moved
+		s.run(time.Second, inWorld)
+		if r, _ := s.tr.Get("crew-01"); r.World != "open" || r.facts != nil {
+			t.Errorf("in %q with %+v", r.World, r.facts)
+		}
+	})
+	t.Run("across a restart", func(t *testing.T) {
+		now := time.Unix(1_000_000, 0)
+		stored := []Change{{Unit: "crew-01", Name: "Agate", World: "crew-lab", To: Ready, At: now, Facts: facts}}
+		tr := New(func(Change) {})
+		tr.Restore(stored, now)
+		tr.Tick(now, moved, true, nil)
+		if r, _ := tr.Get("crew-01"); r.World != "open" || r.facts != nil {
+			t.Errorf("in %q with %+v", r.World, r.facts)
+		}
+		tr.Restore(stored, now)
+		if r, _ := tr.Get("crew-01"); r.World != "open" || r.facts != nil {
+			t.Errorf("read again: in %q with %+v", r.World, r.facts)
+		}
+	})
+}

@@ -72,3 +72,38 @@ func TestRoutes(t *testing.T) {
 		}
 	}
 }
+
+// A unit already recorded ready when it first says hello changes no state, so
+// no history row carries what it said.
+func TestUnitsCarryWhatAReadyUnitSaysWithoutAChange(t *testing.T) {
+	var changes []Change
+	s := newSim(t)
+	s.tr = New(func(c Change) { changes = append(changes, c) })
+	s.tr.Restore(nil, s.now.Add(-provisionBudget))
+	s.run(time.Minute, inWorld)
+	recorded := len(changes)
+
+	facts := Facts{CrewVersion: "1.80.0", Build: "abc123", KitRev: "k7", ServerVersion: "1.26.60.6", Protocol: 800, PlayerID: "12345"}
+	if _, err := s.tr.Hello("crew-01", inWorld.SessionID, PhaseReady, "", facts, s.now); err != nil {
+		t.Fatal(err)
+	}
+	if len(changes) != recorded {
+		t.Errorf("the hello recorded %v", changes[recorded:])
+	}
+	mux := http.NewServeMux()
+	(&API{Tracker: s.tr, Visible: func(*http.Request, string) bool { return true }}).Mount(mux, anon.GateFunc(func(*http.Request) (auth.Operator, bool) {
+		return auth.Operator{}, false
+	}))
+	_, body := get(t, mux, "/v1/units")
+	for _, want := range []string{`"crew_version":"1.80.0"`, `"build":"abc123"`, `"kit_rev":"k7"`, `"server_version":"1.26.60.6"`, `"protocol":800`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("units lack %s: %s", want, body)
+		}
+	}
+	if strings.Contains(body, "12345") || strings.Contains(body, "player_id") {
+		t.Errorf("units carry the player id: %s", body)
+	}
+	if r, _ := s.tr.Get("crew-01"); r.facts.PlayerID != "12345" {
+		t.Errorf("the tracker lost the player id")
+	}
+}

@@ -24,6 +24,20 @@ type unitView struct {
 	Parked     bool      `json:"parked,omitempty"`
 	// Degraded is the kit failure a working unit is working with.
 	Degraded string `json:"degraded,omitempty"`
+	// Unit is what the unit last said of itself, which history holds only when
+	// its state changed afterwards.
+	Unit *Facts `json:"unit,omitempty"`
+}
+
+// public is the facts without the player id, which is not for an anonymous
+// reader.
+func public(f *Facts) *Facts {
+	if f == nil {
+		return nil
+	}
+	c := *f
+	c.PlayerID = ""
+	return &c
 }
 
 type transitionView struct {
@@ -32,8 +46,7 @@ type transitionView struct {
 	To         State     `json:"to"`
 	ReasonCode string    `json:"reason_code,omitempty"`
 	SessionID  string    `json:"session_id,omitempty"`
-	// Unit is what the unit said of itself, without its player id, which is
-	// not for an anonymous reader.
+	// Unit is what the unit said of itself at this change.
 	Unit *Facts `json:"unit,omitempty"`
 }
 
@@ -113,7 +126,7 @@ func (a *API) units(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		out = append(out, unitView{ID: rec.ID, Name: rec.Name, World: rec.World, Role: rec.Role, Squad: rec.Squad,
-			State: rec.State, ReasonCode: rec.Reason, Since: rec.Since, Parked: rec.Parked, Degraded: rec.Degraded})
+			State: rec.State, ReasonCode: rec.Reason, Since: rec.Since, Parked: rec.Parked, Degraded: rec.Degraded, Unit: public(rec.facts)})
 	}
 	reply(w, http.StatusOK, out)
 }
@@ -200,11 +213,7 @@ func (a *API) read(ctx context.Context, q events.Query) (anon.Reply, bool) {
 	for _, e := range page.Events {
 		if c, ok := changeOf(e); ok {
 			v := transitionView{At: c.At, From: c.From, To: c.To, ReasonCode: c.Reason, SessionID: c.SessionID}
-			if c.Facts != nil {
-				f := *c.Facts
-				f.PlayerID = ""
-				v.Unit = &f
-			}
+			v.Unit = public(c.Facts)
 			out.Rows = append(out.Rows, historyRow{World: c.World, View: v})
 		}
 	}
