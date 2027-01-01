@@ -1,0 +1,52 @@
+name: Set up Go with this job's build cache
+description: >-
+  setup-go keeps one cache for the whole workflow, written by whichever job
+  finishes first, so a job that compiles more starts from almost nothing.
+inputs:
+  name:
+    description: Jobs that compile the same code share a name.
+    required: true
+  save:
+    description: Whether this job may write the cache; one job per name does.
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@v7
+      with:
+        go-version-file: go.mod
+        cache: false
+    - id: key
+      shell: bash
+      env:
+        NAME: ${{ inputs.name }}
+        DEPS: ${{ hashFiles('go.mod', 'go.sum', 'minecraft/crew/raknet/pins') }}
+      # A new entry a day keeps the cache close to main without filling the
+      # repository's 10 GB with one per commit. New dependencies start an empty
+      # one, because nothing ever removes the old ones from the module folder.
+      run: |
+        prefix=go-ci-$NAME-${DEPS::16}-
+        {
+          echo "prefix=$prefix"
+          echo "key=$prefix$(date -u +%F)"
+        } >> "$GITHUB_OUTPUT"
+    # A cache written by a pull request is readable by that pull request only.
+    - if: inputs.save == 'true' && github.ref == 'refs/heads/main'
+      uses: actions/cache@v6
+      with:
+        path: |
+          ~/.cache/go-build
+          ~/go/pkg/mod
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: ${{ steps.key.outputs.prefix }}
+    - if: inputs.save != 'true' || github.ref != 'refs/heads/main'
+      uses: actions/cache/restore@v6
+      with:
+        path: |
+          ~/.cache/go-build
+          ~/go/pkg/mod
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: ${{ steps.key.outputs.prefix }}
+    # Compiled code is reused, test results are not: every test still runs.
+    - shell: bash
+      run: go clean -testcache
