@@ -83,6 +83,11 @@ pod/a-proving-grounds-prd-minecraft-bedrock-0'
 [[ $(lab_pod <<<"$others
 pod/z-crew-lab-prd-minecraft-bedrock-0") == "z-crew-lab-prd-minecraft-bedrock-0" ]] || fail "crew lab pod not picked"
 
+# Real runs keep each poll's own interval; only this test shortens them.
+[[ $(unset FIELDTEST_POLL_S; sleep() { echo "$1"; }; nap 1.5) == 1.5 ]] || fail "a poll interval changed without an override"
+[[ $(FIELDTEST_POLL_S=0.1; sleep() { echo "$1"; }; nap 1.5) == 0.1 ]] || fail "FIELDTEST_POLL_S ignored"
+export FIELDTEST_POLL_S=0.1
+
 script="$here/fieldtest.sh"
 code=0; "$script" --bogus >/dev/null 2>&1 || code=$?
 ((code == 2)) || fail "unknown option exits $code, want 2"
@@ -243,7 +248,7 @@ grep -q '^pad-13 crew-97 fail task_failed:walking_to_the_goal:_no_path ' <<<"$ou
 
 for want in running:task_timeout:5s died:task_failed:unit_died lost:task_failed:session_ended \
   trapped:task_failed:climbing_out_of_a_trap silent:task_unreachable arrived:task_done; do
-  # Five unanswered polls take longer than the other modes' timeout.
+  # At real intervals, five unanswered polls outlast the other modes' timeout.
   limit=5; [[ ${want%%:*} != silent ]] || limit=30
   run "${want%%:*}" drops-step-5 "$limit"
   grep -q "^drops-step-5 crew-97 fail ${want#*:}" <<<"$out" || fail "${want%%:*} passed for a refusal: $out"

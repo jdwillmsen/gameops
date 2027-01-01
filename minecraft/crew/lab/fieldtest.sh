@@ -400,6 +400,10 @@ inside_lab() {
   (($1 >= -500 && $1 <= 499 && $2 >= -500 && $2 <= 499))
 }
 
+# A pause between polls, in seconds. Only the unit test sets FIELDTEST_POLL_S,
+# to stop its stand-ins being waited on in real time.
+nap() { sleep "${FIELDTEST_POLL_S:-$1}"; }
+
 # Sourced by the unit test: stop before touching a cluster.
 if [[ ${FIELDTEST_LIB:-} == 1 ]]; then
   load_cases
@@ -526,7 +530,7 @@ hold_ready() {
   for ((try = 0; try < 10; try++)); do
     state=$(unit_state "$unit") || { hold_err=borrow_unit_unreadable; return 1; }
     if in_hotbar "$state" iron_pickaxe && in_hotbar "$state" iron_axe && in_hotbar "$state" dirt; then return 0; fi
-    sleep 1
+    nap 1
   done
   hold_err=tools_not_in_hotbar
   return 1
@@ -607,7 +611,7 @@ restore() {
     if [[ -n $clear_dirt ]] && console "$clear_dirt" && ((own_dirt > 0)); then clear_dirt=""; fi
     console "gamemode creative $name" || true
     [[ $stay == stay ]] || console "tp $name $home" || true
-    sleep 2
+    nap 2
     why=$(restored "$unit") || continue
     if ! $untagged; then
       why="the kit_survival tag could not be removed"
@@ -684,7 +688,7 @@ awaitforward() {
     kill -0 "$pid" 2>/dev/null || return 1
     code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "http://127.0.0.1:$port/healthz" || true)
     if [[ $code == 200 ]] && kill -0 "$pid" 2>/dev/null; then return 0; fi
-    sleep 0.5
+    nap 0.5
   done
   return 1
 }
@@ -767,7 +771,7 @@ await_quiet() {
       jq -e 'all(.[]; .state != "queued" and .state != "running")' >/dev/null 2>&1 || return 1
     $said || echo "fieldtest.sh: waiting for $2 to have been quiet for ${quiet}s" >&2
     said=true
-    sleep 2
+    nap 2
   done
 }
 
@@ -810,7 +814,7 @@ await_task() {
         return 0
       fi
     fi
-    sleep 2
+    nap 2
   done
   api "$port" "/v1/tasks/$id/cancel" -X POST >/dev/null 2>&1 || true
   echo "timeout ${timeout}s"
@@ -843,7 +847,7 @@ server_pos() {
     since=$(server_log --tail=1 | awk 'END { print $1 }')
     [[ -n $since ]] || exit 1
     kubectl -n "$ns" exec -c "$ctr" "$pod" -- send-command "querytarget @a[name=$uname]" >/dev/null 2>&1 || exit 1
-    sleep 1.5
+    nap 1.5
     block=$(server_log --since-time="$since" | awk -v since="$since" '
       function at(t) { sub(/Z$/, "", t); if (!index(t, ".")) t = t "."; return substr(t "000000000", 1, 29) }
       at($1) <= at(since) { next }
@@ -875,7 +879,7 @@ near() {
 # of a drop it cannot walk out of, which would fail every case after it.
 rescue() {
   kubectl -n "$ns" exec -c "$ctr" "$pod" -- send-command "tp @a[name=$1] 0 65 $lane_z" >/dev/null 2>&1 || true
-  sleep 2
+  nap 2
 }
 
 # Walks the unit to the road point beside dest in hops of at most 64 blocks,
@@ -1071,7 +1075,7 @@ while :; do
     pending=()
     continue
   fi
-  sleep 1
+  nap 1
   for u in "${!job_pid[@]}"; do
     kill -0 "${job_pid[$u]}" 2>/dev/null && continue
     wait "${job_pid[$u]}" || true
