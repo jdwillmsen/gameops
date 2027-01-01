@@ -2113,11 +2113,10 @@ MC_TEST_DSN='postgres://app:apppw@127.0.0.1:55432/jdwillmsen_prd?sslmode=disable
   go test -tags livedb ./internal/store/
 ```
 
-Deliberately not wired into CI. The schema lives in `jdwlabs/platform`, and a
-copy of it here would be a second source of truth that drifts silently — a
-green CI run against a stale copy is worse than no run at all. Connect these
-to a database whose schema came from the real migrations, which is what the
-setup above does.
+CI runs all of them in the `agent-db` job. The schema lives in
+`jdwlabs/platform`, and a copy of it here would drift silently, so the job
+builds its database from the migrations on that repo's main branch. Do the
+same by hand, as the setup above does.
 
 `internal/knowledge` and `internal/waypoints` have one each, against
 `minecraft.knowledge` and `minecraft.waypoints` from
