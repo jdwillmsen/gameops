@@ -15,9 +15,14 @@ import sys
 from PIL import Image
 im = Image.open(sys.argv[1]).convert("RGBA")
 bg = im.getpixel((0, 0))
-px = list(im.getdata())
-ratio = sum(1 for p in px if p != bg) / len(px)
-assert ratio > 0.03, f"{sys.argv[1]}: only {ratio:.1%} of the sheet is model"
+# The canvas is sized for the largest model, so a cat fills little of it. Every
+# view is checked by itself: one that came out empty must not hide in the rest.
+views = 4
+w = im.width // views
+for v in range(views):
+    px = list(im.crop((v * w, 0, (v + 1) * w, im.height)).getdata())
+    ratio = sum(1 for p in px if p != bg) / len(px)
+    assert ratio > 0.01, f"{sys.argv[1]}: only {ratio:.1%} of view {v + 1} is model"
 PY
   n=$((n + 1))
 done
