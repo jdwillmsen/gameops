@@ -14,32 +14,7 @@ import (
 
 	"github.com/jdwillmsen/gameops/minecraft/agent/internal/chat"
 	"github.com/jdwillmsen/gameops/minecraft/agent/internal/plugin"
-	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/logging"
 )
-
-// NoopVoice logs what it would have said instead of actually reaching the
-// console bridge. Kept around as a lightweight stand-in for tests that
-// exercise plugin dispatch without needing a real (or fake) bridge.
-type NoopVoice struct {
-	log *logging.Logger
-}
-
-// NewNoopVoice builds a NoopVoice that logs through log.
-func NewNoopVoice(log *logging.Logger) NoopVoice {
-	return NoopVoice{log: log}
-}
-
-var _ plugin.Voice = NoopVoice{}
-
-func (v NoopVoice) Tell(ctx context.Context, xuid, message string) error {
-	v.log.Info("voice_tell_noop", logging.Fields{"xuid": xuid, "message": message})
-	return nil
-}
-
-func (v NoopVoice) Say(ctx context.Context, message string) error {
-	v.log.Info("voice_say_noop", logging.Fields{"message": message})
-	return nil
-}
 
 // NameResolver looks up a player's current gamertag from their XUID.
 // Implemented by internal/roster.Roster: Voice.Tell only carries an XUID,

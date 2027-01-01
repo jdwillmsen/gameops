@@ -89,9 +89,8 @@ type Column struct {
 
 var columns = sync.Pool{New: func() any { return new(Column) }}
 
-// GetColumn and PutColumn lend a Column from a pool.
-func GetColumn() *Column  { return columns.Get().(*Column) }
-func PutColumn(c *Column) { columns.Put(c) }
+// GetColumn lends a Column from a pool.
+func GetColumn() *Column { return columns.Get().(*Column) }
 
 // ID is the block at x, z within the chunk and world y, or air where there
 // is no slice.

@@ -223,19 +223,14 @@ func (a *Actuator) touchSlot(slot int) {
 	a.slotUse[slot] = a.useClock
 }
 
-// planTakeLocked resolves what a take names: the creative ID to quote, the
-// item's runtime ID and the hotbar slot to take it into. With no empty slot it
-// picks the least recently used one still holding a stack an earlier creative take
-// put there, and evict says that stack must be destroyed first. A slot holding
-// the requested item is never picked, and neither is one filled any other way:
-// those are the unit's own tools and food.
-func (a *Actuator) planTakeLocked(item string) (creativeID uint32, itemID int32, slot int, evict bool, err error) {
-	return a.planTakeAvoidingLocked(item, 0)
-}
-
-// planTakeAvoidingLocked is planTakeLocked that leaves the slots of the avoid
-// set alone, their content being unknown; with no other slot it takes into
-// the lowest of them without a destroy.
+// planTakeAvoidingLocked resolves what a take names: the creative ID to quote,
+// the item's runtime ID and the hotbar slot to take it into. With no empty slot
+// it picks the least recently used one still holding a stack an earlier creative
+// take put there, and evict says that stack must be destroyed first. A slot
+// holding the requested item is never picked, and neither is one filled any
+// other way: those are the unit's own tools and food. Slots of the avoid set
+// are left alone, their content being unknown; with no other slot it takes
+// into the lowest of them without a destroy.
 func (a *Actuator) planTakeAvoidingLocked(item string, avoid uint16) (creativeID uint32, itemID int32, slot int, evict bool, err error) {
 	if !a.creativeLocked() {
 		return 0, 0, 0, false, ErrNotCreative

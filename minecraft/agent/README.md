@@ -178,7 +178,7 @@ gophertunnel client --> chat.ParseTrigger --> plugin.Registry --> plugin.Voice (
   `GET /permissions` lookups), `ServerPinger` (behind `!ping`: TPS read off
   the server's own game clock with `time query gametime`, sampled once a
   minute so every ping has a baseline, plus the round trip over the agent's
-  Bedrock connection); `NoopVoice` remains for tests. `!ping` never times
+  Bedrock connection). `!ping` never times
   the bridge call itself - the bridge collects console output for a fixed
   800ms window, so that number would be the same every time
 - `pkg/mcauth` - Xbox Live device-code login, and the `Store` seam the

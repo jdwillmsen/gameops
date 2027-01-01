@@ -337,25 +337,3 @@ func (u *unit) click(ctx context.Context, against protocol.BlockPos, f face, hit
 		time.Sleep(20 * time.Millisecond)
 	}
 }
-
-// hotbarUsed counts hotbar slots holding something.
-func (u *unit) hotbarUsed() int {
-	n := 0
-	for _, it := range u.tracker.Snapshot().Inventory {
-		if it.Slot < 9 && it.Count > 0 {
-			n++
-		}
-	}
-	return n
-}
-
-// heldItems names what the hotbar holds.
-func (u *unit) heldItems() map[string]bool {
-	out := map[string]bool{}
-	for _, it := range u.tracker.Snapshot().Inventory {
-		if it.Slot < 9 && it.Count > 0 {
-			out[it.Name] = true
-		}
-	}
-	return out
-}

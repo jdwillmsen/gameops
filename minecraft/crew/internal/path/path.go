@@ -108,14 +108,7 @@ func Find(b Blocks, from, to protocol.BlockPos, maxNodes int) ([]protocol.BlockP
 
 func centre(c int32) float32 { return float32(c) + 0.5 }
 
-// FindFrom is Find for a unit known to stand with its feet at height y, as one
-// does halfway up a stair, where the cell it is in holds no footing of its
-// own.
-func FindFrom(b Blocks, from protocol.BlockPos, y float32, to protocol.BlockPos, maxNodes int) ([]protocol.BlockPos, error) {
-	return find(newView(b), from, centre(from.X()), y, centre(from.Z()), to, maxNodes)
-}
-
-// FindFromPos is FindFrom for a unit that is not at its cell's centre. The
+// FindFromPos is Find for a unit that is not at its cell's centre. The
 // first move is swept from where the unit really is, so one that brushed a
 // fence post or a gate, and stands partly in its cell, can still plan its way
 // out. A unit in the air is planned from where it will land.
