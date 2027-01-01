@@ -184,23 +184,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: schema from the platform's migrations
-        run: |
-          set -euo pipefail
-          head=
-          for attempt in 1 2 3 4 5; do
-            head=$(git ls-remote --exit-code https://github.com/jdwlabs/platform refs/heads/main) && break
-            sleep $((attempt * 3))
-          done
-          sha=${head%%[[:space:]]*}
-          [[ -n "$sha" ]] || { echo "::error::could not read jdwlabs/platform main"; exit 1; }
-          echo "jdwlabs/platform main is $sha"
-          path=tenants/jdwillmsen/services/jdwillmsen-schemas/postInstall/migrations-configmap.yaml
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 \
-            -o "$RUNNER_TEMP/migrations-configmap.yaml" \
-            "https://raw.githubusercontent.com/jdwlabs/platform/$sha/$path"
-          go run ./minecraft/crew-control/internal/pgschema \
-            -configmap "$RUNNER_TEMP/migrations-configmap.yaml" \
-            -source "jdwlabs/platform@$sha:$path"
+        run: minecraft/crew-control/internal/pgschema/from-platform.sh
       # A skipped test still reports its package as ok, so here, where there is
       # a database, any skip is a failure.
       - name: test against postgres
@@ -215,6 +199,60 @@ jobs:
             ./minecraft/crew-control/internal/replay/... \
             ./minecraft/crew-control/internal/work/... \
             ./minecraft/crew-control/internal/worldcol/... | tee "$RUNNER_TEMP/test.log"
+          if grep -E -- '--- SKIP' "$RUNNER_TEMP/test.log"; then
+            echo "::error::tests were skipped"
+            exit 1
+          fi
+
+  # The agent's store tests, as the role the agent connects with.
+  agent-db:
+    needs: plan
+    if: contains(needs.plan.outputs.matrix, '"name":"agent"')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ['16', '18']
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env:
+          POSTGRES_PASSWORD: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      CREW_PG_TEST_DSN: postgres://postgres:ci@localhost:5432/postgres?sslmode=disable
+      MC_TEST_DSN: postgres://app:ci@localhost:5432/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: schema from the platform's migrations
+        run: minecraft/crew-control/internal/pgschema/from-platform.sh
+      # Some tests borrow the two players seen last, and skip without them.
+      - name: login for the app role, and two players
+        run: |
+          psql "$CREW_PG_TEST_DSN" -v ON_ERROR_STOP=1 \
+            -c "ALTER ROLE app LOGIN PASSWORD 'ci'" \
+            -c "INSERT INTO minecraft.players (xuid, current_gamertag) VALUES ('1', 'CiOne'), ('2', 'CiTwo')"
+      - name: test against postgres
+        run: |
+          set -euo pipefail
+          packages="$(grep -rl --include='*_test.go' '^//go:build livedb' minecraft/agent | xargs -n1 dirname | sort -u | sed 's|^|./|')"
+          test -n "$packages"
+          # shellcheck disable=SC2086
+          go test -tags livedb -p 1 -race -count=1 -v $packages | tee "$RUNNER_TEMP/test.log"
           if grep -E -- '--- SKIP' "$RUNNER_TEMP/test.log"; then
             echo "::error::tests were skipped"
             exit 1
@@ -271,16 +309,17 @@ jobs:
   # still passes here.
   ci-ok:
     if: always()
-    needs: [plan, component, crew-control-db, crew-lab-scripts, crew-skill, crew-raknet-skill]
+    needs: [plan, component, agent-db, crew-control-db, crew-lab-scripts, crew-skill, crew-raknet-skill]
     runs-on: ubuntu-latest
     steps:
       - env:
           PLAN: ${{ needs.plan.result }}
           COMPONENTS: ${{ needs.component.result }}
+          AGENT_DB: ${{ needs.agent-db.result }}
           DB: ${{ needs.crew-control-db.result }}
           LAB: ${{ needs.crew-lab-scripts.result }}
           CREW_SKILL: ${{ needs.crew-skill.result }}
           CREW_RAKNET_SKILL: ${{ needs.crew-raknet-skill.result }}
         run: |
-          echo "plan=$PLAN components=$COMPONENTS db=$DB lab=$LAB crew-skill=$CREW_SKILL crew-raknet-skill=$CREW_RAKNET_SKILL"
-          [[ "$PLAN" == success ]] && [[ "$COMPONENTS" == success || "$COMPONENTS" == skipped ]] && [[ "$DB" == success || "$DB" == skipped ]] && [[ "$LAB" == success || "$LAB" == skipped ]] && [[ "$CREW_SKILL" == success || "$CREW_SKILL" == skipped ]] && [[ "$CREW_RAKNET_SKILL" == success || "$CREW_RAKNET_SKILL" == skipped ]]
+          echo "plan=$PLAN components=$COMPONENTS agent-db=$AGENT_DB db=$DB lab=$LAB crew-skill=$CREW_SKILL crew-raknet-skill=$CREW_RAKNET_SKILL"
+          [[ "$PLAN" == success ]] && [[ "$COMPONENTS" == success || "$COMPONENTS" == skipped ]] && [[ "$AGENT_DB" == success || "$AGENT_DB" == skipped ]] && [[ "$DB" == success || "$DB" == skipped ]] && [[ "$LAB" == success || "$LAB" == skipped ]] && [[ "$CREW_SKILL" == success || "$CREW_SKILL" == skipped ]] && [[ "$CREW_RAKNET_SKILL" == success || "$CREW_RAKNET_SKILL" == skipped ]]
