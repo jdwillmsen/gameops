@@ -155,3 +155,32 @@ test('a lifecycle refresh leaves the order alone while the pointer is over the t
   await settle();
   assert.deepEqual(names(root), ['a', 'b']);
 });
+
+test('the retired filter lists retired units, which the stream no longer carries', async () => {
+  location.search = '?life=retired';
+  doc.body.replaceChildren();
+  ticks.length = 0;
+  let retired = null;
+  const statuses = new Map([['crew-01', unit('crew-01')]]);
+  const ui = initOverview({
+    statuses, order: () => ['crew-01'], state: () => ({ unit: '' }), operator: () => null, focus() {}, sync() {},
+    life: () => null, retired: () => retired,
+  });
+  const into = doc.createElement('main');
+  doc.body.append(into);
+  ui.onUnits();
+  ui.mount(into);
+  await settle();
+  const root = into.children[0];
+  assert.match(root.textContent, /Reading the retired units/);
+  retired = [];
+  ui.onLife();
+  await settle();
+  assert.match(root.textContent, /No retired units\./);
+  retired = [{ id: 'crew-09', name: 'Flint', world: 'alpha', state: 'retired', since: '2027-01-01T10:00:00Z' }];
+  ui.onLife();
+  await settle();
+  assert.deepEqual(names(root), ['crew-09']);
+  assert.match(root.textContent, /1 of 1 retired units/);
+  location.search = '';
+});

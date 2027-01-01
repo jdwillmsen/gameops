@@ -94,6 +94,8 @@ body.view-fleet #dock { height: 96px; }
 .ov-row[data-state='dead'] { border-left-color: var(--cc-status-critical); }
 .ov-row[data-state='offline'] { border-left-color: var(--cc-status-serious); }
 .ov-row[data-state='stopped'] { opacity: .55; }
+/* A unit that is gone has no health to trace. */
+.ov-row[data-state='retired'] .ov-c-trend { visibility: hidden; }
 .ov-row[data-state='offline'] .ov-c-hp, .ov-row[data-state='offline'] .ov-c-food, .ov-row[data-state='offline'] .ov-c-task { opacity: .5; }
 .ov-c { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .ov-c-unit { color: var(--muted); }

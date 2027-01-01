@@ -64,7 +64,7 @@ test('createLife keeps what is known when a read fails', async () => {
   answer = { ok: false, status: 503 };
   await life.load('alpha');
   assert.equal(life.of('crew-01').state, 'ready');
-  assert.deepEqual(asked, ['/v1/units', '/v1/units?world=alpha']);
+  assert.deepEqual(asked, ['/v1/units?include_retired=true', '/v1/units?include_retired=true&world=alpha']);
 });
 
 test('positions are read only once the world list is known', () => {
@@ -81,4 +81,16 @@ test('every reason the server writes has words', () => {
   const codes = [...go.matchAll(/^\s*Reason\w+\s*=\s*"([a-z_]+)"/gm)].map(m => m[1]);
   assert.ok(codes.length > 10);
   assert.deepEqual(codes.filter(c => reasonWord(c) === 'other reason'), []);
+});
+
+test('createLife lists the retired units, and nothing until it has read them', async () => {
+  let answer = { ok: false, status: 503 };
+  const life = createLife(async () => answer);
+  await life.load('');
+  assert.equal(life.retired(), null);
+  answer = { ok: true, data: [{ id: 'crew-01', state: 'ready' }, { id: 'crew-02', state: 'retired' }] };
+  await life.load('');
+  assert.deepEqual(life.retired().map(u => u.id), ['crew-02']);
+  life.clear();
+  assert.equal(life.retired(), null);
 });
