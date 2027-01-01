@@ -141,3 +141,11 @@ test('include retired travels in the address and to the server', () => {
 test('a public row keeps its world', () => {
   assert.equal(fromPublic({ seq: 1, unit: 'a', at: '', kind: 'online', level: 'ok', text: '', world: 'beta' }).world, 'beta');
 });
+
+test('a lifecycle row that keeps its state says what changed, not a move to itself', () => {
+  const row = extra => ({ kind: 'lifecycle', payload: { from: 'offboarding', to: 'offboarding', ...extra } });
+  assert.equal(detailText(row({ drain: {} })), 'Offboarding: drain updated');
+  assert.equal(detailText(row({ drain: {}, parked: true })), 'Offboarding: left the world');
+  assert.equal(detailText(row({})), 'Offboarding: updated');
+  assert.equal(detailText({ kind: 'lifecycle', payload: { from: 'draining', to: 'offboarding' } }), 'Draining to Offboarding');
+});
