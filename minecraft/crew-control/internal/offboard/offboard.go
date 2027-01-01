@@ -78,26 +78,40 @@ type Controller struct {
 	ended map[string]time.Time
 
 	mu    sync.Mutex
-	notes map[string]string
+	notes map[string]note
 	// left holds, per unit, the drain it has already been told to leave on:
 	// once gone it can report nothing more.
 	left map[string]time.Time
 }
 
+// note is why a drain was waiting, and the state it was waiting in: one moved
+// since, by an operator say, is not waiting on that any more.
+type note struct {
+	why   string
+	state lifecycle.State
+	since time.Time
+}
+
 // Waiting is what a unit's drain was last found waiting on.
 func (c *Controller) Waiting(unit string) string {
+	r, _ := c.Tracker.Get(unit)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.notes[unit]
+	n := c.notes[unit]
+	if n.state != r.State || !n.since.Equal(r.Since) {
+		return ""
+	}
+	return n.why
 }
 
 func (c *Controller) note(unit, why string) {
+	r, _ := c.Tracker.Get(unit)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.notes == nil {
-		c.notes = map[string]string{}
+		c.notes = map[string]note{}
 	}
-	c.notes[unit] = why
+	c.notes[unit] = note{why, r.State, r.Since}
 }
 
 // Signal is what a unit's poll is answered with. A unit is told to leave only
