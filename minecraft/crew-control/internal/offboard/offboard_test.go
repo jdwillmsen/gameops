@@ -3,6 +3,7 @@ package offboard
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -421,5 +422,26 @@ func TestAFailedReturnIsNotEmptiedByAnEmptyReport(t *testing.T) {
 	rec, _ := r.c.Tracker.Get("u1")
 	if d := rec.Draining(); d.Returned || d.LastReturn == "" {
 		t.Errorf("returned %v, last return %q", d.Returned, d.LastReturn)
+	}
+}
+
+// What a drain was found waiting on belongs to the state it was found in: a
+// retried one is no longer waiting on having failed, before the next step.
+func TestARetriedDrainDropsWhatItWasWaitingOn(t *testing.T) {
+	r := newRig(t)
+	r.drain()
+	r.step()
+	for range lifecycle.ReturnAttempts {
+		r.returnRun(work.Failed, false)
+	}
+	r.step()
+	if got := r.c.Waiting("u1"); !strings.Contains(got, "has failed") {
+		t.Fatalf("waiting before the retry = %q", got)
+	}
+	if err := r.c.Tracker.Retry("u1", r.now); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.c.Waiting("u1"); got != "" {
+		t.Errorf("waiting after the retry = %q", got)
 	}
 }
