@@ -1,0 +1,9 @@
+name: tools
+kind: cli
+language: node
+depends:
+  - packs/
+tasks:
+  build: bash -n tools/run-tests.sh
+  test: tools/run-tests.sh
+  lint: shellcheck tools/run-tests.sh

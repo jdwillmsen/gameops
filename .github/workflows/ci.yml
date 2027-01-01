@@ -62,12 +62,14 @@ jobs:
           node-version: 26
       # The Colosseum plan embedded in crew must match its Python generator;
       # without numpy that test skips, and a generator change merges unnoticed.
-      - if: matrix.dir == 'minecraft/crew'
+      - if: matrix.dir == 'minecraft/crew' || matrix.name == 'tools'
         uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.15'
       - if: matrix.dir == 'minecraft/crew'
         run: python3 -m pip install numpy
+      - if: matrix.name == 'tools'
+        run: python3 -m pip install numpy pillow
       - name: verify skill test partition
         if: matrix.dir == 'minecraft/crew'
         run: go run ./tools/components verify-test-shards -component crew
