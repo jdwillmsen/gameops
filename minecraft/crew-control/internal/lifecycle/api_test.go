@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/anon"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/auth"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/events"
 )
 
@@ -28,7 +30,9 @@ func TestRoutes(t *testing.T) {
 		}
 	})
 	mux := http.NewServeMux()
-	(&API{Tracker: tr, History: store.Query, Visible: func(_ *http.Request, w string) bool { return w != "hidden" }}).Mount(mux)
+	(&API{Tracker: tr, History: store.Query, Visible: func(_ *http.Request, w string) bool { return w != "hidden" }}).Mount(mux, anon.GateFunc(func(r *http.Request) (auth.Operator, bool) {
+		return auth.Operator{}, true
+	}))
 	for _, p := range []string{"/v1/units", "/v1/units/crew-01/lifecycle"} {
 		if code, _ := get(t, mux, p); code != http.StatusServiceUnavailable {
 			t.Errorf("%s before history = %d", p, code)

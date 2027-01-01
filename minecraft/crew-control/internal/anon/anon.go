@@ -1,6 +1,7 @@
 // Package anon bounds what an unauthenticated caller can make the event log
-// do. The explain and capacity routes are public but scan the stored events,
-// so an anonymous caller gets a narrower window and a short shared result.
+// do. The explain, capacity and unit lifecycle routes are public but read the
+// stored events, so an anonymous caller gets a narrower request and a short
+// shared result.
 package anon
 
 import (

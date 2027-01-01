@@ -96,7 +96,7 @@ func (w wiring) handler(extra ...func(*http.ServeMux)) http.Handler {
 				return true
 			}
 			return ok && w.Visibility == registry.VisibilityPublic
-		}}).Mount(mux)
+		}}).Mount(mux, operators)
 		(&lifecycle.UnitAPI{Tracker: life, Log: log, Wake: api.Wake, OnHello: w.claims.said, Declared: func(id string) (lifecycle.Declaration, bool) {
 			return declarationOf(units.Snapshot(), id)
 		}}).Mount(api)

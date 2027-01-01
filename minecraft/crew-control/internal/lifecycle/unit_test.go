@@ -191,7 +191,7 @@ func TestHelloRoute(t *testing.T) {
 	(&UnitAPI{Tracker: s.tr, Wake: func(u string) { woken = append(woken, u) }, Declared: func(string) (Declaration, bool) {
 		return Declaration{Unit: s.units[0], Rev: "abc"}, true
 	}}).Mount(guard{mux})
-	(&API{Tracker: s.tr, History: store.Query, Visible: func(*http.Request, string) bool { return true }}).Mount(mux)
+	(&API{Tracker: s.tr, History: store.Query, Visible: func(*http.Request, string) bool { return true }}).Mount(mux, nil)
 
 	post := func(path, body string) (int, string) {
 		w := httptest.NewRecorder()

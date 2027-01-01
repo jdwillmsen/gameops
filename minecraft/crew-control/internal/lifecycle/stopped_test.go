@@ -23,7 +23,7 @@ func TestAStoppedUnitIsNotFailedAndReadsAsStopped(t *testing.T) {
 		t.Fatalf("stopping recorded %+v", s.log[changes:])
 	}
 	mux := http.NewServeMux()
-	(&API{Tracker: s.tr, Visible: func(*http.Request, string) bool { return true }}).Mount(mux)
+	(&API{Tracker: s.tr, Visible: func(*http.Request, string) bool { return true }}).Mount(mux, nil)
 	for _, path := range []string{"/v1/units", "/v1/units?state=stopped"} {
 		if code, body := get(t, mux, path); code != http.StatusOK || !strings.Contains(body, `"state":"stopped"`) {
 			t.Errorf("%s = %d %s", path, code, body)
