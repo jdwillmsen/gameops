@@ -94,3 +94,25 @@ test('createLife lists the retired units, and nothing until it has read them', a
   life.clear();
   assert.equal(life.retired(), null);
 });
+
+test('createLife is settled by any answer, and unsettled again by a clear', async () => {
+  const pending = [];
+  const life = createLife(() => new Promise(r => pending.push(r)));
+  const slow = life.load('');
+  const next = life.load('');
+  assert.equal(life.settled(), false);
+  // The older of two reads in flight still counts when it answers first.
+  pending[0]({ ok: false, status: 503 });
+  await slow;
+  assert.equal(life.settled(), true);
+  pending[1]({ ok: true, data: [] });
+  await next;
+  life.clear();
+  assert.equal(life.settled(), false);
+  const before = life.load('');
+  life.clear();
+  pending[2]({ ok: true, data: [{ id: 'crew-01' }] });
+  assert.equal(await before, false);
+  assert.equal(life.of('crew-01'), null);
+  assert.equal(life.settled(), false);
+});

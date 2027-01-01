@@ -63,15 +63,25 @@ export function createLife(api) {
   const units = new Map();
   let asked = 0;
   let read = false;
+  let settled = false;
+  // The newest answer taken, and the last request whose answer no longer counts.
+  let applied = 0;
+  let stale = 0;
   return {
     of: id => units.get(id) || null,
     // Null until a read has succeeded, so that not knowing is not shown as none.
     retired: () => (read ? [...units.values()].filter(u => u.state === 'retired') : null),
-    clear() { units.clear(); read = false; asked++; },
+    // Whether a read has been answered, with the units or not.
+    settled: () => settled,
+    clear() { units.clear(); read = settled = false; stale = asked; },
     async load(world) {
       const my = ++asked;
       const r = await api('GET', withWorld('/v1/units?include_retired=true', world));
-      if (my !== asked || !r.ok || !Array.isArray(r.data)) return false;
+      // A server slower than the refresh still gets its answers taken, in order.
+      if (my <= stale || my < applied) return false;
+      applied = my;
+      settled = true;
+      if (!r.ok || !Array.isArray(r.data)) return false;
       units.clear();
       read = true;
       for (const u of r.data) units.set(u.id, u);

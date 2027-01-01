@@ -417,9 +417,11 @@ function setWorld(world) {
 }
 
 async function loadLife() {
-  if (!await life.load(state.world || '')) return;
-  overview.onLife();
+  const read = await life.load(state.world || '');
+  // Even a failed answer lets the wall stop waiting to open its cameras.
   ops.onLife();
+  if (!read) return;
+  overview.onLife();
   timeline.onLife();
 }
 
@@ -758,6 +760,7 @@ const scope = {
   mixed: () => needsWorld(worlds.list(), state.world),
   life: id => life.of(id),
   retired: () => life.retired(),
+  lifeKnown: () => life.settled(),
   gate: () => positionsGate(worlds.status(), worlds.list(), state.world),
   reloadWorlds: () => worlds.load(),
 };

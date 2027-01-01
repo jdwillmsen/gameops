@@ -1,0 +1,31 @@
+// A wall tile and its camera. A unit that takes no work has no camera worth
+// opening: its tile says where it is in its lifecycle instead.
+import { h } from './kit/dom.js';
+import { lifeChip } from './world-ui.js';
+import { outOfService, reasonWord } from './world.js';
+import { wallSrc } from './state.js';
+
+// Built without a camera, which paintService adds once it may be asked for.
+export function wallTile(id, live, focus) {
+  const tile = h('div', { class: 'tile' + (live ? '' : ' card') });
+  tile.dataset.unit = id;
+  const cover = h('button', { type: 'button', class: 'cover', title: 'Focus this unit', 'aria-label': `Focus ${id}`, on: { click: () => focus(id) } });
+  tile.append(cover, h('div', { class: 'label' }), h('div', { class: 'fx' }), h('div', { class: 'info' }));
+  return tile;
+}
+
+// known says the lifecycle has answered, even with an error. Until then no
+// camera is opened for a unit that may turn out to have none to answer with.
+export function paintService(tile, s, { life, known, quality }) {
+  const out = s.stopped ? 'stopped' : outOfService(life?.state) ? life.state : '';
+  if (!out && !known) return;
+  if ((tile.dataset.life || '') !== out) {
+    tile.dataset.life = out;
+    tile.querySelector('.out')?.remove();
+    if (out) tile.insertBefore(h('div', { class: 'out' }, lifeChip(out), h('span', { text: reasonWord(life?.reason_code) })), tile.querySelector('.label'));
+  }
+  const frame = tile.querySelector('iframe');
+  // Removed, not hidden, so the camera's socket closes.
+  if (out) frame?.remove();
+  else if (!frame && !tile.classList.contains('card')) tile.insertBefore(h('iframe', { src: wallSrc(s.id, quality), title: s.id, tabIndex: -1 }), tile.firstChild);
+}
