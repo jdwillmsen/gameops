@@ -309,3 +309,40 @@ func TestFarmSowsWhatItCarriesBeforeFetchingMore(t *testing.T) {
 		t.Errorf("report %q, chest keeps %d seeds after %d opens, want all 65 beds sown from one visit", got, stocked(held, idWheatSeeds), f.r.opens)
 	}
 }
+
+// A fence all round the field, with a stone on each side to climb it by, and the
+// seed outside.
+func TestFarmComesBackOverAFenceWithSeed(t *testing.T) {
+	f, _, _ := seedRig(t, "wheat", 0)
+	for p, name := range f.w.simWorld {
+		if p.Y() == 1 && name != "farmland" && name != "water" {
+			f.w.put(p.X(), 1, p.Z(), "air", nil)
+		}
+	}
+	for i := int32(4); i <= 16; i++ {
+		for _, p := range []protocol.BlockPos{{i, 1, 4}, {i, 1, 16}, {4, 1, i}, {16, 1, i}} {
+			f.w.put(p.X(), 1, p.Z(), "oak_fence", nil)
+		}
+	}
+	f.w.put(3, 1, 10, "stone", nil)
+	f.w.put(5, 1, 10, "stone", nil)
+	for p, name := range f.w.simWorld {
+		if name == "oak_fence" {
+			f.w.props[p] = f.w.fenceArms(p)
+		}
+	}
+	chest := protocol.BlockPos{2, 1, 14}
+	f.w.put(chest.X(), chest.Y(), chest.Z(), "chest", nil)
+	f.r.chestFor(chest)[0] = slotStack{id: 500, item: idWheatSeeds, count: 64}
+	f.r.Actuator = act.New(f.r, 1, act.Pose{Feet: feetAt(5, 1, 7), OnGround: true}, path.NewSolid(f.w))
+	f.r.Actuator.ItemNames(append(slices.Clone(itemTable), farmItems...))
+
+	s := NewFarm(f.w, f.r.self, raisedBeds, "", WithSeedChest(f.w, chest))
+	st := Running
+	for tick := 0; tick < 6000 && st == Running; tick++ {
+		st, _ = s.Step(t.Context(), f.r)
+	}
+	if st != Done || len(f.r.cleared) != 24 || f.w.count("wheat") != 24 {
+		t.Errorf("status %v, cut %d, sown %d, want all 24 cut and sown again", st, len(f.r.cleared), f.w.count("wheat"))
+	}
+}

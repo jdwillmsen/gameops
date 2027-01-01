@@ -95,7 +95,10 @@ type Farm struct {
 	// work from the ground beside it. stand is the spot being walked to, and
 	// edge that it is one of those rather than the cell itself. shut holds the
 	// spots there is no way to, and tried those the cell in hand has ruled out.
+	// away says the unit has been to the chest and not walked back yet, which may
+	// take it over a fence round the field.
 	raised bool
+	away   bool
 	edge   bool
 	stand  protocol.BlockPos
 	shut   map[protocol.BlockPos]bool
@@ -477,6 +480,7 @@ func (f *Farm) walk(a Actuator) outcome {
 	if st == Failed {
 		return f.walkFailed(a, err)
 	}
+	f.away = false
 	switch _, ripe := f.ripe(f.cell); {
 	case ripe, f.cutting:
 		f.phase, f.waited = fmBreak, 0
@@ -533,10 +537,11 @@ func (f *Farm) underField(feet mgl32.Vec3) bool {
 }
 
 // ground is the world the unit walks in: all of it, or, round a raised field,
-// one without the jumps that it will not make there.
+// one without the jumps that it will not make there, nor the fence tops once it
+// is there.
 func (f *Farm) ground() path.Blocks {
 	if f.raised {
-		return hopless{Blocks: f.world}
+		return hopless{Blocks: f.world, rails: f.away}
 	}
 	return f.world
 }

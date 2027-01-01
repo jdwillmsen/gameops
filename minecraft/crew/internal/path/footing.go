@@ -138,6 +138,9 @@ type view struct {
 	// pits remembers all the cells that the unit can get to from the foot of a
 	// drop, or none where they are many.
 	pits map[protocol.BlockPos][]protocol.BlockPos
+	// railsDear says a search put railCost on a move, and railsFree that it is no
+	// longer to.
+	railsDear, railsFree bool
 }
 
 type recentChunk struct {

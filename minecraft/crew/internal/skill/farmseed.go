@@ -168,7 +168,7 @@ func (f *Farm) fetch(ctx context.Context, a Actuator) outcome {
 	if err != nil && f.log != nil {
 		f.log.Info("farm_fetch_failed", map[string]any{"error": err.Error()})
 	}
-	f.phase = fmNext
+	f.phase, f.away = fmNext, true
 	return next
 }
 

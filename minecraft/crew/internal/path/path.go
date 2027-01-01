@@ -55,7 +55,8 @@ type JumpVeto interface {
 // without it only where there is no other way.
 type RailShy interface{ NoRails() bool }
 
-// railCost is the detour, in blocks, that is taken before a step onto a rail.
+// railCost is the detour, in blocks, that is taken before a step onto a rail. A
+// search that spends all its nodes on such detours starts over without it.
 const railCost = 64
 
 func (v *view) noJump(from, to protocol.BlockPos) bool {
@@ -220,7 +221,9 @@ type Planner struct {
 	out []protocol.BlockPos
 	// middle is set once the search has started over from the cell's centre.
 	middle *node
-	s      *searcher
+	// cut says a search ran out of nodes rather than of cells.
+	cut bool
+	s   *searcher
 
 	over bool
 	plan []protocol.BlockPos
@@ -296,6 +299,7 @@ func (p *Planner) Step(nodes int) (plan []protocol.BlockPos, over bool, err erro
 			return nil, false, nil
 		}
 		nodes -= p.s.expanded - before
+		p.cut = p.cut || p.s.expanded > p.maxNodes
 		switch {
 		case end != nil && p.middle != nil:
 			p.done(append([]protocol.BlockPos{p.middle.pos}, unwind(end)...), nil)
@@ -303,7 +307,7 @@ func (p *Planner) Step(nodes int) (plan []protocol.BlockPos, over bool, err erro
 			p.done(append(p.out, unwind(end)...), nil)
 		case p.out != nil:
 			p.done(p.out, ErrOnlyOut)
-		case !p.retryFromMiddle():
+		case !p.retryFromMiddle() && !p.retryOverRails():
 			p.done(nil, ErrNoPath)
 		}
 	}
@@ -323,6 +327,17 @@ func (p *Planner) retryFromMiddle() bool {
 	}
 	p.middle = &node{pos: c, y: cy, x: centre(c.X()), z: centre(c.Z())}
 	p.s = p.searchFrom(p.middle)
+	return true
+}
+
+// retryOverRails starts the search over with a rail no dearer than other ground,
+// once, where the detours round it left no nodes for the way over it.
+func (p *Planner) retryOverRails() bool {
+	if !p.cut || !p.v.railsDear {
+		return false
+	}
+	p.v.railsDear, p.v.railsFree = false, true
+	p.middle, p.s = nil, p.searchFrom(p.start)
 	return true
 }
 
@@ -356,7 +371,7 @@ func neighbours(v *view, at *node) []move {
 // asks. A unit that is on one already may go on along it.
 func (v *view) offRails(at *node, out []move) []move {
 	w, ok := v.b.(RailShy)
-	if !ok || v.onRail(at.pos, at.y) {
+	if !ok || v.railsFree || v.onRail(at.pos, at.y) {
 		return out
 	}
 	if w.NoRails() {
@@ -365,6 +380,7 @@ func (v *view) offRails(at *node, out []move) []move {
 	for i := range out {
 		if v.onRail(out[i].pos, out[i].y) {
 			out[i].cost += railCost
+			v.railsDear = true
 		}
 	}
 	return out
