@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -114,7 +115,8 @@ func TestCLIGetAndReleasable(t *testing.T) {
 	}
 	got := runCLI(t, root, "", "get", "-release-tag", "agent-v1.2.3")
 	for _, want := range []string{"name=agent\n", "dir=minecraft/agent\n", "version=1.2.3\n",
-		"image=minecraft-server-agent\n", "description=Chat agent\n", "test=go test ./minecraft/agent/...\n"} {
+		"image=minecraft-server-agent\n", "description=Chat agent\n", "test=go test ./minecraft/agent/...\n",
+		`test_parts=[{"name":"all","run":"go test ./minecraft/agent/..."}]` + "\n"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("get output missing %q:\n%s", want, got)
 		}
@@ -122,6 +124,20 @@ func TestCLIGetAndReleasable(t *testing.T) {
 	var out bytes.Buffer
 	if err := run(root, []string{"get", "-release-tag", "nobody-v1.0.0"}, nil, &out); err == nil {
 		t.Fatal("unknown tag prefix: want error")
+	}
+}
+
+func TestTestParts(t *testing.T) {
+	whole := Tasks{Test: "go test ./a && go test ./b"}
+	if got := testParts(whole); len(got) != 1 || got[0].Run != whole.Test {
+		t.Fatalf("a task without CI parts must run whole: %+v", got)
+	}
+	split := Tasks{Test: "check && go test ./rest && go test -run X ./s && go test -skip X ./s && extra",
+		CITest: "go test ./rest", CISelected: "go test -run X ./s", CIRemainder: "go test -skip X ./s"}
+	want := []testPart{{"rest", split.CITest}, {"selected", split.CISelected},
+		{"remainder", split.CIRemainder}, {"checks", "check && extra"}}
+	if got := testParts(split); !slices.Equal(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
 	}
 }
 

@@ -37,6 +37,7 @@ jobs:
       dir: ${{ steps.facts.outputs.dir }}
       version: ${{ steps.facts.outputs.version }}
       test: ${{ steps.facts.outputs.test }}
+      test_parts: ${{ steps.facts.outputs.test_parts }}
       image: ${{ steps.facts.outputs.image }}
       description: ${{ steps.facts.outputs.description }}
       short_description: ${{ steps.facts.outputs.short_description }}
@@ -66,10 +67,16 @@ jobs:
 
   # CI already passed on the commit semantic-release tagged, but a hand-pushed
   # or dispatched tag skips that, so the component's own tests run again at
-  # exactly the tagged tree before anything is published.
+  # exactly the tagged tree before anything is published. A large component's
+  # tests run in parts side by side. A tag cut before its tree could name the
+  # parts runs the whole task in one job.
   verify:
     needs: resolve
     if: needs.resolve.outputs.image != ''
+    strategy:
+      matrix:
+        part: ${{ fromJSON(needs.resolve.outputs.test_parts || format('[{{"name":"all","run":{0}}}]', toJSON(needs.resolve.outputs.test))) }}
+    name: verify ${{ matrix.part.name }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
@@ -79,7 +86,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - run: ${{ needs.resolve.outputs.test }}
+      - run: ${{ matrix.part.run }}
 
   # An image that already exists is never rebuilt: a rebuild of the same source
   # still gets a new digest, so re-dispatching for an existing tag would move
