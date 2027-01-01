@@ -164,6 +164,37 @@ func commitsCmd(root string, ms []Manifest, name string, stdin io.Reader, stdout
 	return sc.Err()
 }
 
+type testPart struct {
+	Name string `json:"name"`
+	Run  string `json:"run"`
+}
+
+// testParts splits the full test task into commands that can run on separate
+// machines. What the CI parts leave out of the full task becomes a part of its
+// own, so a release never tests less than the full task does.
+func testParts(t Tasks) []testPart {
+	if t.CITest == "" {
+		return []testPart{{"all", t.Test}}
+	}
+	parts := []testPart{{"rest", t.CITest}, {"selected", t.CISelected}, {"remainder", t.CIRemainder}}
+	covered := map[string]bool{}
+	for _, p := range parts {
+		for _, c := range strings.Split(p.Run, "&&") {
+			covered[strings.TrimSpace(c)] = true
+		}
+	}
+	var left []string
+	for _, c := range strings.Split(t.Test, "&&") {
+		if c = strings.TrimSpace(c); !covered[c] {
+			left = append(left, c)
+		}
+	}
+	if len(left) > 0 {
+		parts = append(parts, testPart{"checks", strings.Join(left, " && ")})
+	}
+	return parts
+}
+
 func getCmd(ms []Manifest, tag string, stdout io.Writer) error {
 	prefix, version, err := ParseReleaseTag(tag)
 	if err != nil {
@@ -179,9 +210,14 @@ func getCmd(ms []Manifest, tag string, stdout io.Writer) error {
 	if m.Release.Image != nil {
 		img = *m.Release.Image
 	}
+	parts, err := json.Marshal(testParts(m.Tasks))
+	if err != nil {
+		return err
+	}
 	kv := [][2]string{
 		{"name", m.Name}, {"dir", strings.TrimSuffix(m.Dir, "/")}, {"version", version}, {"test", m.Tasks.Test},
 		{"ci_selected", m.Tasks.CISelected}, {"ci_remainder", m.Tasks.CIRemainder},
+		{"test_parts", string(parts)},
 		{"image", img.Name}, {"description", img.Description}, {"short_description", img.ShortDescription},
 	}
 	// Checked here as well as in Validate because this output is the one that
