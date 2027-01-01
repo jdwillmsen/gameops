@@ -1112,7 +1112,7 @@ beside them, up to three deep from the nearest side. Ripe crops it could not get
 to stay standing: the task still stores what it cut, and its result says how many
 it left, why, and where the first six are. A harvest that reached nothing fails.
 What drops on the beds further in is out of the unit's reach and is not picked
-up.
+up. Round a field the unit keeps off the tops of fences, which it can slip off.
 
 Each cell is sown again from what the unit carries, seed it has just cut
 included. If that leaves cells empty, the unit goes to the task's `chest` once,

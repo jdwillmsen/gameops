@@ -40,7 +40,7 @@ func raisedSim(t *testing.T, at protocol.BlockPos, layer []string, turned bool) 
 			f.w.put(x, 0, z, "dirt", nil)
 		}
 	}
-	names := map[rune]string{'#': "oak_fence", 'f': "farmland", 'w': "water", 'o': "composter", 'c': "chest", 's': "stone"}
+	names := map[rune]string{'#': "oak_fence", 'f': "farmland", 'w': "water", 'o': "composter", 'c': "chest", 's': "stone", 'h': "oak_slab", 'T': "stone"}
 	for r, row := range layer {
 		for c, ch := range row {
 			p := protocol.BlockPos{6 + int32(c), 1, 6 + int32(r)}
@@ -54,15 +54,84 @@ func raisedSim(t *testing.T, at protocol.BlockPos, layer []string, turned bool) 
 			switch ch {
 			case 'f':
 				f.w.put(p.X(), 2, p.Z(), "wheat", map[string]any{"growth": int32(7)})
+			case 'T':
+				f.w.put(p.X(), 2, p.Z(), "stone", nil)
 			case 'c':
 				chest = p
 			}
+		}
+	}
+	for p, name := range f.w.simWorld {
+		if name == "oak_fence" {
+			f.w.props[p] = f.w.fenceArms(p)
 		}
 	}
 	feet := feetAt(float32(at.X()), float32(at.Y()), float32(at.Z()))
 	f.r.Actuator = act.New(f.r, 1, act.Pose{Feet: feet, OnGround: true}, path.NewSolid(f.w))
 	f.r.Actuator.ItemNames(itemTable)
 	return f, chest
+}
+
+// fenceArms are the states a server gives a fence, which joins the fences and
+// full blocks beside it.
+func (w statedWorld) fenceArms(p protocol.BlockPos) map[string]any {
+	arms := map[string]any{}
+	for side, d := range map[string][2]int32{"north": {0, -1}, "south": {0, 1}, "west": {-1, 0}, "east": {1, 0}} {
+		beside := w.simWorld[protocol.BlockPos{p.X() + d[0], p.Y(), p.Z() + d[1]}]
+		arms["minecraft:connection_"+side] = beside == "oak_fence" || beside == "stone"
+	}
+	return arms
+}
+
+// Fields with blocks left lying about, which a random search found the unit
+// failing on.
+func TestFarmHarvestsARaisedFieldAmongLooseBlocks(t *testing.T) {
+	for name, layer := range map[string][]string{
+		"a fence top beside a stone to slip off": {
+			".........", ".........", "..fffff..", ".#fffff.s", "..ffwff.s", "..fffff##", "..fffffs.", "..s....c.", ".......s.",
+		},
+		"a fence top the walk round a pit goes over": {
+			".........", ".........", "..fffff..", "..fffff..", "..ffwff..", "..fffff..", "..fffff..", ".#.s.o.c.", ".#sT.....",
+		},
+		"a fence top the unit hops at for ever": {
+			".h.......", "#....#...", ".sfffff..", "..fffffo.", "..ffwff..", "..fffff..", "..fffff..", ".......c.", ".........",
+		},
+		"a composter behind a slab": {
+			".........", ".........", "..fffff..", "..fffff..", "..ffwff..", "..fffff..", "ohfffff..", ".......c.", ".........",
+		},
+		"a composter whose only way out is a fence top": {
+			".#o#.....", "..hh.s.h#", "..fffff..", "#.fffff..", "o.ffwffo.", ".#fffff..", "..fffff##", "..oo...c.", "...#..h..",
+		},
+	} {
+		for _, turned := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, turned %v", name, turned), func(t *testing.T) {
+				f, chest := raisedSim(t, protocol.BlockPos{3, 1, 10}, layer, turned)
+				f.r.give(0, idWheatSeeds, 64)
+				s := NewFarm(f.w, f.r.self, raisedBeds, "")
+				if err := s.Ready(f.r.self()); err != nil {
+					t.Fatal(err)
+				}
+				if st, err := f.r.run(s, 5000); st != Done || err != nil || report(s) != "harvested 24, replanted 24" {
+					t.Fatalf("status %v, err %v, report %q, want all 24 crops harvested and replanted", st, err, report(s))
+				}
+				if st, err := f.r.run(NewFarmStore(f.w, f.r.self, chest, s), 1000); st != Done || err != nil {
+					t.Fatalf("storing: status %v, err %v", st, err)
+				}
+			})
+		}
+	}
+}
+
+// The short way over a fence top is one the unit slipped off, and then tried
+// until the visit was given up.
+func TestFarmStoreGoesRoundAFenceTop(t *testing.T) {
+	f, chest := raisedSim(t, protocol.BlockPos{3, 1, 10}, []string{
+		"...s.ssfs", ".f#sof.s.", "s#f#.#...", ".s.s#ss..", "o#f.ff.f.", "..#..o.##", "..o..s#s#", ".f..ffff#", ".#.ofscs.",
+	}, false)
+	f.r.give(0, idWheat, 20)
+	if st, err := f.r.run(NewFarmStore(f.w, f.r.self, chest, nil), 1000); st != Done || err != nil || f.r.have("wheat") != 0 {
+		t.Fatalf("status %v, err %v, %d wheat carried, want it stored", st, err, f.r.have("wheat"))
+	}
 }
 
 func (f *farmSim) farmland() int { return f.w.count("farmland") }
@@ -255,7 +324,7 @@ func TestFarmHarvestsARaisedFieldFromAPathInsideTheArea(t *testing.T) {
 
 func TestHoplessRulesOutTheJumpOntoABedAndNotTheStepUp(t *testing.T) {
 	f, _ := raisedSim(t, protocol.BlockPos{3, 1, 10}, []string{"...", ".f.", ".f."}, false)
-	h := hopless{f.w}
+	h := hopless{Blocks: f.w}
 	bed, beside := protocol.BlockPos{7, 2, 7}, protocol.BlockPos{8, 1, 7}
 	if _, err := path.Find(f.w, beside, bed, 0); err != nil {
 		t.Fatalf("onto the bed with no veto: %v, want the jump planned", err)
