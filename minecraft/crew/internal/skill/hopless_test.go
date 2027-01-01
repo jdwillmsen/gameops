@@ -14,7 +14,7 @@ import (
 func TestHoplessRulesOutAJumpAtEitherEnd(t *testing.T) {
 	w := newStated(24)
 	w.put(10, 1, 10, "farmland", nil)
-	h := hopless{w}
+	h := hopless{Blocks: w}
 	beside, away, further := protocol.BlockPos{11, 1, 10}, protocol.BlockPos{12, 2, 10}, protocol.BlockPos{13, 3, 10}
 	for name, tc := range map[string]struct {
 		from, to protocol.BlockPos
@@ -60,7 +60,7 @@ func TestHoplessDropsInWhereAnAllowedJumpLeadsOut(t *testing.T) {
 				}
 			}
 			w.put(2, 2, 5, "farmland", nil)
-			if plan, err := path.Find(hopless{w}, protocol.BlockPos{3, 3, 5}, protocol.BlockPos{9, 3, 5}, 0); !errors.Is(err, tc.want) {
+			if plan, err := path.Find(hopless{Blocks: w}, protocol.BlockPos{3, 3, 5}, protocol.BlockPos{9, 3, 5}, 0); !errors.Is(err, tc.want) {
 				t.Errorf("plan %v, err %v, want %v", plan, err, tc.want)
 			}
 		})

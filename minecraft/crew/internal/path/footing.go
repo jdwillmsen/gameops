@@ -132,6 +132,9 @@ type view struct {
 	// cellsRead what they found.
 	searched  int
 	cellsRead map[protocol.BlockPos]*wayCell
+	// pitSearched is the same for the leaps out of a place a drop may shut the
+	// unit into.
+	pitSearched int
 	// pits remembers all the cells that the unit can get to from the foot of a
 	// drop, or none where they are many.
 	pits map[protocol.BlockPos][]protocol.BlockPos

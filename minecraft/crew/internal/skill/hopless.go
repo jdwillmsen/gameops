@@ -10,8 +10,14 @@ import (
 // would cancel. A walk planned with one stalls below it until it gives up,
 // while one planned over this goes round, or finds no way at once. Only the
 // jump is ruled out: the block it would land on can still be walked to from
-// its other sides.
-type hopless struct{ path.Blocks }
+// its other sides. Such a plan keeps off fences too, and with rails set takes one
+// only as the last way there is.
+type hopless struct {
+	path.Blocks
+	rails bool
+}
+
+func (h hopless) NoRails() bool { return !h.rails }
 
 func (h hopless) NoJump(from, to protocol.BlockPos) bool {
 	return farmlandNear(h.Blocks, from) || farmlandNear(h.Blocks, to)

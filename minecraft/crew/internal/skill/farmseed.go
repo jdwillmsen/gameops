@@ -138,7 +138,7 @@ func (f *Farm) newVisit() Skill {
 	s.tries++
 	w := NewWithdrawChest(s.world, f.self, s.chest, s.want, f.opts...).(*Withdraw)
 	// The straight way to the chest can lead over a raised bed.
-	w.ground = hopless{s.world}
+	w.ground = hopless{Blocks: s.world, rails: true}
 	return w
 }
 

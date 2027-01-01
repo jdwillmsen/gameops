@@ -536,7 +536,7 @@ func (f *Farm) underField(feet mgl32.Vec3) bool {
 // one without the jumps that it will not make there.
 func (f *Farm) ground() path.Blocks {
 	if f.raised {
-		return hopless{f.world}
+		return hopless{Blocks: f.world}
 	}
 	return f.world
 }
@@ -777,7 +777,7 @@ func (s *FarmStore) surplus(sn belief.Snapshot) []Skill {
 		if n := count(sn, it.name) - it.keep; n > 0 {
 			d := NewDepositChest(s.world, s.self, s.chest, it.name, n, s.opts...).(*Deposit)
 			// The straight way to the chest can lead over a raised bed.
-			d.ground = hopless{s.world}
+			d.ground = hopless{Blocks: s.world, rails: true}
 			out = append(out, d)
 		}
 	}

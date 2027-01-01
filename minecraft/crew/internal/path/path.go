@@ -49,6 +49,15 @@ type JumpVeto interface {
 	NoJump(from, to protocol.BlockPos) bool
 }
 
+// RailShy is a Blocks in which the unit keeps off fences, walls and gates: their
+// tops are narrow, and it can slip off one into a place it cannot leave, or onto
+// what it means to spare. With NoRails a plan never steps up onto one, and
+// without it only where there is no other way.
+type RailShy interface{ NoRails() bool }
+
+// railCost is the detour, in blocks, that is taken before a step onto a rail.
+const railCost = 64
+
 func (v *view) noJump(from, to protocol.BlockPos) bool {
 	j, ok := v.b.(JumpVeto)
 	return ok && j.NoJump(from, to)
@@ -61,30 +70,52 @@ const pitCells = 16
 
 // strands says a move down to a floor at y in cell to ends where the unit is
 // stuck: the world keeps it from jumping back up, and it can get to only a few
-// cells from there, by foot or by a jump it may take, without the one it came
-// from.
+// cells from there without the one it came from.
 func (v *view) strands(at *node, to protocol.BlockPos, y float32) bool {
-	if at.y-y <= stepHeight {
+	if y >= at.y {
 		return false
 	}
-	down := &node{pos: to, y: y, x: centre(to.X()), z: centre(to.Z())}
-	if !v.noJump(to, at.pos) {
+	// What is higher than a step is jumped back up, if that jump is allowed. A
+	// lower step down can be into a composter, whose rim is a step up from a
+	// slab and a jump from inside.
+	if at.y-y > stepHeight && !v.noJump(to, at.pos) {
 		return false
 	}
 	pit, known := v.pits[to]
 	if !known {
-		cells, far := roam(v, down.x, y, down.z, pitCells, pitCells, func(v *view, n *node) []move {
-			return append(stays(v, n), allowedLeaps(v, n)...)
-		})
-		if !far {
-			pit = cells
-		}
+		pit = v.pit(to, y)
 		if v.pits == nil {
 			v.pits = map[protocol.BlockPos][]protocol.BlockPos{}
 		}
 		v.pits[to] = pit
 	}
 	return pit != nil && !slices.Contains(pit, at.pos)
+}
+
+// pit is every cell that a unit at the floor at y in cell c can get to, by foot
+// or by a jump it may take, where those are few. It is nil where they are many,
+// or where a block beside them is unknown and may be a way out.
+func (v *view) pit(c protocol.BlockPos, y float32) []protocol.BlockPos {
+	// The leaps weighed here are not the plan's, and must not use up what it may
+	// spend on its own.
+	v.searched, v.pitSearched = v.pitSearched, v.searched
+	cells, far := roam(v, centre(c.X()), y, centre(c.Z()), pitCells, pitCells, func(v *view, n *node) []move {
+		return v.offRails(n, append(stays(v, n), allowedLeaps(v, n)...))
+	})
+	v.searched, v.pitSearched = v.pitSearched, v.searched
+	if far {
+		return nil
+	}
+	for _, c := range cells {
+		for _, d := range dirs[:4] {
+			for dy := range int32(2) {
+				if !v.cell(protocol.BlockPos{c.X() + d[0], c.Y() + dy, c.Z() + d[1]}).known {
+					return nil
+				}
+			}
+		}
+	}
+	return cells
 }
 
 type node struct {
@@ -325,7 +356,36 @@ var dirs = [8][2]int32{{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1
 // the unit can step, or a jump or drop. Each is found by walking the unit's
 // footprint across and noting where it ends.
 func neighbours(v *view, at *node) []move {
-	return append(walks(v, at), allowedLeaps(v, at)...)
+	return v.offRails(at, append(walks(v, at), allowedLeaps(v, at)...))
+}
+
+// offRails leaves out the moves onto a rail, or makes them dear, as the world
+// asks. A unit that is on one already may go on along it.
+func (v *view) offRails(at *node, out []move) []move {
+	w, ok := v.b.(RailShy)
+	if !ok || v.onRail(at.pos, at.y) {
+		return out
+	}
+	if w.NoRails() {
+		return slices.DeleteFunc(out, func(m move) bool { return v.onRail(m.pos, m.y) })
+	}
+	for i := range out {
+		if v.onRail(out[i].pos, out[i].y) {
+			out[i].cost += railCost
+		}
+	}
+	return out
+}
+
+// onRail says the unit in this cell stands on a block taller than its cell, a
+// fence, wall or gate, whose top is narrow enough to slip off.
+func (v *view) onRail(c protocol.BlockPos, y float32) bool {
+	for _, b := range v.cell(protocol.BlockPos{c.X(), c.Y() - 1, c.Z()}).boxes {
+		if abs32(b.hi[1]-y) <= slack && b.hi[1]-b.lo[1] > 1+slack {
+			return true
+		}
+	}
+	return false
 }
 
 // allowedLeaps are the leaps that the world does not rule out.
