@@ -61,7 +61,8 @@ const pitCells = 16
 
 // strands says a move down to a floor at y in cell to ends where the unit is
 // stuck: the world keeps it from jumping back up, and it can get to only a few
-// cells from there, without the one it came from.
+// cells from there, by foot or by a jump it may take, without the one it came
+// from.
 func (v *view) strands(at *node, to protocol.BlockPos, y float32) bool {
 	if at.y-y <= stepHeight {
 		return false
@@ -72,7 +73,9 @@ func (v *view) strands(at *node, to protocol.BlockPos, y float32) bool {
 	}
 	pit, known := v.pits[to]
 	if !known {
-		cells, far := roam(v, down.x, y, down.z, pitCells, pitCells, stays)
+		cells, far := roam(v, down.x, y, down.z, pitCells, pitCells, func(v *view, n *node) []move {
+			return append(stays(v, n), allowedLeaps(v, n)...)
+		})
 		if !far {
 			pit = cells
 		}
@@ -322,13 +325,12 @@ var dirs = [8][2]int32{{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1
 // the unit can step, or a jump or drop. Each is found by walking the unit's
 // footprint across and noting where it ends.
 func neighbours(v *view, at *node) []move {
-	out := walks(v, at)
-	for _, m := range leaps(v, at) {
-		if !v.noJump(at.pos, m.pos) {
-			out = append(out, m)
-		}
-	}
-	return out
+	return append(walks(v, at), allowedLeaps(v, at)...)
+}
+
+// allowedLeaps are the leaps that the world does not rule out.
+func allowedLeaps(v *view, at *node) []move {
+	return slices.DeleteFunc(leaps(v, at), func(m move) bool { return v.noJump(at.pos, m.pos) })
 }
 
 // walks are the moves that keep the unit on its feet or a ladder, and that do

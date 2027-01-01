@@ -244,7 +244,8 @@ func (v *view) recoverable(from protocol.BlockPos, l leap) bool {
 
 // wayCell is what leads on from c, or nil where nothing can stand. It is read
 // once a plan, however many leaps are checked over the same ground, and
-// charged to the plan's budget.
+// charged to the plan's budget. A walk that strands the unit leads nowhere, so
+// it need not be left out, which would be a search inside this one.
 func (v *view) wayCell(c protocol.BlockPos) *wayCell {
 	cell, seen := v.cellsRead[c]
 	cost := 1
@@ -253,7 +254,7 @@ func (v *view) wayCell(c protocol.BlockPos) *wayCell {
 		if y, ok := v.footing(c); ok {
 			n := &node{pos: c, y: y, x: centre(c.X()), z: centre(c.Z())}
 			cell = &wayCell{leaps: v.candidates(n)}
-			for _, m := range walks(v, n) {
+			for _, m := range stays(v, n) {
 				cell.walks = append(cell.walks, m.pos)
 			}
 		}
