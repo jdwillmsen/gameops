@@ -81,10 +81,6 @@ type Fetcher struct {
 // Fetch downloads the needed resource pack files for the release tag nearest
 // below serverVersion into cacheDir/<tag>/. Repeat calls for a version already
 // fetched make no network requests.
-func Fetch(ctx context.Context, serverVersion, cacheDir string) (Pack, error) {
-	return Fetcher{}.Fetch(ctx, serverVersion, cacheDir)
-}
-
 func (f Fetcher) Fetch(ctx context.Context, serverVersion, cacheDir string) (Pack, error) {
 	// The server version to tag mapping is remembered because resolving it
 	// needs the tag list, which would otherwise break offline restarts.

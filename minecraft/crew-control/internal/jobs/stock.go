@@ -222,14 +222,6 @@ func keysOf(steps []Step) []string {
 	return out
 }
 
-// CheckStock compares the target's count with the want. Only counts seen
-// since the job began are believed: an older count says nothing about what
-// the job did, so a wanted item counted only before then asks for a fresh
-// look. topUp is one more round of work that could close the gap.
-func CheckStock(ctx context.Context, l ledger.Ledger, spec StockSpec, since time.Time, free []ledger.UnitStatus) (ok bool, short string, topUp []Step, err error) {
-	return checkStock(ctx, l, spec, since, free, time.Now())
-}
-
 func checkStock(ctx context.Context, l ledger.Ledger, spec StockSpec, since time.Time, free []ledger.UnitStatus, now time.Time) (bool, string, []Step, error) {
 	target, err := targetChest(ctx, l, spec.Place)
 	if err != nil {

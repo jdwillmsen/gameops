@@ -29,8 +29,6 @@ var (
 // browser, so it must not change.
 const xboxStateLabel = "mcmap xbox sign-in state v1"
 
-func XboxStateKey(sessionKey []byte) []byte { return xbox.StateKey(sessionKey, xboxStateLabel) }
-
 type XboxFlow = xbox.Flow
 
 func NewXboxFlow(sessionKey []byte, now func() time.Time) (*XboxFlow, error) {
