@@ -22,7 +22,7 @@ func TestHistoryLeavesOutTransitionsFromAHiddenWorld(t *testing.T) {
 		}}, nil
 	}
 	mux := http.NewServeMux()
-	(&API{Tracker: s.tr, History: history, Visible: func(_ *http.Request, w string) bool { return w != "hidden" }}).Mount(mux)
+	(&API{Tracker: s.tr, History: history, Visible: func(_ *http.Request, w string) bool { return w != "hidden" }}).Mount(mux, nil)
 	if _, body := get(t, mux, "/v1/units/crew-01/lifecycle"); strings.Contains(body, "old0") || !strings.Contains(body, "new1") {
 		t.Errorf("history = %s", body)
 	}

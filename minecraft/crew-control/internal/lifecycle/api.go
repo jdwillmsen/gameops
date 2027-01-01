@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/anon"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/events"
 )
 
@@ -36,15 +37,34 @@ type transitionView struct {
 	Unit *Facts `json:"unit,omitempty"`
 }
 
+// pageSize is the history page a caller gets unasked, and the only one a
+// visitor gets.
+const pageSize = 50
+
+// historyRow is a transition before a request's visibility has been applied,
+// so that a cached one is judged afresh for every reader.
+type historyRow struct {
+	World string         `json:"world,omitempty"`
+	View  transitionView `json:"view"`
+}
+
 // API serves the lifecycle reads. They are public and carry no coordinate.
+//
+// A history read queries the event log on the pool the units' work uses, so
+// visitors share a short cache of each unit's newest page; signed-in operators
+// page through the whole of it, uncached.
 type API struct {
 	Tracker *Tracker
 	History func(context.Context, events.Query) (events.Page, error)
 	// Visible reports whether this request may see units of a world.
 	Visible func(r *http.Request, world string) bool
+
+	gate  anon.Gate
+	cache *anon.Cache
 }
 
-func (a *API) Mount(mux *http.ServeMux) {
+func (a *API) Mount(mux *http.ServeMux, g anon.Gate) {
+	a.gate, a.cache = g, anon.NewCache()
 	mux.HandleFunc("GET /v1/units", a.units)
 	mux.HandleFunc("GET /v1/units/{id}/lifecycle", a.lifecycle)
 }
@@ -108,7 +128,7 @@ func (a *API) lifecycle(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusNotFound, map[string]string{"error": "no such unit"})
 		return
 	}
-	q := events.Query{Unit: id, Kind: Kind, Limit: 50}
+	q := events.Query{Unit: id, Kind: Kind, Limit: pageSize}
 	if s := r.URL.Query().Get("limit"); s != "" {
 		n, err := strconv.Atoi(s)
 		if err != nil || n < 1 || n > 200 {
@@ -125,8 +145,25 @@ func (a *API) lifecycle(w http.ResponseWriter, r *http.Request) {
 		}
 		q.Cursor = c
 	}
-	page, err := a.History(r.Context(), q)
-	if err != nil {
+	signed := anon.Signed(a.gate, r)
+	if !signed {
+		// A caller picks the cursor and the limit, and either would give it a
+		// cache key of its own.
+		if q.Cursor != (events.Cursor{}) {
+			reply(w, http.StatusBadRequest, map[string]string{"error": "older history is for signed-in operators"})
+			return
+		}
+		q.Limit = pageSize
+	}
+	read := func() (anon.Reply, bool) { return a.read(r.Context(), q) }
+	var answer anon.Reply
+	if signed {
+		answer, _ = read()
+	} else {
+		answer = a.cache.Do(id, read)
+	}
+	var page historyPage
+	if answer.Status != http.StatusOK || json.Unmarshal(answer.Body, &page) != nil {
 		reply(w, http.StatusServiceUnavailable, map[string]string{"error": "history unavailable"})
 		return
 	}
@@ -134,21 +171,49 @@ func (a *API) lifecycle(w http.ResponseWriter, r *http.Request) {
 		Transitions []transitionView `json:"transitions"`
 		Next        string           `json:"next,omitempty"`
 	}{Transitions: []transitionView{}}
-	for _, e := range page.Events {
+	for _, row := range page.Rows {
 		// A unit that moved world keeps its history, and the old world may be
 		// one this request cannot see.
-		if c, ok := changeOf(e); ok && (c.World == "" || c.World == rec.World || a.Visible(r, c.World)) {
+		if row.World == "" || row.World == rec.World || a.Visible(r, row.World) {
+			out.Transitions = append(out.Transitions, row.View)
+		}
+	}
+	if signed {
+		out.Next = page.Next
+	}
+	reply(w, http.StatusOK, out)
+}
+
+type historyPage struct {
+	Rows []historyRow `json:"rows"`
+	Next string       `json:"next,omitempty"`
+}
+
+// read fetches one page of history. The second result says the answer may be
+// kept for other callers.
+func (a *API) read(ctx context.Context, q events.Query) (anon.Reply, bool) {
+	page, err := a.History(ctx, q)
+	if err != nil {
+		return anon.Reply{Status: http.StatusServiceUnavailable}, false
+	}
+	var out historyPage
+	for _, e := range page.Events {
+		if c, ok := changeOf(e); ok {
 			v := transitionView{At: c.At, From: c.From, To: c.To, ReasonCode: c.Reason, SessionID: c.SessionID}
 			if c.Facts != nil {
 				f := *c.Facts
 				f.PlayerID = ""
 				v.Unit = &f
 			}
-			out.Transitions = append(out.Transitions, v)
+			out.Rows = append(out.Rows, historyRow{World: c.World, View: v})
 		}
 	}
 	if page.Next != nil {
 		out.Next = events.EncodeCursor(*page.Next)
 	}
-	reply(w, http.StatusOK, out)
+	b, err := json.Marshal(out)
+	if err != nil {
+		return anon.Reply{Status: http.StatusServiceUnavailable}, false
+	}
+	return anon.Reply{Status: http.StatusOK, Body: b}, true
 }
