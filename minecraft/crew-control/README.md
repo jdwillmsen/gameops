@@ -265,7 +265,7 @@ A unit that has been in service before need not stay out for a kit visit that fa
 
 A unit never heard from fails after 5 minutes (`pod_unreachable`) and is retried the same way. A `failed` unit is handed commands but no tasks, and no job step.
 
-The hello is kept in the `lifecycle` events it causes: `crew_version`, `build`, `kit_rev`, server version and protocol, capabilities and player id. `GET /v1/units/{id}/lifecycle` shows them as `unit`, without the player id. A hello whose kit revision differs from the world's is accepted and logged (`kit_rev_mismatch`).
+The hello is kept in the `lifecycle` events it causes: `crew_version`, `build`, `kit_rev`, server version and protocol, capabilities and player id. `GET /v1/units/{id}/lifecycle` shows them as `unit`, without the player id. `GET /v1/units` carries the latest the same way, as the unit detail shows it: a hello that changes no state, such as the first from a unit already recorded `ready`, writes no history. A hello whose kit revision differs from the world's is accepted and logged (`kit_rev_mismatch`).
 
 After a restart each unit resumes from its latest event. Nothing moves until that history can be read, and a database that is away delays it without holding up anything else. A unit removed while crew-control was down is found in that history, and fails and retires 60 s after it is read, as one removed while running does.
 

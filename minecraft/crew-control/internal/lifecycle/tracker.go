@@ -196,6 +196,9 @@ func (t *Tracker) Restore(latest []Change, now time.Time) {
 			}
 		}
 		if old, ok := t.recs[c.Unit]; ok {
+			if c.World != old.World {
+				r.facts = nil
+			}
 			r.declared, r.Unit = old.declared, old.Unit
 		} else {
 			t.order = append(t.order, c.Unit)
@@ -305,6 +308,11 @@ func (t *Tracker) Tick(now time.Time, units []Unit, complete bool, readings map[
 		// that lists it again starts it over.
 		if r.State == Retired {
 			*r = Record{Unit: u}
+		}
+		// What it said of itself belongs to the world it said it in, which may
+		// be hidden from those who can see the new one.
+		if r.World != u.World {
+			r.facts = nil
 		}
 		r.Unit, r.declared = u, true
 		if u.Stopped {

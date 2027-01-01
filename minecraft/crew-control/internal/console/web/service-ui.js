@@ -49,7 +49,8 @@ export function createServicePanel(host) {
     }
     const rec = list.data.find(u => u.id === id);
     const transitions = (history.ok && history.data && history.data.transitions) || [];
-    const facts = transitions.find(t => t.unit)?.unit || {};
+    // What the unit says now; history only has it from its last state change.
+    const facts = rec?.unit || transitions.find(t => t.unit)?.unit || {};
     const sessions = sessionsOf(transitions).slice(0, SESSIONS);
     const sig = JSON.stringify([rec, facts, sessions]);
     if (sig === drawn) return;

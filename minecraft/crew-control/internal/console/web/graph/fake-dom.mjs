@@ -35,6 +35,7 @@ export class FakeEl {
   get role() { return this.attrs.role ?? null; }
   set role(v) { this.attrs.role = String(v); }
   get id() { return this.attrs.id || ''; }
+  set id(v) { this.attrs.id = String(v); }
   get classList() {
     const self = this;
     return {
