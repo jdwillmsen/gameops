@@ -275,3 +275,18 @@ test('a reload after skipped rows is tried again until it works', async () => {
   await settle();
   assert.match(streams.at(-1).url, /after=9000$/);
 });
+
+test('the address keeps the filters it was opened with when written before the screen mounts', async () => {
+  location.search = '?view=events&f.kind=lifecycle&f.include_retired=true';
+  const host = { statuses: new Map(), order: () => [], state: () => ({ view: 'events' }), operator: () => null, sync() {}, api: async () => ({ ok: true, data: {} }) };
+  const ui = initExplorer(host);
+  // The console writes the address from query() first, then mounts.
+  location.search = `?view=events${ui.query()}`;
+  doc.body.replaceChildren();
+  const into = doc.createElement('main');
+  doc.body.append(into);
+  ui.mount(into);
+  await settle();
+  assert.equal(ui.query(), '&f.kind=lifecycle&f.include_retired=true');
+  location.search = '';
+});
