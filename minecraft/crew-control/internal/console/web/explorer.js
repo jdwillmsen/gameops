@@ -126,7 +126,11 @@ export const fromPublic = e => ({ id: e.seq, unit: e.unit, at: e.at, kind: e.kin
 
 export function detailText(row) {
   const p = row.payload;
-  if (row.kind === 'lifecycle' && p) return `${p.from ? lifeWord(p.from) : 'New'} to ${lifeWord(p.to)}`;
+  if (row.kind === 'lifecycle' && p) {
+    // A row that keeps its state records something else about the unit.
+    if (p.from === p.to) return `${lifeWord(p.to)}: ${p.parked ? 'left the world' : p.drain ? 'drain updated' : 'updated'}`;
+    return `${p.from ? lifeWord(p.from) : 'New'} to ${lifeWord(p.to)}`;
+  }
   if (p && typeof p.text === 'string' && p.text) return p.text;
   const s = p && Object.keys(p).length ? JSON.stringify(p) : '';
   return s.length > 140 ? s.slice(0, 139) + '…' : s;
