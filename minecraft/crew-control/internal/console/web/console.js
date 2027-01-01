@@ -478,6 +478,8 @@ function setOperator(op) {
     jobsOpen = false;
     state.job = '';
   }
+  // What was read under one session may name units the next one may not see.
+  if (changed) life.clear();
   renderSession();
   renderPanel();
   ops.onOperator();
@@ -755,6 +757,7 @@ const scope = {
   worlds: () => worlds.list(),
   mixed: () => needsWorld(worlds.list(), state.world),
   life: id => life.of(id),
+  retired: () => life.retired(),
   gate: () => positionsGate(worlds.status(), worlds.list(), state.world),
   reloadWorlds: () => worlds.load(),
 };

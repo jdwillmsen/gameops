@@ -20,7 +20,9 @@ export const STUCK_HOLD_MS = 10 * 60_000;
 
 // Worst first, which is also the order a sort by state shows.
 export const STATES = ['dead', 'stuck', 'offline', 'working', 'idle', 'stopped'];
-export const STATE_LABEL = { dead: 'Dead', stuck: 'Stuck', offline: 'Offline', working: 'Working', idle: 'Idle', stopped: 'Stopped' };
+// A retired unit is no longer on the stream, so it is in STATES for nothing: it
+// is listed only under its lifecycle filter.
+export const STATE_LABEL = { dead: 'Dead', stuck: 'Stuck', offline: 'Offline', working: 'Working', idle: 'Idle', stopped: 'Stopped', retired: 'Retired' };
 const STATE_RANK = Object.fromEntries(STATES.map((s, i) => [s, i]));
 export const isState = s => STATES.includes(s);
 
@@ -109,6 +111,19 @@ export function filterRows(rows, f) {
     if (f.hp && !(known(r.health) && r.health <= f.hp)) return false;
     if (f.food && !(known(r.hunger) && r.hunger <= f.food)) return false;
     return true;
+  });
+}
+
+// Rows for retired units, from their lifecycle records: nothing is read from a
+// unit that is gone, so it has no health, task or position.
+export function retiredRows(records) {
+  return records.map((u, i) => {
+    const at = Date.parse(u.since);
+    return {
+      id: u.id, name: u.name || u.id, role: u.role || '', world: u.world || '', life: 'retired', index: i + 1, state: 'retired',
+      since: Number.isNaN(at) ? null : { at, exact: true }, kind: 'none', taskText: '-',
+      health: null, hunger: null, lowHealth: false, lowHunger: false, pos: null, trail: [],
+    };
   });
 }
 

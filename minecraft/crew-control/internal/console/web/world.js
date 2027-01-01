@@ -62,14 +62,18 @@ export function sessionsOf(transitions) {
 export function createLife(api) {
   const units = new Map();
   let asked = 0;
+  let read = false;
   return {
     of: id => units.get(id) || null,
-    clear() { units.clear(); asked++; },
+    // Null until a read has succeeded, so that not knowing is not shown as none.
+    retired: () => (read ? [...units.values()].filter(u => u.state === 'retired') : null),
+    clear() { units.clear(); read = false; asked++; },
     async load(world) {
       const my = ++asked;
-      const r = await api('GET', withWorld('/v1/units', world));
+      const r = await api('GET', withWorld('/v1/units?include_retired=true', world));
       if (my !== asked || !r.ok || !Array.isArray(r.data)) return false;
       units.clear();
+      read = true;
       for (const u of r.data) units.set(u.id, u);
       return true;
     },

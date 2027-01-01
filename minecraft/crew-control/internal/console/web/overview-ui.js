@@ -12,8 +12,7 @@ import { lifeChip } from './world-ui.js';
 import { LIFE_STATES, lifeWord } from './world.js';
 import {
   SAMPLE_MS, MAX_HEALTH, STATE_LABEL, SORTS, SORT_LABEL, DEFAULT_DIR, LEVELS,
-  createBoard, groupRows, sortRows, filterRows, emptyFilter, isFiltered, parseParams, formatParams, sinceLabel, moveFocus, nextAttention, trailLabels,
-} from './overview.js';
+  createBoard, groupRows, sortRows, filterRows, emptyFilter, isFiltered, parseParams, formatParams, sinceLabel, moveFocus, nextAttention, trailLabels, retiredRows } from './overview.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -43,6 +42,7 @@ const STATE_VIEW = {
   dead: { tone: 'critical', paths: 'M3 3 L9 9 M9 3 L3 9' },
   offline: { tone: 'serious', paths: [RING, 'M2.8 9.2 L9.2 2.8'] },
   stopped: { tone: 'idle', paths: 'M3 3 H9 V9 H3 Z', fill: true },
+  retired: { tone: 'idle', paths: [RING, 'M3 9 L9 3'] },
 };
 
 function stateChip(state) {
@@ -326,7 +326,10 @@ export function initOverview(host) {
     if (!mounted) return;
     const t0 = performance.now();
     const now = Date.now();
-    const all = board.rows();
+    // The summary and its trends stay those of the units on the stream.
+    const gone = prefs.filter.life === 'retired';
+    const retired = gone ? host.retired?.() ?? null : null;
+    const all = gone ? retiredRows(retired || []) : board.rows();
     const sum = board.summary();
     const filtered = filterRows(all, prefs.filter);
     const shown = sortRows(filtered, prefs.sort, prefs.dir);
@@ -409,12 +412,13 @@ export function initOverview(host) {
 
     const filteredOn = isFiltered(prefs.filter);
     const sub = sum.events ? ` · done and failed count the last ${sum.events} events${sum.since ? ` since ${new Date(sum.since).toLocaleTimeString([], { hour12: false })}` : ''}` : '';
-    const line = all.length ? `${shown.length} of ${all.length} units` : 'waiting for units';
+    const line = gone ? (retired ? `${shown.length} of ${all.length} retired units` : 'waiting for retired units')
+      : all.length ? `${shown.length} of ${all.length} units` : 'waiting for units';
     if (shownText.textContent !== line) shownText.textContent = line;
     if (windowText.textContent !== sub) windowText.textContent = sub;
     clear.hidden = !filteredOn;
-    empty.hidden = !(all.length && !shown.length);
-    emptyText.textContent = 'No unit matches the filters.';
+    empty.hidden = gone ? !!shown.length : !(all.length && !shown.length);
+    emptyText.textContent = gone && !retired ? 'Reading the retired units...' : gone && !all.length ? 'No retired units.' : 'No unit matches the filters.';
     measure('fleet-render', t0);
   }
 
