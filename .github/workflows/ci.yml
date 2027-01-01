@@ -52,10 +52,16 @@ jobs:
       - uses: actions/checkout@v7.0.1
       # Every component gets Go: the release glue and repo tooling shell out
       # to tools/components even when the component itself is not Go.
-      - uses: actions/setup-go@v7
+      - if: matrix.name != 'crew' && matrix.name != 'crew-raknet'
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
+      # These two compile the most and decide how long a run takes.
+      - if: matrix.name == 'crew' || matrix.name == 'crew-raknet'
+        uses: ./.github/actions/setup-go-cached
+        with:
+          name: ${{ matrix.name }}
       - if: matrix.language == 'node' || matrix.language == 'typescript'
         uses: actions/setup-node@v7.2.0
         with:
@@ -107,10 +113,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-go@v7
+      - uses: ./.github/actions/setup-go-cached
         with:
-          go-version-file: go.mod
-          cache: true
+          name: crew
+          save: 'false'
       - name: test ${{ matrix.half }}
         env:
           HALF: ${{ matrix.half }}
@@ -131,10 +137,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-go@v7
+      - uses: ./.github/actions/setup-go-cached
         with:
-          go-version-file: go.mod
-          cache: true
+          name: crew-raknet
+          save: 'false'
       - name: test ${{ matrix.half }}
         env:
           HALF: ${{ matrix.half }}
