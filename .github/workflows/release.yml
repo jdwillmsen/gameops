@@ -187,8 +187,6 @@ jobs:
           build-args: VERSION=${{ needs.resolve.outputs.version }}
           labels: ${{ steps.meta.outputs.labels }}
           annotations: ${{ steps.meta.outputs.annotations }}
-          cache-from: type=gha,scope=${{ needs.resolve.outputs.image }}
-          cache-to: type=gha,mode=max,scope=${{ needs.resolve.outputs.image }}
           provenance: mode=max
           sbom: true
 
