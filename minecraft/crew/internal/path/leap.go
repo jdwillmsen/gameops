@@ -2,6 +2,7 @@ package path
 
 import (
 	"container/heap"
+	"slices"
 	"strings"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
@@ -253,9 +254,11 @@ func (v *view) wayCell(c protocol.BlockPos) *wayCell {
 		cost = wayFresh
 		if y, ok := v.footing(c); ok {
 			n := &node{pos: c, y: y, x: centre(c.X()), z: centre(c.Z())}
-			cell = &wayCell{leaps: v.candidates(n)}
+			cell = &wayCell{leaps: slices.DeleteFunc(v.candidates(n), func(l leap) bool { return v.barred(n, l.move) })}
 			for _, m := range stays(v, n) {
-				cell.walks = append(cell.walks, m.pos)
+				if !v.barred(n, m) {
+					cell.walks = append(cell.walks, m.pos)
+				}
 			}
 		}
 		if v.cellsRead == nil {

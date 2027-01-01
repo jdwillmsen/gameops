@@ -375,7 +375,7 @@ func (v *view) offRails(at *node, out []move) []move {
 		return out
 	}
 	if w.NoRails() {
-		return slices.DeleteFunc(out, func(m move) bool { return v.onRail(m.pos, m.y) })
+		return slices.DeleteFunc(out, func(m move) bool { return v.barred(at, m) })
 	}
 	for i := range out {
 		if v.onRail(out[i].pos, out[i].y) {
@@ -384,6 +384,12 @@ func (v *view) offRails(at *node, out []move) []move {
 		}
 	}
 	return out
+}
+
+// barred says a move steps up onto a rail in a world that never does.
+func (v *view) barred(at *node, m move) bool {
+	w, ok := v.b.(RailShy)
+	return ok && w.NoRails() && v.onRail(m.pos, m.y) && !v.onRail(at.pos, at.y)
 }
 
 // onRail says the unit in this cell stands on a block taller than its cell, a

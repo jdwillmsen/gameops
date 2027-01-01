@@ -114,3 +114,20 @@ func TestAPlanFromAfarStillGoesOverAFenceThatHasNoWayRound(t *testing.T) {
 		}
 	}
 }
+
+// A miss has to have a way back that the unit may take.
+func TestALeapCountsNoWayBackOverAFenceThatIsNeverTaken(t *testing.T) {
+	from, to, fell := protocol.BlockPos{5, 4, 9}, protocol.BlockPos{5, 4, 11}, protocol.BlockPos{5, 1, 10}
+	w := trench()
+	w.box("stone", 8, 1, 10, 10, 1, 10)
+	w.box("oak_slab", 9, 2, 10, 9, 2, 10)
+	w.box("oak_fence", 10, 2, 10, 10, 2, 10)
+	for _, c := range [][2]protocol.BlockPos{{from, to}, {fell, from}} {
+		if plan, err := Find(shy{w, false}, c[0], c[1], 0); err != nil {
+			t.Errorf("as a last way, %v to %v: plan %v, err %v", c[0], c[1], plan, err)
+		}
+		if plan, err := Find(shy{w, true}, c[0], c[1], 0); !errors.Is(err, ErrNoPath) {
+			t.Errorf("never, %v to %v: plan %v, err %v, want no way", c[0], c[1], plan, err)
+		}
+	}
+}
