@@ -21,9 +21,11 @@ func inUse(dir string) error {
 	case err != nil:
 		return err
 	default:
-		defer f.Close()
 		lk := syscall.Flock_t{Type: syscall.F_WRLCK}
-		if err := syscall.FcntlFlock(f.Fd(), syscall.F_GETLK, &lk); err != nil {
+		probe := syscall.FcntlFlock(f.Fd(), syscall.F_GETLK, &lk)
+		// Opened read-write although nothing is written, so that a LOCK this
+		// process may not write still refuses.
+		if err := errors.Join(probe, f.Close()); err != nil {
 			return err
 		}
 		if lk.Type != syscall.F_UNLCK {

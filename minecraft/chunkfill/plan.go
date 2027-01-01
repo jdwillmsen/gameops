@@ -520,9 +520,17 @@ func writePlan(path string, p plan) error {
 	if err != nil {
 		return err
 	}
+	return savePlan(f, p)
+}
+
+type planFile interface {
+	io.WriteCloser
+	Sync() error
+}
+
+func savePlan(f planFile, p plan) error {
 	if err := gob.NewEncoder(f).Encode(p); err != nil {
-		f.Close()
-		return err
+		return errors.Join(err, f.Close())
 	}
 	return errors.Join(f.Sync(), f.Close())
 }
