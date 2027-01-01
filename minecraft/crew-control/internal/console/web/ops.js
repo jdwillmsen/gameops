@@ -1,5 +1,5 @@
-import { PICK, outOfService, lifeWord, reasonWord } from './world.js';
-import { lifeChip } from './world-ui.js';
+import { PICK, lifeWord } from './world.js';
+import { wallTile, paintService } from './wall-tile.js';
 import { h } from '/static/kit/dom.js';
 // The ops-console shell around the camera: roster, wall, event feed, radar,
 // palette, toasts and status bar. console.js owns the stream, the session and
@@ -267,13 +267,7 @@ export function initOps(host) {
     }
     const grid = h('div', { className: 'wallgrid' });
     for (const id of pg.ids) {
-      const tile = h('div', { className: 'tile' + (pg.live ? '' : ' card') });
-      tile.dataset.unit = id;
-      if (pg.live) tile.append(h('iframe', { src: wallSrc(id, wallQuality()), title: id, tabIndex: -1 }));
-      const cover = h('button', { type: 'button', className: 'cover', title: 'Focus this unit' });
-      cover.setAttribute('aria-label', `Focus ${id}`);
-      cover.addEventListener('click', () => host.focus(id));
-      tile.append(cover, h('div', { className: 'label' }), h('div', { className: 'fx' }), h('div', { className: 'info' }));
+      const tile = wallTile(id, pg.live, host.focus);
       grid.append(tile);
     }
     stage.append(bar, grid);
@@ -300,29 +294,11 @@ export function initOps(host) {
   }
   new ResizeObserver(() => layoutWall()).observe($('stage'));
 
-  // A unit that takes no work has no camera worth opening: its tile says where
-  // it is in its lifecycle instead, and the frame is dropped so its socket
-  // closes.
-  function paintService(tile, s) {
-    const life = host.life(s.id);
-    const out = outOfService(life?.state) ? life.state : '';
-    if ((tile.dataset.life || '') === out) return;
-    tile.dataset.life = out;
-    tile.querySelector('.out')?.remove();
-    const frame = tile.querySelector('iframe');
-    if (out) {
-      frame?.remove();
-      tile.querySelector('.cover').after(h('div', { className: 'out' }, lifeChip(out), h('span', { textContent: reasonWord(life.reason_code) })));
-    } else if (!frame && !tile.classList.contains('card')) {
-      tile.prepend(h('iframe', { src: wallSrc(s.id, wallQuality()), title: s.id, tabIndex: -1 }));
-    }
-  }
-
   function refreshTiles() {
     for (const tile of document.querySelectorAll('.tile')) {
       const s = host.statuses.get(tile.dataset.unit);
       if (!s) continue;
-      paintService(tile, s);
+      paintService(tile, s, { life: host.life(s.id), known: host.lifeKnown(), quality: wallQuality() });
       const al = alertsOf(s);
       tile.classList.toggle('offline', !s.online);
       tile.classList.toggle('attacked', underAttack(s));
