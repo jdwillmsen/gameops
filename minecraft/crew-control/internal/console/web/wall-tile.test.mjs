@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { installDom } from './graph/fake-dom.mjs';
 
-const { doc } = installDom();
-const { wallTile, paintService, dropGoneTiles } = await import('./wall-tile.js');
+const { doc, timers } = installDom();
+const { wallTile, paintService, dropGoneTiles, waitForLife, LIFE_WAIT_MS } = await import('./wall-tile.js');
 
 const unit = (extra = {}) => ({ id: 'crew-01', online: true, ...extra });
 const tileFor = (live = true) => {
@@ -52,6 +52,27 @@ test('a unit with no lifecycle record still gets its camera once the read is ove
   const tile = tileFor();
   paintService(tile, unit(), { life: null, known: true });
   assert.ok(camera(tile));
+});
+
+test('cameras open after 3s if the lifecycle has not answered, then a failed unit loses its camera', async () => {
+  const tile = tileFor();
+  let known = false;
+  waitForLife(() => known, () => {
+    known = true;
+    paintService(tile, unit(), { life: null, known: true, quality: 'low' });
+  });
+  paintService(tile, unit(), { life: null, known: false });
+  assert.equal(camera(tile), null);
+  assert.equal(LIFE_WAIT_MS, 3000);
+  assert.equal(await timers.fire(), 3000);
+  assert.ok(camera(tile), 'the wall opens cameras as it did before waiting on the lifecycle');
+  known = true;
+  paintService(tile, unit(), { life: { state: 'failed', reason_code: 'heartbeat_lost' }, known: true });
+  assert.equal(camera(tile), null);
+  assert.ok(tile.querySelector('.out'));
+  const consoleJs = readFileSync(new URL('./console.js', import.meta.url), 'utf8');
+  assert.match(consoleJs, /waitForLife\(/);
+  assert.match(consoleJs, /life\.settled\(\) \|\| lifeWaited/);
 });
 
 test('a tile whose unit is gone is removed, label included', () => {

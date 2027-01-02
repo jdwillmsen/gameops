@@ -160,7 +160,7 @@ added by hand takes the default world there.
 
 The console also shows each unit's [lifecycle](#unit-lifecycle) as a word with a
 shape: a column, filter (`life=`) and per-world groups in the fleet view, a tile
-in place of the camera on the wall for a unit that takes no work, a band per
+in place of the camera on the wall for a unit that takes no work (cameras wait for the first lifecycle answer, or 3 s, whichever comes first), a band per
 unit in the timeline, and a Service section on unit detail with versions, kit
 revision, sessions and, for operators, the drain controls. The explorer has a
 `lifecycle` kind and **Include retired** (`include_retired=true`); without it
