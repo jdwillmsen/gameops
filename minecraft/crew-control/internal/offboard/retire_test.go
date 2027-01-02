@@ -147,6 +147,52 @@ func TestAParkedRetiredUnitRecordsItsPlotVacant(t *testing.T) {
 	}
 }
 
+func TestUnparkHoldsTheCameraAndPlotAgainWithoutASecondReturn(t *testing.T) {
+	r := newRig(t)
+	if _, err := r.c.Tracker.Hello("u1", "s1", lifecycle.PhaseReady, "",
+		lifecycle.Facts{Capabilities: []string{lifecycle.CapabilityDrain}}, r.now); err != nil {
+		t.Fatal(err)
+	}
+	cams := &hub{}
+	alerts := 0
+	r.c.Cameras = cams
+	r.c.Plots = &Plots{}
+	r.c.Alerts = func(string, time.Time) { alerts++ }
+	r.drain()
+	r.step()
+	r.returnRun(work.Done, true)
+	r.c.Tracker.Beat("u1", "s1", lifecycle.PhaseParked, "", r.now)
+	r.step()
+	if !cams.closed["u1"] || !r.c.Plots.Vacant("u1") || alerts == 0 {
+		t.Fatalf("parked claims: cameras %v vacant %v alerts %d", cams.closed["u1"], r.c.Plots.Vacant("u1"), alerts)
+	}
+	resolved := alerts
+	if err := r.c.Tracker.Unpark("u1", r.now); err != nil {
+		t.Fatal(err)
+	}
+	r.step()
+	if cams.closed["u1"] {
+		t.Error("camera sockets still closed")
+	}
+	if r.c.Plots.Vacant("u1") {
+		t.Error("plot still vacant")
+	}
+	if alerts != resolved {
+		t.Errorf("alerts resolved again: %d", alerts)
+	}
+	if open, _ := r.store.Open(context.Background(), "u1"); len(open) != 0 {
+		t.Fatalf("open work after unpark: %d", len(open))
+	}
+	r.want(lifecycle.Provisioning, lifecycle.SignalOff)
+	r.restart()
+	r.c.Cameras, r.c.Plots = cams, &Plots{}
+	r.step()
+	r.want(lifecycle.Provisioning, lifecycle.SignalOff)
+	if open, _ := r.store.Open(context.Background(), "u1"); len(open) != 0 {
+		t.Fatalf("return queued after restart: %d", len(open))
+	}
+}
+
 type hub struct{ closed map[string]bool }
 
 func (h *hub) Close(unit string) {

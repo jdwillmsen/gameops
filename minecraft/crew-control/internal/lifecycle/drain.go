@@ -11,6 +11,7 @@ const (
 	ReasonOperatorDrain    = "operator_drain"
 	ReasonDeclaredRetire   = "declared_retire"
 	ReasonOperatorUndrain  = "operator_undrain"
+	ReasonOperatorUnpark   = "operator_unpark"
 	ReasonReturnIncomplete = "return_incomplete"
 	ReasonReturnAbandoned  = "return_abandoned"
 	ReasonDrainTimeout     = "drain_timeout"
@@ -70,10 +71,14 @@ type Drain struct {
 func (d *Drain) emptied() bool { return d.Returned || d.AbandonedBy != "" }
 
 var (
-	ErrOffboarding  = errors.New("offboarding has started")
-	ErrNotDraining  = errors.New("unit is not being offboarded")
-	ErrNotFailed    = errors.New("unit has not failed")
-	ErrAwaitsReturn = errors.New("unit's drain is not stuck")
+	ErrOffboarding     = errors.New("offboarding has started")
+	ErrNotDraining     = errors.New("unit is not being offboarded")
+	ErrNotFailed       = errors.New("unit has not failed")
+	ErrAwaitsReturn    = errors.New("unit's drain is not stuck")
+	ErrNotParked       = errors.New("unit is not parked")
+	ErrRetired         = errors.New("unit is retired")
+	ErrReturnAbandoned = errors.New("the return was given up on")
+	ErrItemsHeld       = errors.New("the unit still holds items that were to be returned")
 )
 
 // Signal is what to tell a unit about draining.
@@ -152,6 +157,41 @@ func (t *Tracker) Undrain(id string, now time.Time) error {
 		to = Provisioning
 	}
 	t.move(r, to, ReasonOperatorUndrain, now)
+	return nil
+}
+
+// Unpark puts a parked unit back into service. Asking again after that
+// changes nothing. The drain is dropped so the unit is not sent to return
+// items a second time, and it comes back through the start states by its
+// own reports.
+func (t *Tracker) Unpark(id string, now time.Time) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.started {
+		return ErrNotReady
+	}
+	r, ok := t.recs[id]
+	if !ok {
+		return ErrNotReady
+	}
+	switch {
+	case r.State == Retired:
+		return ErrRetired
+	case !r.Parked && r.drain == nil:
+		return nil
+	case !r.Parked:
+		return ErrNotParked
+	case r.drain != nil && r.drain.AbandonedBy != "":
+		return ErrReturnAbandoned
+	case r.drain != nil && !r.drain.Returned:
+		return ErrItemsHeld
+	}
+	held := r.drain
+	r.drain = nil
+	if !t.move(r, Provisioning, ReasonOperatorUnpark, now) {
+		r.drain = held
+		return ErrNotParked
+	}
 	return nil
 }
 

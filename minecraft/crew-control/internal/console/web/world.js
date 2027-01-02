@@ -44,7 +44,7 @@ export const lifeWord = s => (known(s) ? LIFE[s][0] : s ? 'Unknown' : '-');
 export const lifeShape = s => (known(s) ? LIFE[s][1] : RING);
 export const outOfService = s => known(s) && s !== 'ready' && s !== 'working';
 
-const REASONS = ['declared', 'pod_unreachable', 'join_failed', 'spawn_timeout', 'kit_visit_timeout', 'heartbeat_lost', 'session_lost', 'retired', 'retry', 'token_rejected', 'world_mismatch', 'declaration_mismatch', 'auth_failed', 'protocol_mismatch', 'missing_tool', 'kit_no_path', 'kit_chest_timeout', 'kit_chunk_not_loaded', 'operator_drain', 'operator_undrain', 'return_abandoned', 'declared_retire', 'drain_timeout', 'return_incomplete', 'release_incomplete'];
+const REASONS = ['declared', 'pod_unreachable', 'join_failed', 'spawn_timeout', 'kit_visit_timeout', 'heartbeat_lost', 'session_lost', 'retired', 'retry', 'token_rejected', 'world_mismatch', 'declaration_mismatch', 'auth_failed', 'protocol_mismatch', 'missing_tool', 'kit_no_path', 'kit_chest_timeout', 'kit_chunk_not_loaded', 'operator_drain', 'operator_undrain', 'operator_unpark', 'return_abandoned', 'declared_retire', 'drain_timeout', 'return_incomplete', 'release_incomplete'];
 export const reasonWord = code => (REASONS.includes(code) ? code.replaceAll('_', ' ') : code ? 'other reason' : '');
 
 // Versions and revisions are what a unit says of itself, so only the shape of

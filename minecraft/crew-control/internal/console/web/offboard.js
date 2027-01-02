@@ -27,6 +27,7 @@ export function describe(s) {
   const actions = [];
   if (s.ready_to_remove) {
     lines.push('Ready to remove', `It has left the world. Set ${s.unit} to replicas 0 in the world's values, or take it out of the declaration.`);
+    if (!s.abandoned_by) actions.push(['unpark', 'Bring back']);
   } else if (s.offboarding && (s.returned || s.abandoned_by)) {
     lines.push(s.state === 'failed' ? WHEN.failed : 'Leaving the world');
   } else {

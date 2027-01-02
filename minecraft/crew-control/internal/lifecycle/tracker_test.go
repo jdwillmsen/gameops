@@ -26,7 +26,7 @@ func TestTransitionTable(t *testing.T) {
 		// A drain can be asked for however far a unit has got, and a lost one
 		// comes back to it.
 		{Requested, Draining}, {Provisioning, Draining}, {Joining, Draining}, {Kitting, Draining}, {Failed, Draining},
-		{Offboarding, Retired}, {Offboarding, Failed},
+		{Offboarding, Provisioning}, {Offboarding, Retired}, {Offboarding, Failed},
 		{Failed, Provisioning}, {Failed, Joining}, {Failed, Kitting}, {Failed, Offboarding}, {Failed, Retired},
 	} {
 		want[p] = true

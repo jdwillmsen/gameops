@@ -39,6 +39,11 @@ test('a parked unit reads ready to remove with the change to make', () => {
   const { lines, actions: a } = describe(draining({ state: 'offboarding', offboarding: true, returned: true, ready_to_remove: true }));
   assert.equal(lines[0], 'Ready to remove');
   assert.match(lines[1], /miner-1 to replicas 0/);
+  assert.deepEqual(a, [['unpark', 'Bring back']]);
+});
+
+test('a parked unit whose return was given up on is not brought back', () => {
+  const { actions: a } = describe(draining({ state: 'offboarding', offboarding: true, abandoned_by: 'op', ready_to_remove: true }));
   assert.deepEqual(a, []);
 });
 

@@ -39,7 +39,7 @@ var reasonCodes = map[string]bool{
 	"join_failed": true, "name_collision": true, "heartbeat_lost": true, "operator_drain": true,
 	"declared_retire": true, "drain_timeout": true, "unit_draining": true, "return_incomplete": true,
 	"release_incomplete": true, "retired": true, "retry": true,
-	"operator_undrain": true, "return_abandoned": true,
+	"operator_undrain": true, "operator_unpark": true, "return_abandoned": true,
 	// The code of a rubberbanding event, which crew-control raises itself.
 	"movement_corrected": true,
 }

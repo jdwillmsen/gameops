@@ -397,7 +397,7 @@ be drained, and only in a world with a return chest.
 | Route | Who |
 |---|---|
 | `GET /v1/units/{id}/drain` | signed in: where the drain has got to, what it waits on, the last failed return |
-| `POST /v1/units/{id}/drain`, `/undrain`, `/retry`, `/offboard/abandon-return` | signed in, with `X-Crew-Request`; 202, or 409 with why not |
+| `POST /v1/units/{id}/drain`, `/undrain`, `/unpark`, `/retry`, `/offboard/abandon-return` | signed in, with `X-Crew-Request`; 202, or 409 with why not |
 
 Do not drain arena units until the kit pack that sets the `crew_draining` tag
 is live on their server: without it a match cannot tell them apart.
@@ -433,18 +433,26 @@ destroyed when the unit leaves, so abandoning a return that reported it loses it
 wait for an operator. Abandoning records what the unit last reported having.
 
 A parked unit stays parked: undrain is refused once offboarding has started. To
-bring it back, take it out of the declaration and declare it again, with the
-same id and name, within 24 hours. A parked unit found in the world holding
-items (after a rollback of crew-control, say) is no longer ready to remove and
-is sent back to return them.
+bring it back, **Bring back** (`POST /v1/units/{id}/unpark`) puts it in service
+again: the drain is over, it is told `off`, and it rejoins, kits and reports
+`ready` as a joining unit does. Asking again changes nothing. The request is
+kept in the `lifecycle` history, so a restart of crew-control carries on. It
+is refused while the unit is not parked, while `retire` is still set (take
+`retire` off in the registry first), once the unit is retired, when the return
+was given up on, and when the unit still holds items that were to be returned.
+A parked unit found in the world holding items (after a rollback of
+crew-control, say) is no longer ready to remove and is sent back to return
+them.
 
 `retire: true` starts a drain on its own, once, and does not start a second
 one for a unit that is already draining, parked or gone. A unit that is not
 deployed or not reporting is left, and one line is logged. Taking `retire`
 off before that drain starts cancels nothing else. While `retire` is still
-set, Undrain is refused: take `retire` off in the registry first. After that,
-Undrain works as usual. Once the unit is parked its camera sockets close, its
-open alerts resolve as `retired`, and its plot is recorded vacant.
+set, Undrain and Bring back are refused: take `retire` off in the registry
+first. After that, Undrain works as usual. Once the unit is parked its camera
+sockets close, its open alerts resolve as `retired`, and its plot is recorded
+vacant. Bring back opens the sockets and holds the plot again; the old alerts
+stay resolved.
 
 
 ## Alerts
