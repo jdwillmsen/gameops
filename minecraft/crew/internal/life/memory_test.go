@@ -9,6 +9,7 @@ import (
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/memory"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/skill"
 )
 
 func memoryAt(t *testing.T, path string) *memory.Store {
@@ -150,5 +151,155 @@ func TestAConfiguredHomeOutranksARememberedBed(t *testing.T) {
 	r.run(5)
 	if r.count("home_started") != 0 || r.count("home_forgotten") != 0 {
 		t.Errorf("log = %+v", r.log.lines)
+	}
+}
+
+// hub is where a rejoining unit first stands, far from the yard it died in.
+var hub = start.Add(mgl32.Vec3{360, 0, 0})
+
+func diedAndKept(t *testing.T, path string) {
+	t.Helper()
+	first := rememberRig(t, path, start, recovering)
+	first.perish()
+	first.respawnTo(respawnAt)
+	first.run(2)
+	if first.count("recover_started") != 1 {
+		t.Fatalf("log = %+v", first.log.lines)
+	}
+}
+
+func TestARestartedUnitFarFromItsDeathWaitsToBeMovedNear(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "memory.json")
+	diedAndKept(t, path)
+
+	second := rememberRig(t, path, hub, recovering)
+	second.run(28) // 1.4 s, when the live skip fired
+	if second.count("recover_skipped") != 0 || second.count("recover_started") != 0 {
+		t.Fatalf("judged too far on the first look: %+v", second.log.lines)
+	}
+	if _, _, ok := memoryAt(t, path).RecalledDeath(); !ok {
+		t.Fatal("forgot a death the drops can still be at")
+	}
+
+	second.respawnTo(respawnAt)
+	second.run(5)
+	if second.count("recover_started") != 1 {
+		t.Fatalf("never set out once moved near: %+v", second.log.lines)
+	}
+}
+
+func TestARestartedUnitThatStaysFarDropsTheDeathWhenTheDropsAreGone(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "memory.json")
+	diedAndKept(t, path)
+
+	second := rememberRig(t, path, hub, recovering)
+	second.run(5)
+	if second.count("recover_skipped") != 0 {
+		t.Fatalf("judged too far on the first look: %+v", second.log.lines)
+	}
+	second.l.tick += recoverWindow + 1
+	second.run(3)
+	if got := reasons(second); len(got) != 1 || got[0] != "too_late" {
+		t.Errorf("skips = %v, log = %+v", got, second.log.lines)
+	}
+	if _, _, ok := memoryAt(t, path).RecalledDeath(); ok {
+		t.Error("kept a death whose drops are gone")
+	}
+}
+
+func TestATeleportWhileWaitingDoesNotStartAWalkPastTheLimit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "memory.json")
+	diedAndKept(t, path)
+
+	second := rememberRig(t, path, hub, recovering)
+	second.run(5)
+	second.respawnTo(start.Add(mgl32.Vec3{150, 0, 0}))
+	second.run(5)
+	if second.count("recover_started") != 0 || second.count("recover_skipped") != 0 {
+		t.Fatalf("started or dropped a walk still past the limit: %+v", second.log.lines)
+	}
+	if _, _, ok := memoryAt(t, path).RecalledDeath(); !ok {
+		t.Fatal("forgot a death the drops can still be at")
+	}
+}
+
+func TestADeathWhileTheProcessRunsIsStillTooFarAtOnce(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "memory.json")
+	r := rememberRig(t, path, start, recovering)
+	r.perish()
+	r.respawnTo(hub)
+	r.run(5)
+	if got := reasons(r); len(got) != 1 || got[0] != "too_far" || r.count("recover_started") != 0 {
+		t.Errorf("skips = %v, log = %+v", got, r.log.lines)
+	}
+}
+
+func TestAWaitingRememberedDeathDoesNotSendTheUnitHomeOrToTheKit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "memory.json")
+	diedAndKept(t, path)
+
+	home := protocol.BlockPos{35, 1, 35}
+	second := rememberRig(t, path, hub, func(c *Config) {
+		c.Recover = true
+		c.Home = &home
+		c.Kit = &Kit{Chest: protocol.BlockPos{30, 0, 30}, Food: 6}
+	})
+	visits := 0
+	second.l.makeKit = func(bool, int) skill.Skill {
+		visits++
+		return &visit{r: second, ticks: 5}
+	}
+	second.run(kitSettleTicks + 20)
+	if second.count("home_started") != 0 || visits != 0 || second.count("recover_started") != 0 {
+		t.Fatalf("left the wait: home %d kit %d recover %d; log = %+v",
+			second.count("home_started"), visits, second.count("recover_started"), second.log.lines)
+	}
+
+	second.respawnTo(respawnAt)
+	second.run(5)
+	if second.count("recover_started") != 1 {
+		t.Fatalf("never set out once moved near: %+v", second.log.lines)
+	}
+	if d := second.until(900, func() bool { return second.count("recover_done")+second.count("recover_failed") > 0 }); d >= 900 {
+		t.Fatalf("the trip never ended: %+v", second.log.lines)
+	}
+	at := second.feet()
+	second.tracker.Apply(&packet.MovePlayer{EntityRuntimeID: selfID, Position: at.Add(mgl32.Vec3{0, 1.62, 0})})
+	if d := second.until(1500, func() bool { return second.count("home_done") == 1 }); d >= 1500 {
+		t.Fatalf("home stayed blocked after the wait: %+v", second.log.lines)
+	}
+	second.run(kitSettleTicks + 20)
+	if visits != 1 {
+		t.Errorf("kit visits = %d after the wait, want 1; log = %+v", visits, second.log.lines)
+	}
+}
+
+func TestARememberedBedIsStillHomeAfterAWaitingDeath(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "memory.json")
+	diedAndKept(t, path)
+	if err := memoryAt(t, path).RememberBed(bedMemory); err != nil {
+		t.Fatal(err)
+	}
+
+	second := rememberRig(t, path, hub, recovering)
+	second.w.over[bedCell] = "bed"
+	second.run(10)
+	if second.count("home_started") != 0 || second.count("home_forgotten") != 0 {
+		t.Fatalf("acted on the bed during the wait: %+v", second.log.lines)
+	}
+	if _, ok := memoryAt(t, path).RecalledBed(); !ok {
+		t.Fatal("forgot the bed while waiting on the death")
+	}
+
+	second.respawnTo(respawnAt)
+	second.run(5)
+	if d := second.until(900, func() bool { return second.count("recover_done")+second.count("recover_failed") > 0 }); d >= 900 {
+		t.Fatalf("the trip never ended: %+v", second.log.lines)
+	}
+	at := second.feet()
+	second.tracker.Apply(&packet.MovePlayer{EntityRuntimeID: selfID, Position: at.Add(mgl32.Vec3{0, 1.62, 0})})
+	second.run(5)
+	if second.count("home_started") != 1 {
+		t.Errorf("did not walk to the remembered bed after the wait: %+v", second.log.lines)
 	}
 }
