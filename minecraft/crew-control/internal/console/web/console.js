@@ -779,6 +779,7 @@ const worlds = initWorlds({
     keepVisibleUnits();
     ops.onUnits();
     if (['heat', 'replay', 'ledger', 'fleet'].includes(state.view)) renderStage();
+    if (state.view === 'detail') detail.onWorlds();
   },
 });
 

@@ -56,7 +56,9 @@ export function createServicePanel(host) {
     // What the unit says now; history only has it from its last state change.
     const facts = rec?.unit || transitions.find(t => t.unit)?.unit || {};
     const sessions = sessionsOf(transitions).slice(0, SESSIONS);
-    const sig = JSON.stringify([rec, facts, sessions]);
+    // The world list often arrives after the first paint, and the name is
+    // taken from it, so a later list is a change even when the unit is not.
+    const sig = JSON.stringify([rec, facts, sessions, host.worlds()]);
     if (sig === drawn) return;
     drawn = sig;
     if (!rec) {
