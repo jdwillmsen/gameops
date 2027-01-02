@@ -230,7 +230,7 @@ func TestBuildFinishesSweptPools(t *testing.T) {
 	for _, p := range []struct {
 		seed    int
 		journal bool
-	}{{10, false}, {767, false}, {5133, false}, {5285, false}, {5328, false}, {275, true}} {
+	}{{10, false}, {171, false}, {171, true}, {767, false}, {5133, false}, {5285, false}, {5328, false}, {275, true}, {5405, true}} {
 		if done, ok := sweepPool(t, p.seed, p.journal); !ok || !done {
 			t.Errorf("seed %d, journal %v: water=%v finished=%v", p.seed, p.journal, ok, done)
 		}

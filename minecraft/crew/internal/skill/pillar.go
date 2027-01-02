@@ -313,11 +313,28 @@ func (b *Build) ledge(top, target protocol.BlockPos) (protocol.BlockPos, bool) {
 // scaffoldStep walks between the pillar's top and the spot the cells are
 // placed from.
 func (b *Build) scaffoldStep(a Actuator, to protocol.BlockPos, within float32, then buildStage) outcome {
-	feet := a.Pose().Feet
+	pose := a.Pose()
+	feet := pose.Feet
 	off := math.Hypot(float64(feet.X()-centre(to).X()), float64(feet.Z()-centre(to).Z()))
-	if cellOf(feet) == to && a.Pose().OnGround && off <= float64(within) {
+	if cellOf(feet) == to && pose.OnGround && off <= float64(within) {
 		b.nav, b.stage = nil, then
 		return next
+	}
+	// A unit already on the pillar top can sit just outside the tight arrival
+	// with no speed left: the walk brakes inside 0.4 and waits for momentum
+	// that is gone, then gives up. Closing the last of the gap keeps the body
+	// over the block that is about to be broken underfoot.
+	if len(b.pool()) > 0 && cellOf(feet) == to && pose.OnGround && float64(pose.Carry.Len()) <= settledSpeed {
+		b.nav = nil
+		dx, dz := float64(centre(to).X()-feet.X()), float64(centre(to).Z()-feet.Z())
+		yaw := pose.Yaw
+		if off > 1e-3 {
+			yaw = float32(math.Atan2(-dx, dz) * 180 / math.Pi)
+		}
+		if err := a.Tick(act.Input{Forward: 1, Yaw: yaw}); err != nil {
+			return outcome{st: Failed, err: err}
+		}
+		return outcome{st: Running}
 	}
 	if b.nav == nil {
 		b.nav = newNavigator(b.world, to, float64(within))
