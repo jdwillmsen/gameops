@@ -201,10 +201,10 @@ func (t *Tend) inPen(p mgl32.Vec3) bool {
 }
 
 // tally is every animal of the herd's kind the unit lists: the adults in the
-// pen, and why each of the others in it is not one.
+// pen, and why each of the others is not one.
 type tally struct {
-	seen, inArea, young, noFlags, dead int
-	adults                             []belief.Entity
+	seen, inArea, outside, young, named, noFlags, dead int
+	adults                                             []belief.Entity
 }
 
 func (t *Tend) tally() tally {
@@ -215,9 +215,13 @@ func (t *Tend) tally() tally {
 		}
 		n.seen++
 		if !t.inPen(e.Pos) {
+			n.outside++
 			return
 		}
 		n.inArea++
+		if e.CustomName != "" {
+			n.named++
+		}
 		switch {
 		// Without its flags an animal may be a young one, so it is not counted.
 		case !e.FlagsKnown:
@@ -230,6 +234,13 @@ func (t *Tend) tally() tally {
 			n.adults = append(n.adults, e)
 		}
 	})
+	if t.log != nil {
+		// A short count looks the same from outside until each look is written
+		// down: young, named, walked out, or age never sent.
+		t.log.Info("tend_count", map[string]any{"animal": t.herd.Animal,
+			"seen": n.seen, "adults": len(n.adults), "young": n.young,
+			"named": n.named, "outside": n.outside, "unknown_age": n.noFlags})
+	}
 	return n
 }
 
