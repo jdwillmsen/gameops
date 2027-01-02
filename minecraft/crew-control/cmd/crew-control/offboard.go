@@ -107,7 +107,7 @@ func mountDrain(mux *http.ServeMux, api *work.API, c *offboard.Controller, gate 
 		api.Wake(unit)
 		notify(unit)
 	}
-	(&offboard.API{Tracker: c.Tracker, Waiting: c.Waiting, Chests: c.Chests, Holding: c.Holding, Fighting: c.Fighting, Wake: c.Wake, Log: log}).MountOperator(mux, gate)
+	(&offboard.API{Tracker: c.Tracker, Waiting: c.Waiting, Chests: c.Chests, Holding: c.Holding, Fighting: c.Fighting, Retiring: c.Retiring, Wake: c.Wake, Log: log}).MountOperator(mux, gate)
 }
 
 // drainErrors logs what stops a drain once for as long as it stays the same.

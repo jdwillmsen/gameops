@@ -441,9 +441,10 @@ is sent back to return them.
 `retire: true` starts a drain on its own, once, and does not start a second
 one for a unit that is already draining, parked or gone. A unit that is not
 deployed or not reporting is left, and one line is logged. Taking `retire`
-off before that drain starts cancels nothing else. Once the unit is parked
-its camera sockets close, its open alerts resolve as `retired`, and its plot
-is recorded vacant.
+off before that drain starts cancels nothing else. While `retire` is still
+set, Undrain is refused: take `retire` off in the registry first. After that,
+Undrain works as usual. Once the unit is parked its camera sockets close, its
+open alerts resolve as `retired`, and its plot is recorded vacant.
 
 
 ## Alerts

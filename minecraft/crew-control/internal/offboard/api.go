@@ -23,6 +23,9 @@ type API struct {
 	Wake func(unit string)
 	// Fighting reports a unit in a duel, which is not drained until it ends.
 	Fighting func(unit string) bool
+	// Retiring reports a unit the registry still marks retire. Undrain is
+	// refused while that is so, or the next step would start the drain again.
+	Retiring func(unit string) bool
 	Log      *logging.Logger
 }
 
@@ -61,6 +64,9 @@ func (a *API) MountOperator(mux *http.ServeMux, g work.Gate) {
 	})
 	route("POST /v1/units/{id}/drain", "drain", a.drain)
 	route("POST /v1/units/{id}/undrain", "undrain", func(_ *http.Request, u lifecycle.Record, _ string) error {
+		if a.Retiring != nil && a.Retiring(u.ID) {
+			return errRetiring
+		}
 		return a.Tracker.Undrain(u.ID, time.Now())
 	})
 	route("POST /v1/units/{id}/retry", "retry", func(_ *http.Request, u lifecycle.Record, _ string) error {
@@ -139,6 +145,7 @@ var (
 	errCannotDrain = errors.New("this unit's build does not report that it can be drained")
 	errNoChest     = errors.New("this unit's world has no return chest")
 	errInDuel      = errors.New("this unit is in a duel: drain it when the duel is over")
+	errRetiring    = errors.New("take retire off in the registry first")
 )
 
 // drain refuses what could not be finished, rather than leaving a unit out of
@@ -167,7 +174,7 @@ func (a *API) drain(r *http.Request, u lifecycle.Record, op string) error {
 
 func refuse(w http.ResponseWriter, err error) {
 	status, msg := http.StatusServiceUnavailable, "unavailable"
-	for _, known := range []error{errCannotDrain, errNoChest, errInDuel, lifecycle.ErrOffboarding,
+	for _, known := range []error{errCannotDrain, errNoChest, errInDuel, errRetiring, lifecycle.ErrOffboarding,
 		lifecycle.ErrNotFailed, lifecycle.ErrAwaitsReturn} {
 		if errors.Is(err, known) {
 			status, msg = http.StatusConflict, known.Error()
