@@ -1,7 +1,10 @@
 package skill
 
 import (
+	"cmp"
 	"errors"
+	"math"
+	"slices"
 	"strings"
 
 	"github.com/go-gl/mathgl/mgl32"
@@ -95,21 +98,73 @@ func (b *Build) inTheWay(c BuildCell, feet mgl32.Vec3) bool {
 // dryStand is the spot to pour c from on dry ground. It must be one the unit
 // can walk to and back from, as a drop off a raised pool would leave it outside
 // for every cell after, and not an island the water is about to cut off.
+// When the nearest spot is a drop the unit cannot climb, a farther one that
+// stays on the rim is used instead of pouring from the water.
 func (b *Build) dryStand(c BuildCell, pose act.Pose) (protocol.BlockPos, bool) {
 	filled := dry{b.world, b.pool()}
-	stand, ok := standNear(filled, c.Pos, pose, stepOffApart)
-	if !ok {
-		return stand, false
+	stands := standsBy(filled, c.Pos, pose, stepOffApart)
+	if len(stands) == 0 {
+		return protocol.BlockPos{}, false
 	}
+	stand := stands[0]
 	if _, err := path.FindFromPos(b.world, pose.Feet.X(), pose.Feet.Y(), pose.Feet.Z(), stand, 0); err != nil {
 		return stand, false
 	}
 	if _, err := path.Find(b.world, stand, cellOf(pose.Feet), 0); err != nil {
+		for _, next := range stands[1:] {
+			if b.dryOK(filled, next, pose) {
+				return next, true
+			}
+		}
 		return stand, false
 	}
 	at := centre(stand)
 	_, far := path.Roam(filled, at.X(), float32(stand.Y()), at.Z(), placeSpan)
 	return stand, far
+}
+
+func (b *Build) dryOK(filled dry, stand protocol.BlockPos, pose act.Pose) bool {
+	if _, err := path.FindFromPos(b.world, pose.Feet.X(), pose.Feet.Y(), pose.Feet.Z(), stand, 0); err != nil {
+		return false
+	}
+	if _, err := path.Find(b.world, stand, cellOf(pose.Feet), 0); err != nil {
+		return false
+	}
+	at := centre(stand)
+	_, far := path.Roam(filled, at.X(), float32(stand.Y()), at.Z(), placeSpan)
+	return far
+}
+
+// standsBy lists the dry spots standNear would consider, nearest the unit first.
+func standsBy(world path.Blocks, t protocol.BlockPos, pose act.Pose, apart float32) []protocol.BlockPos {
+	type cand struct {
+		p protocol.BlockPos
+		d float32
+	}
+	var all []cand
+	for dx := int32(-placeSpan); dx <= placeSpan; dx++ {
+		for dy := int32(-placeSpan); dy <= placeSpan; dy++ {
+			for dz := int32(-placeSpan); dz <= placeSpan; dz++ {
+				c := protocol.BlockPos{t.X() + dx, t.Y() + dy, t.Z() + dz}
+				if c.X() == t.X() && c.Z() == t.Z() && (c.Y() == t.Y() || c.Y()+1 == t.Y()) {
+					continue
+				}
+				if centre(t).Sub(standEye(c)).Len() > placeReach-arriveSlack || !path.Standable(world, c) {
+					continue
+				}
+				if apart > 0 && math.Hypot(float64(dx), float64(dz)) < float64(apart) {
+					continue
+				}
+				all = append(all, cand{c, centre(c).Sub(pose.Feet).LenSqr()})
+			}
+		}
+	}
+	slices.SortFunc(all, func(a, b cand) int { return cmp.Compare(a.d, b.d) })
+	out := make([]protocol.BlockPos, len(all))
+	for i, c := range all {
+		out[i] = c.p
+	}
+	return out
 }
 
 // dry is the world with the plan's water already in it, so that no spot to
