@@ -169,6 +169,9 @@ type Life struct {
 
 	// The rest belongs to the stepping goroutine.
 	tick uint64
+	// recoverSettleUntil is the last tick a recalled death may hold the unit
+	// still. Set on the first recall of this process; a later spawn leaves it.
+	recoverSettleUntil uint64
 	// learned says cfg.Home is a remembered bed, not a configured home, and
 	// spawnSets is the last respawn point looked at for one.
 	learned   bool

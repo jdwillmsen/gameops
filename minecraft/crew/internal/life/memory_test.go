@@ -303,3 +303,96 @@ func TestARememberedBedIsStillHomeAfterAWaitingDeath(t *testing.T) {
 		t.Errorf("did not walk to the remembered bed after the wait: %+v", second.log.lines)
 	}
 }
+
+func TestAfterTheSettleAFarUnitWorksWhileTheDeathIsKept(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "memory.json")
+	diedAndKept(t, path)
+
+	home := protocol.BlockPos{35, 1, 35}
+	second := rememberRig(t, path, hub, func(c *Config) {
+		c.Recover = true
+		c.Home = &home
+	})
+	second.run(recoverSettleTicks + 5)
+	if second.count("recover_skipped") != 0 || second.count("recover_started") != 0 {
+		t.Fatalf("judged the far death during or after the settle: %+v", second.log.lines)
+	}
+	if _, _, ok := memoryAt(t, path).RecalledDeath(); !ok {
+		t.Fatal("forgot a death the drops can still be at")
+	}
+	if second.count("home_started") != 1 {
+		t.Fatalf("home stayed blocked after the settle: %+v", second.log.lines)
+	}
+	if second.l.Tending(second.tracker.Snapshot(), true) && second.l.home.visit == nil {
+		t.Fatal("a queued task would still be held after the settle")
+	}
+
+	second.respawnTo(respawnAt)
+	second.run(5)
+	if second.count("recover_started") != 1 {
+		t.Fatalf("never set out once moved near after the settle: %+v", second.log.lines)
+	}
+}
+
+func TestAFarUnitTakesAQueuedTaskAfterTheSettle(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "memory.json")
+	diedAndKept(t, path)
+
+	second := rememberRig(t, path, hub, recovering)
+	second.run(recoverSettleTicks + 2)
+	if second.l.Tending(second.tracker.Snapshot(), true) {
+		t.Fatal("a queued task was still held after the settle")
+	}
+	if _, _, ok := memoryAt(t, path).RecalledDeath(); !ok {
+		t.Fatal("forgot a death the drops can still be at")
+	}
+	if second.count("recover_skipped") != 0 {
+		t.Errorf("logged a skip during the wait: %+v", second.log.lines)
+	}
+}
+
+func TestTheUnitEatsAndFightsDuringTheRecoverHold(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "memory.json")
+	diedAndKept(t, path)
+
+	hungry := rememberRig(t, path, hub, recovering)
+	hungry.give(1, idBread, 3)
+	hungry.setHunger(12)
+	hungry.setHealth(20)
+	hungry.run(3)
+	if hungry.uses() == 0 && !hungry.l.eat.active {
+		t.Fatalf("did not eat during the hold: %+v", hungry.log.lines)
+	}
+
+	path2 := filepath.Join(t.TempDir(), "memory.json")
+	diedAndKept(t, path2)
+	fighter := rememberRig(t, path2, hub, recovering)
+	fighter.run(2)
+	fighter.spawn(80, "minecraft:zombie", hub.Add(mgl32.Vec3{2.5, 0, 0}))
+	if !fighter.step() {
+		t.Fatal("did not fight during the hold")
+	}
+}
+
+func TestASecondSpawnDoesNotHoldTheSameDeathAgain(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "memory.json")
+	diedAndKept(t, path)
+
+	second := rememberRig(t, path, hub, recovering)
+	second.run(recoverSettleTicks + 2)
+	if second.l.Tending(second.tracker.Snapshot(), true) {
+		t.Fatal("still holding after the settle")
+	}
+	second.l.Spawn(selfID)
+	second.tracker.Apply(&packet.MovePlayer{EntityRuntimeID: selfID, Position: hub.Add(mgl32.Vec3{0, 1.62, 0})})
+	second.run(5)
+	if second.l.Tending(second.tracker.Snapshot(), true) {
+		t.Fatal("a second spawn held the same death still again")
+	}
+	if _, _, ok := memoryAt(t, path).RecalledDeath(); !ok {
+		t.Fatal("forgot a death the drops can still be at")
+	}
+	if second.count("recover_skipped") != 0 {
+		t.Errorf("logged a skip after the second spawn: %+v", second.log.lines)
+	}
+}
