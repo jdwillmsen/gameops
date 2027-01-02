@@ -14,6 +14,19 @@ type Declared struct {
 	Retire, Stopped bool
 }
 
+// Retiring reports a unit the registry still marks retire.
+func (c *Controller) Retiring(id string) bool {
+	if c.Declared == nil {
+		return false
+	}
+	for _, u := range c.Declared() {
+		if u.ID == id {
+			return u.Retire
+		}
+	}
+	return false
+}
+
 // held is why a retirement is not starting a drain, empty when it may.
 func (c *Controller) held(u Declared) string {
 	r, ok := c.Tracker.Get(u.ID)

@@ -68,6 +68,54 @@ func TestOperatorRoutes(t *testing.T) {
 	r.want(lifecycle.Ready, lifecycle.SignalOff)
 }
 
+func TestUndrainIsRefusedWhileTheRegistryMarksRetire(t *testing.T) {
+	r, _ := retireRig(t)
+	r.step()
+	r.want(lifecycle.Draining, lifecycle.SignalDrain)
+	first, _ := r.c.Tracker.Get("u1")
+	at := first.Draining().At
+
+	post := func() *httptest.ResponseRecorder {
+		mux := http.NewServeMux()
+		(&API{Tracker: r.c.Tracker, Retiring: r.c.Retiring}).MountOperator(mux, gate{true})
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/units/u1/undrain", nil))
+		return w
+	}
+	if w := post(); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "take retire off in the registry first") {
+		t.Fatalf("undrain while retire: %d %s", w.Code, w.Body)
+	}
+	rec, _ := r.c.Tracker.Get("u1")
+	if rec.Draining() == nil || !rec.Draining().At.Equal(at) {
+		t.Fatalf("undrain cleared the drain: %+v", rec.Draining())
+	}
+	r.step()
+	rec, _ = r.c.Tracker.Get("u1")
+	if rec.Draining() == nil || !rec.Draining().At.Equal(at) {
+		t.Fatalf("a second drain started: %+v", rec.Draining())
+	}
+
+	r.restart()
+	r.keepRetire()
+	if _, err := r.c.Tracker.Hello("u1", "s1", lifecycle.PhaseReady, "",
+		lifecycle.Facts{Capabilities: []string{lifecycle.CapabilityDrain}}, r.now); err != nil {
+		t.Fatal(err)
+	}
+	if w := post(); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "take retire off in the registry first") {
+		t.Fatalf("undrain after restart: %d %s", w.Code, w.Body)
+	}
+
+	r.c.Declared = func() []Declared {
+		return []Declared{{ID: "u1", World: "w", Retire: false}}
+	}
+	if w := post(); w.Code != http.StatusAccepted {
+		t.Fatalf("undrain after retire was taken off: %d %s", w.Code, w.Body)
+	}
+	if rec, _ := r.c.Tracker.Get("u1"); rec.Draining() != nil {
+		t.Fatalf("drain still held: %+v", rec.Draining())
+	}
+}
+
 func TestAUnitInADuelIsNotDrained(t *testing.T) {
 	r := newRig(t)
 	if _, err := r.c.Tracker.Hello("u1", "s1", lifecycle.PhaseReady, "",
