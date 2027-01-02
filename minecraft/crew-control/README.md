@@ -115,7 +115,7 @@ A retired unit's id and name are not given out again. The history that says so i
 
 Only `CREW_REGISTRY_FILE` retires units, since `CREW_UNITS` does not list stopped ones; a unit already retired is refused from either.
 
-Not yet acted on: `server`, `level`, `world_db` (unit detail still reads `CREW_WORLD_DB`), `kit_rev`, `retire` and `operators`. `visibility: operators` is enforced, see [Worlds](#worlds). `places` seed the ledger only when `CREW_PLACES` is unset and there is one world, and only at start.
+Not yet acted on: `server`, `level`, `world_db` (unit detail still reads `CREW_WORLD_DB`), `kit_rev` and `operators`. `visibility: operators` is enforced, see [Worlds](#worlds). `places` seed the ledger only when `CREW_PLACES` is unset and there is one world, and only at start.
 
 ## Worlds
 
@@ -438,9 +438,12 @@ same id and name, within 24 hours. A parked unit found in the world holding
 items (after a rollback of crew-control, say) is no longer ready to remove and
 is sent back to return them.
 
-Not done yet: `retire: true` starts no drain, a parked unit's camera sockets
-stay open, its alerts are not resolved as retired and its plot is not recorded
-as vacant.
+`retire: true` starts a drain on its own, once, and does not start a second
+one for a unit that is already draining, parked or gone. A unit that is not
+deployed or not reporting is left, and one line is logged. Taking `retire`
+off before that drain starts cancels nothing else. Once the unit is parked
+its camera sockets close, its open alerts resolve as `retired`, and its plot
+is recorded vacant.
 
 
 ## Alerts
