@@ -269,7 +269,10 @@ func (p *Postgres) Observe(ctx context.Context, unit string, at time.Time, chest
 		counts = append(counts, int32(min(v, 1<<30)))
 	}
 	worlds := worldcol.For(p.pool)
-	world := worlds.Present(ctx)
+	world, err := worlds.Present(ctx)
+	if err != nil {
+		return wrap(err)
+	}
 	return p.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		pl, ok, err := p.chestAt(ctx, tx, chest)
 		if err != nil {

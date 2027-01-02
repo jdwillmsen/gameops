@@ -49,7 +49,10 @@ func (p *Postgres) Append(ctx context.Context, s []Sample) error {
 		return nil
 	}
 	worlds := worldcol.For(p.pool)
-	world := worlds.Present(ctx)
+	world, err := worlds.Present(ctx)
+	if err != nil {
+		return wrap(err)
+	}
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
 	cols := []string{"unit", "at", "x", "y", "z"}
@@ -63,14 +66,20 @@ func (p *Postgres) Append(ctx context.Context, s []Sample) error {
 			rows[i] = append(rows[i], worlds.Of(x.Unit))
 		}
 	}
-	_, err := p.pool.CopyFrom(ctx, pgx.Identifier{"minecraft", "crew_position"},
+	_, err = p.pool.CopyFrom(ctx, pgx.Identifier{"minecraft", "crew_position"},
 		cols, pgx.CopyFromRows(rows))
 	return wrap(err)
 }
 
 func (p *Postgres) Query(ctx context.Context, q Query) (Page, error) {
-	if q.World != "" && !worldcol.For(p.pool).Present(ctx) {
-		return Page{}, fmt.Errorf("%w: the world filter needs the world schema", ErrInvalid)
+	if q.World != "" {
+		present, err := worldcol.For(p.pool).Present(ctx)
+		if err != nil {
+			return Page{}, wrap(err)
+		}
+		if !present {
+			return Page{}, fmt.Errorf("%w: the world filter needs the world schema", ErrInvalid)
+		}
 	}
 	limit := q.limit()
 	var (

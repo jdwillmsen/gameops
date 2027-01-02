@@ -17,7 +17,12 @@ import (
 // so their absence is rechecked this often.
 var every = time.Minute
 
-const timeout = 5 * time.Second
+// A failed probe is retried sooner than a missing column, but not on every
+// call: the query holds the mutex, and a down database would stall every
+// store behind a timeout.
+var retry = 5 * time.Second
+
+var timeout = 5 * time.Second
 
 // Probe is what every store on one pool shares.
 type Probe struct {
@@ -26,6 +31,7 @@ type Probe struct {
 	mu      sync.Mutex
 	present bool
 	checked time.Time
+	failed  error
 	worldOf func(unit string) string
 	found   func()
 }
@@ -49,33 +55,55 @@ func (p *Probe) Configure(worldOf func(string) string, found func()) {
 func (p *Probe) Invalidate() {
 	p.mu.Lock()
 	p.checked = time.Time{}
+	p.failed = nil
 	p.mu.Unlock()
 }
 
 // Present reports whether the tables have their world column. A probe that
-// fails counts as "no": a row written without the column takes its default.
-// It queries the pool, so it must not be called while holding a transaction.
-func (p *Probe) Present(ctx context.Context) bool {
+// fails is an error, so a caller can tell it from a schema with no world
+// columns. It queries the pool, so it must not be called while holding a
+// transaction.
+func (p *Probe) Present(ctx context.Context) (bool, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.present || (!p.checked.IsZero() && time.Since(p.checked) < every) {
-		return p.present
+	if p.present {
+		return true, nil
 	}
-	p.checked = time.Now()
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	if p.failed != nil && time.Since(p.checked) < retry {
+		return false, p.failed
+	}
+	if p.failed == nil && !p.checked.IsZero() && time.Since(p.checked) < every {
+		return p.present, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	qctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	// One migration adds all seven, so fewer is a schema nothing should
 	// write a world into.
-	err := p.pool.QueryRow(ctx, `SELECT count(*) = 7 FROM information_schema.columns
+	var present bool
+	err := p.pool.QueryRow(qctx, `SELECT count(*) = 7 FROM information_schema.columns
 		WHERE table_schema = 'minecraft' AND column_name = 'world' AND table_name IN
-		('crew_work', 'crew_event', 'crew_position', 'crew_alert', 'crew_job', 'crew_place', 'crew_stock')`).Scan(&p.present)
+		('crew_work', 'crew_event', 'crew_position', 'crew_alert', 'crew_job', 'crew_place', 'crew_stock')`).Scan(&present)
 	if err != nil {
+		// A caller that gave up is not a schema answer and must not stall
+		// the next caller behind the retry window.
+		if ctx.Err() != nil {
+			return false, err
+		}
+		p.checked = time.Now()
 		p.present = false
+		p.failed = err
+		return false, err
 	}
+	p.checked = time.Now()
+	p.failed = nil
+	p.present = present
 	if p.present && p.found != nil {
 		p.found()
 	}
-	return p.present
+	return p.present, nil
 }
 
 // Of is the world unit plays in, the default one when nothing says.

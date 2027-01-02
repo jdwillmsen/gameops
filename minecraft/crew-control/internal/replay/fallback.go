@@ -100,6 +100,9 @@ func (f *Fallback) Query(ctx context.Context, q Query) (Page, error) {
 			return markMem(held), nil
 		} else if q.paged() {
 			return Page{}, fmt.Errorf("%w: %v", ErrUnavailable, errNoPrimary)
+		} else if q.World != "" && f.mem.WorldOf == nil {
+			// Memory holds no worlds until a run with no database says so.
+			return Page{}, fmt.Errorf("%w: %v", ErrUnavailable, errNoPrimary)
 		}
 	}
 	page, err := f.mem.Query(ctx, q)

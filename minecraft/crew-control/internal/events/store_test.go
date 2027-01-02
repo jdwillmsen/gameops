@@ -393,6 +393,54 @@ func TestPostgresWorldColumnsAcrossMigration(t *testing.T) {
 	}
 }
 
+func TestPostgresFailedWorldProbeIsNotAMissingSchema(t *testing.T) {
+	dsn := os.Getenv("CREW_PG_TEST_DSN")
+	if dsn == "" {
+		t.Skip("CREW_PG_TEST_DSN not set")
+	}
+	p, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if _, err := p.Exec(ctx, `TRUNCATE minecraft.crew_event RESTART IDENTITY`); err != nil {
+		t.Fatal(err)
+	}
+	probe := worldcol.For(p)
+	probe.Configure(func(unit string) string {
+		if unit == "crew-fwb" {
+			return "fwb"
+		}
+		return "crew-lab"
+	}, nil)
+	probe.Invalidate()
+	dead, cancel := context.WithCancel(ctx)
+	cancel()
+	_, _ = probe.Present(dead)
+
+	store := NewPostgres(p)
+	mux := http.NewServeMux()
+	NewAPI(store).MountOperator(mux, fakeGate{signedIn: true})
+	if rec := get(mux, "/v1/events?world=fwb"); rec.Code == http.StatusBadRequest {
+		t.Fatal("a failed world probe answered world= as a missing schema")
+	} else if rec.Code != http.StatusServiceUnavailable && rec.Code != http.StatusOK {
+		t.Fatalf("world filter after a failed probe: status %d, want 503 or 200", rec.Code)
+	}
+	if err := store.Append(ctx, []Event{{Unit: "crew-fwb", At: time.Now(), Kind: "online", Severity: SevOK}}); err != nil {
+		if !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("append after a failed probe: %v", err)
+		}
+		return
+	}
+	var world string
+	if err := p.QueryRow(ctx, `SELECT world FROM minecraft.crew_event WHERE unit = 'crew-fwb'`).Scan(&world); err != nil {
+		t.Fatal(err)
+	}
+	if world != "fwb" {
+		t.Fatalf("crew-fwb stored as world %q after a failed probe", world)
+	}
+}
+
 // The retention delete goes a chunk at a time; a backlog bigger than one
 // chunk must still be cleared whole, and what is newer left alone.
 func TestPostgresPruneClearsMoreThanOneChunk(t *testing.T) {
