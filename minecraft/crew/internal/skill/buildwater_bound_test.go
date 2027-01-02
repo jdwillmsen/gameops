@@ -133,3 +133,41 @@ func TestBuildLastGapFallsBackWhenHeld(t *testing.T) {
 		t.Fatalf("status %v err %v, want the navigator to give up", st, err)
 	}
 }
+
+func TestBuildLastGapEndsUnderRepeatedNudges(t *testing.T) {
+	w := flatWorld(16)
+	w.fill("air", 0, 1, 0, 15, 8, 15)
+	top := protocol.BlockPos{8, 3, 8}
+	w[protocol.BlockPos{8, 1, 8}] = "netherrack"
+	w[protocol.BlockPos{8, 2, 8}] = "netherrack"
+	r := creativeRig(t, w, 8, 3, 8)
+	r.goCreative()
+	pose := r.Pose()
+	pose.Feet = mgl32.Vec3{8.5 + 0.2, 3, 8.5}
+	pose.OnGround = true
+	pose.Carry = mgl32.Vec2{}
+	b := NewBuild(w, r.self, BuildSpec{Cells: []BuildCell{{Pos: protocol.BlockPos{9, 3, 9}, Block: "water"}}})
+	for i := range 40 * waitTicks {
+		// The server corrects the unit every other tick, so the last gap is
+		// only open to a step half the time.
+		held := heldPose{Actuator: r, pose: pose}
+		if i%2 == 1 {
+			held.pose.Carry = mgl32.Vec2{settledSpeed * 1.2, 0}
+			held.pose.Feet[0] += 0.001
+		}
+		if o := b.scaffoldStep(held, top, topArrive, bsTeardown); o.st == Failed {
+			return
+		}
+	}
+	t.Fatalf("still running after %d steps of a unit nudged every other tick", 40*waitTicks)
+}
+
+func TestBuildGivenUpPillarFreesTheLastGap(t *testing.T) {
+	b := NewBuild(flatWorld(4), nil, BuildSpec{Cells: []BuildCell{{Pos: protocol.BlockPos{1, 1, 1}, Block: "stone"}}})
+	b.perch = &perch{up: true}
+	b.closing = waitTicks
+	b.abandonPerch()
+	if b.closing != 0 {
+		t.Errorf("closing %d after the pillar was given up, want 0 for the next walk", b.closing)
+	}
+}
