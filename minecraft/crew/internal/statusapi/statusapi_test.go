@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/drain"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/life"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/sessionid"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/task"
@@ -50,6 +51,29 @@ func TestReadyzFollowsSpawn(t *testing.T) {
 func TestReadyzIsUnavailableWhileDead(t *testing.T) {
 	if rec := get(t, Handler(fixed{Spawned: true, Dead: true}, "dev", Unit{}, nil), "/readyz"); rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("dead readyz = %d, want 503", rec.Code)
+	}
+}
+
+func TestReadyzAnswersForAUnitParkedOutOfTheWorld(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		spawned bool
+		phase   string
+		want    int
+	}{
+		{"parked", false, drain.PhaseParked, http.StatusOK},
+		{"still leaving", true, drain.PhaseParked, http.StatusOK},
+		{"draining and out", false, drain.PhaseDraining, http.StatusServiceUnavailable},
+		{"joining or lost", false, "", http.StatusServiceUnavailable},
+	} {
+		h := Handler(fixed{Spawned: c.spawned}, "dev", Unit{}, nil, WithPhase(func() string { return c.phase }))
+		if rec := get(t, h, "/readyz"); rec.Code != c.want {
+			t.Errorf("%s readyz = %d, want %d", c.name, rec.Code, c.want)
+		}
+	}
+	dead := Handler(fixed{Spawned: true, Dead: true}, "dev", Unit{}, nil, WithPhase(func() string { return drain.PhaseParked }))
+	if rec := get(t, dead, "/readyz"); rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("dead while leaving readyz = %d, want 503", rec.Code)
 	}
 }
 
