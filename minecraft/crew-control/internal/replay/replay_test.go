@@ -182,6 +182,52 @@ func TestPostgresWorldColumnsAcrossMigration(t *testing.T) {
 	}
 }
 
+func TestPostgresFailedWorldProbeIsNotAMissingSchema(t *testing.T) {
+	dsn := os.Getenv("CREW_PG_TEST_DSN")
+	if dsn == "" {
+		t.Skip("CREW_PG_TEST_DSN not set")
+	}
+	p, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if _, err := p.Exec(ctx, `TRUNCATE minecraft.crew_position`); err != nil {
+		t.Fatal(err)
+	}
+	probe := worldcol.For(p)
+	probe.Configure(func(unit string) string {
+		if unit == "crew-fwb" {
+			return "fwb"
+		}
+		return "crew-lab"
+	}, nil)
+	probe.Invalidate()
+	dead, cancel := context.WithCancel(ctx)
+	cancel()
+	_, _ = probe.Present(dead)
+
+	store := NewPostgres(p)
+	if code, _ := serve(t, store, true, rng(url.Values{"world": {"fwb"}})); code == http.StatusBadRequest {
+		t.Fatal("a failed world probe answered world= as a missing schema")
+	} else if code != http.StatusServiceUnavailable && code != http.StatusOK {
+		t.Fatalf("world filter after a failed probe: status %d, want 503 or 200", code)
+	}
+	if err := store.Append(ctx, []Sample{{Unit: "crew-fwb", At: t0, X: 1, Y: 64, Z: 1}}); err != nil {
+		if !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("append after a failed probe: %v", err)
+		}
+		return
+	}
+	var world string
+	if err := p.QueryRow(ctx, `SELECT world FROM minecraft.crew_position WHERE unit = 'crew-fwb'`).Scan(&world); err != nil {
+		t.Fatal(err)
+	}
+	if world != "fwb" {
+		t.Fatalf("crew-fwb stored as world %q after a failed probe", world)
+	}
+}
+
 type brokenStore struct{}
 
 func (brokenStore) Append(context.Context, []Sample) error { return ErrUnavailable }
@@ -325,23 +371,49 @@ func TestAPIIsOperatorOnly(t *testing.T) {
 
 func TestAPIWorldFilterDoesNotUseMemory(t *testing.T) {
 	rows := track("crew-01", 1, time.Second)
-	for name, store := range map[string]Store{
-		"memory": NewMemory(),
-		"database unavailable": func() Store {
-			f := NewFallback(logging.New("error"))
-			_ = f.Append(ctx, rows)
-			return f
-		}(),
-	} {
-		if err := store.Append(ctx, rows); err != nil {
-			t.Fatal(err)
+	s := NewMemory()
+	if err := s.Append(ctx, rows); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := serve(t, s, true, rng(url.Values{"world": {"not a world"}})); code != http.StatusBadRequest || body["samples"] != nil {
+		t.Errorf("memory invalid world: %d %v", code, body)
+	}
+	if code, body := serve(t, s, true, rng(url.Values{"world": {"crew-lab"}})); code != http.StatusBadRequest || body["samples"] != nil {
+		t.Errorf("memory world filter: %d %v", code, body)
+	}
+}
+
+func TestFallbackWorldFilterWaitsForTheDatabase(t *testing.T) {
+	f := NewFallback(logging.New("error"))
+	if err := f.Append(ctx, track("crew-01", 1, time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := serve(t, f, true, rng(url.Values{"world": {"not a world"}})); code != http.StatusBadRequest || body["samples"] != nil {
+		t.Errorf("invalid world: %d %v", code, body)
+	}
+	if code, body := serve(t, f, true, rng(url.Values{"world": {"crew-lab"}})); code != http.StatusServiceUnavailable || body["samples"] != nil {
+		t.Errorf("world filter without database: %d %v, want 503", code, body)
+	}
+}
+
+func TestFallbackWorldFilterUsesMemoryWorldsWhenNoDatabaseIsConfigured(t *testing.T) {
+	f := NewFallback(logging.New("error"))
+	f.SetMemoryWorlds(func(unit string) string {
+		if unit == "crew-02" {
+			return "fwb"
 		}
-		if code, body := serve(t, store, true, rng(url.Values{"world": {"not a world"}})); code != http.StatusBadRequest || body["samples"] != nil {
-			t.Errorf("%s invalid world: %d %v", name, code, body)
-		}
-		if code, body := serve(t, store, true, rng(url.Values{"world": {"crew-lab"}})); code != http.StatusBadRequest || body["samples"] != nil {
-			t.Errorf("%s world filter: %d %v", name, code, body)
-		}
+		return "crew-lab"
+	})
+	if err := f.Append(ctx, append(track("crew-01", 1, time.Second), track("crew-02", 1, time.Second)...)); err != nil {
+		t.Fatal(err)
+	}
+	code, body := serve(t, f, true, rng(url.Values{"world": {"fwb"}}))
+	if code != http.StatusOK {
+		t.Fatalf("memory worlds: %d %v, want 200", code, body)
+	}
+	samples, _ := body["samples"].([]any)
+	if len(samples) != 1 {
+		t.Fatalf("fwb samples: %v", body)
 	}
 }
 

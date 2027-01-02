@@ -17,7 +17,11 @@ type worldPlaces interface {
 }
 
 func (p *Postgres) PlacesIn(ctx context.Context, world string) ([]Place, error) {
-	if !worldcol.For(p.pool).Present(ctx) {
+	present, err := worldcol.For(p.pool).Present(ctx)
+	if err != nil {
+		return nil, wrap(err)
+	}
+	if !present {
 		return nil, fmt.Errorf("%w: the world filter needs the world schema", ErrInvalid)
 	}
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)

@@ -153,8 +153,11 @@ func (p *Postgres) enqueue(ctx context.Context, unit, kind string, body json.Raw
 	}
 	var it Item
 	worlds := worldcol.For(p.pool)
-	world := worlds.Present(ctx)
-	err := p.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
+	world, err := worlds.Present(ctx)
+	if err != nil {
+		return Item{}, p.wrap(err)
+	}
+	err = p.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
 		if step != nil {
 			// A step is queued again only after its item failed or was
@@ -367,8 +370,11 @@ func (p *Postgres) CancelTask(ctx context.Context, unit string, id uuid.UUID, op
 		cmd  *Item
 	)
 	worlds := worldcol.For(p.pool)
-	world := worlds.Present(ctx)
-	err := p.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
+	world, err := worlds.Present(ctx)
+	if err != nil {
+		return Item{}, nil, p.wrap(err)
+	}
+	err = p.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		it, err := scan(tx.QueryRow(ctx, `SELECT `+columns+` FROM `+workTable+` WHERE id = $1 FOR UPDATE`, id))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
@@ -388,8 +394,11 @@ func (p *Postgres) CancelTask(ctx context.Context, unit string, id uuid.UUID, op
 func (p *Postgres) CancelJob(ctx context.Context, job uuid.UUID, operator string) ([]Item, error) {
 	var out []Item
 	worlds := worldcol.For(p.pool)
-	world := worlds.Present(ctx)
-	err := p.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
+	world, err := worlds.Present(ctx)
+	if err != nil {
+		return nil, p.wrap(err)
+	}
+	err = p.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		out = nil
 		rows, err := tx.Query(ctx,
 			`SELECT `+columns+` FROM `+workTable+`
@@ -420,7 +429,10 @@ func (p *Postgres) StopUnit(ctx context.Context, unit, operator string, onlyIfOp
 		return nil, Item{}, Item{}, false, err
 	}
 	worlds := worldcol.For(p.pool)
-	world := worlds.Present(ctx)
+	world, presentErr := worlds.Present(ctx)
+	if presentErr != nil {
+		return nil, Item{}, Item{}, false, p.wrap(presentErr)
+	}
 	err = p.inTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		// Key space 1: a unit stop never contends with a step enqueue whose
 		// text hashed equal, since keys 1 and 2 partition the 64-bit advisory

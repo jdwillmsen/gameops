@@ -37,7 +37,10 @@ func (p *Postgres) Load(ctx context.Context) ([]Alert, error) {
 // the table too.
 func (p *Postgres) Save(ctx context.Context, alerts []Alert) error {
 	worlds := worldcol.For(p.pool)
-	world := worlds.Present(ctx)
+	world, err := worlds.Present(ctx)
+	if err != nil {
+		return err
+	}
 	set := ""
 	if world {
 		set = "world = EXCLUDED.world, "
