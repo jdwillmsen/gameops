@@ -46,3 +46,22 @@ func TestAStoppedUnitResolvesItsAlertsAndRaisesNone(t *testing.T) {
 		t.Errorf("alerted the moment it was started: %+v", a)
 	}
 }
+
+func TestSilenceIsCountedFromWhenAParkedUnitIsBroughtBack(t *testing.T) {
+	e := NewEngine(Defaults(), t0)
+	parked := true
+	e.Offboarded = func(string) bool { return parked }
+	lost := []telemetry.Status{st("a", false, nil, t0)}
+	back := t0.Add(e.cfg.SilentFor + time.Hour)
+	e.Poll(back, lost, states("a", "offline"))
+
+	parked = false
+	e.Poll(back.Add(time.Second), lost, states("a", "offline"))
+	if a := find(e, "unit_silent.a"); a != nil && a.State == StateFiring {
+		t.Fatalf("alerted the moment it was brought back: %+v", a)
+	}
+	e.Poll(back.Add(e.cfg.SilentFor), lost, states("a", "offline"))
+	if a := find(e, "unit_silent.a"); a == nil || a.State != StateFiring {
+		t.Fatalf("want an alert once silent that long again, got %+v", a)
+	}
+}
