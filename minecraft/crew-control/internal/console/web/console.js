@@ -24,6 +24,7 @@ import { initOffboard } from '/static/offboard-ui.js';
 import { step } from '/static/fleet.js';
 import { createLife, needsWorld, positionsGate, unitVisible, withWorld } from '/static/world.js';
 import { initWorlds } from '/static/world-ui.js';
+import { waitForLife } from '/static/wall-tile.js';
 import { MODES, parse, format, tileSrc, badge, nextMode, gotoBody, playerBody, RETURN_HOME, taskBody, startPoint, splitWork, describeItem, isTyping, canCancel, GATHER_ITEMS, FARM_CROPS, BLUEPRINTS, ROTATIONS, PARALLEL_DEMO, stockBody, seenAgo, stepCount, jobCancellable, jobTitle, placeBody, renameBody, knownState } from '/static/state.js';
 
 const statuses = new Map();
@@ -412,6 +413,7 @@ function setWorld(world) {
   work.clear();
   places = [];
   life.clear();
+  armLifeWait();
   ops.onWorld();
   overview.onWorld();
   explorer.onWorld();
@@ -422,6 +424,18 @@ function setWorld(world) {
   renderPanel();
   reconnect();
   if (jobsOpen) loadPlaces(true);
+}
+
+let lifeWaited = false;
+let stopLifeWait = () => {};
+
+function armLifeWait() {
+  stopLifeWait();
+  lifeWaited = false;
+  stopLifeWait = waitForLife(() => life.settled() || lifeWaited, () => {
+    lifeWaited = true;
+    ops.onLife();
+  });
 }
 
 async function loadLife() {
@@ -489,7 +503,10 @@ function setOperator(op) {
     state.job = '';
   }
   // What was read under one session may name units the next one may not see.
-  if (changed) life.clear();
+  if (changed) {
+    life.clear();
+    armLifeWait();
+  }
   renderSession();
   renderPanel();
   ops.onOperator();
@@ -772,7 +789,7 @@ const scope = {
   mixed: () => needsWorld(worlds.list(), state.world),
   life: id => life.of(id),
   retired: () => life.retired(),
-  lifeKnown: () => life.settled(),
+  lifeKnown: () => life.settled() || lifeWaited,
   gate: () => positionsGate(worlds.status(), worlds.list(), state.world),
   reloadWorlds: () => worlds.load(),
 };
@@ -1109,6 +1126,7 @@ $('jobs-toggle').addEventListener('click', () => setJobsOpen(!jobsOpen));
 
 // The stream does not wait for the session check; the check reconnects it if
 // it finds an operator.
+armLifeWait();
 connect();
 worlds.load();
 checkSession();

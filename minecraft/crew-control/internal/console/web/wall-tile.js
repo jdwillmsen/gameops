@@ -14,6 +14,17 @@ export function wallTile(id, live, focus) {
   return tile;
 }
 
+// A hung lifecycle read must not leave the wall blank: after this the cameras
+// open as they did before the wait, and a late answer still closes the ones
+// that cannot reply.
+export const LIFE_WAIT_MS = 3000;
+
+export function waitForLife(known, open) {
+  if (known()) return () => {};
+  const t = setTimeout(() => { if (!known()) open(); }, LIFE_WAIT_MS);
+  return () => clearTimeout(t);
+}
+
 // known says the lifecycle has answered, even with an error. Until then no
 // camera is opened for a unit that may turn out to have none to answer with.
 export function paintService(tile, s, { life, known, quality }) {
