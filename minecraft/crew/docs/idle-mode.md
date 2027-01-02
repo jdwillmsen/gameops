@@ -177,9 +177,11 @@ place of afkbot's:
 1. Wait until the hands are known empty (the stow ran) and the unit is alive.
    The interact transaction must describe the held slot, and a full hand
    would use its item on the cushion.
-2. Every 10 s, up to 6 tries, find the nearest `minecraft:cushion` within 1.5
+2. Every 10 s, for 6 tries, find the nearest `minecraft:cushion` within 1.5
    blocks of `SEAT` in belief's entity table. Log `seat_missing` or
-   `seat_found`.
+   `seat_found` (`distance` is seat to `SEAT`, `reach` is feet to seat).
+   After 6 failed tries, log `seat_gave_up` once and keep trying every 5
+   minutes.
 3. Look at the cushion's centre (0.125 above its feet) for 500 ms through the
    tick's yaw and pitch, so the server has the look before the click. If the
    unit moves while aiming, re-aim. **Aim from the eye**: afkbot's position is
@@ -187,7 +189,8 @@ place of afkbot's:
    from `Feet + 1.62`. A direct port would aim 1.6 blocks low. A test pins it.
 4. `Actuator.InteractEntity(cushion, emptySlot, emptyItem)` sends the
    interact transaction and the arm swing.
-5. Once seated, tries reset, so a later dismount or respawn gets six more.
+5. Once seated, tries reset, so a later dismount or respawn gets six quick
+   tries again.
 
 **Riding is new to crew.** `Actuator.Tick` runs the walking physics every
 tick, so a seated unit would claim positions under gravity, be corrected
