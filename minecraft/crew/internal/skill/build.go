@@ -228,7 +228,9 @@ type Build struct {
 	sliding  int
 	// closing counts last-gap steps onto a pillar top. A unit held in place
 	// never arrives, so after waitTicks the walk is left to the navigator.
-	closing int
+	// closingFor is the walk they were counted on.
+	closing    int
+	closingFor scaffoldWalk
 	// standSearches counts the path searches of the last dryStand.
 	standSearches int
 	// sourced counts the ticks waited for poured water to show as a source.

@@ -310,6 +310,13 @@ func (b *Build) ledge(top, target protocol.BlockPos) (protocol.BlockPos, bool) {
 	return protocol.BlockPos{}, false
 }
 
+// scaffoldWalk names one walk on the structure by where it goes and what
+// follows it.
+type scaffoldWalk struct {
+	to   protocol.BlockPos
+	then buildStage
+}
+
 // scaffoldStep walks between the pillar's top and the spot the cells are
 // placed from.
 func (b *Build) scaffoldStep(a Actuator, to protocol.BlockPos, within float32, then buildStage) outcome {
@@ -325,7 +332,12 @@ func (b *Build) scaffoldStep(a Actuator, to protocol.BlockPos, within float32, t
 	// that is gone, then gives up. Closing the last of the gap keeps the body
 	// over the block that is about to be broken underfoot. A block beside it,
 	// or a server correction each tick, can hold it there, so the last-gap
-	// step is given waitTicks and then the walk is left to the navigator.
+	// step is given waitTicks and then the walk is left to the navigator. The
+	// count lasts for the whole walk: one that restarted with each nudge would
+	// never run out, and would keep the navigator from counting its own.
+	if walk := (scaffoldWalk{to: to, then: then}); b.closingFor != walk {
+		b.closingFor, b.closing = walk, 0
+	}
 	closeGap := len(b.pool()) > 0 && cellOf(feet) == to && pose.OnGround && float64(pose.Carry.Len()) <= settledSpeed
 	if closeGap && b.closing < waitTicks {
 		b.closing++
@@ -340,9 +352,6 @@ func (b *Build) scaffoldStep(a Actuator, to protocol.BlockPos, within float32, t
 		}
 		return outcome{st: Running}
 	}
-	if !closeGap {
-		b.closing = 0
-	}
 	if b.nav == nil {
 		b.nav = newNavigator(b.world, to, float64(within))
 	}
@@ -351,9 +360,10 @@ func (b *Build) scaffoldStep(a Actuator, to protocol.BlockPos, within float32, t
 	case Running:
 		return outcome{st: Running}
 	case Done:
-		b.nav, b.stage = nil, then
+		b.nav, b.stage, b.closing = nil, then, 0
 		return outcome{st: Running}
 	}
+	b.closing = 0
 	return outcome{st: Failed, err: fmt.Errorf("walking on the structure: %w", err)}
 }
 
@@ -510,6 +520,7 @@ func (b *Build) watchPerch(a Actuator) {
 
 // abandonPerch puts every cell the pillar was holding back in the queue.
 func (b *Build) abandonPerch() {
+	b.closing = 0
 	p := b.perch
 	cells := append(append([]int{}, b.queue...), p.held...)
 	switch {
