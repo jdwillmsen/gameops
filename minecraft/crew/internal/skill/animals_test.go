@@ -544,3 +544,36 @@ func TestTendDoesNotFeedAnAnimalSaddledMidChase(t *testing.T) {
 		t.Fatalf("status %v, err %v, fed %v", st, err, h.fed)
 	}
 }
+
+// Each count has to say what it left out, or a later lab run cannot tell a
+// stray from a calf, a name tag or an animal whose age was never sent.
+func TestTendLogsEachCount(t *testing.T) {
+	calf := cow(3, 8.5, 8.5)
+	calf.Baby = true
+	untold := cow(4, 9.5, 9.5)
+	untold.FlagsKnown = false
+	named := cow(5, 10.5, 10.5)
+	named.CustomName = "Daisy"
+	r, h := tendRig(t, cow(1, 6.5, 6.5), cow(2, 12.5, 12.5), calf, untold, named, cow(6, 20.5, 8.5))
+	log := &capture{}
+	sk := startTend(t, r, h, Herd{Cull: 1, Keep: 8}, WithLogger(log))
+	if st, err := r.run(sk, herdTicks); st != Done || err != nil {
+		t.Fatalf("status %v, err %v", st, err)
+	}
+	want := map[string]any{"seen": 6, "adults": 3, "young": 1, "named": 1, "outside": 1, "unknown_age": 1}
+	n := 0
+	for _, l := range log.lines {
+		if l.event != "tend_count" {
+			continue
+		}
+		n++
+		for k, v := range want {
+			if l.fields[k] != v {
+				t.Errorf("count %d: %s is %v, want %v", n, k, l.fields[k], v)
+			}
+		}
+	}
+	if n == 0 {
+		t.Fatal("no tend_count logged")
+	}
+}
