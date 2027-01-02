@@ -32,32 +32,33 @@ func (l *Life) drainAdjust(p act.Pose, best belief.Entity, m mode, hurt bool) (b
 		return best, modeFight
 	}
 	if !l.engaged {
-		if m == modeStepBack {
+		// Creepers and low health already chose retreat; a player's blow
+		// chose step-back. Dropping those would stand the unit still until
+		// the threat was in melee.
+		if (m == modeStepBack || m == modeRetreat) && best.ID != 0 {
 			return best, m
 		}
 		return belief.Entity{}, modeFight
 	}
-	target := best
-	if target.ID == 0 {
-		e, ok := l.ents.Get(l.target.ID)
-		if !ok {
-			return best, m
-		}
-		target = e
+	// Out of range or otherwise gone from the candidates: leave best empty
+	// so engage ends the fight. Fetching l.target kept a loaded mob as a
+	// retreat goal, then walked the unit back after retreatLimit.
+	if best.ID == 0 {
+		return best, m
 	}
 	if l.retreating >= retreatLimit {
 		if !l.drainFellBack {
 			l.drainFellBack = true
-			l.logEvent("drain_fight_fallback", map[string]any{"entity": name(target.Type)})
+			l.logEvent("drain_fight_fallback", map[string]any{"entity": name(best.Type)})
 		}
 		l.drainFallback = true
-		return target, modeFight
+		return best, modeFight
 	}
 	if !l.drainBroke {
 		l.drainBroke = true
-		l.logEvent("drain_broke_off", map[string]any{"entity": name(target.Type)})
+		l.logEvent("drain_broke_off", map[string]any{"entity": name(best.Type)})
 	}
-	return target, modeRetreat
+	return best, modeRetreat
 }
 
 // drainDefends is a blow after the drain began, or a hostile in melee once
