@@ -5,6 +5,7 @@ package telemetry
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/scope"
 	"io"
@@ -22,6 +23,7 @@ const (
 	// A unit's state is small; the cap keeps a misbehaving upstream from
 	// filling memory on a 50m-CPU pod.
 	maxBodyBytes = 1 << 20
+	phaseParked  = "parked"
 )
 
 // Status is what the console shows per unit. Position is left out on purpose:
@@ -157,13 +159,17 @@ type Live struct {
 // outside the set is dropped rather than shown.
 var roles = map[string]bool{"vanguard": true, "striker": true, "ranger": true, "mender": true, "builder": true}
 
+var errParked = errors.New("unit is parked")
+
 // Only the fields the summary needs; crew's own types are internal to crew.
 type stateResponse struct {
 	// Version is the crew build, SessionID the unit's current connection to
 	// the game server; an older unit sends no session.
 	Version   string `json:"version"`
 	SessionID string `json:"session_id"`
-	Unit      struct {
+	// Phase is "parked" from a unit that was told to leave.
+	Phase string `json:"phase"`
+	Unit  struct {
 		Role string `json:"role"`
 	} `json:"unit"`
 	// Plan is absent from a unit with no standing plan, or built before it
@@ -520,8 +526,15 @@ func (p *Poller) fetch(ctx context.Context, u roster.Unit) (stateResponse, error
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxBodyBytes))
 		return out, fmt.Errorf("status %d", resp.StatusCode)
 	}
-	err = json.NewDecoder(io.LimitReader(resp.Body, maxBodyBytes)).Decode(&out)
-	return out, err
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBodyBytes)).Decode(&out); err != nil {
+		return out, err
+	}
+	// A parked unit answers so that it can be ready to its orchestrator, which
+	// must not read here as a unit back in service.
+	if out.Phase == phaseParked && !out.State.Spawned {
+		return out, errParked
+	}
+	return out, nil
 }
 
 // Snapshot returns the statuses in roster order. Callers share one slice and
