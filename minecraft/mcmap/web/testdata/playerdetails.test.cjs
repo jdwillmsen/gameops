@@ -65,9 +65,13 @@ function load(answer) {
       c.dataset.picture = key;
       if (o.side) c.dataset.side = String(o.side);
       if (o.glint) c.dataset.glint = '1';
+      // As icons.js does when the server has no picture: the canvas is
+      // hidden and the slot's initials stay visible.
+      if (win.mcmap.icons.missing) c.hidden = true;
       return c;
     },
     paint() {},
+    missing: false,
   },
     names: { tidy: (id) => String(id).split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ') },
     label: (d) => ({ overworld: 'Overworld', nether: 'Nether', end: 'The End' }[d] || d),
@@ -230,6 +234,99 @@ test('worn and held items are slots, each under the place it is in, and say the 
   // A touch reads one by choosing it, and it is read again from a new answer.
   box(worn, 0).click();
   assert.ok(body(t).querySelectorAll('p').some((p) => p.textContent === 'Iron Helmet · Protection IV · 132 of 165 uses left'));
+});
+
+const heldOf = (t) => body(t).querySelectorAll('div').find((d) => d.getAttribute('aria-label') === 'Held');
+const slotOf = (group, n) => group.children[n].querySelectorAll('button')[0];
+const abbrOf = (slot) => slot.querySelectorAll('span').find((s) => s.classList.contains('abbr'));
+
+test('a shield in the off hand shows its picture, wear and enchantments', async () => {
+  const record = {
+    ...SAVED,
+    offhand: { slot: 0, name: 'shield', count: 1, damage: 10, maxDamage: 336, enchantments: [{ id: 17, name: 'Unbreaking', level: 3 }] },
+  };
+  const t = load({ body: { ...ANSWER, saved: { ...ANSWER.saved, record } } });
+  t.app.playerDetails.open({ id: '-9', name: 'Alex' });
+  await tick();
+  const off = slotOf(heldOf(t), 1);
+  assert.equal(off.getAttribute('aria-label'), 'Off hand: Shield · Unbreaking III · 326 of 336 uses left');
+  assert.equal(off.querySelectorAll('canvas')[0].dataset.picture, 'item/shield');
+  assert.equal(off.querySelectorAll('canvas')[0].dataset.glint, '1');
+  assert.equal(abbrOf(off).textContent, 'SH');
+});
+
+test('a shield in the inventory shows its picture, wear and enchantments', async () => {
+  const record = {
+    ...SAVED,
+    inventory: [{ slot: 5, name: 'shield', count: 1, damage: 4, maxDamage: 336, enchantments: [{ id: 17, name: 'Unbreaking', level: 1 }] }],
+  };
+  const t = load({ body: { ...ANSWER, saved: { ...ANSWER.saved, record } } });
+  t.app.playerDetails.open({ id: '-9', name: 'Alex' });
+  await tick();
+  const hotbar = body(t).querySelectorAll('div').find((d) => d.getAttribute('aria-label') === 'Inventory, hotbar');
+  const shield = hotbar.children[5];
+  assert.equal(shield.getAttribute('aria-label'), 'Shield · Unbreaking I · 332 of 336 uses left');
+  assert.equal(shield.querySelectorAll('canvas')[0].dataset.picture, 'item/shield');
+  assert.equal(abbrOf(shield).textContent, 'SH');
+});
+
+test('a shield with a banner pattern still shows as a shield', async () => {
+  const record = {
+    ...SAVED,
+    offhand: { slot: 0, name: 'shield', count: 1, damage: 2, maxDamage: 336 },
+    inventory: [{ slot: 20, name: 'shield', count: 1, damage: 2, maxDamage: 336 }],
+  };
+  const t = load({ body: { ...ANSWER, saved: { ...ANSWER.saved, record } } });
+  t.app.playerDetails.open({ id: '-9', name: 'Alex' });
+  await tick();
+  const off = slotOf(heldOf(t), 1);
+  assert.equal(off.getAttribute('aria-label'), 'Off hand: Shield · 334 of 336 uses left');
+  assert.equal(off.querySelectorAll('canvas')[0].dataset.picture, 'item/shield');
+  const backpack = body(t).querySelectorAll('div').find((d) => d.getAttribute('aria-label') === 'Inventory, backpack');
+  const inv = backpack.children[11];
+  assert.equal(inv.getAttribute('aria-label'), 'Shield · 334 of 336 uses left');
+  assert.equal(inv.querySelectorAll('canvas')[0].dataset.picture, 'item/shield');
+});
+
+test('another item in the off hand shows with its picture and name', async () => {
+  const record = { ...SAVED, offhand: { slot: 0, name: 'totem_of_undying', count: 1 } };
+  const t = load({ body: { ...ANSWER, saved: { ...ANSWER.saved, record } } });
+  t.app.playerDetails.open({ id: '-9', name: 'Alex' });
+  await tick();
+  const off = slotOf(heldOf(t), 1);
+  assert.equal(off.getAttribute('aria-label'), 'Off hand: Totem Of Undying');
+  assert.equal(off.querySelectorAll('canvas')[0].dataset.picture, 'item/totem_of_undying');
+  assert.equal(abbrOf(off).textContent, 'TO');
+});
+
+test('an empty off hand is an empty slot', async () => {
+  const t = load({ body: ANSWER });
+  t.app.playerDetails.open({ id: '-9', name: 'Alex' });
+  await tick();
+  const off = slotOf(heldOf(t), 1);
+  assert.equal(off.getAttribute('aria-label'), 'Off hand: Empty');
+  assert.equal(off.disabled, true);
+});
+
+test('an item with no picture still shows its name', async () => {
+  const record = {
+    ...SAVED,
+    offhand: { slot: 0, name: 'shield', count: 1, damage: 10, maxDamage: 336 },
+    inventory: [{ slot: 20, name: 'shield', count: 1 }],
+  };
+  const t = load({ body: { ...ANSWER, saved: { ...ANSWER.saved, record } } });
+  t.app.icons.missing = true;
+  t.app.playerDetails.open({ id: '-9', name: 'Alex' });
+  await tick();
+  const off = slotOf(heldOf(t), 1);
+  assert.equal(off.getAttribute('aria-label'), 'Off hand: Shield · 326 of 336 uses left');
+  assert.equal(off.querySelectorAll('canvas')[0].hidden, true);
+  assert.equal(abbrOf(off).textContent, 'SH');
+  const backpack = body(t).querySelectorAll('div').find((d) => d.getAttribute('aria-label') === 'Inventory, backpack');
+  const inv = backpack.children[11];
+  assert.equal(inv.getAttribute('aria-label'), 'Shield');
+  assert.equal(inv.querySelectorAll('canvas')[0].hidden, true);
+  assert.equal(abbrOf(inv).textContent, 'SH');
 });
 
 const marksOf = (t) => body(t).querySelectorAll('.marks').map((row) => row.children.map((mark) => mark.querySelectorAll('canvas').map((c) => c.dataset.picture)));
