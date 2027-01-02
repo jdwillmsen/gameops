@@ -36,6 +36,19 @@ class FakeEl {
   get firstElementChild() { return this.children.find(c => c instanceof FakeEl) || null; }
   get lastChild() { return this.children[this.children.length - 1] || null; }
   get classList() { return { contains: c => classesOf(this).includes(c) }; }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  querySelectorAll(sel) {
+    const out = [];
+    const walk = n => {
+      for (const c of n.children) {
+        if (!(c instanceof FakeEl)) continue;
+        if (sel.startsWith('.') ? classesOf(c).includes(sel.slice(1)) : c.tag === sel) out.push(c);
+        walk(c);
+      }
+    };
+    walk(this);
+    return out;
+  }
   adopt(kids) {
     return kids.map(k => {
       const n = typeof k === 'string' ? new FakeText(k) : k;
@@ -91,6 +104,7 @@ class FakeDocument {
     this.listeners = {};
   }
   createElement(tag) { return new FakeEl(this, tag); }
+  createElementNS(_ns, tag) { return new FakeEl(this, tag); }
   // A node leaving the tree takes focus with it, as in a browser.
   detached(node) {
     if (this.activeElement && node instanceof FakeEl && node.contains(this.activeElement)) this.activeElement = null;
@@ -227,6 +241,39 @@ test('sign-out clears the page at once, without waiting for a 401', async () => 
   assert.ok(!/Cobalt|iron_sword|diamond|Health/.test(text), `signed-in data is gone: ${text}`);
   assert.equal(all(p.root(), n => (n.getAttribute('aria-label') || '').includes('iron_sword')).length, 0);
   assert.equal(p.calls.length, 1, 'no further read was needed to clear it');
+});
+
+test('sign-out empties the service section at once, without waiting for /v1/units', async () => {
+  let release;
+  const hung = new Promise(r => { release = r; });
+  let lists = 0;
+  let operator = { id: 'owner' };
+  const host = {
+    statuses: {}, state: () => ({}), operator: () => operator,
+    worlds: () => [{ id: 'secret', name: 'Secret' }], world: () => '',
+    api: async (method, path) => {
+      if (path.includes('/lifecycle')) return { ok: true, data: { transitions: [] } };
+      if (path.startsWith('/v1/units?')) {
+        lists++;
+        if (lists > 1) return hung;
+        return { ok: true, data: [{ id: 'crew-03', state: 'ready', world: 'secret', unit: { crew_version: '1.80.0' } }] };
+      }
+      if (path.includes('/drain')) return { ok: true, data: { state: 'ready' } };
+      return ok(payload());
+    },
+  };
+  const ui = initDetail(host);
+  const into = doc.createElement('div');
+  ui.mount(into, 'crew-03');
+  await settle();
+  await settle();
+  assert.match(into.textContent, /Secret/);
+  assert.match(into.textContent, /1\.80\.0/);
+  operator = null;
+  ui.onOperator(null);
+  const text = into.children[0].textContent;
+  assert.ok(!/Secret|1\.80\.0/.test(text), `signed-in service is gone: ${text}`);
+  release({ ok: true, data: [] });
 });
 
 test('a read already in flight at sign-out cannot repaint the signed-in answer', async () => {

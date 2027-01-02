@@ -477,12 +477,16 @@ export function initDetail(host) {
     // back.
     onOperator(op = host.operator()) {
       if (!mounted) return;
-      service?.refresh();
       if (!op) {
         token++;
+        // The service read is public, but what it last painted may name a
+        // world this visitor may not see, and /v1/units may be slow.
+        service?.clear();
         if (unit) paintAuth();
+        service?.refresh();
         return;
       }
+      service?.refresh();
       load();
     },
   };

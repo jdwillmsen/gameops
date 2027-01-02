@@ -20,6 +20,9 @@ export function createServicePanel(host) {
   let unit = '';
   let timer = 0;
   let drawn = '';
+  // Bumped when the session changes, so a read started under the last one
+  // cannot paint what that session was allowed to see.
+  let gen = 0;
   const drain = initOffboard({
     api: host.api,
     unit: () => (host.operator() ? unit : ''),
@@ -36,11 +39,12 @@ export function createServicePanel(host) {
   async function refresh() {
     const id = unit;
     if (!id) return;
+    const my = gen;
     const [list, history] = await Promise.all([
       host.api('GET', '/v1/units?include_retired=true'),
       host.api('GET', `/v1/units/${encodeURIComponent(id)}/lifecycle?limit=50`),
     ]);
-    if (id !== unit) return;
+    if (id !== unit || my !== gen) return;
     if (host.operator()) drain.refresh();
     else drain.clear();
     if (!list.ok || !Array.isArray(list.data)) {
@@ -74,8 +78,18 @@ export function createServicePanel(host) {
   return {
     el: root,
     refresh,
+    // Signed-in content must leave now: the next /v1/units answer may be slow,
+    // and a read already in flight still carries the last session.
+    clear() {
+      gen++;
+      drawn = '';
+      msg.textContent = '';
+      drain.clear();
+      body.replaceChildren(...row('Lifecycle', 'Loading...'));
+    },
     start(id) {
       clearInterval(timer);
+      gen++;
       unit = id;
       drawn = '';
       msg.textContent = '';
@@ -86,6 +100,7 @@ export function createServicePanel(host) {
     },
     stop() {
       clearInterval(timer);
+      gen++;
       unit = '';
     },
   };
