@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/logging"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/lifecycle"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/work"
 )
@@ -71,7 +72,17 @@ type Controller struct {
 	Wake func(unit string)
 	// Fighting reports a unit in a duel, which is not drained until it ends.
 	Fighting func(unit string) bool
-	Timeout  time.Duration
+	// Declared is the registry as it stands, for starting a drain on retire.
+	Declared func() []Declared
+	// Reporting says a unit answered its last poll.
+	Reporting func(unit string) bool
+	// Cameras closes a unit's camera sockets once it is offboarded.
+	Cameras CameraHub
+	// Alerts resolves a unit's open alerts as retired.
+	Alerts  func(unit string, now time.Time)
+	Plots   *Plots
+	Log     *logging.Logger
+	Timeout time.Duration
 
 	// ended is when each unit's return was first seen to have finished, which
 	// an inventory report has to be newer than.
@@ -82,6 +93,9 @@ type Controller struct {
 	// left holds, per unit, the drain it has already been told to leave on:
 	// once gone it can report nothing more.
 	left map[string]time.Time
+	// heldLog is why a retirement last did not start a drain, so the same
+	// hold is logged once.
+	heldLog map[string]string
 }
 
 // note is why a drain was waiting, and the state it was waiting in: one moved
@@ -211,6 +225,8 @@ func (c *Controller) Step(ctx context.Context, now time.Time) error {
 	if c.ended == nil {
 		c.ended = map[string]time.Time{}
 	}
+	c.retire(ctx, now)
+	c.released(now)
 	var errs []error
 	for _, r := range c.Tracker.List(false) {
 		d := r.Draining()

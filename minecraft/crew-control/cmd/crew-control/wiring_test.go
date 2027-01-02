@@ -325,7 +325,7 @@ func wiringRig(t *testing.T) *rig {
 	insights := insight.NewTracker()
 	g.wiring = wiring{
 		units: units, poller: poller, operators: operators, log: log, store: store, squads: squads,
-		unitAuth: unitAuthFor("unit-token", "", units, log), offboarder: offboarderFor(life, store, squads, poller, units, &world),
+		unitAuth: unitAuthFor("unit-token", "", units, log), offboarder: offboarderFor(life, store, squads, poller, units, &world, nil, alertEngine, nil, log),
 		life: life, eventLog: eventLog, recorder: events.NewWriter(eventLog, log), world: &world, sched: &atomic.Pointer[jobs.Scheduler]{},
 		heatmap: heatmap, positions: positions, auditPool: &atomic.Pointer[pgxpool.Pool]{}, alerts: alertEngine,
 		insights: insights, fleet: metrics.New([]string{"crew-01"}),

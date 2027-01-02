@@ -40,6 +40,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/ledger"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/lifecycle"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/metrics"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/offboard"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/proxy"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/prune"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/registry"
@@ -221,7 +222,9 @@ func main() {
 	// unlike the work store it is ready the moment the process is.
 	squadStore := squad.NewStore()
 	insights := insight.NewTracker()
-	offboarder := offboarderFor(life, store, squadStore, poller, units, &world)
+	cameras := proxy.New(units, log)
+	plots := &offboard.Plots{}
+	offboarder := offboarderFor(life, store, squadStore, poller, units, &world, cameras, alertEngine, plots, log)
 	// No WriteTimeout: it would cut the camera websocket and the status
 	// stream, which are long-lived by design.
 	// Shutdown waits for active requests, and an SSE stream never ends on its
@@ -234,7 +237,7 @@ func main() {
 	var auditPool atomic.Pointer[pgxpool.Pool]
 	handler := wiring{
 		units: units, poller: poller, saves: saves, operators: operators, log: log, store: store, squads: squadStore,
-		unitAuth: unitAuth, offboarder: offboarder, held: held, life: life, eventLog: eventLog, recorder: recorder, world: &world,
+		unitAuth: unitAuth, offboarder: offboarder, cameras: cameras, held: held, life: life, eventLog: eventLog, recorder: recorder, world: &world,
 		sched: &sched, heatmap: heatmap, positions: positions, auditPool: &auditPool, alerts: alertEngine,
 		insights: insights, fleet: fleet, claims: claims,
 	}.handler()
@@ -900,6 +903,10 @@ func observeSeen(world *atomic.Pointer[ledger.Ledger], log *logging.Logger) func
 // who reports whether a request carries a valid operator session; it decides
 // once per stream whether work events are sent.
 func newHandler(units roster.View, poller *telemetry.Poller, saves detail.Source, who func(*http.Request) (auth.Operator, bool), log *logging.Logger, mounts ...func(*http.ServeMux)) http.Handler {
+	return newHandlerCameras(units, poller, saves, who, log, nil, mounts...)
+}
+
+func newHandlerCameras(units roster.View, poller *telemetry.Poller, saves detail.Source, who func(*http.Request) (auth.Operator, bool), log *logging.Logger, cameras *proxy.Proxy, mounts ...func(*http.ServeMux)) http.Handler {
 	mux := http.NewServeMux()
 	for _, m := range mounts {
 		m(mux)
@@ -915,7 +922,10 @@ func newHandler(units roster.View, poller *telemetry.Poller, saves detail.Source
 
 	// The proxy bypasses the mux, which would answer an unclean path with a
 	// redirect before the proxy could refuse it.
-	unitProxy := proxy.Handler(units, log)
+	unitProxy := cameras
+	if unitProxy == nil {
+		unitProxy = proxy.New(units, log)
+	}
 	// The detail route is crew-control's own, not a unit's, so it is served
 	// here rather than added to the proxy's allow-list, which is public.
 	unitDetail := detail.Handler(units, poller.Live, saves, gateFunc(who))

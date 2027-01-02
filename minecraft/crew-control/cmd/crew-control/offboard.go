@@ -8,9 +8,11 @@ import (
 	"time"
 
 	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/logging"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/alerts"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/ledger"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/lifecycle"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/offboard"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/proxy"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/registry"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/telemetry"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/work"
@@ -56,16 +58,44 @@ func returnChests(units *registry.Registry, world *atomic.Pointer[ledger.Ledger]
 }
 
 // offboarderFor moves draining units on, and keeps them out of their squads.
-func offboarderFor(life *lifecycle.Tracker, store work.Store, squads *squad.Store, poller *telemetry.Poller, units *registry.Registry, world *atomic.Pointer[ledger.Ledger]) *offboard.Controller {
+func offboarderFor(life *lifecycle.Tracker, store work.Store, squads *squad.Store, poller *telemetry.Poller, units *registry.Registry, world *atomic.Pointer[ledger.Ledger], cameras *proxy.Proxy, alertEngine *alerts.Engine, plots *offboard.Plots, log *logging.Logger) *offboard.Controller {
 	squads.SetAway(draining(life))
-	return &offboard.Controller{
+	c := &offboard.Controller{
 		Tracker: life, Work: store, Chests: returnChests(units, world),
-		Fighting: squads.Fighting,
+		Fighting: squads.Fighting, Plots: plots, Log: log, Cameras: cameras,
 		Holding: func(unit string) (offboard.Holding, bool) {
+			if poller == nil {
+				return offboard.Holding{}, false
+			}
 			l, ok := poller.Live(unit)
 			return offboard.HoldingOf(l), ok
 		},
 	}
+	if units != nil {
+		c.Declared = func() []offboard.Declared {
+			var out []offboard.Declared
+			for _, u := range units.Snapshot().Roster.Units() {
+				out = append(out, offboard.Declared{ID: u.ID, World: u.World, Retire: u.Retire, Stopped: u.Stopped})
+			}
+			return out
+		}
+	}
+	if poller != nil {
+		c.Reporting = func(unit string) bool {
+			l, ok := poller.Live(unit)
+			return ok && l.Online
+		}
+	}
+	if alertEngine != nil {
+		c.Alerts = func(unit string, now time.Time) {
+			alertEngine.ResolveUnit(unit, "retired", now)
+		}
+		alertEngine.Offboarded = func(id string) bool {
+			r, ok := life.Get(id)
+			return ok && (r.Parked || r.State == lifecycle.Retired)
+		}
+	}
+	return c
 }
 
 // mountDrain gives the unit routes the drain signal and serves the operator's

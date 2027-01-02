@@ -27,6 +27,7 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/metrics"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/offboard"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/promquery"
+	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/proxy"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/registry"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/replay"
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/scope"
@@ -48,6 +49,7 @@ type wiring struct {
 	squads     *squad.Store
 	unitAuth   *unitauth.Auth
 	offboarder *offboard.Controller
+	cameras    *proxy.Proxy
 	// held says which units are handed no work.
 	held      func(string) bool
 	life      *lifecycle.Tracker
@@ -155,5 +157,5 @@ func (w wiring) handler(extra ...func(*http.ServeMux)) http.Handler {
 		jobAPI.MountOperator(mux, operators)
 		poller.SetJobsSource(jobAPI.Feed)
 	}, mountMetrics(fleet)}
-	return hideUnits(newHandler(units, poller, saves, operators.Operator, log, append(mounts, extra...)...), units, view)
+	return hideUnits(newHandlerCameras(units, poller, saves, operators.Operator, log, w.cameras, append(mounts, extra...)...), units, view)
 }

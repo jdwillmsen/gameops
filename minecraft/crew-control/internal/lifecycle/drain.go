@@ -9,6 +9,7 @@ import (
 // Why a unit is being taken out of service, or stuck on the way.
 const (
 	ReasonOperatorDrain    = "operator_drain"
+	ReasonDeclaredRetire   = "declared_retire"
 	ReasonOperatorUndrain  = "operator_undrain"
 	ReasonReturnIncomplete = "return_incomplete"
 	ReasonReturnAbandoned  = "return_abandoned"
@@ -95,6 +96,16 @@ func (t *Tracker) Signal(id string) string {
 // Drain asks for a unit to be taken out of service. Asking again changes
 // nothing. The caller has already checked that the unit's build understands it.
 func (t *Tracker) Drain(id, by string, now time.Time) error {
+	return t.startDrain(id, by, ReasonOperatorDrain, now)
+}
+
+// DrainDeclared is Drain for a unit the declaration marked retire. Asking
+// again changes nothing, as an operator's drain does.
+func (t *Tracker) DrainDeclared(id string, now time.Time) error {
+	return t.startDrain(id, "declaration", ReasonDeclaredRetire, now)
+}
+
+func (t *Tracker) startDrain(id, by, reason string, now time.Time) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	r, err := t.record(id)
@@ -104,8 +115,8 @@ func (t *Tracker) Drain(id, by string, now time.Time) error {
 	if r.drain != nil {
 		return nil
 	}
-	r.drain = &Drain{Reason: ReasonOperatorDrain, By: by, At: now}
-	if !t.move(r, Draining, ReasonOperatorDrain, now) {
+	r.drain = &Drain{Reason: reason, By: by, At: now}
+	if !t.move(r, Draining, reason, now) {
 		t.save(r, now)
 	}
 	return nil

@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -204,6 +205,38 @@ func TestProxyUnitDown(t *testing.T) {
 	}
 	if d := time.Since(start); d > 3*time.Second {
 		t.Errorf("took %s", d)
+	}
+}
+
+func TestCloseShutsAUnitCameraSocket(t *testing.T) {
+	unit := newFakeUnit(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer c.CloseNow()
+		_, _, _ = c.Read(r.Context())
+	}))
+	p := New(rosterFor(t, unit.URL), logging.New("error"))
+	srv := httptest.NewServer(p)
+	t.Cleanup(srv.Close)
+	pu, _ := url.Parse(srv.URL)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, _, err := websocket.Dial(ctx, "ws://"+pu.Host+"/units/crew-01/v1/camera/ws", &websocket.DialOptions{
+		HTTPHeader: http.Header{"Origin": []string{"http://" + pu.Host}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.CloseNow()
+	p.Close("crew-01")
+	readCtx, stop := context.WithTimeout(context.Background(), time.Second)
+	defer stop()
+	_, _, err = c.Read(readCtx)
+	if err == nil || errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal("socket still open after Close")
 	}
 }
 
