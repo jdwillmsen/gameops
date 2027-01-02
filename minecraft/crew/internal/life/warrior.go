@@ -357,6 +357,7 @@ func (l *Life) warriorEngaged(p act.Pose, s belief.Snapshot, hurt bool) bool {
 		}
 	}
 	w.prevTarget = best.ID
+	best, m = l.drainAdjust(p, best, m, hurt)
 	return l.engage(p, s, best, m)
 }
 
@@ -536,7 +537,9 @@ func (l *Life) warriorFight(ctx context.Context, a skill.Actuator, s belief.Snap
 	// A family's own tactic is offered the tick before any shared decision,
 	// so it may answer a creeper other than by leaving. A meal under way is
 	// finished first: no tactic has to know the eating state machine.
-	if ok {
+	if ok && !(l.isLeaving() && l.mode == modeRetreat) {
+		// A drain break-off uses the shared retreat; a family tactic would
+		// keep the fight going.
 		if handled, err := l.familyTactic(ctx, pr, a, p, e, s); handled || err != nil {
 			return err
 		}
