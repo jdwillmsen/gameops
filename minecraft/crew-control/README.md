@@ -475,7 +475,7 @@ whatever is still wrong fires again on the first poll.
 | `unit_stuck` | warn | the unit has been in the stuck state for `stuck_for` (the poller marks a task stuck after 90 s without progress or movement) | the unit makes progress, finishes or drops the task |
 | `task_failures` | crit | `failures` tasks failed in a row | a task finishes done |
 | `low_food` | warn | hunger is known and at or under `hunger_below` | hunger is above it, or unknown |
-| `unit_silent` | warn | the unit has been unreachable for `silent_for` | the unit answers a poll |
+| `unit_silent` | warn | the unit has been unreachable for `silent_for`, counted afresh once a unit is started or brought back | the unit answers a poll |
 | `harmful_effect` | warn | the unit has poison, wither, fatal poison, levitation, darkness, weakness, slowness, mining fatigue, nausea or blindness | none of those is on it, or the unit is offline |
 | `under_attack` | warn | the unit reports 3 or more hostile mobs within 16 blocks | the count falls to 1 or fewer, or the unit goes offline |
 | `unit_failed` | crit, or warn | crit: the unit is `failed` and out of retries. warn: it is working without its kit ([Unit lifecycle](#unit-lifecycle)) | it comes into service with its kit, or is removed |

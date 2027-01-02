@@ -95,8 +95,8 @@ type Engine struct {
 	// fails counts consecutive failed tasks per unit, cleared by a success.
 	fails      map[string]int
 	stuckSince map[string]time.Time
-	// stoppedAt is when a stopped unit was last seen as such, so silence is
-	// counted from when it was started again.
+	// stoppedAt is when a unit was last seen stopped or offboarded, so silence
+	// is counted from when it was started or brought back.
 	stoppedAt map[string]time.Time
 	// toolItem is the item a unit's tool_breaking alert was raised for.
 	toolItem map[string]string
@@ -165,6 +165,7 @@ func (e *Engine) Poll(now time.Time, statuses []telemetry.Status, states []telem
 			continue
 		}
 		if e.Offboarded != nil && e.Offboarded(s.ID) {
+			e.stoppedAt[s.ID] = now
 			if e.resolveUnitLocked(s.ID, "retired", now) {
 				changed = true
 			}
