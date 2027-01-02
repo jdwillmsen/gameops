@@ -29,3 +29,11 @@ export function paintService(tile, s, { life, known, quality }) {
   if (out) frame?.remove();
   else if (!frame && !tile.classList.contains('card')) tile.insertBefore(h('iframe', { src: wallSrc(s.id, quality), title: s.id, tabIndex: -1 }), tile.firstChild);
 }
+
+// A unit no longer in view must not keep a tile: refresh would skip it and
+// leave the last session's label on the wall.
+export function dropGoneTiles(root, keep) {
+  for (const tile of root.querySelectorAll('.tile')) {
+    if (!keep(tile.dataset.unit)) tile.remove();
+  }
+}

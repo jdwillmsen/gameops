@@ -18,6 +18,9 @@ export function positionsGate(status, worlds, world) {
 
 export const withWorld = (path, world) => (world ? `${path}${path.includes('?') ? '&' : '?'}world=${encodeURIComponent(world)}` : path);
 export const worldName = (worlds, id) => worlds.find(w => w.id === id)?.name || 'Unknown world';
+// The server already leaves out worlds this session may not see; a unit still
+// held from the last session is judged the same way once that list is known.
+export const unitVisible = (unit, worlds) => !unit?.world || !worlds.length || worlds.some(w => w.id === unit.world);
 
 // Each state has a word and a shape of its own, so neither colour nor hue is
 // ever the only difference. Paths are drawn in a 12 by 12 box.

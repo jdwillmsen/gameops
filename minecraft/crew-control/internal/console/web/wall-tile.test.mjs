@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { installDom } from './graph/fake-dom.mjs';
 
 const { doc } = installDom();
-const { wallTile, paintService } = await import('./wall-tile.js');
+const { wallTile, paintService, dropGoneTiles } = await import('./wall-tile.js');
 
 const unit = (extra = {}) => ({ id: 'crew-01', online: true, ...extra });
 const tileFor = (live = true) => {
@@ -51,4 +52,13 @@ test('a unit with no lifecycle record still gets its camera once the read is ove
   const tile = tileFor();
   paintService(tile, unit(), { life: null, known: true });
   assert.ok(camera(tile));
+});
+
+test('a tile whose unit is gone is removed, label included', () => {
+  const tile = tileFor();
+  tile.querySelector('.label').textContent = 'Agate in Secret';
+  dropGoneTiles(doc.body, () => false);
+  assert.equal(doc.body.querySelector('.tile'), null);
+  assert.equal(doc.body.textContent.includes('Agate in Secret'), false);
+  assert.match(readFileSync(new URL('./ops.js', import.meta.url), 'utf8'), /dropGoneTiles\(/);
 });

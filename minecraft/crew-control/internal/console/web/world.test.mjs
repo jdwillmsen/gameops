@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { positionsGate, PICK, selectorShown, needsWorld, withWorld, worldName, validWorld, LIFE_STATES, lifeWord, lifeShape, outOfService, reasonWord, factText, sessionsOf, createLife } from './world.js';
+import { positionsGate, PICK, selectorShown, needsWorld, withWorld, worldName, validWorld, LIFE_STATES, lifeWord, lifeShape, outOfService, reasonWord, factText, sessionsOf, createLife, unitVisible } from './world.js';
 
 const two = [{ id: 'alpha', name: 'Alpha' }, { id: 'beta', name: 'Beta' }];
 
@@ -65,6 +65,13 @@ test('createLife keeps what is known when a read fails', async () => {
   await life.load('alpha');
   assert.equal(life.of('crew-01').state, 'ready');
   assert.deepEqual(asked, ['/v1/units?include_retired=true', '/v1/units?include_retired=true&world=alpha']);
+});
+
+test('a unit whose world is not in the list this session was given is hidden', () => {
+  assert.equal(unitVisible({ world: 'secret' }, [{ id: 'alpha', name: 'Alpha' }]), false);
+  assert.equal(unitVisible({ world: 'alpha' }, [{ id: 'alpha', name: 'Alpha' }]), true);
+  assert.equal(unitVisible({ id: 'crew-01' }, [{ id: 'alpha', name: 'Alpha' }]), true);
+  assert.match(readFileSync(new URL('./console.js', import.meta.url), 'utf8'), /unitVisible\(/);
 });
 
 test('positions are read only once the world list is known', () => {
