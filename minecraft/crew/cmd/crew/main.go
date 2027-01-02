@@ -184,7 +184,7 @@ func run(ctx context.Context, stop context.CancelFunc, cfg config.Config, open t
 	// Before anything that waits on the network: the liveness probe hits this
 	// server, and a unit whose sign-in or control-plane lookup is slow would
 	// otherwise be restarted before it ever answered. /readyz stays 503 until
-	// the unit is in the world.
+	// the unit is in the world, unless it is parked.
 	tactView := tacticsView(cfg, lf)
 	// The planner is made after the status server, which must not wait for it.
 	var planner atomic.Pointer[task.Planner]

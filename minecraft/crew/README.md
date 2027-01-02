@@ -151,7 +151,7 @@ crew-control says which state a unit is in on every work poll, in the
 |---|---|
 | `off`, or no header | is in service. A crew-control without draining sends none |
 | `drain` | starts no standing work (`WORK_PLAN`), fetches no kit or food, tends no inventory and does not wander. It still finishes the tasks it is given, and still eats, rests and shelters. It starts no new fight and breaks off the current one by moving away, still defending itself when something hits it or blocks its way at close range; if it cannot get away it falls back to fighting |
-| `leave` | disconnects and stays out. The process stays up and its status API answers; it is not ready |
+| `leave` | disconnects and stays out. The process stays up and its status API answers; `/readyz` is 200 once it is out of the world |
 
 Any other value keeps what the unit had, and so does an answer that is neither
 200 nor 204.
@@ -716,7 +716,8 @@ from the prediction, which costs about one small correction per flight.
 
 ## Status API
 
-`/healthz`, `/readyz` and `/v1/state`. The state carries `position`,
+`/healthz`, `/readyz` and `/v1/state`. `/readyz` is 200 while the unit is alive
+in the world, or parked and out of it. The state carries `position`,
 `position_known`, `yaw` and `pitch`, which follow the unit's own walking as
 well as the server's corrections and teleports. Until `position_known` is
 true the position is the server's placeholder, not a real one. It also carries

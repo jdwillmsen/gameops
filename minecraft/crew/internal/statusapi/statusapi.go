@@ -12,6 +12,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/belief"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/drain"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/life"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/sessionid"
 	"github.com/jdwillmsen/gameops/minecraft/crew/internal/task"
@@ -243,7 +244,10 @@ func Handler(src Source, version string, unit Unit, tasks TaskSource, opts ...Op
 	})
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
 		s := src.Snapshot()
-		if !s.Spawned || s.Dead {
+		// Out of the world on purpose is not a fault for an orchestrator to
+		// raise.
+		parked := !s.Spawned && o.phase != nil && o.phase() == drain.PhaseParked
+		if !parked && (!s.Spawned || s.Dead) {
 			http.Error(w, "not in the world", http.StatusServiceUnavailable)
 			return
 		}
