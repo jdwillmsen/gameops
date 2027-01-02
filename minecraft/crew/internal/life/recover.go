@@ -29,6 +29,9 @@ type lastDeath struct {
 	at    uint64
 	// attempted makes a death worth one trip, however it ends.
 	attempted bool
+	// recalled is a death read from the record after a start. A join can
+	// stand the unit far from it until the server puts it back.
+	recalled bool
 }
 
 type recoverState struct {
@@ -37,6 +40,8 @@ type recoverState struct {
 	since uint64
 	// resume says a fight interrupted the walk, which then plans afresh.
 	resume bool
+	// hold is a recalled death kept while the unit is still too far to walk.
+	hold bool
 }
 
 // noteDeathLocked remembers the death. Called with mu held, where the feet are
@@ -110,6 +115,7 @@ func (l *Life) wantsRecovery(s belief.Snapshot) bool {
 		}
 		return true
 	}
+	l.rec.hold = false
 	if !l.cfg.Recover || !s.Spawned || s.Dead || !s.PositionKnown {
 		return false
 	}
@@ -135,6 +141,14 @@ func (l *Life) wantsRecovery(s belief.Snapshot) bool {
 			// Chunks stream in after a respawn; the death stays pending
 			// until its chunk arrives or the window closes.
 			return false
+		}
+		if errors.Is(err, skill.ErrRecoverTooFar) && d.recalled {
+			// A join can stand the unit at the hub until the server moves
+			// it; judging too far now would forget drops that are still
+			// there. Ready is asked again each tick, so a later jump still
+			// has to be within the walk limit.
+			l.rec.hold = true
+			return true
 		}
 		return skip(recoverReason(err))
 	}

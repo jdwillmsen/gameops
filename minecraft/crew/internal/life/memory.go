@@ -84,7 +84,7 @@ func (l *Life) recallDeath() {
 	}
 	l.mu.Lock()
 	// The subtraction may wrap; the age taken from it later wraps back.
-	l.death = lastDeath{pos: mgl32.Vec3(d.Pos), dim: d.Dim, lost: d.Lost, known: true, at: l.tick - ticks}
+	l.death = lastDeath{pos: mgl32.Vec3(d.Pos), dim: d.Dim, lost: d.Lost, known: true, at: l.tick - ticks, recalled: true}
 	l.mu.Unlock()
 }
 

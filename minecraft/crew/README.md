@@ -1288,7 +1288,10 @@ world it has been in:
 
 - Where it last died. A unit restarted within five minutes of the death still
   makes the trip back for its drops (needs `RECOVER_DROPS`). The death is
-  forgotten once a trip ends, so a restart mid-walk sets out again.
+  forgotten once a trip ends, so a restart mid-walk sets out again. A join
+  that first stands the unit more than 96 blocks away keeps the death until
+  the unit is near enough or the drops are gone, and does not walk home or
+  to the kit in between.
 - The bed it respawns at, seen when the server sets the respawn point beside it.
   With `HOME_POS` unset that bed is the unit's home, so it walks back to it as
   in Nights and home. A bed seen to be gone is forgotten. `HOME_POS` always

@@ -130,6 +130,11 @@ func (l *Life) Tend(ctx context.Context, a skill.Actuator, s belief.Snapshot) er
 	if l.kit.visit == nil && l.rec.visit != nil {
 		return l.tendRecover(ctx, a)
 	}
+	if l.rec.hold {
+		// Standing still keeps a home or kit trip from walking off before
+		// the server has put the unit back near a remembered death.
+		return l.still(a)
+	}
 	if l.kit.visit == nil && !l.inv.busy() && l.night.visit != nil {
 		return l.tendNight(ctx, a)
 	}
