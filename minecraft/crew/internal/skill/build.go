@@ -226,6 +226,11 @@ type Build struct {
 	// and sliding those spent coming down a ladder before choosing a pillar.
 	settling int
 	sliding  int
+	// closing counts last-gap steps onto a pillar top. A unit held in place
+	// never arrives, so after waitTicks the walk is left to the navigator.
+	closing int
+	// standSearches counts the path searches of the last dryStand.
+	standSearches int
 	// sourced counts the ticks waited for poured water to show as a source.
 	sourced int
 	// wade says no dry spot serves the cell being poured.
