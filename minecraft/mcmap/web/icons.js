@@ -294,6 +294,8 @@
   // the whole of it.
   function headOf(address, drawn) {
     const named = /^api\/icons\/picture\/([a-z0-9_]+\/[a-z0-9_]+)\?/.exec(str(address));
+    // An item is drawn by the whole of its picture, not centred as a face.
+    if (named && named[1].startsWith('item/')) return null;
     const box = named && Object.hasOwn(listing.pictures.boxes, named[1]) ? listing.pictures.boxes[named[1]] : null;
     const ink = inkOf(drawn);
     if (!Array.isArray(box) || box.length !== 4 || !box.every((n) => Number.isInteger(n) && n >= 0)) {

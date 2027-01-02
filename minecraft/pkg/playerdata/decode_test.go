@@ -499,3 +499,82 @@ func TestDecodeGivesAPristineToolItsMaximum(t *testing.T) {
 		t.Errorf("a block has a durability: %+v", r.Inventory[2])
 	}
 }
+
+func TestDecodeReadsAShieldInTheOffHand(t *testing.T) {
+	m := fixture(1)
+	m["Offhand"] = []any{item("minecraft:shield", 1, 0, c{
+		"Damage": int32(10),
+		"ench":   []any{c{"id": int16(17), "lvl": int16(3)}},
+	})}
+	_, r, err := Decode(encode(t, m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Offhand == nil || r.Offhand.Name != "shield" || r.Offhand.Count != 1 || r.Offhand.Damage != 10 || r.Offhand.MaxDamage != 336 {
+		t.Fatalf("off hand = %+v", r.Offhand)
+	}
+	if len(r.Offhand.Enchants) != 1 || r.Offhand.Enchants[0] != (Enchantment{17, "Unbreaking", 3}) {
+		t.Errorf("off hand enchantments = %+v", r.Offhand.Enchants)
+	}
+}
+
+func TestDecodeReadsAShieldInTheInventory(t *testing.T) {
+	m := fixture(1)
+	m["Inventory"] = []any{item("minecraft:shield", 1, 5, c{"Damage": int32(4)})}
+	_, r, err := Decode(encode(t, m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Inventory) != 1 || r.Inventory[0].Slot != 5 || r.Inventory[0].Name != "shield" || r.Inventory[0].Damage != 4 || r.Inventory[0].MaxDamage != 336 {
+		t.Fatalf("inventory = %+v", r.Inventory)
+	}
+}
+
+func TestDecodeReadsAShieldWithABannerPattern(t *testing.T) {
+	pattern := c{
+		"Base": int32(15),
+		"Patterns": []any{
+			c{"Color": int32(1), "Pattern": "gru"},
+		},
+		"Damage": int32(2),
+		"ench":   []any{c{"id": int16(17), "lvl": int16(1)}},
+	}
+	m := fixture(1)
+	m["Offhand"] = []any{item("minecraft:shield", 1, 0, pattern)}
+	m["Inventory"] = []any{item("minecraft:shield", 1, 8, pattern)}
+	_, r, err := Decode(encode(t, m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Offhand == nil || r.Offhand.Name != "shield" || r.Offhand.Damage != 2 || r.Offhand.MaxDamage != 336 {
+		t.Fatalf("off hand = %+v", r.Offhand)
+	}
+	if len(r.Inventory) != 1 || r.Inventory[0].Name != "shield" || r.Inventory[0].Slot != 8 || r.Inventory[0].Damage != 2 {
+		t.Fatalf("inventory = %+v", r.Inventory)
+	}
+	if len(r.Offhand.Enchants) != 1 || r.Offhand.Enchants[0].Name != "Unbreaking" {
+		t.Errorf("patterned shield enchantments = %+v", r.Offhand.Enchants)
+	}
+}
+
+func TestDecodeReadsAnotherItemInTheOffHand(t *testing.T) {
+	m := fixture(1)
+	m["Offhand"] = []any{item("minecraft:totem_of_undying", 1, 0, nil)}
+	_, r, err := Decode(encode(t, m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Offhand == nil || r.Offhand.Name != "totem_of_undying" || r.Offhand.Count != 1 {
+		t.Fatalf("off hand = %+v", r.Offhand)
+	}
+}
+
+func TestDecodeLeavesAnEmptyOffHandOut(t *testing.T) {
+	_, r, err := Decode(encode(t, fixture(1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Offhand != nil {
+		t.Errorf("empty off hand = %+v", r.Offhand)
+	}
+}

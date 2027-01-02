@@ -358,7 +358,7 @@ func (src itemSources) special(id string) (Recipe, bool) {
 			return Recipe{}, false
 		}
 		return Recipe{
-			W: 12, H: 22, Main: [4]int{0, 0, 12, 22},
+			W: 12, H: 22, Main: [4]int{0, 0, 12, 22}, Sparse: true,
 			Layers: []Layer{{Texture: shieldSheet, Units: [2]int{64, 64}, Src: [4]int{1, 1, 12, 22}, Dst: [4]int{0, 0, 12, 22}}},
 		}, true
 	case "firework_star":

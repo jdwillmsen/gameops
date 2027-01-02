@@ -406,6 +406,11 @@ func headBoxes(pictures map[string][]byte, recipes map[string]Recipe) map[string
 		if !held {
 			continue
 		}
+		// An item is drawn small in its square and has no head, even when
+		// a recipe kept from an earlier making was not marked sparse.
+		if strings.HasPrefix(key, "item/") {
+			continue
+		}
 		// A structure's picture is its mob's face, or the item that stands
 		// in while the face cannot be made, and only the bytes say which.
 		if recipe.Else != "" {

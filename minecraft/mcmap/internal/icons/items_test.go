@@ -580,7 +580,7 @@ func TestAShieldAndAGrassBlockAreDrawnFromTheirModelsAndNotAFlatTexture(t *testi
 	src.terrain = src.items
 	recipes := src.recipes()
 	shield, ok := recipes[itemKey("shield")]
-	if !ok || shield.check() != nil || shield.Layers[0].Texture != "textures/entity/shield" || shield.Layers[0].Src != [4]int{1, 1, 12, 22} {
+	if !ok || shield.check() != nil || !shield.Sparse || shield.Layers[0].Texture != "textures/entity/shield" || shield.Layers[0].Src != [4]int{1, 1, 12, 22} {
 		t.Errorf("the shield is %+v", shield)
 	}
 	grass, ok := recipes[itemKey("grass_block")]
@@ -591,6 +591,39 @@ func TestAShieldAndAGrassBlockAreDrawnFromTheirModelsAndNotAFlatTexture(t *testi
 	src.items = atlas{}
 	if _, ok := src.recipes()[itemKey("shield")]; ok {
 		t.Error("a shield is drawn from a texture the atlas does not name")
+	}
+}
+
+// A shield is an item drawn small in its square, not a face.
+func TestAShieldPictureHasNoHead(t *testing.T) {
+	s := newSamples(t)
+	withItems(t, s)
+	list := string(s.files[itemListPath])
+	s.set(itemListPath, []byte(strings.Replace(list, `{"name": "minecraft:zinc_blade"}`, `{"name": "minecraft:zinc_blade"},
+  {"name": "minecraft:shield"}`, 1)))
+	atlas := string(s.files[atlasPath])
+	s.set(atlasPath, []byte(strings.Replace(atlas, `{"texture_data": {`, `{"texture_data": {
+  "shield": {"textures": "textures/entity/shield"},`, 1)))
+	img := image.NewNRGBA(image.Rect(0, 0, 64, 64))
+	for y := range 64 {
+		for x := range 64 {
+			img.SetNRGBA(x, y, color.NRGBA{uint8(40 + x*3), uint8(50 + y*2), uint8(60 + (x+y)%80), 255})
+		}
+	}
+	s.set("resource_pack/textures/entity/shield.png", asPNG(t, img))
+	set, err := s.source().Fetch(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, ok := set.Recipes[itemKey("shield")]
+	if !ok || !recipe.Sparse {
+		t.Fatalf("shield recipe = %+v, want an item drawn small in its square", recipe)
+	}
+	if _, ok := set.Pictures[itemKey("shield")]; !ok {
+		t.Fatalf("no shield picture: missing %v rejected %v", set.Missing, set.Rejected)
+	}
+	if box, headed := headBoxes(set.Pictures, set.Recipes)[itemKey("shield")]; headed {
+		t.Fatalf("shield picture listed as a face with head %v", box)
 	}
 }
 
