@@ -470,6 +470,9 @@ export function initDetail(host) {
       service?.stop();
       root.remove();
     },
+    onWorlds() {
+      if (mounted) service?.refresh();
+    },
     // A session change changes what the route answers, so an open page is
     // re-read even when nothing else about it changed. Signing out clears
     // the page now: the private answer must not sit on screen until the
