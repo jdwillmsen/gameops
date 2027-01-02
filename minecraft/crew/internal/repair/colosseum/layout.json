@@ -5,6 +5,300 @@
   "z": -758
  },
  "ground_y": 63,
+ "doors": [
+  {
+   "name": "gate-east",
+   "group": "gates",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": 62,
+     "dy": 1,
+     "dz": -1,
+     "open": "iron_door [\"door_hinge_bit\"=false,\"open_bit\"=true,\"upper_block_bit\"=false,\"minecraft:cardinal_direction\"=\"east\"]",
+     "closed": "iron_door [\"door_hinge_bit\"=false,\"open_bit\"=false,\"upper_block_bit\"=false,\"minecraft:cardinal_direction\"=\"east\"]"
+    },
+    {
+     "dx": 63,
+     "dy": 1,
+     "dz": 0,
+     "open": "iron_door [\"door_hinge_bit\"=true,\"open_bit\"=true,\"upper_block_bit\"=false,\"minecraft:cardinal_direction\"=\"east\"]",
+     "closed": "iron_door [\"door_hinge_bit\"=true,\"open_bit\"=false,\"upper_block_bit\"=false,\"minecraft:cardinal_direction\"=\"east\"]"
+    }
+   ]
+  },
+  {
+   "name": "gate-west",
+   "group": "gates",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": -62,
+     "dy": 1,
+     "dz": -1,
+     "open": "iron_door [\"door_hinge_bit\"=false,\"open_bit\"=true,\"upper_block_bit\"=false,\"minecraft:cardinal_direction\"=\"east\"]",
+     "closed": "iron_door [\"door_hinge_bit\"=false,\"open_bit\"=false,\"upper_block_bit\"=false,\"minecraft:cardinal_direction\"=\"east\"]"
+    },
+    {
+     "dx": -63,
+     "dy": 1,
+     "dz": 0,
+     "open": "iron_door [\"door_hinge_bit\"=true,\"open_bit\"=true,\"upper_block_bit\"=false,\"minecraft:cardinal_direction\"=\"east\"]",
+     "closed": "iron_door [\"door_hinge_bit\"=true,\"open_bit\"=false,\"upper_block_bit\"=false,\"minecraft:cardinal_direction\"=\"east\"]"
+    }
+   ]
+  },
+  {
+   "name": "gate-south",
+   "group": "gates",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": -1,
+     "dy": 1,
+     "dz": 62,
+     "open": "iron_door [\"door_hinge_bit\"=false,\"open_bit\"=true,\"upper_block_bit\"=false,\"minecraft:cardinal_direction\"=\"north\"]",
+     "closed": "iron_door [\"door_hinge_bit\"=false,\"open_bit\"=false,\"upper_block_bit\"=false,\"minecraft:cardinal_direction\"=\"north\"]"
+    },
+    {
+     "dx": 0,
+     "dy": 1,
+     "dz": 63,
+     "open": "iron_door [\"door_hinge_bit\"=true,\"open_bit\"=true,\"upper_block_bit\"=false,\"minecraft:cardinal_direction\"=\"north\"]",
+     "closed": "iron_door [\"door_hinge_bit\"=true,\"open_bit\"=false,\"upper_block_bit\"=false,\"minecraft:cardinal_direction\"=\"north\"]"
+    }
+   ]
+  },
+  {
+   "name": "hatch-se",
+   "group": "hatches",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": 22,
+     "dy": 1,
+     "dz": 12,
+     "open": "iron_trapdoor [\"direction\"=0,\"open_bit\"=true,\"upside_down_bit\"=false]",
+     "closed": "iron_trapdoor [\"direction\"=0,\"open_bit\"=false,\"upside_down_bit\"=false]"
+    }
+   ]
+  },
+  {
+   "name": "hatch-sw",
+   "group": "hatches",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": -22,
+     "dy": 1,
+     "dz": 12,
+     "open": "iron_trapdoor [\"direction\"=0,\"open_bit\"=true,\"upside_down_bit\"=false]",
+     "closed": "iron_trapdoor [\"direction\"=0,\"open_bit\"=false,\"upside_down_bit\"=false]"
+    }
+   ]
+  },
+  {
+   "name": "hatch-ne",
+   "group": "hatches",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": 22,
+     "dy": 1,
+     "dz": -12,
+     "open": "iron_trapdoor [\"direction\"=0,\"open_bit\"=true,\"upside_down_bit\"=false]",
+     "closed": "iron_trapdoor [\"direction\"=0,\"open_bit\"=false,\"upside_down_bit\"=false]"
+    }
+   ]
+  },
+  {
+   "name": "hatch-nw",
+   "group": "hatches",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": -22,
+     "dy": 1,
+     "dz": -12,
+     "open": "iron_trapdoor [\"direction\"=0,\"open_bit\"=true,\"upside_down_bit\"=false]",
+     "closed": "iron_trapdoor [\"direction\"=0,\"open_bit\"=false,\"upside_down_bit\"=false]"
+    }
+   ]
+  },
+  {
+   "name": "closet-east",
+   "group": "closets",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": 80,
+     "dy": -12,
+     "dz": 5,
+     "open": "air",
+     "closed": "redstone_block"
+    }
+   ]
+  },
+  {
+   "name": "closet-west",
+   "group": "closets",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": -80,
+     "dy": -12,
+     "dz": -5,
+     "open": "air",
+     "closed": "redstone_block"
+    }
+   ]
+  },
+  {
+   "name": "closet-south",
+   "group": "closets",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": -5,
+     "dy": -12,
+     "dz": 80,
+     "open": "air",
+     "closed": "redstone_block"
+    }
+   ]
+  },
+  {
+   "name": "closet-north",
+   "group": "closets",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": 5,
+     "dy": -12,
+     "dz": -80,
+     "open": "air",
+     "closed": "redstone_block"
+    }
+   ]
+  },
+  {
+   "name": "panel-armoury",
+   "group": "panels",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": 92,
+     "dy": 2,
+     "dz": 7,
+     "open": "air",
+     "closed": "redstone_block"
+    }
+   ]
+  },
+  {
+   "name": "panel-infirmary",
+   "group": "panels",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": 92,
+     "dy": 2,
+     "dz": -7,
+     "open": "air",
+     "closed": "redstone_block"
+    }
+   ]
+  },
+  {
+   "name": "panel-gear",
+   "group": "panels",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": -92,
+     "dy": 2,
+     "dz": 7,
+     "open": "air",
+     "closed": "redstone_block"
+    }
+   ]
+  },
+  {
+   "name": "panel-library",
+   "group": "panels",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": -92,
+     "dy": 2,
+     "dz": -7,
+     "open": "air",
+     "closed": "redstone_block"
+    }
+   ]
+  },
+  {
+   "name": "panel-barracks",
+   "group": "panels",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": 7,
+     "dy": 2,
+     "dz": 92,
+     "open": "air",
+     "closed": "redstone_block"
+    }
+   ]
+  },
+  {
+   "name": "panel-storage",
+   "group": "panels",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": -7,
+     "dy": 2,
+     "dz": 92,
+     "open": "air",
+     "closed": "redstone_block"
+    }
+   ]
+  },
+  {
+   "name": "panel-lounge",
+   "group": "panels",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": 7,
+     "dy": 2,
+     "dz": -92,
+     "open": "air",
+     "closed": "redstone_block"
+    }
+   ]
+  },
+  {
+   "name": "panel-trophy",
+   "group": "panels",
+   "default": "closed",
+   "cells": [
+    {
+     "dx": -7,
+     "dy": 2,
+     "dz": -92,
+     "open": "air",
+     "closed": "redstone_block"
+    }
+   ]
+  }
+ ],
+ "lift": {
+  "x": -300,
+  "y": 63,
+  "z": -758
+ },
  "floor_radius": 60,
  "outer_radius": 104,
  "areas": [

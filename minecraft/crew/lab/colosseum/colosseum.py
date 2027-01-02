@@ -141,6 +141,15 @@ def prop(name, states="", late=True):
     return mat(name, states, late)
 
 
+
+SERVER_DOORS = []       # what the server opens and shuts instead of a lever
+
+
+def door_of(name, group, cells, default="closed"):
+    SERVER_DOORS.append({"name": name, "group": group, "default": default,
+                  "cells": [{"dx": x - CX, "dy": y - GROUND, "dz": z - CZ, "open": o, "closed": c}
+                            for x, y, z, o, c in cells]})
+
 # ---- 1. surface shell ---------------------------------------------------------
 def top_rel(dv):
     return 6 + np.floor((dv - 1) * 0.95)
@@ -293,7 +302,18 @@ def gates():
                 lane_ = ((zs[None] == off) if axis == "x" else (xs[None] == off)) & grille & sel
                 put(lane_ & (REL == 0), door(hinge, False, facing))
                 put(lane_ & (REL == 1), door(hinge, True, facing))
-            # a pier either side of the port carries a lever on its arena face
+            # the server sets the lower half of each leaf, and the upper half follows it
+            leaf = []
+            for hinge, off in ((False, -1), (True, 0)):
+                lane_ = ((zs[None] == off) if axis == "x" else (xs[None] == off)) & grille & sel
+                for yi, zi, xi in np.argwhere(lane_ & (REL == 0)):
+                    states = (f'["door_hinge_bit"={"true" if hinge else "false"},"open_bit"=%s,'
+                              f'"upper_block_bit"=false,"minecraft:cardinal_direction"="{facing}"]')
+                    leaf.append((X0 + int(xi), Y0 + int(yi), Z0 + int(zi),
+                                 "iron_door " + states % "true", "iron_door " + states % "false"))
+            side = {("x", 1): "east", ("x", -1): "west", ("z", 1): "south"}[(axis, sign)]
+            door_of("gate-" + side, "gates", leaf)
+            # the lintel line of each port starts from the piers either side
             pier = grille & sel & (REL <= 8) & (((zs[None] == 3) | (zs[None] == -4)) if axis == "x" else ((xs[None] == 3) | (xs[None] == -4)))
             put(pier, CUT)
             LEVERS_AT.append((axis, sign, pier))
@@ -306,20 +326,6 @@ gates()
 
 FACE = {(0, -1): "north", (0, 1): "south", (-1, 0): "west", (1, 0): "east"}
 
-
-def gate_levers():
-    """A lever on each face of the two piers of a gate's sally port."""
-    for axis, sign, pier in LEVERS_AT:
-        step = (sign, 0) if axis == "x" else (0, sign)
-        for yi, zi, xi in np.argwhere(pier & (REL == 1)):
-            x, z = X0 + int(xi), Z0 + int(zi)
-            for k in (-1, 1):                       # k=-1: arena side, k=1: outside
-                cx_, cz_ = x + k * step[0], z + k * step[1]
-                face = FACE[(k * step[0], k * step[1])]
-                cell(cx_, Y0 + int(yi), cz_, mat("lever", f'["lever_direction"="{face}","open_bit"=false]', True))
-
-
-gate_levers()
 
 
 GATE_DOORS = [v for (n, _), v in MATS.items() if n == "iron_door"]
@@ -374,7 +380,6 @@ def gate_lighting():
     x0, y0, z0, x1, y1, z1 = START_GATE
     sx, sz = x0 - 1, z1
     assert vox[GROUND + 2 - Y0, sz - Z0, sx - X0] == CUT, "start gate lever has no support"
-    cell(sx, GROUND + 2, sz + 1, mat("lever", '["lever_direction"="south","open_bit"=false]', True))
     anchors.append((sx, sz + 1, "start"))
     feeds["start"] = [(sx, sz + 1)]
 
@@ -598,7 +603,7 @@ def light_ring():
     for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
         lx, lz = x + dx, z + dz
         if (lx, lz) not in on_ring and d2[lz - Z0, lx - X0] > 40.5:
-            cell(lx, yd, lz, mat("lever", '["lever_direction"="up_east_west","open_bit"=false]', True))
+            cell(lx, yd, lz, mat("redstone_block"))
             break
 
 
@@ -988,13 +993,12 @@ def furnish_rooms():
     dress(7, (GOLD, GILDED), GILDED, GOLD, CHISEL, DEEP, GOLD, border=DIAMOND)
     # --- 8 operations room
     finish_room(8, DEEP, PBBRICK, DBRICK)
-    lever = mat("lever", '["lever_direction"="up_east_west","open_bit"=false]', True)
     for j, side in enumerate((-1, 1)):
         bank = where(8, "back") & (np.sign(q16) == side) & (np.abs(q16) > 1.5) & (np.abs(q16) < hw16 - 2.5)
         put(bank & (Yw == 50), REDLAMP)
         put(bank & (Yw == 51), DUST)
         end = bank & (Yw == 51) & (np.abs(q16) < 2.6)
-        put(end, lever)
+        put(end, AIR)
     feat(8, "mid", 50, 50, [CARTO, LECT, 0, 0], 3)
     feat(8, "sides", 50, 50, [FLETCH, 0, 0], 3)
     dress(8, (DEEP, PBBRICK), PBBRICK, LAPIS, CDEEP, DBRICK, CDEEP, border=LAPIS)
@@ -1121,7 +1125,9 @@ def furnish_hall():
         cell(px, GROUND, pz, WATER)
         cell(px, GROUND + 1, pz, mat("iron_trapdoor", '["direction"=0,"open_bit"=false,"upside_down_bit"=false]', True))
         cell(px + 1, GROUND + 1, pz, CHISEL)
-        cell(px + 1, GROUND + 2, pz, mat("lever", '["lever_direction"="up_east_west","open_bit"=false]', True))
+        hatch = '["direction"=0,"open_bit"=%s,"upside_down_bit"=false]'
+        name = "hatch-" + ("s" if sz > 0 else "n") + ("e" if sx > 0 else "w")
+        door_of(name, "hatches", [(px, GROUND + 1, pz, "iron_trapdoor " + hatch % "true", "iron_trapdoor " + hatch % "false")])
     # lamp arms along the axes, one lever each at the fountain
     for sign in (1, -1):
         for axis in ("x", "z"):
@@ -1135,7 +1141,8 @@ def furnish_hall():
                 else:
                     cell(x, 50, z, DUST)
             x, z = (CX + sign * 5, CZ) if axis == "x" else (CX, CZ + sign * 5)
-            cell(x, 50, z, mat("lever", '["lever_direction"="up_east_west","open_bit"=false]', True))
+            cell(x, FLOOR_Y, z, mat("redstone_block"))
+            cell(x, 50, z, DUST)
 
 
 furnish_hall()
@@ -1199,14 +1206,14 @@ vault()
 
 # ---- 5b. secret doors ---------------------------------------------------------------
 # Each axis tunnel hides a closet behind a two-high stone plug. Two sticky
-# pistons hold it shut while powered; a lever on the tunnel wall cuts the power
+# pistons hold it shut while powered; the server cuts the power from inside the wall
 # and they pull the plug into a pocket in the wall. One dust cell sits on a
 # block that touches the lower piston and beside the upper one, so both follow
-# the same lever. Lever up (on) is shut.
+# the same cell. Powered is shut.
 SECRETS = []                                   # (x, z, y) of each lever, for the docs
 
 
-def closet(origin, u, v, a0, dy=0, skin=None, kind="trophy", **_):
+def closet(origin, u, v, a0, name, group, dy=0, skin=None, kind="trophy"):
     """A room behind a sliding plug, in a frame of along `a` (u) and lateral `l` (v)."""
     def at(a, l):
         return origin[0] + u[0] * a + v[0] * l, origin[1] + u[1] * a + v[1] * l
@@ -1246,17 +1253,20 @@ def closet(origin, u, v, a0, dy=0, skin=None, kind="trophy", **_):
     fill_at(a0 + 2, a0 + 2, 5, 5, 51, 51, DUST)
     fill_at(a0 + 2, a0 + 8, 6, 6, 51, 51, DUST)
     fill_at(a0 + 8, a0 + 8, 5, 5, 50, 50, DBRICK)
-    put_at(a0 + 8, 5, 51, DUST)
+    # the server's switch, hidden in the wall where the dust starts: a redstone block shuts the plug
+    x, z = at(a0 + 8, 5)
+    cell(x, 51 + dy, z, mat("redstone_block"))
+    door_of(name, group, [(x, 51 + dy, z, "air", "redstone_block")])
     put_at(a0 + 8, 4, 51, skin if skin is not None else DBRICK)
-    put_at(a0 + 8, 3, 51, mat("lever", f'["lever_direction"="{FACE[(-v[0], -v[1])]}","open_bit"=true]', True))
-    SECRETS.append(at(a0 + 8, 3) + (51 + dy,))
+    SECRETS.append(at(a0 + 8, 5) + (51 + dy,))
 
 
 def secret_door(axis, sa, sl):
     a0 = (A0 if axis == "x" else B0) + 10
     u = (sa, 0) if axis == "x" else (0, sa)
     v = (0, sl) if axis == "x" else (sl, 0)
-    closet((CX, CZ), u, v, a0)
+    side = {("x", 1): "east", ("x", -1): "west", ("z", 1): "south", ("z", -1): "north"}[(axis, sa)]
+    closet((CX, CZ), u, v, a0, "closet-" + side, "closets")
 
 
 for _axis, _sa, _sl in (("x", 1, 1), ("x", -1, -1), ("z", 1, -1), ("z", -1, 1)):
@@ -1270,7 +1280,7 @@ for _axis, _s, *_kinds in GALLERIES:
     for _t, _kind in zip((1, -1), _kinds):
         _u = (_s, 0) if _axis == "x" else (0, _s)
         _v = (0, _t) if _axis == "x" else (_t, 0)
-        closet((CX + 2 * _v[0], CZ + 2 * _v[1]), _u, _v, A0 + 22, dy=14, skin=SANDST, kind=_kind)
+        closet((CX + 2 * _v[0], CZ + 2 * _v[1]), _u, _v, A0 + 22, "panel-" + _kind, "panels", dy=14, skin=SANDST, kind=_kind)
 
 
 gate_lighting()
@@ -1367,14 +1377,55 @@ def write_plan():
             out.write(open(f).read())
 
 
+LIFT_REACH = 2      # how far the boss lift's cage stands from the centre cell
+CAGE_ROOF = 6       # how far above the floor the lift's barriers are closed
+MARKER_TOP = 18     # how high the column of light over a standing boss reaches
+LIGHT_RADIUS = 52   # the ring of floor cells the boss show swaps for sea lanterns
+LIGHT_COUNT = 24
+
+
+def entrance_clear():
+    """What the boss entrance needs of the arena: it saves and puts back what is
+    there, but it lifts through solid floor into open air."""
+    def at(x, y, z):
+        return int(vox[y - Y0, z - Z0, x - X0])
+
+    for dx in range(-LIFT_REACH, LIFT_REACH + 1):
+        for dz in range(-LIFT_REACH, LIFT_REACH + 1):
+            if any(at(CX + dx, y, CZ + dz) in (0, AIR) for y in range(GROUND - 3, GROUND + 1)):
+                return f"the floor under the lift is not solid at {CX + dx},{CZ + dz}"
+            if any(at(CX + dx, y, CZ + dz) not in (0, AIR) for y in range(GROUND + 1, GROUND + MARKER_TOP + 1)):
+                return f"something stands on the lift at {CX + dx},{CZ + dz}"
+    for i in range(LIGHT_COUNT):
+        a = 2 * math.pi * i / LIGHT_COUNT
+        x, z = CX + round(LIGHT_RADIUS * math.cos(a)), CZ + round(LIGHT_RADIUS * math.sin(a))
+        if at(x, GROUND, z) in (0, AIR) or at(x, GROUND + 1, z) not in (0, AIR):
+            return f"show light {i} at {x},{z} is not an open floor cell"
+    return None
+
+
+def built_levers():
+    """Where a lever is built. There must be none: the server works every door."""
+    ids = [v for (n, _), v in MATS.items() if n == "lever"]
+    return [(X0 + int(x), Y0 + int(y), Z0 + int(z)) for y, z, x in np.argwhere(np.isin(vox, ids))]
+
+
 def write_layout():
     leaks = [p["id"] for p in PENS if not sealed(p)]
     if leaks:
         sys.exit(f"pens {leaks} are not sealed: a mob could walk out with the gates shut")
+    found = built_levers()
+    if found:
+        sys.exit(f"{len(found)} levers are built, first at {found[0]}; the arena has none")
+    bad = entrance_clear()
+    if bad:
+        sys.exit(bad)
     area = {"x0": (CX - 68) & ~15, "z0": (CZ - 68) & ~15, "x1": (CX + 67) | 15, "z1": (CZ + 67) | 15}
     layout = {
         "center": {"x": CX, "y": 64, "z": CZ},
         "ground_y": GROUND,
+        "doors": SERVER_DOORS,
+        "lift": {"x": CX, "y": GROUND, "z": CZ},
         "floor_radius": B0 - 2,
         "outer_radius": A0 + PIL_D,
         "areas": [area],

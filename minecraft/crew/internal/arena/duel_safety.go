@@ -69,6 +69,15 @@ func ValidateLabConsole(lab, compose string) error {
 	return ValidateComposeFile(compose)
 }
 
+// ValidateShowTarget is ValidateLabConsole plus the proving grounds, where the
+// arena also stands. Anything naming FWB stays refused.
+func ValidateShowTarget(lab, compose string) error {
+	if m := k8sLab.FindStringSubmatch(lab); m != nil && strings.Contains(m[2], "proving-grounds") && !strings.Contains(lab, "fwb") {
+		return nil
+	}
+	return ValidateLabConsole(lab, compose)
+}
+
 // labKubeContext is the kube context of the cluster the crew lab runs in.
 const labKubeContext = "admin@core"
 

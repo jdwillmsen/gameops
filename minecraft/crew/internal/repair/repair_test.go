@@ -267,6 +267,8 @@ func idleServer(f *arena.FakeConsole) {
 			return "There are 0/10 players online:\n", nil
 		case strings.HasPrefix(cmd, "testfor"):
 			return "No targets matched selector", nil
+		case strings.HasPrefix(cmd, "scoreboard players test show_"):
+			return "No objective was found by the name 'gameops_show'", nil
 		}
 		return "Successfully filled 1 block(s)", nil
 	}

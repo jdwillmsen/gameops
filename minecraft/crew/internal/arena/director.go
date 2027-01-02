@@ -86,6 +86,10 @@ type Director struct {
 	Kits bool
 	// KeepMobLoot leaves mob loot on, so wave mobs drop their gear.
 	KeepMobLoot bool
+	// Show runs the light show before a boss, and Lift brings one that fits up
+	// through the centre of the floor.
+	Show bool
+	Lift bool
 	// WarriorKits are catalog kits ("vanguard/t5"), one per warrior in
 	// Warriors order, handed out before wave one. "air/t<n>" is the flying
 	// kit: elytra on the chest, firework rockets on the hotbar and a sword.
@@ -109,6 +113,8 @@ type Director struct {
 	fought []string
 	// sofar is the types of the waves started, any of which may still be about.
 	sofar []string
+	// fightFrom is when a boss's entrance let it go.
+	fightFrom time.Time
 	// sawChange is set once a mob of this fight has turned into another type.
 	sawChange bool
 
@@ -511,7 +517,7 @@ func (d *Director) runWave(wave Wave, pending []spawn, runStart, waveStart time.
 				n = len(pending)
 			}
 			for _, sp := range pending[:n] {
-				if err := d.spawnWaveMob(sp); err != nil {
+				if err := d.spawnAny(sp); err != nil {
 					return "", false, err
 				}
 				if sp.Boss {
@@ -548,7 +554,12 @@ func (d *Director) runWave(wave Wave, pending []spawn, runStart, waveStart time.
 		}
 
 		if wave.Boss {
-			for phaseAt < len(phases) && phases[phaseAt].At.Duration <= d.now().Sub(waveStart) {
+			// Phases are time spent fighting, so an entrance does not count.
+			from := waveStart
+			if d.fightFrom.After(from) {
+				from = d.fightFrom
+			}
+			for phaseAt < len(phases) && phases[phaseAt].At.Duration <= d.now().Sub(from) {
 				p := phases[phaseAt]
 				phaseAt++
 				if p.Callout != "" {
@@ -890,7 +901,7 @@ func ResumeConfirmed(out string) bool {
 // saveWorld writes the loaded chunks to disk before their areas are released:
 // the closing fills have been seen lost without it, probably because the chunks
 // unloaded unsaved. Best-effort, like the rest of cleanup.
-func (d *Director) saveWorld() {
+func (d *Director) saveWorld() bool {
 	out, err := d.exec("save hold")
 	// A hold that errored may still have reached the server, so only a refusal
 	// leaves nothing to resume: that pause is another job's, and resuming it
@@ -898,11 +909,11 @@ func (d *Director) saveWorld() {
 	for asked := 0; err == nil; asked++ {
 		if SaveRefused(out) {
 			d.logf("arena: the arena was not saved: another job has paused saving")
-			return
+			return false
 		}
 		if strings.Contains(strings.ToLower(out), "ready to be copied") {
 			d.resumeSaving()
-			return
+			return true
 		}
 		if asked == saveTries {
 			err = errors.New("the server never reported it ready")
@@ -915,6 +926,7 @@ func (d *Director) saveWorld() {
 	}
 	d.logf("arena: the arena was not saved: %v", err)
 	d.resumeSaving()
+	return false
 }
 
 // RetryResume calls attempt, which sends one `save resume`, until it says

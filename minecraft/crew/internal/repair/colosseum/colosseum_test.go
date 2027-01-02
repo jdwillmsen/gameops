@@ -8,6 +8,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/arena"
+	"github.com/jdwillmsen/gameops/minecraft/crew/internal/repair"
 )
 
 func TestPlanAndLayoutLoad(t *testing.T) {
@@ -67,5 +70,41 @@ func TestCommittedPlanMatchesTheGenerator(t *testing.T) {
 	}
 	if !bytes.Equal(layout, layoutJSON) {
 		t.Error("layout.json differs from the generator's output; run go generate ./internal/repair/colosseum")
+	}
+}
+
+// A repair puts back what the plan states, so the plan has to hold the floor
+// the lift and the show's lights are cut into.
+func TestPlanCarriesTheBossEntrance(t *testing.T) {
+	ops, err := Plan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := Layout()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Lift == nil || *l.Lift != (arena.Point{X: -300, Y: 63, Z: -758}) {
+		t.Fatalf("lift = %v", l.Lift)
+	}
+	o := l.Origin()
+	pal := repair.NewPalette()
+	g := repair.NewGrid(repair.Box{X0: o.X - 53, Y0: o.Y - 3, Z0: o.Z - 53, X1: o.X + 53, Y1: o.Y, Z1: o.Z + 53})
+	repair.Paint(g, pal, ops)
+	solid := func(x, y, z int) {
+		t.Helper()
+		if id := g.At(x, y, z); id == repair.Unknown || repair.IsAir(pal.Name(id)) {
+			t.Errorf("no planned block at %d %d %d", x, y, z)
+		}
+	}
+	for dx := -1; dx <= 1; dx++ {
+		for dz := -1; dz <= 1; dz++ {
+			for dy := -3; dy <= 0; dy++ {
+				solid(o.X+dx, o.Y+dy, o.Z+dz)
+			}
+		}
+	}
+	for _, c := range arena.LightCells(o) {
+		solid(c.X, c.Y, c.Z)
 	}
 }
