@@ -132,6 +132,10 @@ type Tend struct {
 	noFeed bool
 	spare  string
 	start  map[string]int
+	// counted is the last tend_count of this run, so a later pick logs only
+	// when the numbers have changed.
+	counted   bool
+	lastCount tally
 }
 
 // NewTend tends the herd. It needs the entity source of a Guard.
@@ -234,14 +238,28 @@ func (t *Tend) tally() tally {
 			n.adults = append(n.adults, e)
 		}
 	})
-	if t.log != nil {
-		// A short count looks the same from outside until each look is written
-		// down: young, named, walked out, or age never sent.
-		t.log.Info("tend_count", map[string]any{"animal": t.herd.Animal,
-			"seen": n.seen, "adults": len(n.adults), "young": n.young,
-			"named": n.named, "outside": n.outside, "unknown_age": n.noFlags})
-	}
 	return n
+}
+
+// logCount writes the pick's count when it is new to this run. current()
+// tallies every tick of a chase, which must not become a line a tick.
+func (t *Tend) logCount(n tally) {
+	if t.log == nil {
+		return
+	}
+	adults := len(n.adults)
+	if t.counted && t.lastCount.seen == n.seen && len(t.lastCount.adults) == adults &&
+		t.lastCount.young == n.young && t.lastCount.named == n.named &&
+		t.lastCount.outside == n.outside && t.lastCount.noFlags == n.noFlags &&
+		t.lastCount.dead == n.dead {
+		return
+	}
+	t.counted, t.lastCount = true, n
+	// A short count looks the same from outside until the pick that acted on
+	// it is written down: young, named, walked out, dead, or age never sent.
+	t.log.Info("tend_count", map[string]any{"animal": t.herd.Animal,
+		"seen": n.seen, "adults": adults, "young": n.young, "named": n.named,
+		"outside": n.outside, "unknown_age": n.noFlags, "dead": n.dead})
 }
 
 // adults lists the grown, living animals of the herd's kind in the pen.
@@ -307,7 +325,9 @@ func (t *Tend) Step(ctx context.Context, a Actuator) (Status, error) {
 
 // pick chooses the next animal to feed, then the next to cull.
 func (t *Tend) pick(a Actuator, s belief.Snapshot) (Status, error) {
-	list := t.adults()
+	n := t.tally()
+	t.logCount(n)
+	list := n.adults
 	from := a.Pose().Feet
 	// One fed animal breeds nothing, so a pair is only started with two to
 	// hand, and finished once started.

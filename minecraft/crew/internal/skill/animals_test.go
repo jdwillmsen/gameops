@@ -545,8 +545,17 @@ func TestTendDoesNotFeedAnAnimalSaddledMidChase(t *testing.T) {
 	}
 }
 
-// Each count has to say what it left out, or a later lab run cannot tell a
-// stray from a calf, a name tag or an animal whose age was never sent.
+func countField(t *testing.T, fields map[string]any, key string) int {
+	t.Helper()
+	v, ok := fields[key].(int)
+	if !ok {
+		t.Fatalf("%s is %T, want int", key, fields[key])
+	}
+	return v
+}
+
+// Each pick has to say what it left out, or a later lab run cannot tell a
+// stray from a calf, a name tag, a body or an animal whose age was never sent.
 func TestTendLogsEachCount(t *testing.T) {
 	calf := cow(3, 8.5, 8.5)
 	calf.Baby = true
@@ -554,13 +563,15 @@ func TestTendLogsEachCount(t *testing.T) {
 	untold.FlagsKnown = false
 	named := cow(5, 10.5, 10.5)
 	named.CustomName = "Daisy"
-	r, h := tendRig(t, cow(1, 6.5, 6.5), cow(2, 12.5, 12.5), calf, untold, named, cow(6, 20.5, 8.5))
+	body := cow(7, 11.5, 11.5)
+	body.Health, body.HealthKnown = 0, true
+	r, h := tendRig(t, cow(1, 6.5, 6.5), cow(2, 12.5, 12.5), calf, untold, named, cow(6, 20.5, 8.5), body)
 	log := &capture{}
 	sk := startTend(t, r, h, Herd{Cull: 1, Keep: 8}, WithLogger(log))
 	if st, err := r.run(sk, herdTicks); st != Done || err != nil {
 		t.Fatalf("status %v, err %v", st, err)
 	}
-	want := map[string]any{"seen": 6, "adults": 3, "young": 1, "named": 1, "outside": 1, "unknown_age": 1}
+	want := map[string]any{"seen": 7, "adults": 3, "young": 1, "named": 1, "outside": 1, "unknown_age": 1, "dead": 1}
 	n := 0
 	for _, l := range log.lines {
 		if l.event != "tend_count" {
@@ -572,8 +583,54 @@ func TestTendLogsEachCount(t *testing.T) {
 				t.Errorf("count %d: %s is %v, want %v", n, k, l.fields[k], v)
 			}
 		}
+		seen := countField(t, l.fields, "seen")
+		sum := countField(t, l.fields, "adults") + countField(t, l.fields, "young") +
+			countField(t, l.fields, "unknown_age") + countField(t, l.fields, "dead") +
+			countField(t, l.fields, "outside")
+		if seen != sum {
+			t.Errorf("count %d: seen %d, parts sum to %d", n, seen, sum)
+		}
 	}
 	if n == 0 {
 		t.Fatal("no tend_count logged")
+	}
+}
+
+// A chase tallies every tick; that must not write a count line each time.
+func TestTendChaseDoesNotLogACountEachTick(t *testing.T) {
+	r, h := tendRig(t, cow(1, 8.5, 8.5), cow(2, 9.5, 9.5), cow(3, 10.5, 10.5))
+	flee := r.onTick
+	r.onTick = func() {
+		flee()
+		x := float32(13.5)
+		if r.Pose().Feet.X() > 9 {
+			x = 4.5
+		}
+		for _, e := range h.ents {
+			e.Pos[0] = x
+		}
+	}
+	log := &capture{}
+	sk := startTend(t, r, h, Herd{Cull: 1, Keep: 2}, WithLogger(log))
+	gaveUp := func() bool {
+		for _, l := range log.lines {
+			if l.event == "tend_skip" && l.fields["reason"] == "could not catch it" {
+				return true
+			}
+		}
+		return false
+	}
+	steps(t, r, sk, herdChaseTicks+20, gaveUp)
+	counts := 0
+	for _, l := range log.lines {
+		if l.event == "tend_count" {
+			counts++
+		}
+	}
+	if counts == 0 {
+		t.Fatal("no tend_count logged")
+	}
+	if counts >= herdChaseTicks {
+		t.Fatalf("%d tend_count lines over a chase of %d ticks", counts, herdChaseTicks)
 	}
 }
