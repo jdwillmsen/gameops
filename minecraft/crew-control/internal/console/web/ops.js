@@ -1,5 +1,5 @@
 import { PICK, lifeWord } from './world.js';
-import { wallTile, paintService } from './wall-tile.js';
+import { wallTile, paintService, dropGoneTiles } from './wall-tile.js';
 import { h } from '/static/kit/dom.js';
 // The ops-console shell around the camera: roster, wall, event feed, radar,
 // palette, toasts and status bar. console.js owns the stream, the session and
@@ -295,6 +295,7 @@ export function initOps(host) {
   new ResizeObserver(() => layoutWall()).observe($('stage'));
 
   function refreshTiles() {
+    dropGoneTiles(document, id => host.statuses.has(id));
     for (const tile of document.querySelectorAll('.tile')) {
       const s = host.statuses.get(tile.dataset.unit);
       if (!s) continue;
@@ -731,6 +732,7 @@ export function initOps(host) {
       if (!host.operator()) { positions = []; picked.clear(); }
       applyLayout();
       renderRoster();
+      refreshTiles();
       drawRadar();
     },
   };

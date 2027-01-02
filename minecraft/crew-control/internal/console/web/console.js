@@ -22,7 +22,7 @@ import { confirmDialog } from '/static/kit/confirm.js';
 import { appearanceOperator } from '/static/kit/theme.js';
 import { initOffboard } from '/static/offboard-ui.js';
 import { step } from '/static/fleet.js';
-import { createLife, needsWorld, positionsGate, withWorld } from '/static/world.js';
+import { createLife, needsWorld, positionsGate, unitVisible, withWorld } from '/static/world.js';
 import { initWorlds } from '/static/world-ui.js';
 import { MODES, parse, format, tileSrc, badge, nextMode, gotoBody, playerBody, RETURN_HOME, taskBody, startPoint, splitWork, describeItem, isTyping, canCancel, GATHER_ITEMS, FARM_CROPS, BLUEPRINTS, ROTATIONS, PARALLEL_DEMO, stockBody, seenAgo, stepCount, jobCancellable, jobTitle, placeBody, renameBody, knownState } from '/static/state.js';
 
@@ -308,12 +308,20 @@ function onKey(ev) {
 }
 addEventListener('keydown', onKey);
 
+function keepVisibleUnits() {
+  if (worlds.status() !== 'ready') return;
+  const list = worlds.list();
+  for (const [id, s] of statuses) if (!unitVisible(s, list)) statuses.delete(id);
+  order = order.filter(id => statuses.has(id));
+}
+
 function onUnits(list) {
   const first = !seeded;
   seeded = true;
   order = list.map(s => s.id);
   statuses.clear();
   for (const s of list) statuses.set(s.id, s);
+  keepVisibleUnits();
   overview.onUnits();
   dash.onUnits(list);
   if (first) {
@@ -750,7 +758,11 @@ const worlds = initWorlds({
   world: () => state.world || '',
   pick: setWorld,
   // The list arrived or changed: views that depend on it are drawn again.
-  changed: () => { if (['heat', 'replay', 'ledger', 'fleet'].includes(state.view)) renderStage(); },
+  changed: () => {
+    keepVisibleUnits();
+    ops.onUnits();
+    if (['heat', 'replay', 'ledger', 'fleet'].includes(state.view)) renderStage();
+  },
 });
 
 // What a view needs to ask the server for the right world.
