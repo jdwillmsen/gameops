@@ -165,11 +165,17 @@ func (p *Proxy) closed(unit string) bool {
 
 func (p *Proxy) add(unit string, c net.Conn) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	if p.shut[unit] {
+		p.mu.Unlock()
+		// Close takes the same lock, and a tracked Close takes it again.
+		_ = c.Close()
+		return
+	}
 	if p.socks[unit] == nil {
 		p.socks[unit] = map[net.Conn]struct{}{}
 	}
 	p.socks[unit][c] = struct{}{}
+	p.mu.Unlock()
 }
 
 func (p *Proxy) drop(unit string, c net.Conn) {
