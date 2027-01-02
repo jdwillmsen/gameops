@@ -95,7 +95,7 @@ func TestADrainingUnitLosesItsSquadPlaceAndItsWork(t *testing.T) {
 	life.Restore(nil, time.Now())
 	life.Tick(time.Now(), []lifecycle.Unit{{ID: "crew-01", Name: "Agate", World: "w"}}, true, nil)
 	squads := squad.NewStore()
-	if c := offboarderFor(life, work.NewMemory(), squads, nil, nil, nil); c.Fighting == nil {
+	if c := offboarderFor(life, work.NewMemory(), squads, nil, nil, nil, nil, nil, nil, nil); c.Fighting == nil {
 		t.Error("a drain is not told of duels")
 	}
 	squads.Hello(squad.Hello{Unit: "crew-01", Squad: "alpha", Role: "vanguard"})

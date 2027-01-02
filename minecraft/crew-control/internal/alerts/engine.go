@@ -55,6 +55,9 @@ type Alert struct {
 	ResolvedAt *time.Time `json:"resolved_at,omitempty"`
 	Acked      bool       `json:"acked"`
 	MutedUntil *time.Time `json:"muted_until,omitempty"`
+	// Reason is why a resolved alert ended, when something other than the
+	// rule clearing ended it.
+	Reason string `json:"reason,omitempty"`
 }
 
 func alertID(rule, unit string) string { return rule + "." + unit }
@@ -73,6 +76,11 @@ type Engine struct {
 	// Degraded reports a unit working without its kit, and why. It raises the
 	// same rule as Failed, at a lower severity. It is set as Failed is.
 	Degraded func(unit string) (string, bool)
+
+	// Offboarded reports a unit that has left the world to be retired. Its
+	// firing alerts resolve with retired and none are raised. Nil reports
+	// none. It is set before the first Poll.
+	Offboarded func(unit string) bool
 
 	cfg Config
 
@@ -156,6 +164,12 @@ func (e *Engine) Poll(now time.Time, statuses []telemetry.Status, states []telem
 			}
 			continue
 		}
+		if e.Offboarded != nil && e.Offboarded(s.ID) {
+			if e.resolveUnitLocked(s.ID, "retired", now) {
+				changed = true
+			}
+			continue
+		}
 		if e.Failed != nil {
 			active, sev, msg := false, SevCrit, ""
 			if reason, failed := e.Failed(s.ID); failed {
@@ -233,6 +247,39 @@ func (e *Engine) Poll(now time.Time, statuses []telemetry.Status, states []telem
 		e.version++
 		e.notifyLocked()
 	}
+}
+
+// ResolveUnit ends every firing alert of a unit with reason, and lifts its
+// mutes. Asking again changes nothing.
+func (e *Engine) ResolveUnit(unit, reason string, now time.Time) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.resolveUnitLocked(unit, reason, now) {
+		e.version++
+		e.notifyLocked()
+	}
+}
+
+func (e *Engine) resolveUnitLocked(unit, reason string, now time.Time) bool {
+	changed := false
+	for _, a := range e.alerts {
+		if a.Unit != unit {
+			continue
+		}
+		if a.State == StateFiring {
+			a.State, a.ResolvedAt, a.Reason = StateResolved, &now, reason
+			changed = true
+		}
+		if a.MutedUntil != nil {
+			a.MutedUntil = nil
+			changed = true
+		}
+		delete(e.mutes, a.ID)
+	}
+	delete(e.fails, unit)
+	delete(e.stuckSince, unit)
+	delete(e.toolItem, unit)
+	return changed
 }
 
 // setToolLocked drives tool_breaking. While it fires for one item, a swap to

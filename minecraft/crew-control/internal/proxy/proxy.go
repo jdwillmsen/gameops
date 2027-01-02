@@ -4,6 +4,7 @@
 package proxy
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"net"
@@ -13,6 +14,7 @@ import (
 	"path"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jdwillmsen/gameops/minecraft/agent/pkg/logging"
@@ -20,9 +22,26 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/pkg/cameraroutes"
 )
 
+// Proxy serves the camera routes and can close a unit's open sockets.
+type Proxy struct {
+	handler http.Handler
+	roster  roster.View
+
+	mu    sync.Mutex
+	socks map[string]map[net.Conn]struct{}
+	shut  map[string]bool
+}
+
 // Handler serves only the allow-listed GET routes under /units/{id}/, where
 // {id} is a unit's id or its in-game name.
 func Handler(r roster.View, log *logging.Logger) http.Handler {
+	return New(r, log)
+}
+
+// New is Handler with the sockets it holds reachable, so an offboarded unit
+// can have them closed.
+func New(r roster.View, log *logging.Logger) *Proxy {
+	p := &Proxy{roster: r, socks: map[string]map[net.Conn]struct{}{}, shut: map[string]bool{}}
 	rp := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			unit, ok := r.Resolve(pr.In.PathValue("id"))
@@ -80,7 +99,7 @@ func Handler(r roster.View, log *logging.Logger) http.Handler {
 		mux.HandleFunc("/units/{id}/v1/camera/"+f, guard(r, rp))
 	}
 
-	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+	inner := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		// ServeMux would answer an unclean path with a redirect to its
 		// cleaned form; refuse instead so no spelling of a path is rewritten
 		// into a different one.
@@ -90,6 +109,108 @@ func Handler(r roster.View, log *logging.Logger) http.Handler {
 		}
 		mux.ServeHTTP(w, req)
 	})
+	p.handler = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		id := req.PathValue("id")
+		if id == "" {
+			if rest, ok := strings.CutPrefix(req.URL.Path, "/units/"); ok {
+				id, _, _ = strings.Cut(rest, "/")
+			}
+		}
+		if u, ok := r.Resolve(id); ok {
+			id = u.ID
+		}
+		if strings.HasSuffix(req.URL.Path, "/v1/camera/ws") && p.closed(id) {
+			http.NotFound(w, req)
+			return
+		}
+		inner.ServeHTTP(&trackWriter{ResponseWriter: w, unit: id, p: p}, req)
+	})
+	return p
+}
+
+func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	p.handler.ServeHTTP(w, r)
+}
+
+// Close shuts every camera socket of a unit and refuses new ones until Open.
+func (p *Proxy) Close(unit string) {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	p.shut[unit] = true
+	conns := p.socks[unit]
+	delete(p.socks, unit)
+	p.mu.Unlock()
+	for c := range conns {
+		_ = c.Close()
+	}
+}
+
+// Open lets a unit's camera sockets in again, after it is declared anew.
+func (p *Proxy) Open(unit string) {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	delete(p.shut, unit)
+	p.mu.Unlock()
+}
+
+func (p *Proxy) closed(unit string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.shut[unit]
+}
+
+func (p *Proxy) add(unit string, c net.Conn) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.socks[unit] == nil {
+		p.socks[unit] = map[net.Conn]struct{}{}
+	}
+	p.socks[unit][c] = struct{}{}
+}
+
+func (p *Proxy) drop(unit string, c net.Conn) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if m := p.socks[unit]; m != nil {
+		delete(m, c)
+	}
+}
+
+type trackWriter struct {
+	http.ResponseWriter
+	unit string
+	p    *Proxy
+}
+
+func (w *trackWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *trackWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	h, ok := w.ResponseWriter.(http.Hijacker)
+	if !ok {
+		return nil, nil, errors.New("hijack not supported")
+	}
+	c, rw, err := h.Hijack()
+	if err != nil {
+		return nil, nil, err
+	}
+	tc := &trackedConn{Conn: c, unit: w.unit, p: w.p}
+	w.p.add(w.unit, tc)
+	return tc, rw, nil
+}
+
+type trackedConn struct {
+	net.Conn
+	unit string
+	p    *Proxy
+}
+
+func (c *trackedConn) Close() error {
+	c.p.drop(c.unit, c)
+	return c.Conn.Close()
 }
 
 func guard(r roster.View, next http.Handler) http.HandlerFunc {

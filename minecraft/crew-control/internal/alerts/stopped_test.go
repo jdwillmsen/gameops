@@ -7,6 +7,20 @@ import (
 	"github.com/jdwillmsen/gameops/minecraft/crew-control/internal/telemetry"
 )
 
+func TestAnOffboardedUnitResolvesItsAlertsAsRetired(t *testing.T) {
+	e := NewEngine(Defaults(), t0)
+	e.Poll(t0, []telemetry.Status{st("a", true, f32(20), t0)}, states("a", "dead"))
+	if a := find(e, "unit_died.a"); a == nil || a.State != StateFiring {
+		t.Fatalf("want the dead unit alerting, got %+v", a)
+	}
+	e.Offboarded = func(string) bool { return true }
+	e.Poll(t0.Add(time.Second), []telemetry.Status{st("a", true, f32(20), t0)}, states("a", "dead"))
+	a := find(e, "unit_died.a")
+	if a == nil || a.State != StateResolved || a.Reason != "retired" {
+		t.Fatalf("want resolved as retired, got %+v", a)
+	}
+}
+
 func TestAStoppedUnitResolvesItsAlertsAndRaisesNone(t *testing.T) {
 	e := NewEngine(Defaults(), t0)
 	lost := []telemetry.Status{st("a", false, nil, t0)}
