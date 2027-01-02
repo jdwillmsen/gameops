@@ -192,6 +192,11 @@ type Life struct {
 	retreating int
 	lastAttack uint64
 	endReason  string
+	// drainAt is the tick draining was first seen, and drainHitAt the last
+	// blow after that. drainBroke and drainFellBack keep each log to one line.
+	drainAt, drainHitAt       uint64
+	drainBroke, drainFellBack bool
+	drainFallback             bool
 	// ranFrom is the mob this fight backs away from, and breakOffs counts the
 	// times the unit got clear of each shooter.
 	ranFrom   uint64
@@ -337,6 +342,8 @@ func (l *Life) Reset() {
 	l.ranFrom = 0
 	l.engaged, l.holdUntil, l.target = false, 0, belief.Entity{}
 	l.retreating, l.endReason = 0, ""
+	l.drainAt, l.drainHitAt = 0, 0
+	l.drainBroke, l.drainFellBack, l.drainFallback = false, false, false
 	l.chase, l.flee = nil, nil
 	l.idle, l.swim = idleState{}, swimState{}
 	// A visit under way is dropped with the rest of the kit state.

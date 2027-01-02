@@ -98,6 +98,7 @@ func (l *Life) Engaged(p act.Pose, s belief.Snapshot) bool {
 		}
 	}
 
+	best, m = l.drainAdjust(p, best, m, hurt)
 	return l.engage(p, s, best, m)
 }
 
@@ -138,7 +139,7 @@ func (l *Life) engage(p act.Pose, s belief.Snapshot, best belief.Entity, m mode)
 	}
 
 	l.target = belief.Entity{}
-	if l.tick <= l.holdUntil {
+	if l.drainHold() {
 		return true
 	}
 	l.brokeOff()

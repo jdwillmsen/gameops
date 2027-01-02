@@ -150,7 +150,7 @@ crew-control says which state a unit is in on every work poll, in the
 | Value | The unit |
 |---|---|
 | `off`, or no header | is in service. A crew-control without draining sends none |
-| `drain` | starts no standing work (`WORK_PLAN`), fetches no kit or food, tends no inventory and does not wander. It still finishes the tasks it is given, and still eats, fights, rests and shelters |
+| `drain` | starts no standing work (`WORK_PLAN`), fetches no kit or food, tends no inventory and does not wander. It still finishes the tasks it is given, and still eats, rests and shelters. It starts no new fight and breaks off the current one by moving away, still defending itself when something hits it or blocks its way at close range; if it cannot get away it falls back to fighting |
 | `leave` | disconnects and stays out. The process stays up and its status API answers; it is not ready |
 
 Any other value keeps what the unit had, and so does an answer that is neither
@@ -320,6 +320,8 @@ Logs carry only events and types (`defend_started`, `hurt_by`,
 `defend_ended`), never positions, save for the dragon's on a `perch` line. `defend_ended` carries `ticks` and a
 `reason`: `gone` (the mob left range or died), `no_stand_cell` (no standable
 cell near it), `no_path` (the chase failed, or had no way back) or `fight_limit`.
+A drain that breaks off a fight logs `drain_broke_off` once, and
+`drain_fight_fallback` once if the retreat cannot open a gap.
 
 A warrior also logs `hit_landed` (the swung-at target's type and the fight's
 running hit count), `damage_taken` (the attacker's type as the unit could
