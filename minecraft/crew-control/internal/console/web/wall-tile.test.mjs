@@ -72,7 +72,8 @@ test('cameras open after 3s if the lifecycle has not answered, then a failed uni
   assert.ok(tile.querySelector('.out'));
   const consoleJs = readFileSync(new URL('./console.js', import.meta.url), 'utf8');
   assert.match(consoleJs, /waitForLife\(/);
-  assert.match(consoleJs, /life\.settled\(\) \|\| lifeWaited/);
+  assert.match(consoleJs, /armLifeWait\(\)/);
+  assert.match(consoleJs, /lifeKnown: \(\) => life\.settled\(\) \|\| lifeWaited/);
 });
 
 test('a tile whose unit is gone is removed, label included', () => {
@@ -81,5 +82,5 @@ test('a tile whose unit is gone is removed, label included', () => {
   dropGoneTiles(doc.body, () => false);
   assert.equal(doc.body.querySelector('.tile'), null);
   assert.equal(doc.body.textContent.includes('Agate in Secret'), false);
-  assert.match(readFileSync(new URL('./ops.js', import.meta.url), 'utf8'), /dropGoneTiles\(/);
+  assert.match(readFileSync(new URL('./ops.js', import.meta.url), 'utf8'), /dropGoneTiles\(document/);
 });
