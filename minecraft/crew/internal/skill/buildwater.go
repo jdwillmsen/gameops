@@ -95,23 +95,34 @@ func (b *Build) inTheWay(c BuildCell, feet mgl32.Vec3) bool {
 	return false
 }
 
+// dryStandExtra is how many farther dry spots one tick tries when the nearest
+// is a drop with no way back. Each costs two path searches of up to 4096 nodes.
+const dryStandExtra = 8
+
 // dryStand is the spot to pour c from on dry ground. It must be one the unit
 // can walk to and back from, as a drop off a raised pool would leave it outside
 // for every cell after, and not an island the water is about to cut off.
-// When the nearest spot is a drop the unit cannot climb, a farther one that
-// stays on the rim is used instead of pouring from the water.
+// When the nearest spot is a drop the unit cannot climb, a few farther ones
+// are tried, nearest first, instead of pouring from the water.
 func (b *Build) dryStand(c BuildCell, pose act.Pose) (protocol.BlockPos, bool) {
+	b.standSearches = 0
 	filled := dry{b.world, b.pool()}
 	stands := standsBy(filled, c.Pos, pose, stepOffApart)
 	if len(stands) == 0 {
 		return protocol.BlockPos{}, false
 	}
 	stand := stands[0]
+	b.standSearches++
 	if _, err := path.FindFromPos(b.world, pose.Feet.X(), pose.Feet.Y(), pose.Feet.Z(), stand, 0); err != nil {
 		return stand, false
 	}
+	b.standSearches++
 	if _, err := path.Find(b.world, stand, cellOf(pose.Feet), 0); err != nil {
-		for _, next := range stands[1:] {
+		n := len(stands) - 1
+		if n > dryStandExtra {
+			n = dryStandExtra
+		}
+		for _, next := range stands[1 : 1+n] {
 			if b.dryOK(filled, next, pose) {
 				return next, true
 			}
@@ -124,9 +135,11 @@ func (b *Build) dryStand(c BuildCell, pose act.Pose) (protocol.BlockPos, bool) {
 }
 
 func (b *Build) dryOK(filled dry, stand protocol.BlockPos, pose act.Pose) bool {
+	b.standSearches++
 	if _, err := path.FindFromPos(b.world, pose.Feet.X(), pose.Feet.Y(), pose.Feet.Z(), stand, 0); err != nil {
 		return false
 	}
+	b.standSearches++
 	if _, err := path.Find(b.world, stand, cellOf(pose.Feet), 0); err != nil {
 		return false
 	}

@@ -317,14 +317,18 @@ func (b *Build) scaffoldStep(a Actuator, to protocol.BlockPos, within float32, t
 	feet := pose.Feet
 	off := math.Hypot(float64(feet.X()-centre(to).X()), float64(feet.Z()-centre(to).Z()))
 	if cellOf(feet) == to && pose.OnGround && off <= float64(within) {
-		b.nav, b.stage = nil, then
+		b.nav, b.stage, b.closing = nil, then, 0
 		return next
 	}
 	// A unit already on the pillar top can sit just outside the tight arrival
 	// with no speed left: the walk brakes inside 0.4 and waits for momentum
 	// that is gone, then gives up. Closing the last of the gap keeps the body
-	// over the block that is about to be broken underfoot.
-	if len(b.pool()) > 0 && cellOf(feet) == to && pose.OnGround && float64(pose.Carry.Len()) <= settledSpeed {
+	// over the block that is about to be broken underfoot. A block beside it,
+	// or a server correction each tick, can hold it there, so the last-gap
+	// step is given waitTicks and then the walk is left to the navigator.
+	closeGap := len(b.pool()) > 0 && cellOf(feet) == to && pose.OnGround && float64(pose.Carry.Len()) <= settledSpeed
+	if closeGap && b.closing < waitTicks {
+		b.closing++
 		b.nav = nil
 		dx, dz := float64(centre(to).X()-feet.X()), float64(centre(to).Z()-feet.Z())
 		yaw := pose.Yaw
@@ -335,6 +339,9 @@ func (b *Build) scaffoldStep(a Actuator, to protocol.BlockPos, within float32, t
 			return outcome{st: Failed, err: err}
 		}
 		return outcome{st: Running}
+	}
+	if !closeGap {
+		b.closing = 0
 	}
 	if b.nav == nil {
 		b.nav = newNavigator(b.world, to, float64(within))
