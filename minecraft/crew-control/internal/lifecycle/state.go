@@ -43,7 +43,7 @@ var transitions = map[State][]State{
 	Ready:        {Working, Joining, Draining, Failed},
 	Working:      {Ready, Joining, Draining, Failed},
 	Draining:     {Ready, Provisioning, Offboarding, Failed},
-	Offboarding:  {Retired, Failed},
+	Offboarding:  {Provisioning, Retired, Failed},
 	// A retry restarts the step that failed.
 	Failed:  {Provisioning, Joining, Kitting, Draining, Offboarding, Retired},
 	Retired: nil,

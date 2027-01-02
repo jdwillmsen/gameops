@@ -32,7 +32,7 @@ export function initOffboard({ api, unit, visible, say }) {
     root.hidden = !shown.lines.length && !shown.actions.length;
     lines.replaceChildren(...shown.lines.map(text => h('p', { text })));
     keepFocus(buttons, () => buttons.replaceChildren(...shown.actions.map(([action, label, confirm]) =>
-      h('button', { type: 'button', text: label, 'data-focus-key': `drain-${action}`, class: action === 'undrain' || action === 'retry' ? '' : 'danger', on: { click: () => act(id, action, confirm) } }))));
+      h('button', { type: 'button', text: label, 'data-focus-key': `drain-${action}`, class: action === 'undrain' || action === 'retry' || action === 'unpark' ? '' : 'danger', on: { click: () => act(id, action, confirm) } }))));
   }
 
   const timer = setInterval(refresh, EVERY);

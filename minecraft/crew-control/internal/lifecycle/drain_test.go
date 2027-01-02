@@ -171,6 +171,92 @@ func TestALostDrainingUnitComesBackDraining(t *testing.T) {
 	r.want(Offboarding, SignalDrain)
 }
 
+func (r *drainRig) park() {
+	r.t.Helper()
+	r.offboard()
+	r.ok(r.tr.ReturnQueued("u1", "t1", r.now))
+	r.ok(r.tr.ReturnFinished("u1", "t1", true, "", r.now))
+	r.beat(PhaseParked)
+	if rec, _ := r.tr.Get("u1"); !rec.Parked {
+		r.t.Fatal("not parked")
+	}
+}
+
+func TestUnpark(t *testing.T) {
+	r := newDrainRig(t)
+	r.park()
+	r.want(Offboarding, SignalLeave)
+	r.ok(r.tr.Unpark("u1", r.now))
+	r.want(Provisioning, SignalOff)
+	if rec, _ := r.tr.Get("u1"); rec.Parked || rec.Draining() != nil {
+		t.Fatalf("still parked or draining: parked=%v drain=%+v", rec.Parked, rec.Draining())
+	}
+	// Asking again changes nothing.
+	r.ok(r.tr.Unpark("u1", r.now))
+	r.want(Provisioning, SignalOff)
+
+	r.restart()
+	r.want(Provisioning, SignalOff)
+	if rec, _ := r.tr.Get("u1"); rec.Parked || rec.Draining() != nil {
+		t.Fatal("restart put the drain back")
+	}
+	r.beat(PhaseParked)
+	r.want(Provisioning, SignalOff)
+	r.beat(PhaseJoining)
+	r.want(Joining, SignalOff)
+	r.beat(PhaseKitting)
+	r.want(Kitting, SignalOff)
+	r.beat(PhaseReady)
+	r.want(Ready, SignalOff)
+	r.restart()
+	r.want(Ready, SignalOff)
+}
+
+func TestUnparkIsRefusedWhenTheUnitIsNotParked(t *testing.T) {
+	r := newDrainRig(t)
+	r.ok(r.tr.Drain("u1", "op", r.now))
+	if err := r.tr.Unpark("u1", r.now); err != ErrNotParked {
+		t.Fatalf("draining: %v", err)
+	}
+	r.want(Draining, SignalDrain)
+
+	r.ok(r.tr.Offboard("u1", r.now))
+	if err := r.tr.Unpark("u1", r.now); err != ErrNotParked {
+		t.Fatalf("offboarding: %v", err)
+	}
+	r.want(Offboarding, SignalDrain)
+}
+
+func TestUnparkIsRefusedWhenTheReturnWasGivenUpOn(t *testing.T) {
+	r := newDrainRig(t)
+	r.offboard()
+	r.fail("t1")
+	r.fail("t2")
+	r.ok(r.tr.AbandonReturn("u1", "op", "1 stone", r.now))
+	r.beat(PhaseParked)
+	if rec, _ := r.tr.Get("u1"); !rec.Parked {
+		t.Fatal("not parked")
+	}
+	if err := r.tr.Unpark("u1", r.now); err != ErrReturnAbandoned {
+		t.Fatalf("abandoned: %v", err)
+	}
+	r.want(Offboarding, SignalLeave)
+	if rec, _ := r.tr.Get("u1"); !rec.Parked || rec.Draining() == nil {
+		t.Fatal("abandoned park was cleared")
+	}
+}
+
+func TestUnparkIsRefusedWhenTheUnitIsRetired(t *testing.T) {
+	r := newDrainRig(t)
+	r.park()
+	r.tr.Tick(r.now, nil, true, nil)
+	r.want(Retired, SignalLeave)
+	if err := r.tr.Unpark("u1", r.now); err != ErrRetired {
+		t.Fatalf("retired: %v", err)
+	}
+	r.want(Retired, SignalLeave)
+}
+
 func TestUndrain(t *testing.T) {
 	r := newDrainRig(t)
 	r.ok(r.tr.Drain("u1", "op", r.now))

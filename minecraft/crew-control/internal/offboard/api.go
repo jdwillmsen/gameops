@@ -69,6 +69,17 @@ func (a *API) MountOperator(mux *http.ServeMux, g work.Gate) {
 		}
 		return a.Tracker.Undrain(u.ID, time.Now())
 	})
+	route("POST /v1/units/{id}/unpark", "unpark", func(_ *http.Request, u lifecycle.Record, _ string) error {
+		if a.Retiring != nil && a.Retiring(u.ID) {
+			return errRetiring
+		}
+		if u.Parked && a.Holding != nil {
+			if h, ok := a.Holding(u.ID); ok && h.Known && !h.Empty {
+				return lifecycle.ErrItemsHeld
+			}
+		}
+		return a.Tracker.Unpark(u.ID, time.Now())
+	})
 	route("POST /v1/units/{id}/retry", "retry", func(_ *http.Request, u lifecycle.Record, _ string) error {
 		return a.Tracker.Retry(u.ID, time.Now())
 	})
@@ -175,7 +186,8 @@ func (a *API) drain(r *http.Request, u lifecycle.Record, op string) error {
 func refuse(w http.ResponseWriter, err error) {
 	status, msg := http.StatusServiceUnavailable, "unavailable"
 	for _, known := range []error{errCannotDrain, errNoChest, errInDuel, errRetiring, lifecycle.ErrOffboarding,
-		lifecycle.ErrNotFailed, lifecycle.ErrAwaitsReturn} {
+		lifecycle.ErrNotFailed, lifecycle.ErrAwaitsReturn, lifecycle.ErrNotParked, lifecycle.ErrRetired,
+		lifecycle.ErrReturnAbandoned, lifecycle.ErrItemsHeld} {
 		if errors.Is(err, known) {
 			status, msg = http.StatusConflict, known.Error()
 		}
