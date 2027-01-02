@@ -123,3 +123,16 @@ test('createLife is settled by any answer, and unsettled again by a clear', asyn
   assert.equal(life.of('crew-01'), null);
   assert.equal(life.settled(), false);
 });
+
+test('an older lifecycle answer does not replace a newer one that already landed', async () => {
+  const pending = [];
+  const life = createLife(() => new Promise(r => pending.push(r)));
+  const first = life.load('');
+  const second = life.load('');
+  pending[1]({ ok: true, data: [{ id: 'crew-02', state: 'ready' }] });
+  await second;
+  pending[0]({ ok: true, data: [{ id: 'crew-01', state: 'failed' }] });
+  assert.equal(await first, false);
+  assert.equal(life.of('crew-02').state, 'ready');
+  assert.equal(life.of('crew-01'), null);
+});
