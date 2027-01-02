@@ -31,7 +31,11 @@ const (
 	seatEvery = 10 * time.Second
 
 	seatMaxTries = 6
-	seatRadius   = 1.5
+	// seatSlowEvery is the retry interval after the quick tries are spent.
+	// A unit that lost its seat used to stop for good; a later click can
+	// still land once the server or the cushion recovers.
+	seatSlowEvery = 5 * time.Minute
+	seatRadius    = 1.5
 	// seatAimFor is how long the unit looks at the seat before using it, so
 	// the server has the new look before the click.
 	seatAimFor = 500 * time.Millisecond
@@ -104,6 +108,9 @@ type Reflex struct {
 	// The runner's goroutine alone touches the seat.
 	tries    int
 	seatLast time.Time
+	// seatGaveUp is set after the quick tries fail, so the warning is
+	// logged once per unseated spell rather than on every slow retry.
+	seatGaveUp bool
 	// aiming is the seat being looked at before the click, from aimedAt and
 	// aimFrom, the feet the look was worked out from.
 	aiming  *seatTarget
@@ -156,7 +163,7 @@ func (r *Reflex) End() {
 func (r *Reflex) Reset() {
 	// A death or a new session puts the unit where the server says, facing
 	// how it says, so there is no look to give back.
-	r.tries, r.seatLast, r.aiming, r.restore = 0, time.Time{}, nil, false
+	r.tries, r.seatLast, r.aiming, r.restore, r.seatGaveUp = 0, time.Time{}, nil, false, false
 	r.mu.Lock()
 	r.pending, r.blocked, r.stowLast = true, false, time.Time{}
 	r.mu.Unlock()
@@ -385,8 +392,9 @@ func (r *Reflex) seat(a skill.Actuator) {
 		r.stopAim()
 	}
 	if vehicle != 0 {
-		// Seated: a later dismount or respawn gets a fresh set of tries.
-		r.tries = 0
+		// Seated: a later dismount or respawn gets a fresh set of tries
+		// and can warn again if those fail too.
+		r.tries, r.seatGaveUp = 0, false
 		return
 	}
 	// A dead unit cannot interact, and the transaction must describe the
@@ -408,10 +416,18 @@ func (r *Reflex) seat(a skill.Actuator) {
 		}
 		return
 	}
+	every := seatEvery
 	if r.tries >= seatMaxTries {
-		return
+		every = seatSlowEvery
+		if !r.seatGaveUp {
+			r.seatGaveUp = true
+			r.log.Warn("seat_gave_up", map[string]any{
+				"tries": r.tries, "kind": seatKind,
+				"next_try": int(seatSlowEvery / time.Second),
+			})
+		}
 	}
-	if !r.seatLast.IsZero() && now.Sub(r.seatLast) < seatEvery {
+	if !r.seatLast.IsZero() && now.Sub(r.seatLast) < every {
 		return
 	}
 	r.seatLast = now
@@ -433,10 +449,23 @@ func (r *Reflex) seat(a skill.Actuator) {
 		}
 	})
 	if !found {
-		r.log.Warn("seat_missing", map[string]any{"try": r.tries, "kind": seatKind})
+		// Slow retries can run for hours; seat_gave_up already covers
+		// the unseated spell, so this stays a warning only while the
+		// quick tries are still running.
+		if r.tries <= seatMaxTries {
+			r.log.Warn("seat_missing", map[string]any{"try": r.tries, "kind": seatKind})
+		} else {
+			r.log.Info("seat_missing", map[string]any{"try": r.tries, "kind": seatKind})
+		}
 		return
 	}
-	r.log.Info("seat_found", map[string]any{"unique_id": best.uniqueID, "distance": bestD, "try": r.tries})
+	// distance is how far the cushion sits from the configured place;
+	// reach is how far it is from the unit, which is what a refused
+	// click often turns on.
+	r.log.Info("seat_found", map[string]any{
+		"unique_id": best.uniqueID, "distance": bestD,
+		"reach": best.pos.Sub(feet).Len(), "try": r.tries,
+	})
 	r.aim(best, feet, now, pose)
 }
 

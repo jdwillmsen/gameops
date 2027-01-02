@@ -61,23 +61,45 @@ func (f *fakeActuator) InteractEntity(target uint64, slot int, held belief.Item)
 	return nil
 }
 
-type recLog struct{ lines []string }
+type recLog struct {
+	lines []string
+	warns []string
+}
 
 func (l *recLog) Info(e string, f map[string]any) {
 	l.lines = append(l.lines, fmt.Sprintf("%s %v", e, f))
 }
 func (l *recLog) Warn(e string, f map[string]any) {
-	l.lines = append(l.lines, fmt.Sprintf("%s %v", e, f))
+	line := fmt.Sprintf("%s %v", e, f)
+	l.lines = append(l.lines, line)
+	l.warns = append(l.warns, line)
 }
 
 func (l *recLog) count(event string) int {
+	return countEvent(l.lines, event)
+}
+
+func (l *recLog) warnCount(event string) int {
+	return countEvent(l.warns, event)
+}
+
+func countEvent(lines []string, event string) int {
 	n := 0
-	for _, line := range l.lines {
+	for _, line := range lines {
 		if strings.HasPrefix(line, event+" ") {
 			n++
 		}
 	}
 	return n
+}
+
+func (l *recLog) line(event string) string {
+	for _, line := range l.lines {
+		if strings.HasPrefix(line, event+" ") {
+			return line
+		}
+	}
+	return ""
 }
 
 type fixture struct {
@@ -339,7 +361,7 @@ func seatFixture(t *testing.T) *fixture {
 	}
 	// The stow's tick also spent a seat try on an empty world.
 	f.r.tries, f.r.seatLast = 0, time.Time{}
-	f.a.ticks, f.log.lines = nil, nil
+	f.a.ticks, f.log.lines, f.log.warns = nil, nil, nil
 	return f
 }
 
@@ -432,7 +454,7 @@ func TestSeatGivesTheLookBackWhenSeatedMidAim(t *testing.T) {
 
 func TestSeatMissingRetriesThenGivesUp(t *testing.T) {
 	f := seatFixture(t)
-	for i := 0; i < 20; i++ {
+	for i := 0; i < seatMaxTries; i++ {
 		f.idle(t)
 		f.idle(t)
 		f.advance(seatEvery)
@@ -440,8 +462,136 @@ func TestSeatMissingRetriesThenGivesUp(t *testing.T) {
 	if f.r.tries != seatMaxTries || len(f.a.interact) != 0 {
 		t.Fatalf("tries=%d interactions=%d", f.r.tries, len(f.a.interact))
 	}
-	if n := f.log.count("seat_missing"); n != seatMaxTries {
-		t.Errorf("seat_missing logged %d times, want %d", n, seatMaxTries)
+	if n := f.log.warnCount("seat_missing"); n != seatMaxTries {
+		t.Errorf("seat_missing warned %d times, want %d", n, seatMaxTries)
+	}
+	f.idle(t)
+	if f.log.warnCount("seat_gave_up") != 1 {
+		t.Fatalf("log = %v, want one seat_gave_up", f.log.lines)
+	}
+	f.advance(seatSlowEvery)
+	f.idle(t)
+	if f.r.tries != seatMaxTries+1 {
+		t.Fatalf("tries = %d, want a slow retry after the quick tries", f.r.tries)
+	}
+	if f.log.warnCount("seat_missing") != seatMaxTries {
+		t.Errorf("slow retry warned seat_missing again: %v", f.log.warns)
+	}
+}
+
+// After the quick tries the unit used to stop for good. A lab unit that died
+// then stood unseated until its next death; it must keep trying, slowly.
+func TestSeatRetriesSlowlyAfterSixFailures(t *testing.T) {
+	f := seatFixture(t)
+	f.cushion(1, 101, mgl32.Vec3{10, 64, 10})
+	try := func() {
+		f.idle(t)
+		f.advance(seatAimFor)
+		f.idle(t)
+		f.idle(t)
+	}
+	for i := 0; i < seatMaxTries; i++ {
+		try()
+		f.advance(seatEvery)
+	}
+	if len(f.a.interact) != seatMaxTries {
+		t.Fatalf("quick tries = %d, want %d", len(f.a.interact), seatMaxTries)
+	}
+	try()
+	if len(f.a.interact) != seatMaxTries {
+		t.Fatalf("retried at the quick interval after six failures: %d", len(f.a.interact))
+	}
+	f.advance(seatSlowEvery)
+	try()
+	if len(f.a.interact) != seatMaxTries+1 {
+		t.Fatalf("no slow retry after six failures: interactions = %d", len(f.a.interact))
+	}
+}
+
+func TestSeatGaveUpWarnsOncePerUnseatedSpell(t *testing.T) {
+	f := seatFixture(t)
+	f.cushion(1, 101, mgl32.Vec3{10, 64, 10})
+	try := func() {
+		f.idle(t)
+		f.advance(seatAimFor)
+		f.idle(t)
+		f.idle(t)
+	}
+	for i := 0; i < seatMaxTries; i++ {
+		try()
+		f.advance(seatEvery)
+	}
+	f.idle(t)
+	if n := f.log.warnCount("seat_gave_up"); n != 1 {
+		t.Fatalf("seat_gave_up warned %d times after the quick tries, want 1: %v", n, f.log.warns)
+	}
+	line := f.log.line("seat_gave_up")
+	if !strings.Contains(line, "tries:6") || !strings.Contains(line, "kind:"+seatKind) || !strings.Contains(line, "next_try:300") {
+		t.Errorf("seat_gave_up = %s, want tries, kind and next try in seconds", line)
+	}
+	for i := 0; i < 3; i++ {
+		f.advance(seatSlowEvery)
+		try()
+	}
+	if n := f.log.warnCount("seat_gave_up"); n != 1 {
+		t.Fatalf("seat_gave_up warned %d times, want once per unseated spell: %v", n, f.log.warns)
+	}
+}
+
+func TestSeatFoundLogsReachFromTheFeet(t *testing.T) {
+	f := seatFixture(t)
+	seat := mgl32.Vec3{10.2, 64, 10}
+	f.cushion(1, 101, seat)
+	f.idle(t)
+	line := f.log.line("seat_found")
+	if line == "" {
+		t.Fatalf("log = %v, want seat_found", f.log.lines)
+	}
+	wantDist := seat.Sub(mgl32.Vec3{10, 64, 10}).Len()
+	wantReach := seat.Sub(f.a.pose.Feet).Len()
+	if !strings.Contains(line, fmt.Sprintf("distance:%v", wantDist)) {
+		t.Errorf("seat_found = %s, want distance %v from the configured place", line, wantDist)
+	}
+	if !strings.Contains(line, fmt.Sprintf("reach:%v", wantReach)) {
+		t.Errorf("seat_found = %s, want reach %v from the feet", line, wantReach)
+	}
+}
+
+func TestSeatFreshTriesAfterSitting(t *testing.T) {
+	f := seatFixture(t)
+	f.cushion(1, 101, mgl32.Vec3{10, 64, 10})
+	try := func() {
+		f.idle(t)
+		f.advance(seatAimFor)
+		f.idle(t)
+		f.idle(t)
+	}
+	for i := 0; i < seatMaxTries; i++ {
+		try()
+		f.advance(seatEvery)
+	}
+	f.idle(t)
+	if f.log.warnCount("seat_gave_up") != 1 {
+		t.Fatalf("log = %v, want seat_gave_up before sitting", f.log.lines)
+	}
+	f.snap.Vehicle = 1
+	f.idle(t)
+	if f.r.tries != 0 || f.r.seatGaveUp {
+		t.Fatalf("after sitting: tries=%d gaveUp=%v, want a fresh spell", f.r.tries, f.r.seatGaveUp)
+	}
+	f.snap.Vehicle = 0
+	f.log.lines, f.log.warns = nil, nil
+	f.a.interact = nil
+	for i := 0; i < seatMaxTries; i++ {
+		try()
+		f.advance(seatEvery)
+	}
+	if len(f.a.interact) != seatMaxTries {
+		t.Fatalf("after sitting, quick tries = %d, want %d", len(f.a.interact), seatMaxTries)
+	}
+	f.idle(t)
+	if f.log.warnCount("seat_gave_up") != 1 {
+		t.Fatalf("warning not re-armed after sitting: %v", f.log.lines)
 	}
 }
 
@@ -523,11 +673,29 @@ func TestResetGivesTheSeatFreshTries(t *testing.T) {
 	if f.r.tries != seatMaxTries {
 		t.Fatalf("tries = %d", f.r.tries)
 	}
+	f.idle(t)
+	if f.log.warnCount("seat_gave_up") != 1 {
+		t.Fatalf("log = %v, want seat_gave_up before Reset", f.log.lines)
+	}
 	f.r.Reset()
+	if f.r.seatGaveUp {
+		t.Fatal("Reset left the give-up warning armed")
+	}
 	f.cushion(1, 101, mgl32.Vec3{10, 64, 10})
 	f.idle(t)
 	if f.r.tries != 1 || f.r.aiming == nil {
 		t.Fatalf("after Reset: tries=%d aiming=%v, want a fresh try", f.r.tries, f.r.aiming)
+	}
+	f.log.lines, f.log.warns = nil, nil
+	f.ents = map[uint64]belief.Entity{}
+	f.r.aiming = nil
+	for i := 0; i < seatMaxTries; i++ {
+		f.idle(t)
+		f.advance(seatEvery)
+	}
+	f.idle(t)
+	if f.log.warnCount("seat_gave_up") != 1 {
+		t.Fatalf("warning not re-armed after Reset: %v", f.log.lines)
 	}
 }
 
@@ -672,11 +840,23 @@ func TestSeatIsTakenAgainWhenTheCushionComesBack(t *testing.T) {
 
 func TestSeatGivesUpOnACushionThatNeverComesBack(t *testing.T) {
 	f, _ := seatedOnCushion(t)
-	for i := 0; i < 3*seatMaxTries; i++ {
+	for i := 0; i < seatMaxTries; i++ {
 		f.idle(t)
 		f.advance(seatEvery)
 	}
-	if n := f.log.count("seat_missing"); n != seatMaxTries || len(f.a.interact) != 0 {
-		t.Fatalf("seat_missing = %d, interactions = %d, want %d and 0", n, len(f.a.interact), seatMaxTries)
+	f.idle(t)
+	if n := f.log.warnCount("seat_missing"); n != seatMaxTries || len(f.a.interact) != 0 {
+		t.Fatalf("seat_missing warns = %d, interactions = %d, want %d and 0", n, len(f.a.interact), seatMaxTries)
+	}
+	if f.log.warnCount("seat_gave_up") != 1 {
+		t.Fatalf("log = %v, want one seat_gave_up", f.log.lines)
+	}
+	f.advance(seatSlowEvery)
+	f.idle(t)
+	if f.r.tries != seatMaxTries+1 {
+		t.Fatalf("tries = %d, want a slow retry when the cushion stays gone", f.r.tries)
+	}
+	if f.log.warnCount("seat_missing") != seatMaxTries || f.log.warnCount("seat_gave_up") != 1 {
+		t.Fatalf("slow retry repeated a warning: %v", f.log.warns)
 	}
 }
