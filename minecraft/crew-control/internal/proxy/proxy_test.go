@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -237,6 +238,22 @@ func TestCloseShutsAUnitCameraSocket(t *testing.T) {
 	_, _, err = c.Read(readCtx)
 	if err == nil || errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal("socket still open after Close")
+	}
+}
+
+func TestAddClosesASocketThatArrivesAfterClose(t *testing.T) {
+	p := New(rosterFor(t, "http://127.0.0.1:1"), logging.New("error"))
+	p.Close("crew-01")
+	ours, theirs := net.Pipe()
+	t.Cleanup(func() { _ = theirs.Close() })
+	p.add("crew-01", &trackedConn{Conn: ours, unit: "crew-01", p: p})
+	_ = theirs.SetReadDeadline(time.Now().Add(time.Second))
+	_, err := theirs.Read(make([]byte, 1))
+	if err == nil {
+		t.Fatal("socket still open after add")
+	}
+	if ne, ok := err.(net.Error); ok && ne.Timeout() {
+		t.Fatal("socket still open after add")
 	}
 }
 
