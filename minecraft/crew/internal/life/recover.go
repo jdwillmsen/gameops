@@ -14,6 +14,10 @@ import (
 // then has nothing to walk back for.
 const recoverWindow = 6000
 
+// A join is moved from the hub to its yard within a few seconds; 20 s covers
+// that without freezing a unit whose spawn really is far from the death.
+const recoverSettleTicks = 400
+
 // lastDeath is where the unit last died. It is written by the read loop when
 // the death is announced and read by the stepping goroutine, under Life.mu.
 // Config.Memory keeps it across a restart.
@@ -146,9 +150,13 @@ func (l *Life) wantsRecovery(s belief.Snapshot) bool {
 			// A join can stand the unit at the hub until the server moves
 			// it; judging too far now would forget drops that are still
 			// there. Ready is asked again each tick, so a later jump still
-			// has to be within the walk limit.
-			l.rec.hold = true
-			return true
+			// has to be within the walk limit. After the settle the unit
+			// is free to work; a spawn that really is far must not freeze.
+			if l.tick <= l.recoverSettleUntil {
+				l.rec.hold = true
+				return true
+			}
+			return false
 		}
 		return skip(recoverReason(err))
 	}

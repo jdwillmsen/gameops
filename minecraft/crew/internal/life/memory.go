@@ -86,6 +86,11 @@ func (l *Life) recallDeath() {
 	// The subtraction may wrap; the age taken from it later wraps back.
 	l.death = lastDeath{pos: mgl32.Vec3(d.Pos), dim: d.Dim, lost: d.Lost, known: true, at: l.tick - ticks, recalled: true}
 	l.mu.Unlock()
+	if l.recoverSettleUntil == 0 {
+		// The first spawn of this process starts the settle; a reconnect
+		// recalls the same death and must not hold the unit still again.
+		l.recoverSettleUntil = l.tick + recoverSettleTicks
+	}
 }
 
 // recallBed makes the remembered bed home, for a unit with no configured one.
