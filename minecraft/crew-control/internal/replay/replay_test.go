@@ -187,7 +187,12 @@ func TestPostgresFailedWorldProbeIsNotAMissingSchema(t *testing.T) {
 	if dsn == "" {
 		t.Skip("CREW_PG_TEST_DSN not set")
 	}
-	p, err := pgxpool.New(ctx, dsn)
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.MaxConns = 1
+	p, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,29 +207,52 @@ func TestPostgresFailedWorldProbeIsNotAMissingSchema(t *testing.T) {
 		}
 		return "crew-lab"
 	}, nil)
+	probe.TestingTimeouts(200*time.Millisecond, time.Hour)
 	probe.Invalidate()
-	dead, cancel := context.WithCancel(ctx)
-	cancel()
-	_, _ = probe.Present(dead)
 
-	store := NewPostgres(p)
-	if code, _ := serve(t, store, true, rng(url.Values{"world": {"fwb"}})); code == http.StatusBadRequest {
-		t.Fatal("a failed world probe answered world= as a missing schema")
-	} else if code != http.StatusServiceUnavailable && code != http.StatusOK {
-		t.Fatalf("world filter after a failed probe: status %d, want 503 or 200", code)
-	}
-	if err := store.Append(ctx, []Sample{{Unit: "crew-fwb", At: t0, X: 1, Y: 64, Z: 1}}); err != nil {
-		if !errors.Is(err, ErrUnavailable) {
-			t.Fatalf("append after a failed probe: %v", err)
-		}
-		return
-	}
-	var world string
-	if err := p.QueryRow(ctx, `SELECT world FROM minecraft.crew_position WHERE unit = 'crew-fwb'`).Scan(&world); err != nil {
+	held, err := p.Acquire(ctx)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if world != "fwb" {
-		t.Fatalf("crew-fwb stored as world %q after a failed probe", world)
+	released := false
+	release := func() {
+		if !released {
+			held.Release()
+			released = true
+		}
+	}
+	t.Cleanup(release)
+	present, err := probe.Present(ctx)
+	if err == nil || present {
+		t.Fatalf("blocked probe: present=%v err=%v, want an error", present, err)
+	}
+	release()
+
+	store := NewPostgres(p)
+	if code, _ := serve(t, store, true, rng(url.Values{"world": {"fwb"}})); code != http.StatusServiceUnavailable {
+		t.Fatalf("world filter after a failed probe: status %d, want 503", code)
+	}
+	if err := store.Append(ctx, []Sample{{Unit: "crew-fwb", At: t0, X: 1, Y: 64, Z: 1}}); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("append after a failed probe: %v, want ErrUnavailable", err)
+	}
+	var n int
+	if err := p.QueryRow(ctx, `SELECT count(*) FROM minecraft.crew_position WHERE unit = 'crew-fwb'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("failed probe inserted %d crew-fwb rows", n)
+	}
+
+	probe.Invalidate()
+	if err := store.Append(ctx, []Sample{{Unit: "crew-fwb", At: t0, X: 1, Y: 64, Z: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := serve(t, store, true, rng(url.Values{"world": {"fwb"}})); code != http.StatusOK {
+		t.Fatalf("world filter after recovery: status %d %v, want 200", code, body)
+	}
+	var world string
+	if err := p.QueryRow(ctx, `SELECT world FROM minecraft.crew_position WHERE unit = 'crew-fwb'`).Scan(&world); err != nil || world != "fwb" {
+		t.Fatalf("crew-fwb world=%q err=%v, want fwb", world, err)
 	}
 }
 

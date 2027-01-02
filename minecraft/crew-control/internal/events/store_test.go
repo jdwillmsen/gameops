@@ -398,7 +398,12 @@ func TestPostgresFailedWorldProbeIsNotAMissingSchema(t *testing.T) {
 	if dsn == "" {
 		t.Skip("CREW_PG_TEST_DSN not set")
 	}
-	p, err := pgxpool.New(ctx, dsn)
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.MaxConns = 1
+	p, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -413,31 +418,54 @@ func TestPostgresFailedWorldProbeIsNotAMissingSchema(t *testing.T) {
 		}
 		return "crew-lab"
 	}, nil)
+	probe.TestingTimeouts(200*time.Millisecond, time.Hour)
 	probe.Invalidate()
-	dead, cancel := context.WithCancel(ctx)
-	cancel()
-	_, _ = probe.Present(dead)
+
+	held, err := p.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	released := false
+	release := func() {
+		if !released {
+			held.Release()
+			released = true
+		}
+	}
+	t.Cleanup(release)
+	present, err := probe.Present(ctx)
+	if err == nil || present {
+		t.Fatalf("blocked probe: present=%v err=%v, want an error", present, err)
+	}
+	release()
 
 	store := NewPostgres(p)
 	mux := http.NewServeMux()
 	NewAPI(store).MountOperator(mux, fakeGate{signedIn: true})
-	if rec := get(mux, "/v1/events?world=fwb"); rec.Code == http.StatusBadRequest {
-		t.Fatal("a failed world probe answered world= as a missing schema")
-	} else if rec.Code != http.StatusServiceUnavailable && rec.Code != http.StatusOK {
-		t.Fatalf("world filter after a failed probe: status %d, want 503 or 200", rec.Code)
+	if rec := get(mux, "/v1/events?world=fwb"); rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("world filter after a failed probe: status %d, want 503", rec.Code)
 	}
-	if err := store.Append(ctx, []Event{{Unit: "crew-fwb", At: time.Now(), Kind: "online", Severity: SevOK}}); err != nil {
-		if !errors.Is(err, ErrUnavailable) {
-			t.Fatalf("append after a failed probe: %v", err)
-		}
-		return
+	if err := store.Append(ctx, []Event{{Unit: "crew-fwb", At: time.Now(), Kind: "online", Severity: SevOK}}); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("append after a failed probe: %v, want ErrUnavailable", err)
 	}
-	var world string
-	if err := p.QueryRow(ctx, `SELECT world FROM minecraft.crew_event WHERE unit = 'crew-fwb'`).Scan(&world); err != nil {
+	var n int
+	if err := p.QueryRow(ctx, `SELECT count(*) FROM minecraft.crew_event WHERE unit = 'crew-fwb'`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
-	if world != "fwb" {
-		t.Fatalf("crew-fwb stored as world %q after a failed probe", world)
+	if n != 0 {
+		t.Fatalf("failed probe inserted %d crew-fwb rows", n)
+	}
+
+	probe.Invalidate()
+	if err := store.Append(ctx, []Event{{Unit: "crew-fwb", At: time.Now(), Kind: "online", Severity: SevOK}}); err != nil {
+		t.Fatal(err)
+	}
+	if rec := get(mux, "/v1/events?world=fwb"); rec.Code != http.StatusOK {
+		t.Fatalf("world filter after recovery: status %d, want 200", rec.Code)
+	}
+	var world string
+	if err := p.QueryRow(ctx, `SELECT world FROM minecraft.crew_event WHERE unit = 'crew-fwb'`).Scan(&world); err != nil || world != "fwb" {
+		t.Fatalf("crew-fwb world=%q err=%v, want fwb", world, err)
 	}
 }
 

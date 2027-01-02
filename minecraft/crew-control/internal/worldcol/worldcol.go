@@ -32,6 +32,8 @@ type Probe struct {
 	present bool
 	checked time.Time
 	failed  error
+	timeout time.Duration
+	retry   time.Duration
 	worldOf func(unit string) string
 	found   func()
 }
@@ -59,6 +61,28 @@ func (p *Probe) Invalidate() {
 	p.mu.Unlock()
 }
 
+// TestingTimeouts shortens this probe's wait and failure cache so a store
+// test can force a timeout without changing the process-wide defaults.
+func (p *Probe) TestingTimeouts(probeTimeout, failRetry time.Duration) {
+	p.mu.Lock()
+	p.timeout, p.retry = probeTimeout, failRetry
+	p.mu.Unlock()
+}
+
+func (p *Probe) wait() time.Duration {
+	if p.timeout != 0 {
+		return p.timeout
+	}
+	return timeout
+}
+
+func (p *Probe) failRetry() time.Duration {
+	if p.retry != 0 {
+		return p.retry
+	}
+	return retry
+}
+
 // Present reports whether the tables have their world column. A probe that
 // fails is an error, so a caller can tell it from a schema with no world
 // columns. It queries the pool, so it must not be called while holding a
@@ -69,7 +93,7 @@ func (p *Probe) Present(ctx context.Context) (bool, error) {
 	if p.present {
 		return true, nil
 	}
-	if p.failed != nil && time.Since(p.checked) < retry {
+	if p.failed != nil && time.Since(p.checked) < p.failRetry() {
 		return false, p.failed
 	}
 	if p.failed == nil && !p.checked.IsZero() && time.Since(p.checked) < every {
@@ -78,7 +102,7 @@ func (p *Probe) Present(ctx context.Context) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	qctx, cancel := context.WithTimeout(ctx, timeout)
+	qctx, cancel := context.WithTimeout(ctx, p.wait())
 	defer cancel()
 	// One migration adds all seven, so fewer is a schema nothing should
 	// write a world into.
